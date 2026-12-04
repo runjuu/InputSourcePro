@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		E26000010000000000000002 /* Input Source Pro.icon in Resources */ = {isa = PBXBuildFile; fileRef = E26000010000000000000001 /* Input Source Pro.icon */; };
 		A21680000000000000000001 /* input-source-pro in Resources */ = {isa = PBXBuildFile; fileRef = A21680000000000000000002 /* input-source-pro */; };
 		C34000000000000000000002 /* KeyboardAppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C34000000000000000000001 /* KeyboardAppearanceTests.swift */; };
 		C3400000000000000000F002 /* ColorHexTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3400000000000000000F001 /* ColorHexTests.swift */; };
@@ -296,6 +297,7 @@
 		4A20AD64289283C600620D14 /* LoopingPlayerNSView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoopingPlayerNSView.swift; sourceTree = "<group>"; };
 		4A2A172B280BA6A600E13249 /* Input Source Pro.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Input Source Pro.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		4A2A1732280BA6A800E13249 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		E26000010000000000000001 /* Input Source Pro.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = "Input Source Pro.icon"; sourceTree = "<group>"; };
 		4A2A1735280BA6A800E13249 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
 		4A2A1737280BA6A800E13249 /* Signing.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Signing.entitlements; sourceTree = "<group>"; };
 		4A2A174C280BA7FA00E13249 /* AppRule.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppRule.swift; sourceTree = "<group>"; };
@@ -759,6 +761,7 @@
 			children = (
 				4A20AD682892993F00620D14 /* Videos */,
 				4A2A1732280BA6A800E13249 /* Assets.xcassets */,
+				E26000010000000000000001 /* Input Source Pro.icon */,
 				A21680000000000000000002 /* input-source-pro */,
 				4A2AACCA280BAD3700CA8124 /* Info.plist */,
 				4A5BABE92830A720009F42D7 /* Localizable.strings */,
@@ -1044,6 +1047,7 @@
 				D58168CA28943A5400E84058 /* Indicator-Near-Cursor-Demo-Dark.mp4 in Resources */,
 				D58168CB28943A5400E84058 /* Indicator-Near-Cursor-Demo-Light.mp4 in Resources */,
 				4A2A1733280BA6A800E13249 /* Assets.xcassets in Resources */,
+				E26000010000000000000002 /* Input Source Pro.icon in Resources */,
 				A21680000000000000000001 /* input-source-pro in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1466,7 +1470,7 @@
 		4A2A173B280BA6A800E13249 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = "Input Source Pro";
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "Input Source Pro/Resources/Signing.entitlements";
 				CODE_SIGN_STYLE = Automatic;
@@ -1503,7 +1507,7 @@
 		4A2A173C280BA6A800E13249 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = "Input Source Pro";
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "Input Source Pro/Resources/Signing.entitlements";
 				CODE_SIGN_STYLE = Automatic;
