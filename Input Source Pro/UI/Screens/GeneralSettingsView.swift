@@ -333,7 +333,7 @@ struct GeneralSettingsView: View {
         }
         .labelsHidden()
         .toggleStyle(.switch)
-        .background(NSColor.background1.color)
+        .settingsScrollBackground()
         .onAppear(perform: disableIsDetectSpotlightLikeAppIfNeed)
     }
 

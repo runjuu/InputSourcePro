@@ -141,7 +141,7 @@ struct AppearanceSettingsView: View {
             .padding()
             .padding(.bottom)
         }
-        .background(NSColor.background1.color)
+        .settingsScrollBackground()
         .onAppear(perform: updatePreviewModeOnAppear)
         .onDisappear {
             NSColorPanel.shared.close()

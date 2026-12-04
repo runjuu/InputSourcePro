@@ -70,7 +70,7 @@ struct TroubleshootingSettingsView: View {
             }
             .padding()
         }
-        .background(NSColor.background1.color)
+        .settingsScrollBackground()
         .sheet(isPresented: $isShowCJKVFixEnableFailedView) {
             CJKVFixEnableFailedView(isPresented: $isShowCJKVFixEnableFailedView)
         }

@@ -84,7 +84,7 @@ struct FeedbackModal: ViewModifier {
                     .frame(width: 450)
                     .disabled(feedbackVM.isSending)
                 }
-                .background(NSColor.background.color)
+                .settingsModalBackground()
             })
     }
 }

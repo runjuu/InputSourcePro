@@ -108,6 +108,7 @@
 		4A8E47692F08814500424D11 /* SwiftUI+FlexibleButtonSizing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A8E47682F08814500424D11 /* SwiftUI+FlexibleButtonSizing.swift */; };
 		4A8E49912F0AF69300424D11 /* FKeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A8E49902F0AF69200424D11 /* FKeyManager.swift */; };
 		4A9B8A1D2881AE94007D23BB /* ButtonStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A9B8A1C2881AE94007D23BB /* ButtonStyle.swift */; };
+		E26000020000000000000002 /* LiquidGlassSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = E26000020000000000000001 /* LiquidGlassSurface.swift */; };
 		4A9B8A202883CCA3007D23BB /* AlignedWidth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A9B8A1F2883CCA3007D23BB /* AlignedWidth.swift */; };
 		4AB1B192281F971B0081D94C /* AccessibilityPermissionRequestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AB1B191281F971B0081D94C /* AccessibilityPermissionRequestView.swift */; };
 		4AB1B194281FDB1A0081D94C /* BrowserPermissionRequestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AB1B193281FDB1A0081D94C /* BrowserPermissionRequestView.swift */; };
@@ -361,6 +362,7 @@
 		4A8E47682F08814500424D11 /* SwiftUI+FlexibleButtonSizing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftUI+FlexibleButtonSizing.swift"; sourceTree = "<group>"; };
 		4A8E49902F0AF69200424D11 /* FKeyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FKeyManager.swift; sourceTree = "<group>"; };
 		4A9B8A1C2881AE94007D23BB /* ButtonStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ButtonStyle.swift; sourceTree = "<group>"; };
+		E26000020000000000000001 /* LiquidGlassSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiquidGlassSurface.swift; sourceTree = "<group>"; };
 		4A9B8A1F2883CCA3007D23BB /* AlignedWidth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlignedWidth.swift; sourceTree = "<group>"; };
 		4AB1B191281F971B0081D94C /* AccessibilityPermissionRequestView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessibilityPermissionRequestView.swift; sourceTree = "<group>"; };
 		4AB1B193281FDB1A0081D94C /* BrowserPermissionRequestView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserPermissionRequestView.swift; sourceTree = "<group>"; };
@@ -775,6 +777,7 @@
 			isa = PBXGroup;
 			children = (
 				4A9B8A1C2881AE94007D23BB /* ButtonStyle.swift */,
+				E26000020000000000000001 /* LiquidGlassSurface.swift */,
 				4A9B8A1F2883CCA3007D23BB /* AlignedWidth.swift */,
 				4A20AD6028904B3A00620D14 /* NoAnimation.swift */,
 				4AC50D6C283A74050034E894 /* Border.swift */,
@@ -1127,6 +1130,7 @@
 				4A09308B28680A3200232089 /* NSViewHoverable.swift in Sources */,
 				D5115A1C2A33D0F700D94E51 /* IndicatorInfo.swift in Sources */,
 				4A9B8A1D2881AE94007D23BB /* ButtonStyle.swift in Sources */,
+				E26000020000000000000002 /* LiquidGlassSurface.swift in Sources */,
 				D58168D328957C5300E84058 /* CJKVFixEnableFailedView.swift in Sources */,
 				4A0C1CD1284B249D00833A16 /* PreferencesVM+IndicatorPosition.swift in Sources */,
 				4A2A179E280BA7FA00E13249 /* IndicatorView.swift in Sources */,

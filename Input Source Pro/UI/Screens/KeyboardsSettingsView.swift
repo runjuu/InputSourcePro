@@ -64,7 +64,7 @@ struct KeyboardsSettingsView: View {
             }
             .padding()
         }
-        .background(NSColor.background1.color)
+        .settingsScrollBackground()
     }
     
     @ViewBuilder

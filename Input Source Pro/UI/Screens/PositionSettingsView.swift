@@ -218,7 +218,7 @@ struct PositionSettingsView: View {
             .padding(.bottom)
         }
         .onAppear(perform: updatePreviewModeOnAppear)
-        .background(NSColor.background1.color)
+        .settingsScrollBackground()
     }
 
     func updatePreviewModeOnAppear() {
