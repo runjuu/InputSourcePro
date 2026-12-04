@@ -232,6 +232,7 @@
 		D71000072F20000000000001 /* CaretHelperSetupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D71000082F20000000000001 /* CaretHelperSetupTests.swift */; };
 		D71000212F20000000000001 /* CaretInputSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = D71000222F20000000000001 /* CaretInputSource.swift */; };
 		C32000000000000000000002 /* IndicatorWindowStabilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C32000000000000000000001 /* IndicatorWindowStabilityTests.swift */; };
+		E26000030000000000000002 /* IndicatorLiquidGlassTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E26000030000000000000001 /* IndicatorLiquidGlassTests.swift */; };
 		C33000000000000000000002 /* BrowserURLTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C33000000000000000000001 /* BrowserURLTests.swift */; };
 		C35000000000000000000002 /* QueryWebAreaServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C35000000000000000000001 /* QueryWebAreaServiceTests.swift */; };
 		B85000000000000000000006 /* MacIMEKit-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = B85000000000000000000005 /* MacIMEKit-LICENSE.txt */; };
@@ -484,6 +485,7 @@
 		D71000082F20000000000001 /* CaretHelperSetupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaretHelperSetupTests.swift; sourceTree = "<group>"; };
 		D71000222F20000000000001 /* CaretInputSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CaretInputSource.swift; path = Tools/CaretPalette/CaretInputSource.swift; sourceTree = SOURCE_ROOT; };
 		C32000000000000000000001 /* IndicatorWindowStabilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndicatorWindowStabilityTests.swift; sourceTree = "<group>"; };
+		E26000030000000000000001 /* IndicatorLiquidGlassTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndicatorLiquidGlassTests.swift; sourceTree = "<group>"; };
 		C33000000000000000000001 /* BrowserURLTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserURLTests.swift; sourceTree = "<group>"; };
 		C35000000000000000000001 /* QueryWebAreaServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryWebAreaServiceTests.swift; sourceTree = "<group>"; };
 		B85000000000000000000005 /* MacIMEKit-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "MacIMEKit-LICENSE.txt"; sourceTree = "<group>"; };
@@ -923,6 +925,7 @@
 				D60002412F20000000000241 /* SpotlightCompatibilityTests.swift */,
 				D60002312F20000000000231 /* SpotlightIndicatorPositionTests.swift */,
 				C32000000000000000000001 /* IndicatorWindowStabilityTests.swift */,
+				E26000030000000000000001 /* IndicatorLiquidGlassTests.swift */,
 				D60003032F20000000000303 /* ShortcutConflictTests.swift */,
 				D60003132F20000000000313 /* ModifierComboTriggerTests.swift */,
 			);
@@ -1316,6 +1319,7 @@
 				D60002422F20000000000242 /* SpotlightCompatibilityTests.swift in Sources */,
 				D60002322F20000000000232 /* SpotlightIndicatorPositionTests.swift in Sources */,
 				C32000000000000000000002 /* IndicatorWindowStabilityTests.swift in Sources */,
+				E26000030000000000000002 /* IndicatorLiquidGlassTests.swift in Sources */,
 				C34000000000000000000002 /* KeyboardAppearanceTests.swift in Sources */,
 				C3400000000000000000F002 /* ColorHexTests.swift in Sources */,
 				D60003042F20000000000304 /* ShortcutConflictTests.swift in Sources */,

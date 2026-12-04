@@ -93,54 +93,61 @@ struct IndicatorViewConfig {
     /// or title only): the container, stack, per-size metrics, and label styling are
     /// identical across them — only the leading content view differs.
     private func renderLabeledPill(leading: NSView?, label: NSTextField) -> NSView {
-        let containerView = getContainerView()
         let stackView = NSStackView(views: withCapsLockPrefix([leading, label].compactMap { $0 }))
+
+        let cornerRadius: CGFloat
+        let insets: NSEdgeInsets
 
         switch size {
         case .small:
-            containerView.layer?.cornerRadius = 3
+            cornerRadius = labeledPillCornerRadius(legacy: 3, glass: 7)
             label.font = .systemFont(ofSize: 10)
+            insets = NSEdgeInsets(top: 3, left: 3, bottom: 3, right: 3)
         case .medium:
-            containerView.layer?.cornerRadius = 4
+            cornerRadius = labeledPillCornerRadius(legacy: 4, glass: 9)
             label.font = .systemFont(ofSize: 12.6)
+            insets = NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 4)
         case .large:
-            containerView.layer?.cornerRadius = 6
+            cornerRadius = labeledPillCornerRadius(legacy: 6, glass: 12)
             label.font = .systemFont(ofSize: 20)
+            insets = NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 6)
         }
 
         label.textColor = textColor
         stackView.spacing = contentSpacing
         stackView.alignment = .centerY
-        containerView.addSubview(stackView)
 
-        stackView.snp.makeConstraints { make in
-            switch size {
-            case .small:
-                make.edges.equalToSuperview().inset(NSEdgeInsets(top: 3, left: 3, bottom: 3, right: 3))
-            case .medium:
-                make.edges.equalToSuperview().inset(NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 4))
-            case .large:
-                make.edges.equalToSuperview().inset(NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 6))
-            }
-        }
-
-        return containerView
+        return makeIndicatorContainer(cornerRadius: cornerRadius, content: stackView, insets: insets)
     }
 
     private func renderIconPill(leading: NSView) -> NSView {
-        let containerView = getContainerView()
         let stackView = NSStackView(views: withCapsLockPrefix([leading]))
         stackView.spacing = contentSpacing
         stackView.alignment = .centerY
 
-        containerView.layer?.cornerRadius = 4
-        containerView.addSubview(stackView)
-
-        stackView.snp.makeConstraints { make in
-            make.edges.equalToSuperview().inset(NSEdgeInsets(top: 3, left: 3, bottom: 3, right: 3))
+        let cornerRadius: CGFloat
+        switch size {
+        case .small:
+            cornerRadius = labeledPillCornerRadius(legacy: 4, glass: 6)
+        case .medium:
+            cornerRadius = labeledPillCornerRadius(legacy: 4, glass: 8)
+        case .large:
+            cornerRadius = labeledPillCornerRadius(legacy: 4, glass: 11)
         }
 
-        return containerView
+        return makeIndicatorContainer(
+            cornerRadius: cornerRadius,
+            content: stackView,
+            insets: NSEdgeInsets(top: 3, left: 3, bottom: 3, right: 3)
+        )
+    }
+
+    private func labeledPillCornerRadius(legacy: CGFloat, glass: CGFloat) -> CGFloat {
+        if #available(macOS 26.0, *) {
+            return glass
+        } else {
+            return legacy
+        }
     }
 
     private var contentSpacing: CGFloat {
@@ -323,6 +330,34 @@ struct IndicatorViewConfig {
         let marker = getGlyphBadgeView(.symbol("capslock.fill"))
         marker?.setAccessibilityLabel("Caps Lock On".i18n())
         return marker
+    }
+
+    private func makeIndicatorContainer(cornerRadius: CGFloat, content: NSView, insets: NSEdgeInsets) -> NSView {
+        if #available(macOS 26.0, *) {
+            let glassView = NSGlassEffectView()
+            glassView.style = .regular
+            glassView.cornerRadius = cornerRadius
+            if let bgColor {
+                glassView.tintColor = bgColor.withAlphaComponent(min(bgColor.alphaComponent, 0.55))
+            }
+
+            let contentContainer = NSView()
+            contentContainer.addSubview(content)
+            content.snp.makeConstraints { make in
+                make.edges.equalToSuperview().inset(insets)
+            }
+
+            glassView.contentView = contentContainer
+            return glassView
+        }
+
+        let containerView = getContainerView()
+        containerView.layer?.cornerRadius = cornerRadius
+        containerView.addSubview(content)
+        content.snp.makeConstraints { make in
+            make.edges.equalToSuperview().inset(insets)
+        }
+        return containerView
     }
 
     private func getContainerView() -> NSView {
