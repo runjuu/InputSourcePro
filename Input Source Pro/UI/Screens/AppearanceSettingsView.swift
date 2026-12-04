@@ -71,17 +71,11 @@ struct AppearanceSettingsView: View {
 
                 SettingsSection(title: "Color Scheme") {
                     VStack(spacing: 0) {
-                        HStack {
-                            Toggle("", isOn: $preferencesVM.preferences.isAutoAppearanceMode)
-                                .toggleStyle(.switch)
-                                .labelsHidden()
-
-                            Text("Sync with OS".i18n())
-
-                            Spacer()
-                        }
-                        .padding()
-                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
+                        SettingsToggleRow(
+                            title: "Sync with OS".i18n(),
+                            isOn: $preferencesVM.preferences.isAutoAppearanceMode
+                        )
+                        SettingsRowDivider()
 
                         VStack(spacing: 16) {
                             Picker("", selection: $preferencesVM.preferences.appearanceMode) {

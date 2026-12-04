@@ -19,18 +19,35 @@ struct TroubleshootingSettingsView: View {
             VStack(spacing: 18) {
                 SettingsSection(title: "") {
                     VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Toggle("", isOn: isCJKVFixEnabledBinding)
-                                .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
-                                .toggleStyle(.switch)
-                                .labelsHidden()
+                        if #available(macOS 26.0, *) {
+                            HStack(spacing: 12) {
+                                Text("Enabled CJKV Fix".i18n())
+                                    .font(.headline)
 
-                            Text("Enabled CJKV Fix".i18n())
-                                .font(.headline)
+                                Spacer()
 
-                            Spacer()
+                                EnhancedModeRequiredBadge()
 
-                            EnhancedModeRequiredBadge()
+                                Toggle("", isOn: isCJKVFixEnabledBinding)
+                                    .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
+                                    .toggleStyle(.switch)
+                                    .controlSize(.small)
+                                    .labelsHidden()
+                            }
+                        } else {
+                            HStack {
+                                Toggle("", isOn: isCJKVFixEnabledBinding)
+                                    .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
+                                    .toggleStyle(.switch)
+                                    .labelsHidden()
+
+                                Text("Enabled CJKV Fix".i18n())
+                                    .font(.headline)
+
+                                Spacer()
+
+                                EnhancedModeRequiredBadge()
+                            }
                         }
 
                         Text(.init("Enabled CJKV Fix Description".i18n()))

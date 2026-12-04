@@ -40,6 +40,10 @@ struct GeneralSettingsView: View {
                     HStack {
                         Text("For All Apps and Websites".i18n())
 
+                        if #available(macOS 26.0, *) {
+                            Spacer(minLength: 12)
+                        }
+
                         PopUpButtonPicker<PickerItem?>(
                             items: items,
                             isItemSelected: {
@@ -50,8 +54,8 @@ struct GeneralSettingsView: View {
                             onSelect: handleSystemWideDefaultKeyboardSelect
                         )
                     }
-                    .padding()
-                    .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
                 }
 
                 SettingsSection(title: "Keyboard Restore Strategy") {
@@ -66,129 +70,90 @@ struct GeneralSettingsView: View {
                         .pickerStyle(.segmented)
                         .flexibleButtonSizing()
                     }
-                    .padding()
+                    .padding(14)
                 }
                 
                 SettingsSection(title: "Default Function Keys") {
-                    VStack(alignment: .leading) {
-                        HStack {
-                            Toggle("", isOn: $preferencesVM.preferences.isFunctionKeysEnabled)
-
-                            Text("Function Keys Description".i18n())
-
-                            Spacer()
-                        }
-                    }
-                    .padding()
+                    SettingsToggleRow(
+                        title: "Function Keys Description".i18n(),
+                        isOn: $preferencesVM.preferences.isFunctionKeysEnabled
+                    )
                 }
 
                 Group {
                     SettingsSection(title: "Indicator Triggers") {
-                        HStack {
-                            Toggle("", isOn: $preferencesVM.preferences.isActiveWhenLongpressLeftMouse)
+                        SettingsToggleRow(
+                            title: "isActiveWhenLongpressLeftMouse".i18n(),
+                            isOn: $preferencesVM.preferences.isActiveWhenLongpressLeftMouse
+                        )
+                        SettingsRowDivider()
 
-                            Text("isActiveWhenLongpressLeftMouse".i18n())
+                        SettingsToggleRow(
+                            title: "isActiveWhenSwitchInputSource".i18n(),
+                            isOn: $preferencesVM.preferences.isActiveWhenSwitchInputSource
+                        )
+                        SettingsRowDivider()
 
-                            Spacer()
-                        }
-                        .padding()
-                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
-
-                        HStack {
-                            Toggle("", isOn: $preferencesVM.preferences.isActiveWhenSwitchInputSource)
-
-                            Text("isActiveWhenSwitchInputSource".i18n())
-
-                            Spacer()
-                        }
-                        .padding()
-                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
-
-                        HStack {
-                            Toggle("", isOn: $preferencesVM.preferences.isShowCapsLockStatus)
-                                .accessibilityLabel("Display When Caps Lock Changes".i18n())
-
-                            Text("Display When Caps Lock Changes".i18n())
-
-                            Spacer()
-                        }
-                        .padding()
-                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
+                        SettingsToggleRow(
+                            title: "Display When Caps Lock Changes".i18n(),
+                            isOn: $preferencesVM.preferences.isShowCapsLockStatus,
+                            accessibilityLabelText: "Display When Caps Lock Changes".i18n()
+                        )
                         .help("Display the input source when Caps Lock changes, with a symbol while it is on.".i18n())
+                        SettingsRowDivider()
 
-                        HStack {
-                            Toggle("", isOn: $preferencesVM.preferences.isActiveWhenSwitchApp)
+                        SettingsToggleRow(
+                            title: "isActiveWhenSwitchApp".i18n(),
+                            isOn: $preferencesVM.preferences.isActiveWhenSwitchApp
+                        )
+                        SettingsRowDivider()
 
-                            Text("isActiveWhenSwitchApp".i18n())
-
-                            Spacer()
-                        }
-                        .padding()
-                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
-
-                        HStack {
-                            Toggle("", isOn: $preferencesVM.preferences.isActiveWhenFocusedElementChanges)
-                                .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
-
-                            Text("isActiveWhenFocusedElementChanges".i18n())
-
-                            Spacer()
-
+                        SettingsToggleRow(
+                            title: "isActiveWhenFocusedElementChanges".i18n(),
+                            isOn: $preferencesVM.preferences.isActiveWhenFocusedElementChanges,
+                            disabled: !preferencesVM.preferences.isEnhancedModeEnabled
+                        ) {
                             EnhancedModeRequiredBadge()
                         }
-                        .padding()
-                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
                     }
 
                     SettingsSection(title: "") {
-                        HStack {
-                            Toggle("",
-                                   isOn: $preferencesVM.preferences.isHideWhenSwitchAppWithForceKeyboard)
-                                .disabled(!(
-                                    preferencesVM.preferences.isActiveWhenSwitchApp ||
-                                        preferencesVM.preferences.isActiveWhenSwitchInputSource ||
-                                        preferencesVM.preferences.isActiveWhenFocusedElementChanges
-                                ))
-
-                            Text("isHideWhenSwitchAppWithForceKeyboard")
-
-                            Spacer()
-                        }
-                        .padding()
+                        SettingsToggleRow(
+                            title: "isHideWhenSwitchAppWithForceKeyboard".i18n(),
+                            isOn: $preferencesVM.preferences.isHideWhenSwitchAppWithForceKeyboard,
+                            disabled: !(
+                                preferencesVM.preferences.isActiveWhenSwitchApp ||
+                                    preferencesVM.preferences.isActiveWhenSwitchInputSource ||
+                                    preferencesVM.preferences.isActiveWhenFocusedElementChanges
+                            )
+                        )
                     }
                 }
 
                 Group {
                     SettingsSection(title: "System") {
                         EnhancedModeToggle()
-                            .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
-                        
-                        HStack {
-                            Toggle("", isOn: $preferencesVM.preferences.isLaunchAtLogin)
-                            Text("Launch at Login".i18n())
-                            Spacer()
-                        }
-                        .padding()
-                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
+                        SettingsRowDivider()
 
-                        HStack {
-                            Toggle("", isOn: $preferencesVM.preferences.isShowIconInMenuBar)
-                            Text("Display Icon in Menu Bar".i18n())
-                            Spacer()
-                        }
-                        .padding()
-                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
+                        SettingsToggleRow(
+                            title: "Launch at Login".i18n(),
+                            isOn: $preferencesVM.preferences.isLaunchAtLogin
+                        )
+                        SettingsRowDivider()
+
+                        SettingsToggleRow(
+                            title: "Display Icon in Menu Bar".i18n(),
+                            isOn: $preferencesVM.preferences.isShowIconInMenuBar
+                        )
                     }
 
                     SettingsSection(title: "") {
-                        HStack {
-                            Toggle("Receive beta updates".i18n(), isOn: $preferencesVM.receivesBetaUpdates)
-                            Text("Receive beta updates".i18n())
-                            Spacer()
-                        }
+                        SettingsToggleRow(
+                            title: "Receive beta updates".i18n(),
+                            isOn: $preferencesVM.receivesBetaUpdates
+                        )
                         .help("Stable updates resume when a newer stable build is available.".i18n())
-                        .padding()
-                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
+                        SettingsRowDivider()
 
                         Button(action: { preferencesVM.checkUpdates() }, label: {
                             HStack {
@@ -213,7 +178,7 @@ struct GeneralSettingsView: View {
                         }
                     }
                     .buttonStyle(SectionButtonStyle())
-                    .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
+                    SettingsRowDivider()
 
                     Button(action: importSettings) {
                         HStack {
@@ -223,7 +188,7 @@ struct GeneralSettingsView: View {
                         }
                     }
                     .buttonStyle(SectionButtonStyle())
-                    .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
+                    SettingsRowDivider()
 
                     Button(action: { isShowScriptableImportGuide = true }) {
                         HStack {

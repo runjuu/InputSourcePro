@@ -34,7 +34,7 @@ struct AboutSettingsView: View {
                                 NSPasteboard.general.setString(URL.website.absoluteString, forType: .string)
                             }
                         }
-                        .border(width: 1, edges: [.bottom], color: Color.settingsHairline)
+                        SettingsRowDivider()
 
                         Button(action: { URL.twitter.open() }) {
                             HStack {
@@ -53,7 +53,7 @@ struct AboutSettingsView: View {
                                 NSPasteboard.general.setString(URL.twitter.absoluteString, forType: .string)
                             }
                         }
-                        .border(width: 1, edges: [.bottom], color: Color.settingsHairline)
+                        SettingsRowDivider()
 
                         Button(action: { URL.email.open() }) {
                             HStack {

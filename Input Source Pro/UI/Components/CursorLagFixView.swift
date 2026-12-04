@@ -15,18 +15,35 @@ struct CursorLagFixView: View {
         )
         
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Toggle("", isOn: toggleBinding)
-                    .disabled(isRunningCommand)
-                    .toggleStyle(.switch)
-                    .labelsHidden()
-                
-                Text("Cursor Lag Fix".i18n())
-                    .font(.headline)
-                
-                Spacer()
-                
-                RebootRequiredBadge(isRequired: isRebootRequired)
+            if #available(macOS 26.0, *) {
+                HStack(spacing: 12) {
+                    Text("Cursor Lag Fix".i18n())
+                        .font(.headline)
+
+                    Spacer()
+
+                    RebootRequiredBadge(isRequired: isRebootRequired)
+
+                    Toggle("", isOn: toggleBinding)
+                        .disabled(isRunningCommand)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .labelsHidden()
+                }
+            } else {
+                HStack {
+                    Toggle("", isOn: toggleBinding)
+                        .disabled(isRunningCommand)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                    
+                    Text("Cursor Lag Fix".i18n())
+                        .font(.headline)
+                    
+                    Spacer()
+                    
+                    RebootRequiredBadge(isRequired: isRebootRequired)
+                }
             }
             
             Text(.init("Cursor Lag Fix Description".i18n()))

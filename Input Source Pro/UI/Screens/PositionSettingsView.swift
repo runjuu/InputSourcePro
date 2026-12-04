@@ -68,15 +68,11 @@ struct PositionSettingsView: View {
                         .padding()
 
                         if preferencesVM.preferences.indicatorPosition == .nearMouse {
-                            HStack {
-                                Toggle("isAlwaysDisplayIndicatorNearMouse".i18n(), isOn: alwaysNearMouseBinding)
-                                    .toggleStyle(.switch)
-                                    .labelsHidden()
-
-                                Text("isAlwaysDisplayIndicatorNearMouse".i18n())
-
-                                Spacer()
-
+                            SettingsRowDivider()
+                            SettingsToggleRow(
+                                title: "isAlwaysDisplayIndicatorNearMouse".i18n(),
+                                isOn: alwaysNearMouseBinding
+                            ) {
                                 QuestionButton(
                                     content: {
                                         SwiftUI.Image(systemName: "questionmark")
@@ -91,11 +87,10 @@ struct PositionSettingsView: View {
                                     }
                                 )
                             }
-                            .padding()
-                            .border(width: 1, edges: [.top], color: NSColor.border2.color)
                         }
 
                         if preferencesVM.preferences.indicatorPosition != .nearMouse {
+                            SettingsRowDivider()
                             HStack {
                                 Text("Spacing".i18n() + ":")
                                     .alignedView(width: $width, alignment: .leading)
@@ -113,8 +108,9 @@ struct PositionSettingsView: View {
                                     }
                                 }
                             }
-                            .padding()
-                            .border(width: 1, edges: [.top, .bottom], color: NSColor.border2.color)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            SettingsRowDivider()
 
                             HStack {
                                 Text("Alignment".i18n() + ":")
@@ -137,23 +133,19 @@ struct PositionSettingsView: View {
                                     )
                                 }
                             }
-                            .padding()
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
                         }
                     }
                 }
 
                 SettingsSection(title: "Advanced", tips: EnhancedModeRequiredBadge()) {
                     VStack(spacing: 0) {
-                        HStack {
-                            Toggle("tryToDisplayIndicatorNearCursor".i18n(), isOn: $preferencesVM.preferences.tryToDisplayIndicatorNearCursor)
-                                .toggleStyle(.switch)
-                                .labelsHidden()
-                                .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
-
-                            Text("tryToDisplayIndicatorNearCursor".i18n())
-
-                            Spacer()
-
+                        SettingsToggleRow(
+                            title: "tryToDisplayIndicatorNearCursor".i18n(),
+                            isOn: $preferencesVM.preferences.tryToDisplayIndicatorNearCursor,
+                            disabled: !preferencesVM.preferences.isEnhancedModeEnabled
+                        ) {
                             QuestionButton(
                                 content: {
                                     SwiftUI.Image(systemName: "video")
@@ -174,43 +166,30 @@ struct PositionSettingsView: View {
                                 }
                             )
                         }
-                        .padding(.horizontal)
-                        .padding(.vertical, 10)
-                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
+                        SettingsRowDivider()
 
-                        VStack {
-                            let needDisableAlwaysOnIndicator = !preferencesVM.preferences.isEnhancedModeEnabled
-
-                            HStack {
-                                Toggle("isEnableAlwaysOnIndicator".i18n(), isOn: $preferencesVM.preferences.isEnableAlwaysOnIndicator)
-                                    .disabled(needDisableAlwaysOnIndicator)
-                                    .toggleStyle(.switch)
-                                    .labelsHidden()
-
-                                Text("isEnableAlwaysOnIndicator".i18n())
-
-                                Spacer()
-
-                                QuestionButton(
-                                    content: {
-                                        SwiftUI.Image(systemName: "questionmark")
-                                            .font(.system(size: 11, weight: .bold))
-                                            .padding(6)
-                                    },
-                                    popover: { _ in
-                                        Text("alwaysOnIndicatorTips".i18n())
-                                            .font(.footnote)
-                                            .padding(.vertical, 10)
-                                            .opacity(0.6)
-                                    }
-                                )
-                            }
+                        SettingsToggleRow(
+                            title: "isEnableAlwaysOnIndicator".i18n(),
+                            isOn: $preferencesVM.preferences.isEnableAlwaysOnIndicator,
+                            disabled: !preferencesVM.preferences.isEnhancedModeEnabled
+                        ) {
+                            QuestionButton(
+                                content: {
+                                    SwiftUI.Image(systemName: "questionmark")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .padding(6)
+                                },
+                                popover: { _ in
+                                    Text("alwaysOnIndicatorTips".i18n())
+                                        .font(.footnote)
+                                        .padding(.vertical, 10)
+                                        .opacity(0.6)
+                                }
+                            )
                         }
-                        .padding(.horizontal)
-                        .padding(.vertical, 10)
+                        SettingsRowDivider()
 
                         AdditionalCursorSupportView()
-                            .border(width: 1, edges: [.top], color: NSColor.border2.color)
                     }
                 }
             }
