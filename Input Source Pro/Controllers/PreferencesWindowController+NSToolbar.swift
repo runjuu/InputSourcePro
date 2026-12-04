@@ -13,11 +13,16 @@ extension PreferencesWindowController: NSSharingServicePickerToolbarItemDelegate
 
 extension PreferencesWindowController: NSToolbarDelegate {
     func toolbarDefaultItemIdentifiers(_: NSToolbar) -> [NSToolbarItem.Identifier] {
+        if #available(macOS 11.0, *) {
+            return [.sidebarTrackingSeparator]
+        }
         return []
-//    return [.toolbarShareButtonItem]
     }
 
     func toolbarAllowedItemIdentifiers(_: NSToolbar) -> [NSToolbarItem.Identifier] {
+        if #available(macOS 11.0, *) {
+            return [.sidebarTrackingSeparator, .toolbarShareButtonItem]
+        }
         return [.toolbarShareButtonItem]
     }
 

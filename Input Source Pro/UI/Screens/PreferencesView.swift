@@ -1,34 +1,12 @@
 import SwiftUI
 import VisualEffects
 
-struct PreferencesView: View {
+@available(macOS 26.0, *)
+struct PreferencesSidebarView: View {
     @EnvironmentObject var navigationVM: NavigationVM
     @EnvironmentObject var preferencesVM: PreferencesVM
-    @EnvironmentObject var indicatorVM: IndicatorVM
-
-    @State private var asyncSelection: NavigationVM.Nav = .general
 
     var body: some View {
-        Group {
-            if #available(macOS 26.0, *) {
-                liquidGlassBody
-            } else {
-                legacyBody
-            }
-        }
-        .frame(minWidth: 780, minHeight: 620)
-        .environment(\.managedObjectContext, preferencesVM.container.viewContext)
-        .onChange(of: navigationVM.selection) { _ in
-            asyncSelection = navigationVM.selection
-        }
-        .onAppear {
-            asyncSelection = navigationVM.selection
-        }
-        .modifier(FeedbackModal())
-    }
-
-    @available(macOS 26.0, *)
-    private var liquidGlassBody: some View {
         let selectionBinding = Binding<NavigationVM.Nav?>(
             get: { navigationVM.selection },
             set: { newValue in
@@ -38,39 +16,108 @@ struct PreferencesView: View {
             }
         )
 
-        return NavigationSplitView(columnVisibility: .constant(.all)) {
-            List(selection: selectionBinding) {
-                ForEach(NavigationVM.Nav.grouped, id: \.id) { group in
-                    if group.title.isEmpty {
+        List(selection: selectionBinding) {
+            ForEach(NavigationVM.Nav.grouped, id: \.id) { group in
+                if group.title.isEmpty {
+                    ForEach(group.nav) { nav in
+                        sidebarRow(for: nav)
+                    }
+                } else {
+                    Section(group.title.i18n()) {
                         ForEach(group.nav) { nav in
-                            Label(nav.displayName, systemImage: nav.icon)
-                                .tag(nav)
-                        }
-                    } else {
-                        Section(group.title.i18n()) {
-                            ForEach(group.nav) { nav in
-                                Label(nav.displayName, systemImage: nav.icon)
-                                    .tag(nav)
-                            }
+                            sidebarRow(for: nav)
                         }
                     }
                 }
             }
-            .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 200, ideal: 210, max: 240)
-            .toolbar(removing: .sidebarToggle)
-            .safeAreaInset(edge: .bottom) {
-                Text("\(preferencesVM.versionStr) (\(preferencesVM.buildStr))")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 8)
-            }
-        } detail: {
-            asyncSelection.getView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .navigationTitle(asyncSelection.displayName)
-                .navigationSubtitle("Input Source Pro")
         }
+        .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .safeAreaInset(edge: .bottom) {
+            Text("\(preferencesVM.versionStr) (\(preferencesVM.buildStr))")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 8)
+        }
+    }
+
+    private func sidebarRow(for nav: NavigationVM.Nav) -> some View {
+        HStack(spacing: 8) {
+            SidebarIconBadge(systemName: nav.icon, gradient: nav.iconGradient)
+            Text(nav.displayName)
+                .lineLimit(1)
+        }
+        .tag(nav)
+    }
+}
+
+@available(macOS 26.0, *)
+struct PreferencesDetailView: View {
+    @EnvironmentObject var navigationVM: NavigationVM
+    @EnvironmentObject var preferencesVM: PreferencesVM
+
+    @State private var asyncSelection: NavigationVM.Nav = .general
+
+    var body: some View {
+        asyncSelection.getView()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .environment(\.managedObjectContext, preferencesVM.container.viewContext)
+            .onChange(of: navigationVM.selection) { _ in
+                asyncSelection = navigationVM.selection
+            }
+            .onAppear {
+                asyncSelection = navigationVM.selection
+            }
+            .modifier(FeedbackModal())
+    }
+}
+
+@available(macOS 26.0, *)
+private struct SidebarIconBadge: View {
+    let systemName: String
+    let gradient: (Color, Color)
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [gradient.0, gradient.1],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .stroke(Color.white.opacity(0.2), lineWidth: 0.5)
+                )
+
+            SwiftUI.Image(systemName: systemName)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white)
+        }
+        .frame(width: 20, height: 20)
+    }
+}
+
+struct PreferencesView: View {
+    @EnvironmentObject var navigationVM: NavigationVM
+    @EnvironmentObject var preferencesVM: PreferencesVM
+    @EnvironmentObject var indicatorVM: IndicatorVM
+
+    @State private var asyncSelection: NavigationVM.Nav = .general
+
+    var body: some View {
+        legacyBody
+            .frame(minWidth: 780, minHeight: 620)
+            .environment(\.managedObjectContext, preferencesVM.container.viewContext)
+            .onChange(of: navigationVM.selection) { _ in
+                asyncSelection = navigationVM.selection
+            }
+            .onAppear {
+                asyncSelection = navigationVM.selection
+            }
+            .modifier(FeedbackModal())
     }
 
     private var legacyBody: some View {
@@ -198,6 +245,29 @@ extension NavigationVM.Nav {
 
         case .troubleshooting:
             return "ladybug"
+        }
+    }
+
+    var iconGradient: (Color, Color) {
+        switch self {
+        case .general:
+            return (Color(hex: "#8E8E93"), Color(hex: "#636366"))
+        case .appRules:
+            return (Color(hex: "#4DA3FF"), Color(hex: "#007AFF"))
+        case .browserRules:
+            return (Color(hex: "#3AC8FA"), Color(hex: "#0A84FF"))
+        case .terminalRules:
+            return (Color(hex: "#545458"), Color(hex: "#2C2C2E"))
+        case .position:
+            return (Color(hex: "#7D7AFF"), Color(hex: "#5856D6"))
+        case .appearance:
+            return (Color(hex: "#FF6B8B"), Color(hex: "#FF2D55"))
+        case .inputSourcesColorScheme:
+            return (Color(hex: "#C678FF"), Color(hex: "#AF52DE"))
+        case .keyboardShortcut:
+            return (Color(hex: "#FFB340"), Color(hex: "#FF9500"))
+        case .troubleshooting:
+            return (Color(hex: "#FF6961"), Color(hex: "#E03E36"))
         }
     }
 
