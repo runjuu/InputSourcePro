@@ -54,9 +54,14 @@ class PreferencesWindowController: NSWindowController {
         window?.standardWindowButton(NSWindow.ButtonType.miniaturizeButton)?.isEnabled = false
 
         window?.title = "Input Source Pro"
-        window?.titleVisibility = .hidden
-        window?.titlebarAppearsTransparent = true
         window?.styleMask.insert(.fullSizeContentView)
+
+        if #available(macOS 26.0, *) {
+            window?.toolbarStyle = .unified
+        } else {
+            window?.titleVisibility = .hidden
+            window?.titlebarAppearsTransparent = true
+        }
     }
 }
 

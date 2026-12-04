@@ -9,6 +9,71 @@ struct PreferencesView: View {
     @State private var asyncSelection: NavigationVM.Nav = .general
 
     var body: some View {
+        Group {
+            if #available(macOS 26.0, *) {
+                liquidGlassBody
+            } else {
+                legacyBody
+            }
+        }
+        .frame(minWidth: 780, minHeight: 620)
+        .environment(\.managedObjectContext, preferencesVM.container.viewContext)
+        .onChange(of: navigationVM.selection) { _ in
+            asyncSelection = navigationVM.selection
+        }
+        .onAppear {
+            asyncSelection = navigationVM.selection
+        }
+        .modifier(FeedbackModal())
+    }
+
+    @available(macOS 26.0, *)
+    private var liquidGlassBody: some View {
+        let selectionBinding = Binding<NavigationVM.Nav?>(
+            get: { navigationVM.selection },
+            set: { newValue in
+                if let newValue {
+                    navigationVM.selection = newValue
+                }
+            }
+        )
+
+        return NavigationSplitView(columnVisibility: .constant(.all)) {
+            List(selection: selectionBinding) {
+                ForEach(NavigationVM.Nav.grouped, id: \.id) { group in
+                    if group.title.isEmpty {
+                        ForEach(group.nav) { nav in
+                            Label(nav.displayName, systemImage: nav.icon)
+                                .tag(nav)
+                        }
+                    } else {
+                        Section(group.title.i18n()) {
+                            ForEach(group.nav) { nav in
+                                Label(nav.displayName, systemImage: nav.icon)
+                                    .tag(nav)
+                            }
+                        }
+                    }
+                }
+            }
+            .listStyle(.sidebar)
+            .navigationSplitViewColumnWidth(min: 200, ideal: 210, max: 240)
+            .toolbar(removing: .sidebarToggle)
+            .safeAreaInset(edge: .bottom) {
+                Text("\(preferencesVM.versionStr) (\(preferencesVM.buildStr))")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 8)
+            }
+        } detail: {
+            asyncSelection.getView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .navigationTitle(asyncSelection.displayName)
+                .navigationSubtitle("Input Source Pro")
+        }
+    }
+
+    private var legacyBody: some View {
         return HStack(spacing: 0) {
             ZStack {
                 VisualEffectBlur(material: .sidebar, blendingMode: .behindWindow, state: .followsWindowActiveState)
@@ -99,17 +164,8 @@ struct PreferencesView: View {
             }
             .border(width: 1, edges: [.leading], color: NSColor.border.color)
         }
-        .frame(minWidth: 780, minHeight: 620)
         .background(NSColor.background.color)
-        .environment(\.managedObjectContext, preferencesVM.container.viewContext)
-        .onChange(of: navigationVM.selection) { _ in
-            asyncSelection = navigationVM.selection
-        }
-        .onAppear {
-            asyncSelection = navigationVM.selection
-        }
         .edgesIgnoringSafeArea(.top)
-        .modifier(FeedbackModal())
     }
 }
 
