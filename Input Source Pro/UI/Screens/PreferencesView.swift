@@ -245,6 +245,9 @@ extension NavigationVM.Nav {
 
         case .troubleshooting:
             return "ladybug"
+
+        case .about:
+            return "info.circle"
         }
     }
 
@@ -268,6 +271,8 @@ extension NavigationVM.Nav {
             return (Color(hex: "#FFB340"), Color(hex: "#FF9500"))
         case .troubleshooting:
             return (Color(hex: "#FF6961"), Color(hex: "#E03E36"))
+        case .about:
+            return (Color(hex: "#40C8E0"), Color(hex: "#0097B2"))
         }
     }
 
@@ -309,6 +314,9 @@ extension NavigationVM.Nav {
 
         case .troubleshooting:
             TroubleshootingSettingsView()
+
+        case .about:
+            AboutSettingsView()
         }
     }
 }

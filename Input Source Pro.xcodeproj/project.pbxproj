@@ -72,6 +72,7 @@
 		4A2A179B280BA7FA00E13249 /* RulesSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A2A1777280BA7FA00E13249 /* RulesSettingsView.swift */; };
 		4A2A179C280BA7FA00E13249 /* PreferencesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A2A1778280BA7FA00E13249 /* PreferencesView.swift */; };
 		4A2A179D280BA7FA00E13249 /* GeneralSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A2A1779280BA7FA00E13249 /* GeneralSettingsView.swift */; };
+		E26000040000000000000002 /* AboutSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E26000040000000000000001 /* AboutSettingsView.swift */; };
 		4A2A179E280BA7FA00E13249 /* IndicatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A2A177B280BA7FA00E13249 /* IndicatorView.swift */; };
 		4A2A17A4280BA86500E13249 /* SnapKit in Frameworks */ = {isa = PBXBuildFile; productRef = 4A2A17A3280BA86500E13249 /* SnapKit */; };
 		4A2A17A9280BA8BD00E13249 /* VisualEffects in Frameworks */ = {isa = PBXBuildFile; productRef = 4A2A17A8280BA8BD00E13249 /* VisualEffects */; };
@@ -329,6 +330,7 @@
 		4A2A1777280BA7FA00E13249 /* RulesSettingsView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = RulesSettingsView.swift; sourceTree = "<group>"; };
 		4A2A1778280BA7FA00E13249 /* PreferencesView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = PreferencesView.swift; sourceTree = "<group>"; };
 		4A2A1779280BA7FA00E13249 /* GeneralSettingsView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = GeneralSettingsView.swift; sourceTree = "<group>"; };
+		E26000040000000000000001 /* AboutSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutSettingsView.swift; sourceTree = "<group>"; };
 		4A2A177B280BA7FA00E13249 /* IndicatorView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = IndicatorView.swift; sourceTree = "<group>"; };
 		4A2AACCA280BAD3700CA8124 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = "Input Source Pro/Resources/Info.plist"; sourceTree = SOURCE_ROOT; };
 		4A35D5592819834600DDC108 /* NSRunningApplication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NSRunningApplication.swift; sourceTree = "<group>"; };
@@ -702,6 +704,7 @@
 			children = (
 				4A2A1778280BA7FA00E13249 /* PreferencesView.swift */,
 				4A2A1779280BA7FA00E13249 /* GeneralSettingsView.swift */,
+				E26000040000000000000001 /* AboutSettingsView.swift */,
 				D5CC44932A33F143007FF839 /* TroubleshootingSettingsView.swift */,
 				4A5EAA6B280BF6F700A9E332 /* AppearanceSettingsView.swift */,
 				D5115A132A32F70300D94E51 /* PositionSettingsView.swift */,
@@ -1207,6 +1210,7 @@
 				4AC50D6D283A74050034E894 /* Border.swift in Sources */,
 				4A093073285E166E00232089 /* PreferencesVM+AppKeyboardCache.swift in Sources */,
 				4A2A179D280BA7FA00E13249 /* GeneralSettingsView.swift in Sources */,
+				E26000040000000000000002 /* AboutSettingsView.swift in Sources */,
 				4A5EAA6C280BF6F700A9E332 /* AppearanceSettingsView.swift in Sources */,
 				D5CC449E2A353E81007FF839 /* BrowserRuleMenuItem.swift in Sources */,
 				4A2A1780280BA7FA00E13249 /* IndicatorViewController.swift in Sources */,
