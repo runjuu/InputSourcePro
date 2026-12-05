@@ -150,6 +150,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @MainActor
+    @objc func openPreferencesMenu(_: Any?) {
+        openPreferences()
+    }
+
+    @MainActor
+    @objc func openAbout(_: Any?) {
+        navigationVM?.selection = .about
+        openPreferences()
+    }
+
+    @MainActor
     func updateInstallVersionInfo() {
         preferencesVM.preferences.prevInstalledBuildVersion = preferencesVM.preferences.buildVersion
     }

@@ -9,9 +9,9 @@ class AppMenu: NSMenu {
         let mainMenu = NSMenuItem()
         mainMenu.submenu = NSMenu(title: "MainMenu")
         mainMenu.submenu?.items = [
-            NSMenuItem(title: "About \(applicationName)", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: ""),
+            NSMenuItem(title: "About \(applicationName)", action: #selector(AppDelegate.openAbout(_:)), keyEquivalent: ""),
             NSMenuItem.separator(),
-            NSMenuItem(title: "Preferences...", action: nil, keyEquivalent: ","),
+            NSMenuItem(title: "Preferences...", action: #selector(AppDelegate.openPreferencesMenu(_:)), keyEquivalent: ","),
             NSMenuItem.separator(),
             NSMenuItem(title: "Hide \(applicationName)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"),
             NSMenuItem(title: "Hide Others", target: self, action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h", modifier: .init(arrayLiteral: [.command, .option])),
