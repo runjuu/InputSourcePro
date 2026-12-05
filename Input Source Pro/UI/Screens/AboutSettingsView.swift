@@ -8,10 +8,6 @@ struct AboutSettingsView: View {
             VStack(alignment: .leading, spacing: 18) {
                 headerCard
 
-                SettingsSection(title: "") {
-                    PromotionBadge()
-                }
-
                 SettingsSection(
                     title: "Find Us",
                     tips: Text("Right click each section to copy link").font(.subheadline).opacity(0.5)
@@ -74,7 +70,15 @@ struct AboutSettingsView: View {
                 }
 
                 SettingsSection(title: "") {
+                    PromotionBadge()
+                }
+
+                SettingsSection(title: "") {
                     FeedbackButton()
+                }
+
+                SettingsSection(title: "Also by Runju") {
+                    RefinePromotionCard()
                 }
 
                 SettingsSection(title: "Privacy") {
@@ -86,10 +90,6 @@ struct AboutSettingsView: View {
 
                         Spacer(minLength: 0)
                     }
-                }
-
-                SettingsSection(title: "Also by Runju") {
-                    RefinePromotionCard()
                 }
             }
             .padding()

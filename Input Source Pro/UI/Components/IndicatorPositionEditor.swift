@@ -95,14 +95,7 @@ struct IndicatorPositionEditor: View {
             windowIndicator()
         )
         .background(
-            GeometryReader { proxy in
-                Image("FakeDesktop")
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-                    .clipped()
-            }
-            .allowsHitTesting(false)
+            FakeDesktopBackground()
         )
     }
 

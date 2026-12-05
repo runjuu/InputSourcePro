@@ -21,10 +21,12 @@ struct ItemSection<Content: View>: View {
     }
 }
 
-struct ItemSectionStyle: ViewModifier {
-    private var wallpaperBackground: some View {
+struct FakeDesktopBackground: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
         GeometryReader { proxy in
-            SwiftUI.Image("FakeDesktop")
+            SwiftUI.Image(colorScheme == .dark ? "FakeDesktopDark" : "FakeDesktopLight")
                 .resizable()
                 .scaledToFill()
                 .frame(width: proxy.size.width, height: proxy.size.height)
@@ -32,11 +34,13 @@ struct ItemSectionStyle: ViewModifier {
         }
         .allowsHitTesting(false)
     }
+}
 
+struct ItemSectionStyle: ViewModifier {
     func body(content: Content) -> some View {
         if #available(macOS 26.0, *) {
             content
-                .background(wallpaperBackground)
+                .background(FakeDesktopBackground())
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(
@@ -46,7 +50,7 @@ struct ItemSectionStyle: ViewModifier {
                 )
         } else {
             content
-                .background(wallpaperBackground)
+                .background(FakeDesktopBackground())
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .contentShape(RoundedRectangle(cornerRadius: 6))
                 .overlay(
