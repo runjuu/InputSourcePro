@@ -2,13 +2,17 @@ import SwiftUI
 
 struct TerminalRulesSettingsView: View {
     @State var selectedRuleIds = Set<UUID>()
-    @State private var detailMinWidth: CGFloat = 260
+    @State private var detailMinWidth: CGFloat = 240
 
     @EnvironmentObject var preferencesVM: PreferencesVM
 
     var body: some View {
         VStack(spacing: 0) {
-            HSplitView {
+            RulesSplitView(
+                leftMinWidth: 240,
+                rightMinWidth: detailMinWidth,
+                idealLeftWidth: 290
+            ) {
                 VStack(alignment: .leading, spacing: 0) {
                     List(preferencesVM.terminalRules, selection: $selectedRuleIds) { rule in
                         TerminalRuleRow(isSelected: selectedRuleIds.contains(rule.id), rule: rule)
@@ -31,15 +35,13 @@ struct TerminalRulesSettingsView: View {
                     }
                     .padding(10)
                 }
-                .frame(minWidth: 240, idealWidth: 290, maxWidth: .infinity)
-
+            } right: {
                 TerminalRuleDetailPane(selectedRuleIds: $selectedRuleIds)
                     .onRuleDetailMinWidthChange { width in
                         if width > 0 {
-                            detailMinWidth = max(260, min(width, 340))
+                            detailMinWidth = max(240, min(width, 380))
                         }
                     }
-                    .frame(minWidth: detailMinWidth, idealWidth: max(280, detailMinWidth), maxWidth: .infinity, maxHeight: .infinity)
             }
 
             HStack(spacing: 0) {
@@ -193,11 +195,15 @@ private struct TerminalRuleDetailPane: View {
                 Text(String(format: "%@ Rule(s) Selected".i18n(), "\(selectedRules.count)"))
                     .font(.subheadline.monospacedDigit())
                     .opacity(0.5)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .reportRuleDetailMinWidth()
                     .padding(.bottom, 5)
 
                 VStack(alignment: .leading) {
                     Text("Process Name".i18n())
                         .fontWeight(.medium)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .reportRuleDetailMinWidth()
 
                     TextField("Process Name".i18n(), text: $program)
                         .textFieldStyle(.roundedBorder)
@@ -213,6 +219,8 @@ private struct TerminalRuleDetailPane: View {
                 VStack(alignment: .leading) {
                     Text("Default Keyboard".i18n())
                         .fontWeight(.medium)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .reportRuleDetailMinWidth()
 
                     PopUpButtonPicker<PickerItem?>(
                         items: inputSourceItems,
@@ -232,6 +240,8 @@ private struct TerminalRuleDetailPane: View {
                 VStack(alignment: .leading) {
                     Text("Function Keys".i18n())
                         .fontWeight(.medium)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .reportRuleDetailMinWidth()
 
                     PopUpButtonPicker<PickerItem?>(
                         items: functionKeyItems,
@@ -250,6 +260,8 @@ private struct TerminalRuleDetailPane: View {
                 VStack(alignment: .leading) {
                     Text("Keyboard Restore Strategy".i18n())
                         .fontWeight(.medium)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .reportRuleDetailMinWidth()
 
                     PopUpButtonPicker<PickerItem?>(
                         items: restoreStrategyItems,
@@ -268,6 +280,8 @@ private struct TerminalRuleDetailPane: View {
                 VStack(alignment: .leading) {
                     Text("Indicator".i18n())
                         .fontWeight(.medium)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .reportRuleDetailMinWidth()
 
                     NSToggleView(
                         label: "Hide Indicator".i18n(),

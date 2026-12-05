@@ -185,6 +185,14 @@ private struct RuleDetailMinWidthKey: PreferenceKey {
     }
 }
 
+private struct RuleLeftMinWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 extension View {
     func reportRuleDetailMinWidth(padding: CGFloat = 32) -> some View {
         background(
@@ -199,5 +207,82 @@ extension View {
 
     func onRuleDetailMinWidthChange(_ perform: @escaping (CGFloat) -> Void) -> some View {
         onPreferenceChange(RuleDetailMinWidthKey.self, perform: perform)
+    }
+
+    func reportRuleLeftMinWidth(padding: CGFloat = 20) -> some View {
+        background(
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: RuleLeftMinWidthKey.self,
+                    value: ceil(proxy.size.width) + padding
+                )
+            }
+        )
+    }
+
+    func onRuleLeftMinWidthChange(_ perform: @escaping (CGFloat) -> Void) -> some View {
+        onPreferenceChange(RuleLeftMinWidthKey.self, perform: perform)
+    }
+}
+
+struct RulesSplitView<Left: View, Right: View>: View {
+    let leftMinWidth: CGFloat
+    let rightMinWidth: CGFloat
+    let idealLeftWidth: CGFloat
+    @ViewBuilder let left: () -> Left
+    @ViewBuilder let right: () -> Right
+
+    @State private var leftWidth: CGFloat?
+    @State private var dragStartLeftWidth: CGFloat?
+
+    var body: some View {
+        GeometryReader { proxy in
+            let totalWidth = proxy.size.width
+            let maxLeftWidth = max(leftMinWidth, totalWidth - rightMinWidth - 1)
+            let resolvedLeftWidth = min(
+                max(leftWidth ?? idealLeftWidth, leftMinWidth),
+                maxLeftWidth
+            )
+
+            HStack(spacing: 0) {
+                left()
+                    .frame(width: resolvedLeftWidth)
+                    .frame(maxHeight: .infinity)
+
+                Rectangle()
+                    .fill(Color(NSColor.gridColor))
+                    .frame(width: 1)
+                    .overlay(
+                        Color.clear
+                            .frame(width: 7)
+                            .contentShape(Rectangle())
+                            .onHover { hovering in
+                                if hovering {
+                                    NSCursor.resizeLeftRight.push()
+                                } else {
+                                    NSCursor.pop()
+                                }
+                            }
+                            .gesture(
+                                DragGesture(minimumDistance: 1, coordinateSpace: .named("RulesSplitView"))
+                                    .onChanged { value in
+                                        let baseWidth = dragStartLeftWidth ?? resolvedLeftWidth
+                                        if dragStartLeftWidth == nil {
+                                            dragStartLeftWidth = resolvedLeftWidth
+                                        }
+                                        let proposed = baseWidth + value.translation.width
+                                        leftWidth = min(max(proposed, leftMinWidth), maxLeftWidth)
+                                    }
+                                    .onEnded { _ in
+                                        dragStartLeftWidth = nil
+                                    }
+                            )
+                    )
+
+                right()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .coordinateSpace(name: "RulesSplitView")
+        }
     }
 }

@@ -91,11 +91,15 @@ struct ApplicationDetail: View {
                 Text(String(format: "%@ App(s) Selected".i18n(), "\(selectedApp.count)"))
                     .font(.subheadline.monospacedDigit())
                     .opacity(0.5)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .reportRuleDetailMinWidth()
                     .padding(.bottom, 5)
 
                 VStack(alignment: .leading) {
                     Text("Default Keyboard".i18n())
                         .fontWeight(.medium)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .reportRuleDetailMinWidth()
 
                     PopUpButtonPicker<PickerItem?>(
                         items: items,
@@ -115,6 +119,8 @@ struct ApplicationDetail: View {
                 VStack(alignment: .leading) {
                     Text("Function Keys".i18n())
                         .fontWeight(.medium)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .reportRuleDetailMinWidth()
 
                     PopUpButtonPicker<PickerItem?>(
                         items: functionKeyItems,
@@ -133,6 +139,8 @@ struct ApplicationDetail: View {
                 VStack(alignment: .leading) {
                     Text("Keyboard Restore Strategy".i18n())
                         .fontWeight(.medium)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .reportRuleDetailMinWidth()
 
                     PopUpButtonPicker<PickerItem?>(
                         items: restoreStrategyItems,
@@ -151,6 +159,8 @@ struct ApplicationDetail: View {
                 VStack(alignment: .leading) {
                     Text("Indicator".i18n())
                         .fontWeight(.medium)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .reportRuleDetailMinWidth()
                     NSToggleView(
                         label: "Hide Indicator".i18n(),
                         state: hideIndicator,

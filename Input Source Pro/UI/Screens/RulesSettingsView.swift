@@ -2,7 +2,8 @@ import SwiftUI
 
 struct RulesSettingsView: View {
     @State var selectedApp = Set<AppRule>()
-    @State private var detailMinWidth: CGFloat = 260
+    @State private var leftMinWidth: CGFloat = 250
+    @State private var detailMinWidth: CGFloat = 240
 
     @EnvironmentObject var preferencesVM: PreferencesVM
 
@@ -13,7 +14,11 @@ struct RulesSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HSplitView {
+            RulesSplitView(
+                leftMinWidth: leftMinWidth,
+                rightMinWidth: detailMinWidth,
+                idealLeftWidth: max(leftMinWidth, 290)
+            ) {
                 VStack(alignment: .leading, spacing: 0) {
                     ApplicationPicker(selectedApp: $selectedApp)
                         .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
@@ -31,18 +36,33 @@ struct RulesSettingsView: View {
                         .disabled(selectedApp.isEmpty)
 
                         RunningApplicationsPicker(onSelect: selectRunningApp)
+
+                        Spacer(minLength: 0)
                     }
+                    .background(
+                        HStack(spacing: 5) {
+                            SwiftUI.Image(systemName: "plus").frame(width: 14, height: 14)
+                            SwiftUI.Image(systemName: "minus").frame(width: 14, height: 14)
+                            RunningApplicationsPicker(onSelect: selectRunningApp)
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        .hidden()
+                        .reportRuleLeftMinWidth(padding: 28)
+                    )
                     .padding(10)
                 }
-                .frame(minWidth: 268, idealWidth: 300, maxWidth: .infinity)
-
+                .onRuleLeftMinWidthChange { width in
+                    if width > 0 {
+                        leftMinWidth = max(250, min(width, 340))
+                    }
+                }
+            } right: {
                 ApplicationDetail(selectedApp: $selectedApp)
                     .onRuleDetailMinWidthChange { width in
                         if width > 0 {
-                            detailMinWidth = max(260, min(width, 340))
+                            detailMinWidth = max(240, min(width, 380))
                         }
                     }
-                    .frame(minWidth: detailMinWidth, idealWidth: max(280, detailMinWidth), maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }

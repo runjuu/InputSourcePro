@@ -4,7 +4,7 @@ struct BrowserRulesSettingsView: View {
     @State var permissionRequest: Browser? = nil
 
     @State var selectedRules = Set<BrowserRule>()
-    @State private var detailMinWidth: CGFloat = 260
+    @State private var detailMinWidth: CGFloat = 240
 
     @FetchRequest(sortDescriptors: [
         NSSortDescriptor(key: "createdAt", ascending: true),
@@ -59,7 +59,11 @@ struct BrowserRulesSettingsView: View {
             .padding(.vertical, 10)
             .border(width: 1, edges: [.bottom], color: NSColor.border.color)
 
-            HSplitView {
+            RulesSplitView(
+                leftMinWidth: 240,
+                rightMinWidth: detailMinWidth,
+                idealLeftWidth: 290
+            ) {
                 VStack(alignment: .leading, spacing: 0) {
                     List(browserRules, id: \.self, selection: $selectedRules) { rule in
                         BrowserRuleRow(isSelected: selectedRules.contains(rule), rule: rule)
@@ -82,15 +86,13 @@ struct BrowserRulesSettingsView: View {
                     }
                     .padding(10)
                 }
-                .frame(minWidth: 240, idealWidth: 290, maxWidth: .infinity)
-
+            } right: {
                 BrowserRuleDetailPane(selectedRules: $selectedRules)
                     .onRuleDetailMinWidthChange { width in
                         if width > 0 {
-                            detailMinWidth = max(260, min(width, 340))
+                            detailMinWidth = max(240, min(width, 380))
                         }
                     }
-                    .frame(minWidth: detailMinWidth, idealWidth: max(280, detailMinWidth), maxWidth: .infinity, maxHeight: .infinity)
             }
 
             HStack(spacing: 0) {
@@ -312,11 +314,15 @@ private struct BrowserRuleDetailPane: View {
                 Text(String(format: "%@ Rule(s) Selected".i18n(), "\(selectedRules.count)"))
                     .font(.subheadline.monospacedDigit())
                     .opacity(0.5)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .reportRuleDetailMinWidth()
                     .padding(.bottom, 5)
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Match".i18n())
                         .fontWeight(.medium)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .reportRuleDetailMinWidth()
 
                     HStack {
                         Text("Rule Type".i18n() + ":")
@@ -377,6 +383,8 @@ private struct BrowserRuleDetailPane: View {
                 VStack(alignment: .leading) {
                     Text("Default Keyboard".i18n())
                         .fontWeight(.medium)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .reportRuleDetailMinWidth()
 
                     PopUpButtonPicker<PickerItem?>(
                         items: inputSourceItems,
@@ -396,6 +404,8 @@ private struct BrowserRuleDetailPane: View {
                 VStack(alignment: .leading) {
                     Text("Function Keys".i18n())
                         .fontWeight(.medium)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .reportRuleDetailMinWidth()
 
                     PopUpButtonPicker<PickerItem?>(
                         items: functionKeyItems,
@@ -414,6 +424,8 @@ private struct BrowserRuleDetailPane: View {
                 VStack(alignment: .leading) {
                     Text("Keyboard Restore Strategy".i18n())
                         .fontWeight(.medium)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .reportRuleDetailMinWidth()
 
                     PopUpButtonPicker<PickerItem?>(
                         items: restoreStrategyItems,
@@ -432,6 +444,8 @@ private struct BrowserRuleDetailPane: View {
                 VStack(alignment: .leading) {
                     Text("Indicator".i18n())
                         .fontWeight(.medium)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .reportRuleDetailMinWidth()
 
                     NSToggleView(
                         label: "Hide Indicator".i18n(),
