@@ -73,6 +73,7 @@ struct ApplicationDetail: View {
                     isItemEnabled: { $0?.id != "mixed" },
                     isItemSelected: { $0 == forceKeyboard },
                     getTitle: { $0?.title ?? "" },
+                    getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
                     getToolTip: { $0?.toolTip },
                     onSelect: handleSelect
                 )
@@ -108,7 +109,7 @@ struct ApplicationDetail: View {
                         label: restoreStrategyName(strategy: .UseDefaultKeyboardInstead),
                         state: preferencesVM.preferences.isRestorePreviouslyUsedInputSource
                             ? doNotRestoreKeyboardState
-                            : .on,
+                            : (doRestoreKeyboardState == .off ? .on : .off),
                         onStateUpdate: handleToggleDoNotRestoreKeyboard
                     )
                     .fixedSize()
@@ -120,7 +121,7 @@ struct ApplicationDetail: View {
                     NSToggleView(
                         label: restoreStrategyName(strategy: .RestorePreviouslyUsedOne),
                         state: preferencesVM.preferences.isRestorePreviouslyUsedInputSource
-                            ? .on
+                            ? (doNotRestoreKeyboardState == .off ? .on : .off)
                             : doRestoreKeyboardState,
                         onStateUpdate: handleToggleDoRestoreKeyboard
                     )

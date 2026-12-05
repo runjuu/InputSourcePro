@@ -197,6 +197,7 @@ private struct TerminalRuleDetailPane: View {
                         isItemEnabled: { $0?.id != "mixed" },
                         isItemSelected: { $0 == inputSourceItem },
                         getTitle: { $0?.title ?? "" },
+                        getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
                         getToolTip: { $0?.toolTip },
                         onSelect: handleSelectKeyboard
                     )
@@ -232,7 +233,7 @@ private struct TerminalRuleDetailPane: View {
                             label: restoreStrategyName(strategy: .UseDefaultKeyboardInstead),
                             state: preferencesVM.preferences.isRestorePreviouslyUsedInputSource
                                 ? doNotRestoreKeyboardState
-                                : .on,
+                                : (doRestoreKeyboardState == .off ? .on : .off),
                             onStateUpdate: handleToggleDoNotRestoreKeyboard
                         )
                         .fixedSize()
@@ -244,7 +245,7 @@ private struct TerminalRuleDetailPane: View {
                         NSToggleView(
                             label: restoreStrategyName(strategy: .RestorePreviouslyUsedOne),
                             state: preferencesVM.preferences.isRestorePreviouslyUsedInputSource
-                                ? .on
+                                ? (doNotRestoreKeyboardState == .off ? .on : .off)
                                 : doRestoreKeyboardState,
                             onStateUpdate: handleToggleDoRestoreKeyboard
                         )

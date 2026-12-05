@@ -45,6 +45,7 @@ struct BrowserRulesSettingsView: View {
                             $0?.id == (preferencesVM.browserAddressDefaultKeyboard?.persistentIdentifier ?? PickerItem.empty.id)
                         },
                         getTitle: { $0?.title ?? "" },
+                        getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
                         getToolTip: { $0?.toolTip },
                         onSelect: handleBrowserAddressDefaultKeyboardSelect
                     )
@@ -315,8 +316,7 @@ private struct BrowserRuleDetailPane: View {
                             popover: { _ in
                                 Text(.init(ruleType.explanation))
                                     .lineSpacing(3)
-                                    .frame(width: 280)
-                                    .padding()
+                                    .padding(14)
                             }
                         )
                     }
@@ -361,6 +361,7 @@ private struct BrowserRuleDetailPane: View {
                         isItemEnabled: { $0?.id != "mixed" },
                         isItemSelected: { $0 == inputSourceItem },
                         getTitle: { $0?.title ?? "" },
+                        getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
                         getToolTip: { $0?.toolTip },
                         onSelect: handleSelectKeyboard
                     )
@@ -396,7 +397,7 @@ private struct BrowserRuleDetailPane: View {
                             label: restoreStrategyName(strategy: .UseDefaultKeyboardInstead),
                             state: preferencesVM.preferences.isRestorePreviouslyUsedInputSource
                                 ? doNotRestoreKeyboardState
-                                : .on,
+                                : (doRestoreKeyboardState == .off ? .on : .off),
                             onStateUpdate: handleToggleDoNotRestoreKeyboard
                         )
                         .fixedSize()
@@ -408,7 +409,7 @@ private struct BrowserRuleDetailPane: View {
                         NSToggleView(
                             label: restoreStrategyName(strategy: .RestorePreviouslyUsedOne),
                             state: preferencesVM.preferences.isRestorePreviouslyUsedInputSource
-                                ? .on
+                                ? (doNotRestoreKeyboardState == .off ? .on : .off)
                                 : doRestoreKeyboardState,
                             onStateUpdate: handleToggleDoRestoreKeyboard
                         )

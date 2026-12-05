@@ -16,10 +16,9 @@ struct AccessibilityPermissionRequestView: View {
             HStack {
                 Button(action: URL.howToEnableAccessbility.open) {
                     SwiftUI.Image(systemName: "questionmark")
+                        .font(.system(size: 11, weight: .bold))
                 }
-                .font(.system(size: 10).weight(.bold))
-                .frame(width: 18, height: 18)
-                .clipShape(RoundedRectangle(cornerRadius: 99))
+                .buttonStyle(QuestionButtonStyle())
                 .disabled(isDisableTips)
 
                 Spacer()

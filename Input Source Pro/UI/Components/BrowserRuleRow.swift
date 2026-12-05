@@ -9,7 +9,7 @@ struct BrowserRuleRow: View {
     let imgSize: CGFloat = 16
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(alignment: .top, spacing: 8) {
             Toggle("", isOn: Binding(
                 get: { !rule.disabled },
                 set: { isEnabled in
@@ -17,6 +17,7 @@ struct BrowserRuleRow: View {
                 }
             ))
             .labelsHidden()
+            .padding(.top, 1)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(rule.value ?? "")
