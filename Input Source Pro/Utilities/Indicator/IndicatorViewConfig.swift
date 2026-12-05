@@ -412,21 +412,12 @@ struct IndicatorViewConfig {
             fontSize = labelName.count > 1 ? 14 : 17
         }
 
-        let labelView = NSTextField(labelWithString: labelName)
-        labelView.font = .systemFont(ofSize: fontSize, weight: .semibold)
-        labelView.textColor = bgColor?.withAlphaComponent(1) ?? .windowBackgroundColor
-        labelView.alignment = .center
-
-        let badgeView = NSView()
-        badgeView.wantsLayer = true
-        badgeView.setValue(textColor, forKey: "backgroundColor")
-        badgeView.layer?.cornerRadius = leadingIconCornerRadius
-        badgeView.layer?.masksToBounds = true
-        badgeView.addSubview(labelView)
-
-        labelView.snp.makeConstraints { make in
-            make.center.equalToSuperview()
-        }
+        let badgeView = CutoutGlyphBadgeView(
+            text: labelName,
+            font: .systemFont(ofSize: fontSize, weight: .semibold),
+            fillColor: textColor ?? .labelColor,
+            cornerRadius: leadingIconCornerRadius
+        )
 
         badgeView.snp.makeConstraints { make in
             make.size.equalTo(badgeSize)
@@ -507,5 +498,64 @@ struct IndicatorViewConfig {
         containerView.layer?.borderColor = NSColor.black.withAlphaComponent(0.1 * (bgColor?.alphaComponent ?? 1)).cgColor
 
         return containerView
+    }
+}
+
+/// Draws a squircle icon badge and punches out its centered glyph using
+/// `.destinationOut` so the character stays truly transparent over Liquid Glass.
+private final class CutoutGlyphBadgeView: NSView {
+    private let text: String
+    private let font: NSFont
+    private let fillColor: NSColor
+    private let cornerRadius: CGFloat
+
+    init(text: String, font: NSFont, fillColor: NSColor, cornerRadius: CGFloat) {
+        self.text = text
+        self.font = font
+        self.fillColor = fillColor
+        self.cornerRadius = cornerRadius
+        super.init(frame: .zero)
+        wantsLayer = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var isOpaque: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+
+        context.saveGState()
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+
+        let path = CGPath(
+            roundedRect: bounds,
+            cornerWidth: cornerRadius,
+            cornerHeight: cornerRadius,
+            transform: nil
+        )
+        context.addPath(path)
+        context.setFillColor(fillColor.cgColor)
+        context.fillPath()
+
+        context.setBlendMode(.destinationOut)
+
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor.black,
+        ]
+        let attrString = NSAttributedString(string: text, attributes: attributes)
+        let textSize = attrString.size()
+        let drawOrigin = CGPoint(
+            x: (bounds.width - textSize.width) / 2,
+            y: (bounds.height - textSize.height) / 2
+        )
+        attrString.draw(at: drawOrigin)
+
+        context.endTransparencyLayer()
+        context.restoreGState()
     }
 }
