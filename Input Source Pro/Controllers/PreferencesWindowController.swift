@@ -38,10 +38,13 @@ class PreferencesWindowController: NSWindowController {
                 .environmentObject(feedbackVM)
                 .environmentObject(inputSourceVM)
         )
+        let sidebarWidth = Self.preferredSidebarWidth(
+            versionText: "\(preferencesVM.versionStr) (\(preferencesVM.buildStr))"
+        )
         let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebarHC)
         sidebarItem.canCollapse = false
-        sidebarItem.minimumThickness = 215
-        sidebarItem.maximumThickness = 215
+        sidebarItem.minimumThickness = sidebarWidth
+        sidebarItem.maximumThickness = sidebarWidth
 
         let detailHC = NSHostingController(
             rootView: PreferencesDetailView()
@@ -94,6 +97,31 @@ class PreferencesWindowController: NSWindowController {
                 self?.window?.subtitle = "Input Source Pro"
             }
             .store(in: cancelBag)
+    }
+
+    private static func preferredSidebarWidth(versionText: String) -> CGFloat {
+        let itemFont = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+        let headerFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
+        let versionFont = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+
+        let maxItemTextWidth = NavigationVM.Nav.allCases
+            .map { ($0.displayName as NSString).size(withAttributes: [.font: itemFont]).width }
+            .max() ?? 0
+        // Left sidebar inset (~26) + badge (20) + spacing (8) + text + right breathing room (36)
+        let itemRequiredWidth = ceil(maxItemTextWidth) + 26 + 20 + 8 + 36
+
+        let maxHeaderWidth = NavigationVM.Nav.grouped
+            .filter { !$0.title.isEmpty }
+            .map { ($0.title.i18n() as NSString).size(withAttributes: [.font: headerFont]).width }
+            .max() ?? 0
+        let headerRequiredWidth = ceil(maxHeaderWidth) + 48
+
+        let versionRequiredWidth = ceil(
+            (versionText as NSString).size(withAttributes: [.font: versionFont]).width
+        ) + 32
+
+        let computed = max(itemRequiredWidth, headerRequiredWidth, versionRequiredWidth)
+        return min(max(computed, 168), 260)
     }
 }
 
