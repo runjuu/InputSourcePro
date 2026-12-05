@@ -97,23 +97,30 @@ struct GeneralSettingsView: View {
 
                     SettingsRowDivider()
 
-                    HStack(spacing: 12) {
-                        Text("Default Function Keys".i18n())
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 12) {
+                            Text("Use Function Keys As".i18n())
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            Spacer(minLength: 12)
+
+                            PopUpButtonPicker<FKeyMode>(
+                                items: FKeyMode.allCases,
+                                width: 220,
+                                isItemSelected: { $0 == defaultFunctionKeysBinding.wrappedValue },
+                                getTitle: { $0.displayName },
+                                getToolTip: { $0.displayName },
+                                onSelect: { index in
+                                    let selected = FKeyMode.allCases[index]
+                                    defaultFunctionKeysBinding.wrappedValue = selected
+                                }
+                            )
+                        }
+
+                        Text("Use Function Keys As Description".i18n())
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
-
-                        Spacer(minLength: 12)
-
-                        PopUpButtonPicker<FKeyMode>(
-                            items: FKeyMode.allCases,
-                            width: 220,
-                            isItemSelected: { $0 == defaultFunctionKeysBinding.wrappedValue },
-                            getTitle: { $0.displayName },
-                            getToolTip: { $0.displayName },
-                            onSelect: { index in
-                                let selected = FKeyMode.allCases[index]
-                                defaultFunctionKeysBinding.wrappedValue = selected
-                            }
-                        )
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)

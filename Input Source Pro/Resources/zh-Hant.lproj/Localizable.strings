@@ -138,6 +138,10 @@
 "Default Function Keys" = "預設功能鍵";
 "Function Keys" = "功能鍵";
 "Media Keys" = "媒體鍵";
+"Use Function Keys As" = "功能鍵預設用作";
+"Use Function Keys As Description" = "設定 F1–F12 預設作為標準功能鍵，或控制亮度、音量、媒體等系統功能。";
+"Standard Function Keys" = "標準功能鍵";
+"System Features" = "系統功能";
 "Keyboard Restore Strategy" = "輸入法復原模式";
 "Restore Previously Used Keyboard" = "自動復原應用程式上次使用的輸入法";
 "Use Default Keyboard Instead" = "總是切換至預設輸入法";

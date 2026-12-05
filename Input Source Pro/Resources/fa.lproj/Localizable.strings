@@ -136,6 +136,10 @@
 "Default Function Keys" = "کلیدهای عملکردی پیش‌فرض";
 "Function Keys" = "کلیدهای عملکردی";
 "Media Keys" = "کلیدهای چندرسانه‌ای";
+"Use Function Keys As" = "استفاده از کلیدهای عملکردی به‌عنوان";
+"Use Function Keys As Description" = "انتخاب کنید کلیدهای F1 تا F12 به‌طور پیش‌فرض کلیدهای عملکردی استاندارد باشند یا ویژگی‌های سیستم (روشنایی، صدا، رسانه) را کنترل کنند.";
+"Standard Function Keys" = "کلیدهای عملکردی استاندارد";
+"System Features" = "ویژگی‌های سیستم";
 "Keyboard Restore Strategy" = "راهبرد بازیابی منبع ورودی";
 "Restore Previously Used Keyboard" = "بازیابی صفحه‌کلید استفاده‌شدهٔ قبلی";
 "Use Default Keyboard Instead" = "استفاده از منبع ورودی پیش‌فرض";

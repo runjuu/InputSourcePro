@@ -136,6 +136,10 @@
 "Default Function Keys" = "Default Function Keys";
 "Function Keys" = "Function Keys";
 "Media Keys" = "Media Keys";
+"Use Function Keys As" = "Use Function Keys As";
+"Use Function Keys As Description" = "Choose whether F1–F12 act as standard function keys or control system features (brightness, volume, media).";
+"Standard Function Keys" = "Standard Function Keys";
+"System Features" = "System Features";
 "Keyboard Restore Strategy" = "Input Source Restore Strategy";
 "Restore Previously Used Keyboard" = "Restore Previously Used Keyboard";
 "Use Default Keyboard Instead" = "Use Default Input Source";

@@ -136,6 +136,10 @@
 "Default Function Keys" = "デフォルトのファンクションキー";
 "Function Keys" = "ファンクションキー";
 "Media Keys" = "メディアキー";
+"Use Function Keys As" = "ファンクションキーの動作";
+"Use Function Keys As Description" = "F1〜F12キーを標準のファンクションキーとして使うか、明るさ・音量・メディアなどのシステム機能に使うかを選択します。";
+"Standard Function Keys" = "標準のファンクションキー";
+"System Features" = "システム機能";
 "Keyboard Restore Strategy" = "キーボード復元戦略";
 "Restore Previously Used Keyboard" = "以前使用していたキーボードを復元";
 "Use Default Keyboard Instead" = "代わりにデフォルトキーボードを使用";

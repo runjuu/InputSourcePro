@@ -136,6 +136,10 @@
 "Default Function Keys" = "기본 기능 키";
 "Function Keys" = "기능 키";
 "Media Keys" = "미디어 키";
+"Use Function Keys As" = "기능 키 기본 동작";
+"Use Function Keys As Description" = "F1–F12 키를 표준 기능 키로 사용할지, 밝기·음량·미디어 등의 시스템 기능으로 사용할지 선택합니다.";
+"Standard Function Keys" = "표준 기능 키";
+"System Features" = "시스템 기능";
 "Keyboard Restore Strategy" = "입력 소스 복원 전략";
 "Restore Previously Used Keyboard" = "이전에 사용한 입력 소스 복원";
 "Use Default Keyboard Instead" = "기본 입력 소스 사용";
