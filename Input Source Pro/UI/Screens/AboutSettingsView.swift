@@ -8,6 +8,10 @@ struct AboutSettingsView: View {
             VStack(alignment: .leading, spacing: 18) {
                 headerCard
 
+                SettingsSection(title: "") {
+                    PromotionBadge()
+                }
+
                 SettingsSection(
                     title: "Find Us",
                     tips: Text("Right click each section to copy link").font(.subheadline).opacity(0.5)
@@ -67,10 +71,6 @@ struct AboutSettingsView: View {
                             NSPasteboard.general.setString(URL.emailString, forType: .string)
                         }
                     }
-                }
-
-                SettingsSection(title: "") {
-                    PromotionBadge()
                 }
 
                 SettingsSection(title: "") {
