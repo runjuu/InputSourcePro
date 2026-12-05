@@ -35,7 +35,7 @@ struct TerminalRuleEditView: View {
                     HStack {
                         Text("Process Name".i18n() + ":")
                             .alignedView(width: $width, alignment: .trailing)
-                        TextField("claude", text: $program)
+                        TextField("Process Name".i18n(), text: $program)
                     }
                 }
                 .padding()

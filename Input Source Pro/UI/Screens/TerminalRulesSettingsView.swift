@@ -195,7 +195,7 @@ private struct TerminalRuleDetailPane: View {
                     Text("Process Name".i18n())
                         .fontWeight(.medium)
 
-                    TextField("claude", text: $program)
+                    TextField("Process Name".i18n(), text: $program)
                         .textFieldStyle(.roundedBorder)
                         .onChange(of: program) { _ in
                             if !isSyncing { saveProgramName() }

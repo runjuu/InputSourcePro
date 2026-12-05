@@ -171,6 +171,8 @@
 "Sample URL" = "نمونهٔ URL";
 "Rule Type" = "نوع قانون";
 "Domain" = "دامنه";
+"Domain Suffix" = "پسوند دامنه";
+"Regular Expression" = "عبارت باقاعده";
 "Process Name" = "نام پردازش";
 "New Rule" = "قانون جدید";
 "Restore Strategy" = "راهبرد بازیابی";

@@ -173,6 +173,8 @@
 "Sample URL" = "測試連結";
 "Rule Type" = "類型";
 "Domain" = "網域";
+"Domain Suffix" = "網域後綴";
+"Regular Expression" = "正規表示式";
 "Process Name" = "行程名稱";
 "New Rule" = "新增規則";
 "Restore Strategy" = "復原模式";

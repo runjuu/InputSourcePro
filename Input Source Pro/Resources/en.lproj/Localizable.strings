@@ -171,6 +171,8 @@
 "Sample URL" = "Sample URL";
 "Rule Type" = "Rule Type";
 "Domain" = "Domain";
+"Domain Suffix" = "Domain Suffix";
+"Regular Expression" = "Regular Expression";
 "Process Name" = "Process Name";
 "New Rule" = "New Rule";
 "Restore Strategy" = "Restore Strategy";

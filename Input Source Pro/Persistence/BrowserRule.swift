@@ -19,6 +19,17 @@ enum BrowserRuleType: Int32, CaseIterable {
     var explanation: String {
         return "\(name) Explanation".i18n()
     }
+
+    var placeholder: String {
+        switch self {
+        case .domainSuffix:
+            return "Domain Suffix".i18n()
+        case .domain:
+            return "Domain".i18n()
+        case .urlRegex:
+            return "Regular Expression".i18n()
+        }
+    }
 }
 
 extension BrowserRule {

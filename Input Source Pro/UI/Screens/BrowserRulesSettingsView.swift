@@ -343,7 +343,7 @@ private struct BrowserRuleDetailPane: View {
                     }
 
                     HStack {
-                        TextField("twitter.com", text: $value)
+                        TextField(ruleType.placeholder, text: $value)
                             .textFieldStyle(.roundedBorder)
                             .onChange(of: value) { _ in
                                 if !isSyncing { saveMatchFields() }

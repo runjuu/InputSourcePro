@@ -171,6 +171,8 @@
 "Sample URL" = "サンプルURL";
 "Rule Type" = "ルールタイプ";
 "Domain" = "ドメイン";
+"Domain Suffix" = "ドメインサフィックス";
+"Regular Expression" = "正規表現";
 "Process Name" = "プロセス名";
 "New Rule" = "新規ルール";
 "Restore Strategy" = "復元戦略";

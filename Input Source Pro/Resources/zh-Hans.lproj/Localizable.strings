@@ -173,6 +173,8 @@
 "Sample URL" = "测试链接";
 "Rule Type" = "类型";
 "Domain" = "域名";
+"Domain Suffix" = "域名后缀";
+"Regular Expression" = "正则表达式";
 "Process Name" = "进程名";
 "New Rule" = "新建规则";
 "Restore Strategy" = "恢复策略";
