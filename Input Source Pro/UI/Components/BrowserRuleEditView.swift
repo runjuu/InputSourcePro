@@ -96,15 +96,11 @@ struct BrowserRuleEditView: View {
                         HStack {
                             TextField("twitter.com", text: $value)
                             if let url = sampleURL, !value.isEmpty {
-                                if BrowserRule.validate(type: ruleType, url: url, value: value) {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundColor(.green)
-                                        .frame(width: 18, height: 18)
-                                } else {
-                                    Image(systemName: "x.circle.fill")
-                                        .foregroundColor(.red)
-                                        .frame(width: 18, height: 18)
-                                }
+                                let isValid = BrowserRule.validate(type: ruleType, url: url, value: value)
+                                RuleSettingIcon(
+                                    systemName: isValid ? "checkmark.diamond.fill" : "xmark.diamond.fill",
+                                    color: isValid ? .green : .red
+                                )
                             }
                         }
                     }

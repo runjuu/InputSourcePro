@@ -347,15 +347,11 @@ private struct BrowserRuleDetailPane: View {
                             }
 
                         if let url = sampleURL, !value.isEmpty {
-                            SwiftUI.Image(
-                                systemName: BrowserRule.validate(type: ruleType, url: url, value: value)
-                                    ? "checkmark.circle.fill"
-                                    : "x.circle.fill"
+                            let isValid = BrowserRule.validate(type: ruleType, url: url, value: value)
+                            RuleSettingIcon(
+                                systemName: isValid ? "checkmark.diamond.fill" : "xmark.diamond.fill",
+                                color: isValid ? .green : .red
                             )
-                            .foregroundColor(
-                                BrowserRule.validate(type: ruleType, url: url, value: value) ? .green : .red
-                            )
-                            .frame(width: 18, height: 18)
                         }
                     }
 
