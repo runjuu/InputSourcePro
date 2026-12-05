@@ -54,7 +54,8 @@ struct TerminalRulesSettingsView: View {
                 QuestionMark { programControlHelp }
                     .padding(.leading, 8)
             }
-            .padding(10)
+            .padding(.horizontal, 10)
+            .frame(height: RuleSplitMetrics.bottomToggleBarHeight)
             .border(width: 1, edges: [.top], color: NSColor.gridColor.color)
         }
     }
@@ -318,6 +319,7 @@ private struct TerminalRuleDetailPane: View {
             .padding()
         }
         .disabled(selectedRules.isEmpty)
+        .scrollBounceBehaviorBasedOnSize()
         .onAppear(perform: syncFromSelection)
         .onChange(of: selectedRuleIds) { _ in
             syncFromSelection()

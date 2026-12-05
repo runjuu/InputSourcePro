@@ -104,7 +104,8 @@ struct BrowserRulesSettingsView: View {
                     }
                 }
             }
-            .padding(10)
+            .padding(.horizontal, 10)
+            .frame(height: RuleSplitMetrics.bottomToggleBarHeight)
             .border(width: 1, edges: [.top], color: NSColor.gridColor.color)
             .sheet(isPresented: isShowPermissionRequest) {
                 BrowserPermissionRequestView(
@@ -488,6 +489,7 @@ private struct BrowserRuleDetailPane: View {
             .padding()
         }
         .disabled(selectedRules.isEmpty)
+        .scrollBounceBehaviorBasedOnSize()
         .onAppear(perform: syncFromSelection)
         .onChange(of: selectedRules) { _ in
             syncFromSelection()

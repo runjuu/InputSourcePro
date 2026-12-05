@@ -206,6 +206,7 @@ struct ApplicationDetail: View {
             .padding()
         }
         .disabled(selectedApp.isEmpty)
+        .scrollBounceBehaviorBasedOnSize()
         .onChange(of: selectedApp) { _ in
             updateForceKeyboardId()
             updateRestoreStrategyItem()
