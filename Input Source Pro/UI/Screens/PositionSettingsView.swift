@@ -95,9 +95,10 @@ struct PositionSettingsView: View {
                                     },
                                     popover: { _ in
                                         Text("alwaysDisplayIndicatorNearMouseTips".i18n())
-                                            .font(.footnote)
-                                            .opacity(0.6)
-                                            .padding()
+                                            .font(.body)
+                                            .lineSpacing(3)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .padding(14)
                                     }
                                 )
                             }
@@ -185,9 +186,10 @@ struct PositionSettingsView: View {
                                 },
                                 popover: { _ in
                                     Text("alwaysOnIndicatorTips".i18n())
-                                        .font(.footnote)
-                                        .padding(.vertical, 10)
-                                        .opacity(0.6)
+                                        .font(.body)
+                                        .lineSpacing(3)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .padding(14)
                                 }
                             )
                         }

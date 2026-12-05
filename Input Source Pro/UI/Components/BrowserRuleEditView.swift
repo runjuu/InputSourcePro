@@ -80,12 +80,14 @@ struct BrowserRuleEditView: View {
                                 isPresented: self.$isPopover,
                                 arrowEdge: .bottom
                             ) {
-                                VStack {
+                                VStack(alignment: .leading, spacing: 0) {
                                     Text(.init(ruleType.explanation))
+                                        .font(.body)
                                         .lineSpacing(3)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
-                                .frame(width: 280)
-                                .padding()
+                                .frame(width: 280, alignment: .leading)
+                                .padding(14)
                             }
                         }
                     }

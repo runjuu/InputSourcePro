@@ -371,7 +371,9 @@ struct BrowserRuleDetailPane: View {
                             },
                             popover: { _ in
                                 Text(.init(ruleType.explanation))
+                                    .font(.body)
                                     .lineSpacing(3)
+                                    .fixedSize(horizontal: false, vertical: true)
                                     .padding(14)
                             }
                         )
