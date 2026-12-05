@@ -165,50 +165,55 @@ class PreferencesWindowController: NSWindowController {
         isUpdatingLayout = true
         defer { isUpdatingLayout = false }
 
-        if isRulesTab {
-            let listMin: CGFloat
-            switch nav {
-            case .appRules:
-                listMin = RuleSplitMetrics.appRulesLeftMinWidth
-            case .browserRules:
-                listMin = RuleSplitMetrics.browserRulesLeftMinWidth
-            case .terminalRules:
-                listMin = RuleSplitMetrics.terminalRulesLeftMinWidth
-            default:
-                listMin = 220
-            }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            context.allowsImplicitAnimation = false
 
-            let detailMin = RuleSplitMetrics.detailMinWidth(includeBrowserMatchRow: nav == .browserRules)
-            rulesListItem.minimumThickness = listMin
-            rulesDetailItem.minimumThickness = detailMin
+            if isRulesTab {
+                let listMin: CGFloat
+                switch nav {
+                case .appRules:
+                    listMin = RuleSplitMetrics.appRulesLeftMinWidth
+                case .browserRules:
+                    listMin = RuleSplitMetrics.browserRulesLeftMinWidth
+                case .terminalRules:
+                    listMin = RuleSplitMetrics.terminalRulesLeftMinWidth
+                default:
+                    listMin = 220
+                }
 
-            if splitViewController.splitViewItems.count == 2 {
-                splitViewController.removeSplitViewItem(detailItem)
-                splitViewController.addSplitViewItem(rulesListItem)
-                splitViewController.addSplitViewItem(rulesDetailItem)
-            }
+                let detailMin = RuleSplitMetrics.detailMinWidth(includeBrowserMatchRow: nav == .browserRules)
+                rulesListItem.minimumThickness = listMin
+                rulesDetailItem.minimumThickness = detailMin
 
-            splitViewController.splitView.layoutSubtreeIfNeeded()
+                if splitViewController.splitViewItems.count == 2 {
+                    splitViewController.removeSplitViewItem(detailItem)
+                    splitViewController.addSplitViewItem(rulesListItem)
+                    splitViewController.addSplitViewItem(rulesDetailItem)
+                }
 
-            let saved = UserDefaults.standard.double(forKey: Self.rulesListWidthDefaultsKey)
-            let targetWidth = saved > 0 ? CGFloat(saved) : max(listMin, 270)
-            let dividerThickness = splitViewController.splitView.dividerThickness
-            let sidebarEnd = splitViewController.splitView.arrangedSubviews[0].frame.maxX + dividerThickness
-            let totalWidth = splitViewController.splitView.bounds.width
-            let maxMiddle = max(listMin, totalWidth - sidebarEnd - detailMin - dividerThickness)
-            let finalMiddleWidth = min(max(targetWidth, listMin), maxMiddle)
+                splitViewController.splitView.layoutSubtreeIfNeeded()
 
-            splitViewController.splitView.setPosition(sidebarEnd + finalMiddleWidth, ofDividerAt: 1)
-            rulesSelection.rulesListWidth = finalMiddleWidth
+                let saved = UserDefaults.standard.double(forKey: Self.rulesListWidthDefaultsKey)
+                let targetWidth = saved > 0 ? CGFloat(saved) : max(listMin, 270)
+                let dividerThickness = splitViewController.splitView.dividerThickness
+                let sidebarEnd = splitViewController.splitView.arrangedSubviews[0].frame.maxX + dividerThickness
+                let totalWidth = splitViewController.splitView.bounds.width
+                let maxMiddle = max(listMin, totalWidth - sidebarEnd - detailMin - dividerThickness)
+                let finalMiddleWidth = min(max(targetWidth, listMin), maxMiddle)
 
-            updateToolbarItems(for: nav)
-        } else {
-            updateToolbarItems(for: nav)
+                splitViewController.splitView.setPosition(sidebarEnd + finalMiddleWidth, ofDividerAt: 1)
+                rulesSelection.rulesListWidth = finalMiddleWidth
 
-            if splitViewController.splitViewItems.count == 3 {
-                splitViewController.removeSplitViewItem(rulesDetailItem)
-                splitViewController.removeSplitViewItem(rulesListItem)
-                splitViewController.addSplitViewItem(detailItem)
+                updateToolbarItems(for: nav)
+            } else {
+                updateToolbarItems(for: nav)
+
+                if splitViewController.splitViewItems.count == 3 {
+                    splitViewController.removeSplitViewItem(rulesDetailItem)
+                    splitViewController.removeSplitViewItem(rulesListItem)
+                    splitViewController.addSplitViewItem(detailItem)
+                }
             }
         }
     }
