@@ -58,6 +58,7 @@ struct TerminalRuleEditView: View {
                             items: inputSourceItems,
                             isItemSelected: { $0 == inputSourceItem },
                             getTitle: { $0?.title ?? "" },
+                            getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
                             getToolTip: { $0?.toolTip },
                             onSelect: handleSelectInputSource
                         )

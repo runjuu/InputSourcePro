@@ -73,10 +73,9 @@ struct BrowserRuleEditView: View {
 
                             Button(action: { isPopover.toggle() }) {
                                 SwiftUI.Image(systemName: "questionmark")
+                                    .font(.system(size: 11, weight: .bold))
                             }
-                            .font(.system(size: 10).weight(.bold))
-                            .frame(width: 18, height: 18)
-                            .clipShape(RoundedRectangle(cornerRadius: 99))
+                            .buttonStyle(QuestionButtonStyle())
                             .popover(
                                 isPresented: self.$isPopover,
                                 arrowEdge: .bottom
@@ -130,6 +129,7 @@ struct BrowserRuleEditView: View {
                             items: inputSourceItems,
                             isItemSelected: { $0 == inputSourceItem },
                             getTitle: { $0?.title ?? "" },
+                            getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
                             getToolTip: { $0?.toolTip },
                             onSelect: handleSelectInputSource
                         )

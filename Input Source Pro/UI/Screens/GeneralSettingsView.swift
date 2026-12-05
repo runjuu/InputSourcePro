@@ -46,10 +46,12 @@ struct GeneralSettingsView: View {
 
                         PopUpButtonPicker<PickerItem?>(
                             items: items,
+                            width: 220,
                             isItemSelected: {
                                 $0?.id == (preferencesVM.systemWideDefaultKeyboard?.persistentIdentifier ?? PickerItem.empty.id)
                             },
                             getTitle: { $0?.title ?? "" },
+                            getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
                             getToolTip: { $0?.toolTip },
                             onSelect: handleSystemWideDefaultKeyboardSelect
                         )
@@ -59,18 +61,23 @@ struct GeneralSettingsView: View {
                 }
 
                 SettingsSection(title: "Keyboard Restore Strategy") {
-                    VStack(alignment: .leading) {
-                        Text("When Switching Back to the App or Website".i18n() + ":")
+                    HStack(spacing: 12) {
+                        Text("When Switching Back to the App or Website".i18n())
+                            .fixedSize(horizontal: false, vertical: true)
 
-                        Picker("Keyboard Restore Strategy", selection: keyboardRestoreStrategyBinding) {
+                        Spacer(minLength: 12)
+
+                        Picker("", selection: keyboardRestoreStrategyBinding) {
                             ForEach(KeyboardRestoreStrategy.allCases) { item in
                                 Text(item.name).tag(item)
                             }
                         }
-                        .pickerStyle(.segmented)
-                        .flexibleButtonSizing()
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .frame(width: 220, alignment: .trailing)
                     }
-                    .padding(14)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
                 }
                 
                 SettingsSection(title: "Default Function Keys") {
@@ -148,24 +155,42 @@ struct GeneralSettingsView: View {
                     }
 
                     SettingsSection(title: "") {
+                        HStack(spacing: 12) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(Color.green)
+                                    .frame(width: 28, height: 28)
+
+                                SwiftUI.Image(systemName: "checkmark.circle.fill")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundColor(.white)
+                            }
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Input Source Pro")
+                                    .font(.body.weight(.medium))
+
+                                Text("Version \(preferencesVM.versionStr) (\(preferencesVM.buildStr))")
+                                    .font(.callout)
+                                    .foregroundColor(.secondary)
+                            }
+
+                            Spacer(minLength: 12)
+
+                            Button("Check for Updates".i18n()) {
+                                preferencesVM.checkUpdates()
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        SettingsRowDivider()
+
                         SettingsToggleRow(
                             title: "Receive beta updates".i18n(),
                             isOn: $preferencesVM.receivesBetaUpdates
                         )
                         .help("Stable updates resume when a newer stable build is available.".i18n())
-                        SettingsRowDivider()
-
-                        Button(action: { preferencesVM.checkUpdates() }, label: {
-                            HStack {
-                                Text("Check for Updates".i18n() + "...")
-
-                                Spacer()
-
-                                Text(" \(preferencesVM.versionStr) (\(preferencesVM.buildStr))")
-                                    .foregroundColor(Color.primary.opacity(0.5))
-                            }
-                        })
-                        .buttonStyle(SectionButtonStyle())
                     }
                 }
 
