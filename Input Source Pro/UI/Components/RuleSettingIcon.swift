@@ -320,3 +320,32 @@ extension View {
         }
     }
 }
+
+struct RulesCardContainer<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        Group {
+            if #available(macOS 26.0, *) {
+                content()
+                    .background(Color.settingsCardBackground)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(Color.settingsCardBorder, lineWidth: 1)
+                    )
+            } else {
+                content()
+                    .background(NSColor.background2.color)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(NSColor.border2.color, lineWidth: 1)
+                    )
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 16)
+    }
+}

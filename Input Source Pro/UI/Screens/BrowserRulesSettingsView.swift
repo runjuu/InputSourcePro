@@ -14,13 +14,6 @@ struct BrowserRulesSettingsView: View {
 
     @EnvironmentObject var permissionsVM: PermissionsVM
 
-    var inputSourceItems: [PickerItem] {
-        [PickerItem.empty]
-            + InputSource.sources.map {
-                PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
-            }
-    }
-
     var body: some View {
         let isShowPermissionRequest = Binding(
             get: { permissionRequest != nil },
@@ -31,88 +24,64 @@ struct BrowserRulesSettingsView: View {
             }
         )
 
-        return VStack(spacing: 0) {
-            VStack {
-                HStack {
-                    Text("Default Keyboard for Address Bar".i18n())
-
-                    PopUpButtonPicker<PickerItem?>(
-                        items: inputSourceItems,
-                        width: 150,
-                        isItemSelected: {
-                            $0?.id == (preferencesVM.browserAddressDefaultKeyboard?.persistentIdentifier ?? PickerItem.empty.id)
-                        },
-                        getTitle: { $0?.title ?? "" },
-                        getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
-                        getToolTip: { $0?.toolTip },
-                        onSelect: handleBrowserAddressDefaultKeyboardSelect
-                    )
-                    .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
-
-                    Spacer(minLength: 0)
-
-                    EnhancedModeRequiredBadge()
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .border(width: 1, edges: [.bottom], color: NSColor.border.color)
-
-            RulesSplitView(
-                leftMinWidth: 200,
-                rightMinWidth: RuleSplitMetrics.detailMinWidth(includeBrowserMatchRow: true),
-                idealLeftWidth: 270
-            ) {
-                VStack(alignment: .leading, spacing: 0) {
-                    List(browserRules, id: \.self, selection: $selectedRules) { rule in
-                        BrowserRuleRow(isSelected: selectedRules.contains(rule), rule: rule)
-                    }
-                    .hideRuleListScrollBackground()
-                    .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
-
-                    HStack(spacing: 5) {
-                        Button(action: addRule) {
-                            SwiftUI.Image(systemName: "plus")
-                                .frame(width: 14, height: 14)
+        return RulesCardContainer {
+            VStack(spacing: 0) {
+                RulesSplitView(
+                    leftMinWidth: 200,
+                    rightMinWidth: RuleSplitMetrics.detailMinWidth(includeBrowserMatchRow: true),
+                    idealLeftWidth: 270
+                ) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        List(browserRules, id: \.self, selection: $selectedRules) { rule in
+                            BrowserRuleRow(isSelected: selectedRules.contains(rule), rule: rule)
                         }
-                        .fixedSize()
+                        .hideRuleListScrollBackground()
+                        .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 
-                        Button(action: removeRules) {
-                            SwiftUI.Image(systemName: "minus")
-                                .frame(width: 14, height: 14)
+                        HStack(spacing: 5) {
+                            Button(action: addRule) {
+                                SwiftUI.Image(systemName: "plus")
+                                    .frame(width: 14, height: 14)
+                            }
+                            .fixedSize()
+
+                            Button(action: removeRules) {
+                                SwiftUI.Image(systemName: "minus")
+                                    .frame(width: 14, height: 14)
+                            }
+                            .fixedSize()
+                            .disabled(selectedRules.isEmpty)
+
+                            Spacer(minLength: 0)
                         }
-                        .fixedSize()
-                        .disabled(selectedRules.isEmpty)
-
-                        Spacer(minLength: 0)
+                        .padding(10)
                     }
-                    .padding(10)
+                } right: {
+                    BrowserRuleDetailPane(selectedRules: $selectedRules)
                 }
-            } right: {
-                BrowserRuleDetailPane(selectedRules: $selectedRules)
-            }
 
-            HStack(spacing: 0) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(Browser.allCases.sorted { $0.rawValue < $1.rawValue }, id: \.rawValue) { browser in
-                            if NSApplication.isBrowserInstalled(browser.rawValue) {
-                                Toggle(isOn: isEnableFor(browser)) {
-                                    Text("\(browser.displayName)")
+                HStack(spacing: 0) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(Browser.allCases.sorted { $0.rawValue < $1.rawValue }, id: \.rawValue) { browser in
+                                if NSApplication.isBrowserInstalled(browser.rawValue) {
+                                    Toggle(isOn: isEnableFor(browser)) {
+                                        Text("\(browser.displayName)")
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-            .padding(.horizontal, 10)
-            .frame(height: RuleSplitMetrics.bottomToggleBarHeight)
-            .border(width: 1, edges: [.top], color: NSColor.gridColor.color)
-            .sheet(isPresented: isShowPermissionRequest) {
-                BrowserPermissionRequestView(
-                    isPresented: isShowPermissionRequest,
-                    onSuccess: permissionRequestSuccess
-                )
+                .padding(.horizontal, 10)
+                .frame(height: RuleSplitMetrics.bottomToggleBarHeight)
+                .border(width: 1, edges: [.top], color: NSColor.gridColor.color)
+                .sheet(isPresented: isShowPermissionRequest) {
+                    BrowserPermissionRequestView(
+                        isPresented: isShowPermissionRequest,
+                        onSuccess: permissionRequestSuccess
+                    )
+                }
             }
         }
     }
@@ -215,13 +184,50 @@ struct BrowserRulesSettingsView: View {
             }
         }
     }
+}
 
-    func handleBrowserAddressDefaultKeyboardSelect(_ index: Int) {
-        let browserAddressDefaultKeyboard = inputSourceItems[index]
+struct BrowserAddressBarToolbarView: View {
+    @EnvironmentObject var preferencesVM: PreferencesVM
+    @EnvironmentObject var permissionsVM: PermissionsVM
 
-        preferencesVM.update {
-            $0.browserAddressDefaultKeyboardId = browserAddressDefaultKeyboard.id
+    private var inputSourceItems: [PickerItem] {
+        [PickerItem.empty]
+            + InputSource.sources.map {
+                PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
+            }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("Default Keyboard for Address Bar".i18n())
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
+
+            PopUpButtonPicker<PickerItem?>(
+                items: inputSourceItems,
+                width: 140,
+                isItemSelected: {
+                    $0?.id == (preferencesVM.browserAddressDefaultKeyboard?.persistentIdentifier ?? PickerItem.empty.id)
+                },
+                getTitle: { $0?.title ?? "" },
+                getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
+                getToolTip: { $0?.toolTip },
+                onSelect: { index in
+                    let selected = inputSourceItems[index]
+                    preferencesVM.update {
+                        $0.browserAddressDefaultKeyboardId = selected.id
+                    }
+                }
+            )
+            .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
+
+            if !preferencesVM.preferences.isEnhancedModeEnabled {
+                EnhancedModeRequiredBadge()
+            }
         }
+        .padding(.horizontal, 4)
     }
 }
 

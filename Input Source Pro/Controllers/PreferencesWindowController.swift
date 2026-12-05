@@ -95,8 +95,26 @@ class PreferencesWindowController: NSWindowController {
             .sink { [weak self] nav in
                 self?.window?.title = nav.displayName
                 self?.window?.subtitle = "Input Source Pro"
+                self?.updateToolbarItems(for: nav)
             }
             .store(in: cancelBag)
+    }
+
+    private func updateToolbarItems(for nav: NavigationVM.Nav) {
+        guard let toolbar = window?.toolbar else { return }
+
+        let shouldShowBrowserAddressBar = (nav == .browserRules)
+        let existingIndex = toolbar.items.firstIndex { $0.itemIdentifier == .browserAddressBarKeyboard }
+
+        if shouldShowBrowserAddressBar, existingIndex == nil {
+            toolbar.insertItem(withItemIdentifier: .flexibleSpace, at: toolbar.items.count)
+            toolbar.insertItem(withItemIdentifier: .browserAddressBarKeyboard, at: toolbar.items.count)
+        } else if !shouldShowBrowserAddressBar, let index = existingIndex {
+            toolbar.removeItem(at: index)
+            if index > 0, toolbar.items[index - 1].itemIdentifier == .flexibleSpace {
+                toolbar.removeItem(at: index - 1)
+            }
+        }
     }
 
     private static func preferredSidebarWidth(versionText: String) -> CGFloat {

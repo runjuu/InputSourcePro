@@ -13,39 +13,41 @@ struct RulesSettingsView: View {
     var body: some View {
         let leftMinWidth = RuleSplitMetrics.appRulesLeftMinWidth
 
-        VStack(alignment: .leading, spacing: 0) {
-            RulesSplitView(
-                leftMinWidth: leftMinWidth,
-                rightMinWidth: RuleSplitMetrics.detailMinWidth(),
-                idealLeftWidth: max(leftMinWidth, 270)
-            ) {
-                VStack(alignment: .leading, spacing: 0) {
-                    ApplicationPicker(selectedApp: $selectedApp)
-                        .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
+        RulesCardContainer {
+            VStack(alignment: .leading, spacing: 0) {
+                RulesSplitView(
+                    leftMinWidth: leftMinWidth,
+                    rightMinWidth: RuleSplitMetrics.detailMinWidth(),
+                    idealLeftWidth: max(leftMinWidth, 270)
+                ) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ApplicationPicker(selectedApp: $selectedApp)
+                            .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 
-                    HStack(spacing: 5) {
-                        Button(action: selectApp) {
-                            SwiftUI.Image(systemName: "plus")
-                                .frame(width: 14, height: 14)
-                        }
-                        .fixedSize()
-
-                        Button(action: removeApp) {
-                            SwiftUI.Image(systemName: "minus")
-                                .frame(width: 14, height: 14)
-                        }
-                        .fixedSize()
-                        .disabled(selectedApp.isEmpty)
-
-                        RunningApplicationsPicker(onSelect: selectRunningApp)
+                        HStack(spacing: 5) {
+                            Button(action: selectApp) {
+                                SwiftUI.Image(systemName: "plus")
+                                    .frame(width: 14, height: 14)
+                            }
                             .fixedSize()
 
-                        Spacer(minLength: 0)
+                            Button(action: removeApp) {
+                                SwiftUI.Image(systemName: "minus")
+                                    .frame(width: 14, height: 14)
+                            }
+                            .fixedSize()
+                            .disabled(selectedApp.isEmpty)
+
+                            RunningApplicationsPicker(onSelect: selectRunningApp)
+                                .fixedSize()
+
+                            Spacer(minLength: 0)
+                        }
+                        .padding(10)
                     }
-                    .padding(10)
+                } right: {
+                    ApplicationDetail(selectedApp: $selectedApp)
                 }
-            } right: {
-                ApplicationDetail(selectedApp: $selectedApp)
             }
         }
     }

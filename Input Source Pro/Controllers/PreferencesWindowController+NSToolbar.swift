@@ -1,4 +1,9 @@
 import AppKit
+import SwiftUI
+
+extension NSToolbarItem.Identifier {
+    static let browserAddressBarKeyboard = NSToolbarItem.Identifier("BrowserAddressBarKeyboard")
+}
 
 extension PreferencesWindowController: NSSharingServicePickerToolbarItemDelegate {
     func items(for _: NSSharingServicePickerToolbarItem) -> [Any] {
@@ -21,9 +26,9 @@ extension PreferencesWindowController: NSToolbarDelegate {
 
     func toolbarAllowedItemIdentifiers(_: NSToolbar) -> [NSToolbarItem.Identifier] {
         if #available(macOS 11.0, *) {
-            return [.sidebarTrackingSeparator, .toolbarShareButtonItem]
+            return [.sidebarTrackingSeparator, .flexibleSpace, .browserAddressBarKeyboard, .toolbarShareButtonItem]
         }
-        return [.toolbarShareButtonItem]
+        return [.flexibleSpace, .browserAddressBarKeyboard, .toolbarShareButtonItem]
     }
 
     func toolbar(
@@ -45,6 +50,22 @@ extension PreferencesWindowController: NSToolbarDelegate {
             }
 
             return shareItem
+        }
+
+        if itemIdentifier == .browserAddressBarKeyboard {
+            let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+            let hostingView = NSHostingView(
+                rootView: BrowserAddressBarToolbarView()
+                    .environmentObject(preferencesVM)
+                    .environmentObject(permissionsVM)
+            )
+            if #available(macOS 13.0, *) {
+                hostingView.sizingOptions = .intrinsicContentSize
+            }
+            hostingView.setFrameSize(hostingView.fittingSize)
+            item.view = hostingView
+            item.isBordered = false
+            return item
         }
 
         return nil

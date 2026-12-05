@@ -6,58 +6,60 @@ struct TerminalRulesSettingsView: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
 
     var body: some View {
-        VStack(spacing: 0) {
-            RulesSplitView(
-                leftMinWidth: 200,
-                rightMinWidth: RuleSplitMetrics.detailMinWidth(),
-                idealLeftWidth: 270
-            ) {
-                VStack(alignment: .leading, spacing: 0) {
-                    List(preferencesVM.terminalRules, selection: $selectedRuleIds) { rule in
-                        TerminalRuleRow(isSelected: selectedRuleIds.contains(rule.id), rule: rule)
-                    }
-                    .hideRuleListScrollBackground()
-                    .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
-
-                    HStack(spacing: 5) {
-                        Button(action: addRule) {
-                            SwiftUI.Image(systemName: "plus")
-                                .frame(width: 14, height: 14)
+        RulesCardContainer {
+            VStack(spacing: 0) {
+                RulesSplitView(
+                    leftMinWidth: 200,
+                    rightMinWidth: RuleSplitMetrics.detailMinWidth(),
+                    idealLeftWidth: 270
+                ) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        List(preferencesVM.terminalRules, selection: $selectedRuleIds) { rule in
+                            TerminalRuleRow(isSelected: selectedRuleIds.contains(rule.id), rule: rule)
                         }
-                        .fixedSize()
+                        .hideRuleListScrollBackground()
+                        .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 
-                        Button(action: removeRules) {
-                            SwiftUI.Image(systemName: "minus")
-                                .frame(width: 14, height: 14)
+                        HStack(spacing: 5) {
+                            Button(action: addRule) {
+                                SwiftUI.Image(systemName: "plus")
+                                    .frame(width: 14, height: 14)
+                            }
+                            .fixedSize()
+
+                            Button(action: removeRules) {
+                                SwiftUI.Image(systemName: "minus")
+                                    .frame(width: 14, height: 14)
+                            }
+                            .fixedSize()
+                            .disabled(selectedRuleIds.isEmpty)
+
+                            Spacer(minLength: 0)
                         }
-                        .fixedSize()
-                        .disabled(selectedRuleIds.isEmpty)
-
-                        Spacer(minLength: 0)
+                        .padding(10)
                     }
-                    .padding(10)
+                } right: {
+                    TerminalRuleDetailPane(selectedRuleIds: $selectedRuleIds)
                 }
-            } right: {
-                TerminalRuleDetailPane(selectedRuleIds: $selectedRuleIds)
-            }
 
-            HStack(spacing: 0) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(Terminal.allCases.filter(\.isInstalled), id: \.rawValue) { terminal in
-                            Toggle(isOn: isEnableFor(terminal)) {
-                                Text(terminal.displayName)
+                HStack(spacing: 0) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(Terminal.allCases.filter(\.isInstalled), id: \.rawValue) { terminal in
+                                Toggle(isOn: isEnableFor(terminal)) {
+                                    Text(terminal.displayName)
+                                }
                             }
                         }
                     }
-                }
 
-                QuestionMark { programControlHelp }
-                    .padding(.leading, 8)
+                    QuestionMark { programControlHelp }
+                        .padding(.leading, 8)
+                }
+                .padding(.horizontal, 10)
+                .frame(height: RuleSplitMetrics.bottomToggleBarHeight)
+                .border(width: 1, edges: [.top], color: NSColor.gridColor.color)
             }
-            .padding(.horizontal, 10)
-            .frame(height: RuleSplitMetrics.bottomToggleBarHeight)
-            .border(width: 1, edges: [.top], color: NSColor.gridColor.color)
         }
     }
 
