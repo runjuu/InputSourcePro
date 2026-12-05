@@ -111,26 +111,31 @@ struct PositionSettingsView: View {
                                     .padding(.top, 3)
 
                                 HStack(alignment: .top, spacing: 10) {
-                                    VStack(spacing: 4) {
-                                        Slider(value: sliderBinding, in: 0 ... 21)
+                                    TickedSlider(
+                                        value: sliderBinding,
+                                        range: 0 ... 21,
+                                        ticks: IndicatorPosition.Spacing.allCases.map {
+                                            SliderTickPoint(value: $0.ratio * 100.0, label: $0.name)
+                                        }
+                                    )
 
-                                        SliderTickLabels(
-                                            ticks: IndicatorPosition.Spacing.allCases.map {
-                                                SliderTick(label: $0.name, fraction: CGFloat($0.ratio * 100.0 / 21.0))
-                                            },
-                                            selectedFraction: CGFloat(currentSpacingPercent / 21.0)
-                                        )
+                                    EditableSliderValueBadge(
+                                        value: currentSpacingPercent,
+                                        range: 0 ... 21,
+                                        unit: "%",
+                                        minWidth: 50
+                                    ) { newValue in
+                                        withAnimation(.easeInOut(duration: 0.15)) {
+                                            preferencesVM.update {
+                                                $0.indicatorCustomSpacing = newValue / 100.0
+                                                if let matched = IndicatorPosition.Spacing.allCases.min(by: {
+                                                    abs($0.ratio * 100.0 - newValue) < abs($1.ratio * 100.0 - newValue)
+                                                }) {
+                                                    $0.indicatorPositionSpacing = matched
+                                                }
+                                            }
+                                        }
                                     }
-
-                                    Text("\(Int(currentSpacingPercent.rounded()))%")
-                                        .font(.callout.monospacedDigit())
-                                        .foregroundColor(.primary)
-                                        .padding(.horizontal, 8)
-                                        .frame(minWidth: 50)
-                                        .frame(height: 25)
-                                        .background(Color.primary.opacity(0.06))
-                                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                                        .noAnimation()
                                 }
                             }
                             .padding(.horizontal, 14)

@@ -104,29 +104,34 @@ struct AppearanceSettingsView: View {
                             Spacer(minLength: 12)
 
                             HStack(alignment: .top, spacing: 10) {
-                                VStack(spacing: 4) {
-                                    Slider(value: sizeSliderBinding, in: 14 ... 44)
-
-                                    SliderTickLabels(
-                                        ticks: [
-                                            SliderTick(label: "Small".i18n(), fraction: 4.0 / 30.0),
-                                            SliderTick(label: "Medium".i18n(), fraction: 10.0 / 30.0),
-                                            SliderTick(label: "Large".i18n(), fraction: 22.0 / 30.0),
-                                        ],
-                                        selectedFraction: CGFloat((currentSizeHeight - 14.0) / 30.0)
-                                    )
-                                }
+                                TickedSlider(
+                                    value: sizeSliderBinding,
+                                    range: 14 ... 44,
+                                    ticks: [
+                                        SliderTickPoint(value: 18, label: "S"),
+                                        SliderTickPoint(value: 24, label: "M"),
+                                        SliderTickPoint(value: 36, label: "L"),
+                                    ]
+                                )
                                 .frame(width: 190)
 
-                                Text("\(Int(currentSizeHeight.rounded()))px")
-                                    .font(.callout.monospacedDigit())
-                                    .foregroundColor(.primary)
-                                    .padding(.horizontal, 8)
-                                    .frame(minWidth: 54)
-                                    .frame(height: 25)
-                                    .background(Color.primary.opacity(0.06))
-                                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                                    .noAnimation()
+                                EditableSliderValueBadge(
+                                    value: currentSizeHeight,
+                                    range: 14 ... 44,
+                                    unit: "px",
+                                    minWidth: 54
+                                ) { newValue in
+                                    preferencesVM.update {
+                                        $0.indicatorCustomSize = newValue
+                                        if newValue <= 21 {
+                                            $0.indicatorSize = .small
+                                        } else if newValue <= 30 {
+                                            $0.indicatorSize = .medium
+                                        } else {
+                                            $0.indicatorSize = .large
+                                        }
+                                    }
+                                }
                             }
                         }
                         .padding(.horizontal, 14)
@@ -141,30 +146,28 @@ struct AppearanceSettingsView: View {
                             Spacer(minLength: 12)
 
                             HStack(alignment: .top, spacing: 10) {
-                                VStack(spacing: 4) {
-                                    Slider(value: opacitySliderBinding, in: 0.2 ... 1.0)
-
-                                    SliderTickLabels(
-                                        ticks: [
-                                            SliderTick(label: "25%", fraction: 0.05 / 0.8),
-                                            SliderTick(label: "50%", fraction: 0.30 / 0.8),
-                                            SliderTick(label: "75%", fraction: 0.55 / 0.8),
-                                            SliderTick(label: "100%", fraction: 1.0),
-                                        ],
-                                        selectedFraction: CGFloat((currentOpacity - 0.2) / 0.8)
-                                    )
-                                }
+                                TickedSlider(
+                                    value: opacitySliderBinding,
+                                    range: 0.2 ... 1.0,
+                                    ticks: [
+                                        SliderTickPoint(value: 0.25, label: "25%"),
+                                        SliderTickPoint(value: 0.50, label: "50%"),
+                                        SliderTickPoint(value: 0.75, label: "75%"),
+                                        SliderTickPoint(value: 1.00, label: "100%"),
+                                    ]
+                                )
                                 .frame(width: 190)
 
-                                Text("\(Int((currentOpacity * 100).rounded()))%")
-                                    .font(.callout.monospacedDigit())
-                                    .foregroundColor(.primary)
-                                    .padding(.horizontal, 8)
-                                    .frame(minWidth: 54)
-                                    .frame(height: 25)
-                                    .background(Color.primary.opacity(0.06))
-                                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                                    .noAnimation()
+                                EditableSliderValueBadge(
+                                    value: currentOpacity * 100,
+                                    range: 20 ... 100,
+                                    unit: "%",
+                                    minWidth: 54
+                                ) { newValue in
+                                    preferencesVM.update {
+                                        $0.indicatorOpacity = newValue / 100.0
+                                    }
+                                }
                             }
                         }
                         .padding(.horizontal, 14)

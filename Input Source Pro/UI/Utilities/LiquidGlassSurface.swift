@@ -181,7 +181,132 @@ func snappedSliderValue(_ value: Double, snapPoints: [Double], threshold: Double
     return value
 }
 
-struct SliderTick: Identifiable {
+struct SliderTickPoint: Identifiable {
+    let id: Double
+    let value: Double
+    let label: String
+
+    init(value: Double, label: String) {
+        self.id = value
+        self.value = value
+        self.label = label
+    }
+}
+
+struct TickedSlider: View {
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let ticks: [SliderTickPoint]
+
+    var body: some View {
+        if #available(macOS 26.0, *) {
+            Slider(value: $value, in: range) {
+                EmptyView()
+            } ticks: {
+                SliderTickContentForEach(ticks.map(\.value), id: \.self) { tickValue in
+                    SwiftUI.SliderTick(tickValue) {
+                        Text(ticks.first(where: { $0.value == tickValue })?.label ?? "")
+                    }
+                }
+            }
+            .labelsHidden()
+        } else {
+            VStack(spacing: 4) {
+                Slider(value: $value, in: range)
+
+                SliderTickLabels(
+                    ticks: ticks.map {
+                        LegacySliderTick(
+                            label: $0.label,
+                            fraction: CGFloat(($0.value - range.lowerBound) / max(0.0001, range.upperBound - range.lowerBound))
+                        )
+                    },
+                    selectedFraction: CGFloat((value - range.lowerBound) / max(0.0001, range.upperBound - range.lowerBound))
+                )
+            }
+        }
+    }
+}
+
+struct EditableSliderValueBadge: View {
+    let value: Double
+    let range: ClosedRange<Double>
+    let unit: String
+    var minWidth: CGFloat = 54
+    let onCommit: (Double) -> Void
+
+    @State private var isEditing = false
+    @State private var draftText = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        Group {
+            if isEditing {
+                HStack(spacing: 1) {
+                    TextField("", text: $draftText)
+                        .textFieldStyle(.plain)
+                        .font(.callout.monospacedDigit())
+                        .multilineTextAlignment(.trailing)
+                        .focused($isFocused)
+                        .onSubmit(commitEdit)
+                        .onExitCommand { isEditing = false }
+                        .onChange(of: isFocused) { focused in
+                            if !focused, isEditing {
+                                commitEdit()
+                            }
+                        }
+
+                    Text(unit)
+                        .font(.callout.monospacedDigit())
+                        .foregroundColor(.secondary)
+                }
+                .padding(.horizontal, 6)
+                .frame(minWidth: minWidth)
+                .frame(height: 25)
+                .background(Color.primary.opacity(0.08))
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .stroke(Color.accentColor.opacity(0.7), lineWidth: 1.5)
+                )
+            } else {
+                Button(action: beginEdit) {
+                    Text("\(Int(value.rounded()))\(unit)")
+                        .font(.callout.monospacedDigit())
+                        .foregroundColor(.primary)
+                        .padding(.horizontal, 8)
+                        .frame(minWidth: minWidth)
+                        .frame(height: 25)
+                        .background(Color.primary.opacity(0.06))
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .noAnimation()
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(width: max(minWidth, 58))
+    }
+
+    private func beginEdit() {
+        draftText = "\(Int(value.rounded()))"
+        isEditing = true
+        DispatchQueue.main.async {
+            isFocused = true
+        }
+    }
+
+    private func commitEdit() {
+        defer { isEditing = false }
+        let cleaned = draftText
+            .replacingOccurrences(of: unit, with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parsed = Double(cleaned) else { return }
+        let clamped = min(max(parsed, range.lowerBound), range.upperBound)
+        onCommit(clamped)
+    }
+}
+
+struct LegacySliderTick: Identifiable {
     let id: String
     let label: String
     let fraction: CGFloat
@@ -194,7 +319,7 @@ struct SliderTick: Identifiable {
 }
 
 struct SliderTickLabels: View {
-    let ticks: [SliderTick]
+    let ticks: [LegacySliderTick]
     let selectedFraction: CGFloat
 
     private var thumbInset: CGFloat {
