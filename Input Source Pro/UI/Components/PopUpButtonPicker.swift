@@ -53,6 +53,12 @@ struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
     }
 
     func updateNSView(_ popUpButton: NSPopUpButton, context _: Self.Context) {
+        if let width = width {
+            popUpButton.snp.remakeConstraints { make in
+                make.width.equalTo(width)
+            }
+        }
+
         popUpButton.removeAllItems()
 
         for item in items {

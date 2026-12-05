@@ -8,6 +8,7 @@ struct GeneralSettingsView: View {
 
     @State var isDetectSpotlightLikeApp = false
     @State private var isShowScriptableImportGuide = false
+    @State private var checkUpdatesButtonWidth: CGFloat = 140
 
     var items: [PickerItem] {
         [PickerItem.empty]
@@ -79,14 +80,17 @@ struct GeneralSettingsView: View {
 
                         Spacer(minLength: 12)
 
-                        Picker("", selection: keyboardRestoreStrategyBinding) {
-                            ForEach(KeyboardRestoreStrategy.allCases) { item in
-                                Text(item.name).tag(item)
+                        PopUpButtonPicker<KeyboardRestoreStrategy>(
+                            items: KeyboardRestoreStrategy.allCases,
+                            width: 220,
+                            isItemSelected: { $0 == keyboardRestoreStrategyBinding.wrappedValue },
+                            getTitle: { $0.name },
+                            getToolTip: { $0.name },
+                            onSelect: { index in
+                                let selected = KeyboardRestoreStrategy.allCases[index]
+                                keyboardRestoreStrategyBinding.wrappedValue = selected
                             }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
-                        .frame(width: 220, alignment: .trailing)
+                        )
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
@@ -99,14 +103,17 @@ struct GeneralSettingsView: View {
 
                         Spacer(minLength: 12)
 
-                        Picker("", selection: defaultFunctionKeysBinding) {
-                            ForEach(FKeyMode.allCases) { mode in
-                                Text(mode.displayName).tag(mode)
+                        PopUpButtonPicker<FKeyMode>(
+                            items: FKeyMode.allCases,
+                            width: 220,
+                            isItemSelected: { $0 == defaultFunctionKeysBinding.wrappedValue },
+                            getTitle: { $0.displayName },
+                            getToolTip: { $0.displayName },
+                            onSelect: { index in
+                                let selected = FKeyMode.allCases[index]
+                                defaultFunctionKeysBinding.wrappedValue = selected
                             }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
-                        .frame(width: 220, alignment: .trailing)
+                        )
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
@@ -225,6 +232,21 @@ struct GeneralSettingsView: View {
                                 preferencesVM.checkUpdates()
                             }
                             .buttonStyle(.bordered)
+                            .background(
+                                GeometryReader { proxy in
+                                    Color.clear
+                                        .onAppear {
+                                            if proxy.size.width > 0 {
+                                                checkUpdatesButtonWidth = proxy.size.width
+                                            }
+                                        }
+                                        .onChange(of: proxy.size.width) { newWidth in
+                                            if newWidth > 0 {
+                                                checkUpdatesButtonWidth = newWidth
+                                            }
+                                        }
+                                }
+                            )
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
@@ -235,17 +257,17 @@ struct GeneralSettingsView: View {
 
                             Spacer(minLength: 12)
 
-                            Picker("", selection: Binding(
-                                get: { preferencesVM.updateCheckFrequency },
-                                set: { preferencesVM.setUpdateCheckFrequency($0) }
-                            )) {
-                                ForEach(UpdateCheckFrequency.allCases) { item in
-                                    Text(item.title).tag(item)
+                            PopUpButtonPicker<UpdateCheckFrequency>(
+                                items: UpdateCheckFrequency.allCases,
+                                width: checkUpdatesButtonWidth,
+                                isItemSelected: { $0 == preferencesVM.updateCheckFrequency },
+                                getTitle: { $0.title },
+                                getToolTip: { $0.title },
+                                onSelect: { index in
+                                    let selected = UpdateCheckFrequency.allCases[index]
+                                    preferencesVM.setUpdateCheckFrequency(selected)
                                 }
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                            .frame(width: 150, alignment: .trailing)
+                            )
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
