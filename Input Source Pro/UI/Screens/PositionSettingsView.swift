@@ -114,13 +114,9 @@ struct PositionSettingsView: View {
                                     TickedSlider(
                                         value: sliderBinding,
                                         range: 0 ... 21,
-                                        ticks: [
-                                            SliderTickPoint(value: 0, label: "0%"),
-                                            SliderTickPoint(value: 5, label: "5%"),
-                                            SliderTickPoint(value: 10, label: "10%"),
-                                            SliderTickPoint(value: 15, label: "15%"),
-                                            SliderTickPoint(value: 20, label: "20%"),
-                                        ]
+                                        ticks: IndicatorPosition.Spacing.allCases.map {
+                                            SliderTickPoint(value: $0.ratio * 100.0, label: $0.name)
+                                        }
                                     )
 
                                     EditableSliderValueBadge(

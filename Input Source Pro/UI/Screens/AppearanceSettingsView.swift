@@ -26,16 +26,15 @@ struct AppearanceSettingsView: View {
 
         let sizeSliderBinding = Binding(
             get: {
-                Self.sizeToSlider(preferencesVM.preferences.effectiveIndicatorSizeHeight)
+                preferencesVM.preferences.effectiveIndicatorSizeHeight
             },
             set: { newValue in
-                let snapped = snappedSliderValue(newValue, snapPoints: [0.2, 0.5, 0.8], threshold: 0.035)
-                let height = Self.sliderToSize(snapped)
+                let snapped = snappedSliderValue(newValue, snapPoints: [18, 24, 36], threshold: 1.2)
                 preferencesVM.update {
-                    $0.indicatorCustomSize = height
-                    if height <= 21 {
+                    $0.indicatorCustomSize = snapped
+                    if snapped <= 21 {
                         $0.indicatorSize = .small
-                    } else if height <= 30 {
+                    } else if snapped <= 30 {
                         $0.indicatorSize = .medium
                     } else {
                         $0.indicatorSize = .large
@@ -107,11 +106,11 @@ struct AppearanceSettingsView: View {
                             HStack(alignment: .top, spacing: 10) {
                                 TickedSlider(
                                     value: sizeSliderBinding,
-                                    range: 0.0 ... 1.0,
+                                    range: 14 ... 44,
                                     ticks: [
-                                        SliderTickPoint(value: 0.2, label: "S"),
-                                        SliderTickPoint(value: 0.5, label: "M"),
-                                        SliderTickPoint(value: 0.8, label: "L"),
+                                        SliderTickPoint(value: 18, label: "S"),
+                                        SliderTickPoint(value: 24, label: "M"),
+                                        SliderTickPoint(value: 36, label: "L"),
                                     ]
                                 )
                                 .frame(width: 190)
@@ -266,40 +265,6 @@ struct AppearanceSettingsView: View {
         if preferencesVM.preferences.isAutoAppearanceMode {
             preferencesVM.preferences.appearanceMode = colorScheme == .dark ? .dark : .light
         }
-    }
-
-    private static let sizeAnchorHeights: [(slider: Double, height: Double)] = [
-        (0.0, 14),
-        (0.2, 18),
-        (0.5, 24),
-        (0.8, 36),
-        (1.0, 44),
-    ]
-
-    private static func sizeToSlider(_ height: Double) -> Double {
-        let clamped = min(max(height, 14), 44)
-        for index in 0 ..< (sizeAnchorHeights.count - 1) {
-            let a = sizeAnchorHeights[index]
-            let b = sizeAnchorHeights[index + 1]
-            if clamped <= b.height {
-                let t = (clamped - a.height) / (b.height - a.height)
-                return a.slider + (b.slider - a.slider) * t
-            }
-        }
-        return 1.0
-    }
-
-    private static func sliderToSize(_ sliderValue: Double) -> Double {
-        let clamped = min(max(sliderValue, 0.0), 1.0)
-        for index in 0 ..< (sizeAnchorHeights.count - 1) {
-            let a = sizeAnchorHeights[index]
-            let b = sizeAnchorHeights[index + 1]
-            if clamped <= b.slider {
-                let t = (clamped - a.slider) / (b.slider - a.slider)
-                return a.height + (b.height - a.height) * t
-            }
-        }
-        return 44
     }
 
     func resetColors() {

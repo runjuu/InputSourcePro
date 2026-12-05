@@ -200,16 +200,26 @@ struct TickedSlider: View {
 
     var body: some View {
         if #available(macOS 26.0, *) {
-            Slider(value: $value, in: range) {
-                EmptyView()
-            } ticks: {
-                SliderTickContentForEach(ticks.map(\.value), id: \.self) { tickValue in
-                    SwiftUI.SliderTick(tickValue) {
-                        Text(ticks.first(where: { $0.value == tickValue })?.label ?? "")
+            VStack(spacing: 2) {
+                Slider(value: $value, in: range) {
+                    EmptyView()
+                } ticks: {
+                    SliderTickContentForEach(ticks.map(\.value), id: \.self) { tickValue in
+                        SwiftUI.SliderTick(tickValue)
                     }
                 }
+                .labelsHidden()
+
+                SliderTickLabels(
+                    ticks: ticks.map {
+                        LegacySliderTick(
+                            label: $0.label,
+                            fraction: CGFloat(($0.value - range.lowerBound) / max(0.0001, range.upperBound - range.lowerBound))
+                        )
+                    },
+                    selectedFraction: CGFloat((value - range.lowerBound) / max(0.0001, range.upperBound - range.lowerBound))
+                )
             }
-            .labelsHidden()
         } else {
             VStack(spacing: 4) {
                 Slider(value: $value, in: range)
@@ -324,7 +334,7 @@ struct SliderTickLabels: View {
 
     private var thumbInset: CGFloat {
         if #available(macOS 26.0, *) {
-            return 18
+            return 19
         } else {
             return 10
         }
