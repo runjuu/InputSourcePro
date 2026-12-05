@@ -95,13 +95,6 @@ class PreferencesWindowController: NSWindowController {
             .sink { [weak self] nav in
                 self?.window?.title = nav.displayName
                 self?.window?.subtitle = "Input Source Pro"
-
-                switch nav {
-                case .appRules, .browserRules, .terminalRules:
-                    self?.window?.titlebarSeparatorStyle = .line
-                default:
-                    self?.window?.titlebarSeparatorStyle = .automatic
-                }
             }
             .store(in: cancelBag)
     }

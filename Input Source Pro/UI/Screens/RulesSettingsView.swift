@@ -14,9 +14,6 @@ struct RulesSettingsView: View {
         let leftMinWidth = RuleSplitMetrics.appRulesLeftMinWidth
 
         VStack(alignment: .leading, spacing: 0) {
-            Color.clear
-                .frame(height: 1)
-
             RulesSplitView(
                 leftMinWidth: leftMinWidth,
                 rightMinWidth: RuleSplitMetrics.detailMinWidth(),
