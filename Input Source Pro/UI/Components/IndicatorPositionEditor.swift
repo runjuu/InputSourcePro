@@ -9,8 +9,7 @@ struct IndicatorPositionEditor: View {
     @State var hoveredAlignment: IndicatorPosition.Alignment? = nil
 
     let height: CGFloat = 230
-    let windowHPadding: CGFloat = 30
-    let windowVPadding: CGFloat = 15
+    let windowPadding: CGFloat = 20
 
     var selectedAlignment: IndicatorPosition.Alignment {
         preferencesVM.preferences.indicatorPositionAlignment ?? .bottomRight
@@ -21,7 +20,7 @@ struct IndicatorPositionEditor: View {
     }
 
     var alignmentHPadding: CGFloat {
-        let offset = position == .windowCorner ? windowHPadding : 0
+        let offset = position == .windowCorner ? windowPadding : 0
         let minLength = position == .windowCorner ? height - offset * 2 : height
         let spacing = preferencesVM.calcSpacing(minLength: minLength)
 
@@ -29,7 +28,7 @@ struct IndicatorPositionEditor: View {
     }
 
     var alignmentVPadding: CGFloat {
-        let offset = position == .windowCorner ? windowVPadding : 0
+        let offset = position == .windowCorner ? windowPadding : 0
         let minLength = position == .windowCorner ? height - offset * 2 : height
         let spacing = preferencesVM.calcSpacing(minLength: minLength)
 
@@ -38,13 +37,13 @@ struct IndicatorPositionEditor: View {
 
     private var outerContainerCornerRadius: CGFloat {
         if #available(macOS 26.0, *) {
-            return position == .windowCorner ? 14 : 10
+            return position == .windowCorner ? 16 : 10
         }
         return position == .windowCorner ? 9 : 6
     }
 
     private var concentricCornerRadius: CGFloat {
-        let minLength = position == .windowCorner ? height - windowVPadding * 2 : height
+        let minLength = position == .windowCorner ? height - windowPadding * 2 : height
         let spacing = preferencesVM.calcSpacing(minLength: minLength)
         return max(4, outerContainerCornerRadius - spacing)
     }
@@ -96,18 +95,21 @@ struct IndicatorPositionEditor: View {
             windowIndicator()
         )
         .background(
-            Image("FakeDesktop")
-                .resizable()
-                .aspectRatio(contentMode: .fill)
-                .scaledToFill()
+            GeometryReader { proxy in
+                Image("FakeDesktop")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .clipped()
+            }
+            .allowsHitTesting(false)
         )
     }
 
     @ViewBuilder
     func windowIndicator() -> some View {
-        MockWindowView()
-            .padding(.horizontal, windowHPadding)
-            .padding(.vertical, windowVPadding)
+        MockWindowView(dimTrafficLights: position == .windowCorner)
+            .padding(windowPadding)
             .frame(height: height)
             .opacity(position == .windowCorner ? 1 : 0)
             .offset(x: 0, y: position == .windowCorner ? 0 : height)
