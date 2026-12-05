@@ -16,7 +16,7 @@ class IndicatorViewController: NSViewController {
     private var caretContentOffset = CGPoint.zero
     let hoverableView = NSViewHoverable(frame: .zero)
 
-    private var glassWindowInset: CGFloat {
+    var glassWindowInset: CGFloat {
         if #available(macOS 26.0, *), layout == .floatingWindow {
             return 4
         }

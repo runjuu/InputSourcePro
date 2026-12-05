@@ -236,26 +236,35 @@ struct SystemColorSchemeRow: View {
             selectedCaption("Custom".i18n(), isSelected: isCustomSelected)
         }
         .popover(isPresented: $showCustomPicker, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Custom".i18n())
-                    .font(.headline)
-
-                HStack {
-                    Text("Background".i18n())
-                    Spacer()
-                    ColorPicker("", selection: $background)
-                        .labelsHidden()
-                }
-
-                HStack {
-                    Text("Color".i18n())
-                    Spacer()
-                    ColorPicker("", selection: $foreground)
-                        .labelsHidden()
-                }
-            }
-            .padding(14)
-            .frame(width: 180)
+            SystemColorSchemeCustomPickerContent(background: $background, foreground: $foreground)
         }
+    }
+}
+
+struct SystemColorSchemeCustomPickerContent: View {
+    @Binding var background: Color
+    @Binding var foreground: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Custom".i18n())
+                .font(.headline)
+
+            HStack {
+                Text("Background".i18n())
+                Spacer()
+                ColorPicker("", selection: $background)
+                    .labelsHidden()
+            }
+
+            HStack {
+                Text("Color".i18n())
+                Spacer()
+                ColorPicker("", selection: $foreground)
+                    .labelsHidden()
+            }
+        }
+        .padding(14)
+        .frame(width: 180)
     }
 }

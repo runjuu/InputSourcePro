@@ -30,8 +30,8 @@ extension PreferencesVM {
     }
 
     func swapKeyboardColors(_ inputSource: InputSource) {
-        let foreground = getTextColor(inputSource)
-        let background = getBgColor(inputSource)
+        let foreground = getTextNSColor(inputSource).map(Color.init) ?? getTextColor(inputSource)
+        let background = getBgNSColor(inputSource).map(Color.init) ?? getBgColor(inputSource)
         updateKeyboardConfig(inputSource) {
             $0.textColor = background
             $0.bgColor = foreground

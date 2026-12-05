@@ -92,21 +92,41 @@ struct KeyboardCustomization: View {
         }
     }
 
-    private var textColor: Binding<Color> {
-        Binding(
-            get: { preferencesVM.getTextColor(inputSource) },
-            set: { color in
-                preferencesVM.updateKeyboardConfig(inputSource) { $0.textColor = color }
-            }
+    static func customColorPickerView(
+        for inputSource: InputSource,
+        preferencesVM: PreferencesVM
+    ) -> some View {
+        let bindings = makeBindings(for: inputSource, preferencesVM: preferencesVM)
+        return SystemColorSchemeCustomPickerContent(
+            background: bindings.background,
+            foreground: bindings.foreground
         )
     }
 
-    private var bgColor: Binding<Color> {
-        Binding(
+    private static func makeBindings(
+        for inputSource: InputSource,
+        preferencesVM: PreferencesVM
+    ) -> (background: Binding<Color>, foreground: Binding<Color>) {
+        let background = Binding(
             get: { preferencesVM.getBgColor(inputSource) },
             set: { color in
                 preferencesVM.updateKeyboardConfig(inputSource) { $0.bgColor = color }
             }
         )
+        let foreground = Binding(
+            get: { preferencesVM.getTextColor(inputSource) },
+            set: { color in
+                preferencesVM.updateKeyboardConfig(inputSource) { $0.textColor = color }
+            }
+        )
+        return (background, foreground)
+    }
+
+    private var textColor: Binding<Color> {
+        Self.makeBindings(for: inputSource, preferencesVM: preferencesVM).foreground
+    }
+
+    private var bgColor: Binding<Color> {
+        Self.makeBindings(for: inputSource, preferencesVM: preferencesVM).background
     }
 }
