@@ -69,14 +69,15 @@ private struct ColorPreset: Identifiable {
 }
 
 private let systemColorPresets: [ColorPreset] = [
-    ColorPreset(id: "blue", name: "Blue", color: Color(hex: "#007AFF"), foreground: .white),
-    ColorPreset(id: "purple", name: "Purple", color: Color(hex: "#AF52DE"), foreground: .white),
-    ColorPreset(id: "pink", name: "Pink", color: Color(hex: "#FF2D55"), foreground: .white),
-    ColorPreset(id: "red", name: "Red", color: Color(hex: "#FF3B30"), foreground: .white),
-    ColorPreset(id: "orange", name: "Orange", color: Color(hex: "#FF9500"), foreground: .white),
-    ColorPreset(id: "yellow", name: "Yellow", color: Color(hex: "#FFCC00"), foreground: .black),
-    ColorPreset(id: "green", name: "Green", color: Color(hex: "#34C759"), foreground: .white),
-    ColorPreset(id: "graphite", name: "Graphite", color: Color(hex: "#8E8E93"), foreground: .white),
+    ColorPreset(id: "blue", name: "Blue", color: Color(hex: "#007AFF"), foreground: .white.opacity(0.88)),
+    ColorPreset(id: "purple", name: "Purple", color: Color(hex: "#AF52DE"), foreground: .white.opacity(0.88)),
+    ColorPreset(id: "pink", name: "Pink", color: Color(hex: "#FF2D55"), foreground: .white.opacity(0.88)),
+    ColorPreset(id: "red", name: "Red", color: Color(hex: "#FF3B30"), foreground: .white.opacity(0.88)),
+    ColorPreset(id: "orange", name: "Orange", color: Color(hex: "#FF9500"), foreground: .white.opacity(0.88)),
+    ColorPreset(id: "yellow", name: "Yellow", color: Color(hex: "#FFCC00"), foreground: .black.opacity(0.78)),
+    ColorPreset(id: "green", name: "Green", color: Color(hex: "#34C759"), foreground: .white.opacity(0.88)),
+    ColorPreset(id: "graphite", name: "Graphite", color: Color(hex: "#8E8E93"), foreground: .white.opacity(0.88)),
+    ColorPreset(id: "black", name: "Black", color: Color(hex: "#1C1C1E"), foreground: .white.opacity(0.88)),
 ]
 
 private func colorsApproximatelyEqual(_ lhs: Color, _ rhs: Color) -> Bool {
@@ -124,7 +125,7 @@ struct SystemColorSchemeRow: View {
 
             Spacer(minLength: 12)
 
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 defaultSwatchButton
 
                 ForEach(systemColorPresets) { preset in

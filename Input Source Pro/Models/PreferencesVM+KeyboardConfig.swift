@@ -111,8 +111,8 @@ extension PreferencesVM {
     }
 
     func getTextColor(_ inputSource: InputSource) -> Color {
-        if let nsColor = getTextNSColor(inputSource) {
-            return Color(nsColor)
+        if let keyboardColor = getKeyboardConfig(inputSource)?.textColor {
+            return keyboardColor
         } else {
             return preferences.indicatorForgegroundColor
         }
@@ -127,8 +127,8 @@ extension PreferencesVM {
     }
 
     func getBgColor(_ inputSource: InputSource) -> Color {
-        if let nsColor = getBgNSColor(inputSource) {
-            return Color(nsColor)
+        if let bgColor = getKeyboardConfig(inputSource)?.bgColor {
+            return bgColor
         } else {
             return preferences.indicatorBackgroundColor
         }
