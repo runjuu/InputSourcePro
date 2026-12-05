@@ -33,11 +33,13 @@ struct BrowserRuleRow: View {
 
                 Text(rule.type.name)
                     .font(.system(size: 10, weight: .medium))
+                    .lineLimit(1)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
                     .foregroundColor(isSelected ? .primary : .accentColor)
                     .background(isSelected ? Color.primary.opacity(0.14) : Color.accentColor.opacity(0.14))
                     .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    .fixedSize()
             }
 
             Spacer(minLength: 4)

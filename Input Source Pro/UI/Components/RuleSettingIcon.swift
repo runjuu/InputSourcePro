@@ -183,7 +183,7 @@ enum RuleSplitMetrics {
     static func detailMinWidth(includeBrowserMatchRow: Bool = false) -> CGFloat {
         let regularFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
         let mediumFont = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
-        let badgeFont = NSFont.systemFont(ofSize: 10, weight: .medium)
+        let badgeFont = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
 
         func textWidth(_ string: String, font: NSFont) -> CGFloat {
             ceil((string as NSString).size(withAttributes: [.font: font]).width)
@@ -199,41 +199,43 @@ enum RuleSplitMetrics {
         ]
 
         let checkboxWidths: [CGFloat] = [
-            textWidth("Hide Indicator".i18n(), font: regularFont) + 24,
-            textWidth("Force English Punctuation".i18n(), font: regularFont) + 24,
+            ceil(NSButton(checkboxWithTitle: "Hide Indicator".i18n(), target: nil, action: nil).fittingSize.width),
+            ceil(NSButton(checkboxWithTitle: "Force English Punctuation".i18n(), target: nil, action: nil).fittingSize.width),
         ]
 
         let punctuationHeaderWidth =
             textWidth("Punctuation".i18n(), font: mediumFont)
-            + 12
+            + 8
             + textWidth("Enhanced Mode Required".i18n(), font: badgeFont)
             + 14
 
         var candidates = titleWidths + checkboxWidths + [punctuationHeaderWidth]
 
         if includeBrowserMatchRow {
-            let maxRuleTypeWidth = BrowserRuleType.allCases
-                .map { textWidth($0.name, font: regularFont) }
-                .max() ?? 0
+            let samplePopUp = NSPopUpButton(frame: .zero, pullsDown: false)
+            for ruleType in BrowserRuleType.allCases {
+                samplePopUp.addItem(withTitle: ruleType.name)
+            }
+            let ruleTypePopUpWidth = ceil(samplePopUp.fittingSize.width)
             let ruleTypeRowWidth =
                 textWidth("Rule Type".i18n() + ":", font: regularFont)
                 + 8
-                + maxRuleTypeWidth
-                + 44
+                + ruleTypePopUpWidth
                 + 8
                 + 22
             candidates.append(ruleTypeRowWidth)
         }
 
         let maxContentWidth = candidates.max() ?? 148
-        return min(max(maxContentWidth + 32, 180), 340)
+        return min(max(maxContentWidth + 36, 190), 400)
     }
 
     static var appRulesLeftMinWidth: CGFloat {
-        let regularFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
-        let titleWidth = ceil(("Add Running Apps".i18n() as NSString).size(withAttributes: [.font: regularFont]).width)
-        // + button (~28) + - button (~28) + spacing (10) + popup chrome (44) + outer padding (20)
-        return min(max(titleWidth + 44 + 56 + 10 + 20, 220), 340)
+        let samplePopUp = NSPopUpButton(frame: .zero, pullsDown: true)
+        samplePopUp.addItem(withTitle: "Add Running Apps".i18n())
+        let popUpWidth = ceil(samplePopUp.fittingSize.width)
+        // Two icon buttons (~36pt each on macOS 26) + HStack spacing (10) + outer padding (20) + safety (4)
+        return min(max(popUpWidth + 72 + 10 + 20 + 4, 220), 360)
     }
 }
 
@@ -258,7 +260,7 @@ struct RulesSplitView<Left: View, Right: View>: View {
 
             HStack(spacing: 0) {
                 left()
-                    .frame(width: resolvedLeftWidth)
+                    .frame(width: resolvedLeftWidth, alignment: .leading)
                     .frame(maxHeight: .infinity)
 
                 Rectangle()
