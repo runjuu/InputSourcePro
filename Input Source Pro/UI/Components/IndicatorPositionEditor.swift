@@ -36,6 +36,19 @@ struct IndicatorPositionEditor: View {
         return spacing + offset
     }
 
+    private var outerContainerCornerRadius: CGFloat {
+        if #available(macOS 26.0, *) {
+            return position == .windowCorner ? 14 : 10
+        }
+        return position == .windowCorner ? 9 : 6
+    }
+
+    private var concentricCornerRadius: CGFloat {
+        let minLength = position == .windowCorner ? height - windowVPadding * 2 : height
+        let spacing = preferencesVM.calcSpacing(minLength: minLength)
+        return max(4, outerContainerCornerRadius - spacing)
+    }
+
     let items: [IndicatorPosition.Alignment] = [
         .topLeft, .topCenter, .topRight,
         .centerLeft, .center, .centerRight,
@@ -52,7 +65,7 @@ struct IndicatorPositionEditor: View {
                     content: {
                         let offset = offset(alignment: alignment)
 
-                        alignment.indicator()
+                        alignment.indicator(cornerRadius: concentricCornerRadius)
                             .rotationEffect(alignment.rotate)
                             .offset(x: offset.x, y: offset.y)
                             .foregroundColor(Color.primary)
@@ -181,22 +194,75 @@ private extension IndicatorPosition.Alignment {
     }
 
     @ViewBuilder
-    func indicator() -> some View {
+    func indicator(cornerRadius: CGFloat) -> some View {
         switch self {
         case .center:
-            RoundedRectangle(cornerRadius: 3)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .frame(width: 30, height: 30)
         case .topCenter, .bottomCenter:
-            RoundedRectangle(cornerRadius: 2)
-                .frame(width: 44, height: 8)
+            Capsule()
+                .frame(width: 44, height: 9)
         case .centerLeft, .centerRight:
-            RoundedRectangle(cornerRadius: 2)
-                .frame(width: 8, height: 30)
+            Capsule()
+                .frame(width: 9, height: 30)
         default:
-            Image(nsImage: .triangle)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 30)
+            ConcentricCornerBadge(outerRadius: cornerRadius)
+                .frame(width: 30, height: 30)
         }
+    }
+}
+
+/// Top-right corner L-badge whose outer arc matches `outerRadius` so the four
+/// corner alignment indicators stay concentric with their enclosing window or screen.
+private struct ConcentricCornerBadge: Shape {
+    let outerRadius: CGFloat
+    let thickness: CGFloat = 8
+
+    func path(in rect: CGRect) -> Path {
+        let r = min(outerRadius, min(rect.width, rect.height) * 0.6)
+        let innerR = max(2, r - thickness)
+        let armCap = thickness / 2
+
+        var path = Path()
+        // Start at top-left inner end of horizontal arm
+        path.move(to: CGPoint(x: rect.minX + armCap, y: rect.minY))
+        // Top edge to top-right outer curve
+        path.addLine(to: CGPoint(x: rect.maxX - r, y: rect.minY))
+        path.addArc(
+            center: CGPoint(x: rect.maxX - r, y: rect.minY + r),
+            radius: r,
+            startAngle: .degrees(-90),
+            endAngle: .degrees(0),
+            clockwise: false
+        )
+        // Right edge down to bottom-right cap
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - armCap))
+        path.addArc(
+            center: CGPoint(x: rect.maxX - armCap, y: rect.maxY - armCap),
+            radius: armCap,
+            startAngle: .degrees(0),
+            endAngle: .degrees(180),
+            clockwise: false
+        )
+        // Inner vertical edge up to inner curve
+        path.addLine(to: CGPoint(x: rect.maxX - thickness, y: rect.minY + thickness + innerR))
+        path.addArc(
+            center: CGPoint(x: rect.maxX - thickness - innerR, y: rect.minY + thickness + innerR),
+            radius: innerR,
+            startAngle: .degrees(0),
+            endAngle: .degrees(-90),
+            clockwise: true
+        )
+        // Inner horizontal edge back to left cap
+        path.addLine(to: CGPoint(x: rect.minX + armCap, y: rect.minY + thickness))
+        path.addArc(
+            center: CGPoint(x: rect.minX + armCap, y: rect.minY + armCap),
+            radius: armCap,
+            startAngle: .degrees(90),
+            endAngle: .degrees(270),
+            clockwise: false
+        )
+        path.closeSubpath()
+        return path
     }
 }

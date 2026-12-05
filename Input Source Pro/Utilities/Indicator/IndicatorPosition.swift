@@ -127,6 +127,27 @@ extension IndicatorPosition.Spacing {
             return "XL".i18n()
         }
     }
+
+    var percentageLabel: String {
+        switch self {
+        case .none:
+            return "0%"
+        case .xs:
+            return "2%"
+        case .s:
+            return "5%"
+        case .m:
+            return "8%"
+        case .l:
+            return "13%"
+        case .xl:
+            return "21%"
+        }
+    }
+
+    var displayWithValue: String {
+        "\(name) (\(percentageLabel))"
+    }
 }
 
 extension IndicatorPosition: Codable {

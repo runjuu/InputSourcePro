@@ -53,10 +53,17 @@ struct PositionSettingsView: View {
             VStack(spacing: 18) {
                 SettingsSection(title: "Position") {
                     VStack(spacing: 0) {
-                        IndicatorPositionEditor()
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                            .padding(.horizontal)
-                            .padding(.top)
+                        if #available(macOS 26.0, *) {
+                            IndicatorPositionEditor()
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .padding(.horizontal)
+                                .padding(.top)
+                        } else {
+                            IndicatorPositionEditor()
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                                .padding(.horizontal)
+                                .padding(.top)
+                        }
 
                         Picker("Position", selection: positionBinding) {
                             ForEach(IndicatorPosition.allCases) { item in
@@ -98,12 +105,14 @@ struct PositionSettingsView: View {
                                 HStack {
                                     Slider(value: sliderBinding, in: 0 ... 5, step: 1)
 
-                                    if let name = preferencesVM.preferences.indicatorPositionSpacing?.name {
-                                        Text(name)
+                                    if let spacing = preferencesVM.preferences.indicatorPositionSpacing {
+                                        Text(spacing.displayWithValue)
+                                            .font(.callout.monospacedDigit())
                                             .foregroundColor(.primary)
-                                            .frame(width: 50, height: 25)
-                                            .background(Color.primary.opacity(0.05))
-                                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                                            .padding(.horizontal, 8)
+                                            .frame(minWidth: 76, height: 25)
+                                            .background(Color.primary.opacity(0.06))
+                                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                                             .noAnimation()
                                     }
                                 }
