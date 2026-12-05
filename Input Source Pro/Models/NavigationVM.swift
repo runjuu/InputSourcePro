@@ -24,8 +24,7 @@ class NavigationVM: ObservableObject {
             [
                 ("general", "", [.general]),
                 ("rule", "Rules", [.appRules, .browserRules, .terminalRules]),
-                ("theme", "Indicator", [.position, .appearance]),
-                ("keyboard", "Keyboard", [.inputSourcesColorScheme, .keyboardShortcut]),
+                ("theme", "Indicator", [.position, .appearance, .inputSourcesColorScheme, .keyboardShortcut]),
                 ("others", "Others", [.troubleshooting, .about]),
             ]
         }

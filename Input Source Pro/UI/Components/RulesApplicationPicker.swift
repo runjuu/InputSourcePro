@@ -92,12 +92,9 @@ private struct ApplicationPickerRow: View {
                     .opacity(0.7)
             }
 
-            if let icon = app.forcedKeyboard?.icon {
-                SwiftUI.Image(nsImage: icon)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: keyboardIconSize, height: keyboardIconSize)
-                    .opacity(0.7)
+            if let forcedKeyboard = app.forcedKeyboard {
+                InputSourceIconView(inputSource: forcedKeyboard, height: keyboardIconSize)
+                    .opacity(0.75)
             }
         }
         .help(app.displayName)

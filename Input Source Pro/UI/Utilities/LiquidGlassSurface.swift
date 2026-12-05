@@ -141,3 +141,35 @@ extension SettingsToggleRow where Accessory == EmptyView {
         self.accessory = { EmptyView() }
     }
 }
+
+struct InputSourceIconView: View {
+    let inputSource: InputSource
+    var height: CGFloat = 16
+
+    var body: some View {
+        if #available(macOS 26.0, *),
+           let label = inputSource.getSystemLabelName()
+        {
+            let width = round(height * 1.35)
+            let radius = height * 0.32
+            let fontSize = label.count > 1 ? height * 0.58 : height * 0.7
+
+            ZStack {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(Color.primary)
+
+                Text(label)
+                    .font(.system(size: fontSize, weight: .semibold))
+                    .foregroundColor(.black)
+                    .blendMode(.destinationOut)
+            }
+            .compositingGroup()
+            .frame(width: width, height: height)
+        } else {
+            SwiftUI.Image(nsImage: inputSource.icon ?? NSImage())
+                .resizable()
+                .scaledToFit()
+                .frame(width: height, height: height)
+        }
+    }
+}

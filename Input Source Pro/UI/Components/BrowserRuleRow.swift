@@ -39,11 +39,8 @@ struct BrowserRuleRow: View {
             }
 
             if let forcedKeyboard = rule.forcedKeyboard {
-                SwiftUI.Image(nsImage: forcedKeyboard.icon ?? NSImage())
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: imgSize, height: imgSize)
-                    .opacity(0.7)
+                InputSourceIconView(inputSource: forcedKeyboard, height: imgSize)
+                    .opacity(0.75)
             }
 
             Text(rule.type.name)

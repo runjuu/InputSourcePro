@@ -44,7 +44,7 @@ class PreferencesWindowController: NSWindowController {
             let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebarHC)
             sidebarItem.canCollapse = false
             sidebarItem.minimumThickness = 215
-            sidebarItem.maximumThickness = 240
+            sidebarItem.maximumThickness = 215
 
             let detailHC = NSHostingController(
                 rootView: PreferencesDetailView()
@@ -99,9 +99,9 @@ class PreferencesWindowController: NSWindowController {
             window?.toolbarStyle = .unified
             window?.titlebarSeparatorStyle = .automatic
 
-            window?.minSize = NSSize(width: 740, height: 580)
-            window?.maxSize = NSSize(width: 860, height: CGFloat.greatestFiniteMagnitude)
-            window?.setContentSize(NSSize(width: 780, height: 640))
+            window?.minSize = NSSize(width: 840, height: 580)
+            window?.maxSize = NSSize(width: 840, height: CGFloat.greatestFiniteMagnitude)
+            window?.setContentSize(NSSize(width: 840, height: 640))
 
             navigationVM.$selection
                 .receive(on: DispatchQueue.main)

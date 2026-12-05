@@ -33,7 +33,7 @@ struct RulesSettingsView: View {
                     }
                     .padding(10)
                 }
-                .frame(width: 245)
+                .frame(width: 268)
                 .border(width: 1, edges: [.trailing], color: Color(NSColor.gridColor))
 
                 ApplicationDetail(selectedApp: $selectedApp)
