@@ -4,6 +4,7 @@ struct TerminalRuleRow: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
 
     var isSelected: Bool = false
+    var alignIcons: Bool = false
     let rule: TerminalRule
 
     let imgSize: CGFloat = 16
@@ -22,7 +23,7 @@ struct TerminalRuleRow: View {
             Spacer()
 
             HStack(spacing: 6) {
-                if rule.hideIndicator {
+                RuleIconSlot(isVisible: rule.hideIndicator, aligned: alignIcons) {
                     RuleSettingIcon(
                         systemName: "eye.slash.circle.fill",
                         color: isSelected ? .primary : RuleSettingIconStyle.indicatorColor
@@ -30,7 +31,7 @@ struct TerminalRuleRow: View {
                     .opacity(isSelected ? 0.92 : 0.85)
                 }
 
-                if rule.forceEnglishPunctuation {
+                RuleIconSlot(isVisible: rule.forceEnglishPunctuation, aligned: alignIcons) {
                     RuleSettingIcon(
                         systemName: "circle.lefthalf.filled",
                         color: isSelected ? .primary : RuleSettingIconStyle.punctuationColor
@@ -38,27 +39,31 @@ struct TerminalRuleRow: View {
                     .opacity(isSelected ? 0.92 : 0.85)
                 }
 
-                if let keyboardRestoreStrategy = rule.keyboardRestoreStrategy {
-                    RuleSettingIcon(
-                        systemName: keyboardRestoreStrategy.systemImageName,
-                        color: isSelected ? .primary : RuleSettingIconStyle.restoreStrategyColor
-                    )
-                    .opacity(isSelected ? 0.92 : 0.85)
+                RuleIconSlot(isVisible: rule.keyboardRestoreStrategy != nil, aligned: alignIcons) {
+                    if let keyboardRestoreStrategy = rule.keyboardRestoreStrategy {
+                        RuleSettingIcon(
+                            systemName: keyboardRestoreStrategy.systemImageName,
+                            color: isSelected ? .primary : RuleSettingIconStyle.restoreStrategyColor
+                        )
+                        .opacity(isSelected ? 0.92 : 0.85)
+                    }
                 }
 
-                if let functionKeyMode = rule.functionKeyMode {
-                    if functionKeyMode == .functionKeys {
-                        RuleSettingIcon(
-                            circledSystemName: "fn",
-                            color: isSelected ? .primary : RuleSettingIconStyle.functionKeysColor
-                        )
-                        .opacity(isSelected ? 0.92 : 0.85)
-                    } else {
-                        RuleSettingIcon(
-                            systemName: "play.circle.fill",
-                            color: isSelected ? .primary : RuleSettingIconStyle.functionKeysColor
-                        )
-                        .opacity(isSelected ? 0.92 : 0.85)
+                RuleIconSlot(isVisible: rule.functionKeyMode != nil, aligned: alignIcons) {
+                    if let functionKeyMode = rule.functionKeyMode {
+                        if functionKeyMode == .functionKeys {
+                            RuleSettingIcon(
+                                circledSystemName: "fn",
+                                color: isSelected ? .primary : RuleSettingIconStyle.functionKeysColor
+                            )
+                            .opacity(isSelected ? 0.92 : 0.85)
+                        } else {
+                            RuleSettingIcon(
+                                systemName: "play.circle.fill",
+                                color: isSelected ? .primary : RuleSettingIconStyle.functionKeysColor
+                            )
+                            .opacity(isSelected ? 0.92 : 0.85)
+                        }
                     }
                 }
 
@@ -69,7 +74,7 @@ struct TerminalRuleRow: View {
                     || rule.functionKeyMode != nil
                 let hasMissingKeyboard = rule.inputSourceId != nil && rule.forcedKeyboard == nil
 
-                if displayProgram.isEmpty || hasMissingKeyboard || !hasAnyAction {
+                RuleIconSlot(isVisible: displayProgram.isEmpty || hasMissingKeyboard || !hasAnyAction, aligned: alignIcons) {
                     // Process name is empty, keyboard is not installed, or no action is configured.
                     RuleSettingIcon(
                         systemName: "exclamationmark.triangle.fill",
@@ -78,12 +83,15 @@ struct TerminalRuleRow: View {
                     .opacity(isSelected ? 0.92 : 0.85)
                 }
 
-                if let forcedKeyboard = rule.forcedKeyboard {
-                    InputSourceIconView(inputSource: forcedKeyboard, height: imgSize)
-                        .foregroundColor(.primary)
-                        .opacity(isSelected ? 0.92 : 0.85)
+                RuleIconSlot(isVisible: rule.forcedKeyboard != nil, aligned: alignIcons, width: 22) {
+                    if let forcedKeyboard = rule.forcedKeyboard {
+                        InputSourceIconView(inputSource: forcedKeyboard, height: imgSize)
+                            .foregroundColor(.primary)
+                            .opacity(isSelected ? 0.92 : 0.85)
+                    }
                 }
             }
+            .fixedSize()
         }
     }
 

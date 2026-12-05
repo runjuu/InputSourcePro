@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ApplicationPicker: View {
     @Binding var selectedApp: Set<AppRule>
+    var alignIcons: Bool = false
 
     @EnvironmentObject var preferencesVM: PreferencesVM
 
@@ -17,6 +18,7 @@ struct ApplicationPicker: View {
                 ApplicationPickerRow(
                     app: app,
                     isSelected: selectedApp.contains(app),
+                    alignIcons: alignIcons,
                     appIconSize: appIconSize,
                     keyboardIconSize: keyboardIconSize
                 )
@@ -37,6 +39,7 @@ private struct ApplicationPickerRow: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
 
     let isSelected: Bool
+    let alignIcons: Bool
     let appIconSize: CGFloat
     let keyboardIconSize: CGFloat
 
@@ -66,7 +69,7 @@ private struct ApplicationPickerRow: View {
             Spacer(minLength: 4)
 
             HStack(spacing: 6) {
-                if app.hideIndicator {
+                RuleIconSlot(isVisible: app.hideIndicator, aligned: alignIcons) {
                     RuleSettingIcon(
                         systemName: "eye.slash.circle.fill",
                         color: isSelected ? .primary : RuleSettingIconStyle.indicatorColor
@@ -74,7 +77,7 @@ private struct ApplicationPickerRow: View {
                     .opacity(isSelected ? 0.92 : 0.85)
                 }
 
-                if app.forceEnglishPunctuation {
+                RuleIconSlot(isVisible: app.forceEnglishPunctuation, aligned: alignIcons) {
                     RuleSettingIcon(
                         systemName: "circle.lefthalf.filled",
                         color: isSelected ? .primary : RuleSettingIconStyle.punctuationColor
@@ -82,7 +85,7 @@ private struct ApplicationPickerRow: View {
                     .opacity(isSelected ? 0.92 : 0.85)
                 }
 
-                if preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: app.bundleId) {
+                RuleIconSlot(isVisible: preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: app.bundleId), aligned: alignIcons) {
                     RuleSettingIcon(
                         systemName: "exclamationmark.triangle.fill",
                         color: isSelected ? .primary : Color(red: 1.0, green: 0.84, blue: 0.0)
@@ -90,42 +93,49 @@ private struct ApplicationPickerRow: View {
                     .opacity(isSelected ? 0.92 : 0.85)
                 }
 
-                if app.doNotRestoreKeyboard {
-                    RuleSettingIcon(
-                        systemName: KeyboardRestoreStrategy.UseDefaultKeyboardInstead.systemImageName,
-                        color: isSelected ? .primary : RuleSettingIconStyle.restoreStrategyColor
-                    )
-                    .opacity(isSelected ? 0.92 : 0.85)
-                } else if app.doRestoreKeyboard {
-                    RuleSettingIcon(
-                        systemName: KeyboardRestoreStrategy.RestorePreviouslyUsedOne.systemImageName,
-                        color: isSelected ? .primary : RuleSettingIconStyle.restoreStrategyColor
-                    )
-                    .opacity(isSelected ? 0.92 : 0.85)
-                }
-
-                if let functionKeyMode = app.functionKeyMode {
-                    if functionKeyMode == .functionKeys {
+                RuleIconSlot(isVisible: app.doNotRestoreKeyboard || app.doRestoreKeyboard, aligned: alignIcons) {
+                    if app.doNotRestoreKeyboard {
                         RuleSettingIcon(
-                            circledSystemName: "fn",
-                            color: isSelected ? .primary : RuleSettingIconStyle.functionKeysColor
+                            systemName: KeyboardRestoreStrategy.UseDefaultKeyboardInstead.systemImageName,
+                            color: isSelected ? .primary : RuleSettingIconStyle.restoreStrategyColor
                         )
                         .opacity(isSelected ? 0.92 : 0.85)
-                    } else {
+                    } else if app.doRestoreKeyboard {
                         RuleSettingIcon(
-                            systemName: "play.circle.fill",
-                            color: isSelected ? .primary : RuleSettingIconStyle.functionKeysColor
+                            systemName: KeyboardRestoreStrategy.RestorePreviouslyUsedOne.systemImageName,
+                            color: isSelected ? .primary : RuleSettingIconStyle.restoreStrategyColor
                         )
                         .opacity(isSelected ? 0.92 : 0.85)
                     }
                 }
 
-                if let forcedKeyboard = app.forcedKeyboard {
-                    InputSourceIconView(inputSource: forcedKeyboard, height: keyboardIconSize)
-                        .foregroundColor(.primary)
-                        .opacity(isSelected ? 0.92 : 0.85)
+                RuleIconSlot(isVisible: app.functionKeyMode != nil, aligned: alignIcons) {
+                    if let functionKeyMode = app.functionKeyMode {
+                        if functionKeyMode == .functionKeys {
+                            RuleSettingIcon(
+                                circledSystemName: "fn",
+                                color: isSelected ? .primary : RuleSettingIconStyle.functionKeysColor
+                            )
+                            .opacity(isSelected ? 0.92 : 0.85)
+                        } else {
+                            RuleSettingIcon(
+                                systemName: "play.circle.fill",
+                                color: isSelected ? .primary : RuleSettingIconStyle.functionKeysColor
+                            )
+                            .opacity(isSelected ? 0.92 : 0.85)
+                        }
+                    }
+                }
+
+                RuleIconSlot(isVisible: app.forcedKeyboard != nil, aligned: alignIcons, width: 22) {
+                    if let forcedKeyboard = app.forcedKeyboard {
+                        InputSourceIconView(inputSource: forcedKeyboard, height: keyboardIconSize)
+                            .foregroundColor(.primary)
+                            .opacity(isSelected ? 0.92 : 0.85)
+                    }
                 }
             }
+            .fixedSize()
         }
         .help(app.displayName)
     }

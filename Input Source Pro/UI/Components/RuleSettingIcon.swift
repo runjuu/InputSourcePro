@@ -177,8 +177,48 @@ enum RuleMenuIcon {
     }
 }
 
+@MainActor
+final class RulesSelectionState: ObservableObject {
+    @Published var selectedApps = Set<AppRule>()
+    @Published var selectedBrowserRules = Set<BrowserRule>()
+    @Published var selectedTerminalRuleIds = Set<UUID>()
+    @Published var rulesListWidth: CGFloat = 270
+
+    var alignRuleIcons: Bool {
+        rulesListWidth >= 300
+    }
+}
+
+struct RuleIconSlot<Content: View>: View {
+    let isVisible: Bool
+    let aligned: Bool
+    var width: CGFloat = RuleSettingIconStyle.size
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if isVisible {
+            content()
+                .frame(width: width, height: RuleSettingIconStyle.size, alignment: .center)
+        } else if aligned {
+            Color.clear
+                .frame(width: width, height: RuleSettingIconStyle.size)
+        }
+    }
+}
+
 enum RuleSplitMetrics {
     static let bottomToggleBarHeight: CGFloat = 38
+
+    static var browserRulesLeftMinWidth: CGFloat {
+        let badgeFont = NSFont.systemFont(ofSize: 10, weight: .medium)
+        let maxBadgeWidth = BrowserRuleType.allCases
+            .map { ceil(($0.name as NSString).size(withAttributes: [.font: badgeFont]).width) + 10 }
+            .max() ?? 90
+        // Checkbox (18) + spacing (8) + badge + spacing (8) + 2 compact icons (44) + row insets (36)
+        return min(max(maxBadgeWidth + 18 + 8 + 8 + 44 + 36, 220), 280)
+    }
+
+    static let terminalRulesLeftMinWidth: CGFloat = 200
 
     static func detailMinWidth(includeBrowserMatchRow: Bool = false) -> CGFloat {
         let regularFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)

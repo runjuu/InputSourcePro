@@ -2,6 +2,7 @@ import SwiftUI
 
 struct BrowserRuleRow: View {
     var isSelected: Bool = false
+    var alignIcons: Bool = false
 
     @ObservedObject var rule: BrowserRule
     @EnvironmentObject var preferencesVM: PreferencesVM
@@ -41,11 +42,11 @@ struct BrowserRuleRow: View {
                     .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                     .fixedSize()
             }
-
-            Spacer(minLength: 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .layoutPriority(1)
 
             HStack(spacing: 6) {
-                if rule.hideIndicator == true {
+                RuleIconSlot(isVisible: rule.hideIndicator == true, aligned: alignIcons) {
                     RuleSettingIcon(
                         systemName: "eye.slash.circle.fill",
                         color: isSelected ? .primary : RuleSettingIconStyle.indicatorColor
@@ -53,7 +54,7 @@ struct BrowserRuleRow: View {
                     .opacity(isSelected ? 0.92 : 0.85)
                 }
 
-                if rule.forceEnglishPunctuation == true {
+                RuleIconSlot(isVisible: rule.forceEnglishPunctuation == true, aligned: alignIcons) {
                     RuleSettingIcon(
                         systemName: "circle.lefthalf.filled",
                         color: isSelected ? .primary : RuleSettingIconStyle.punctuationColor
@@ -61,31 +62,35 @@ struct BrowserRuleRow: View {
                     .opacity(isSelected ? 0.92 : 0.85)
                 }
 
-                if let keyboardRestoreStrategy = rule.keyboardRestoreStrategy {
-                    RuleSettingIcon(
-                        systemName: keyboardRestoreStrategy.systemImageName,
-                        color: isSelected ? .primary : RuleSettingIconStyle.restoreStrategyColor
-                    )
-                    .opacity(isSelected ? 0.92 : 0.85)
-                }
-
-                if let functionKeyMode = rule.functionKeyMode {
-                    if functionKeyMode == .functionKeys {
+                RuleIconSlot(isVisible: rule.keyboardRestoreStrategy != nil, aligned: alignIcons) {
+                    if let keyboardRestoreStrategy = rule.keyboardRestoreStrategy {
                         RuleSettingIcon(
-                            circledSystemName: "fn",
-                            color: isSelected ? .primary : RuleSettingIconStyle.functionKeysColor
-                        )
-                        .opacity(isSelected ? 0.92 : 0.85)
-                    } else {
-                        RuleSettingIcon(
-                            systemName: "play.circle.fill",
-                            color: isSelected ? .primary : RuleSettingIconStyle.functionKeysColor
+                            systemName: keyboardRestoreStrategy.systemImageName,
+                            color: isSelected ? .primary : RuleSettingIconStyle.restoreStrategyColor
                         )
                         .opacity(isSelected ? 0.92 : 0.85)
                     }
                 }
 
-                if displayValue.isEmpty || !hasAnyAction {
+                RuleIconSlot(isVisible: rule.functionKeyMode != nil, aligned: alignIcons) {
+                    if let functionKeyMode = rule.functionKeyMode {
+                        if functionKeyMode == .functionKeys {
+                            RuleSettingIcon(
+                                circledSystemName: "fn",
+                                color: isSelected ? .primary : RuleSettingIconStyle.functionKeysColor
+                            )
+                            .opacity(isSelected ? 0.92 : 0.85)
+                        } else {
+                            RuleSettingIcon(
+                                systemName: "play.circle.fill",
+                                color: isSelected ? .primary : RuleSettingIconStyle.functionKeysColor
+                            )
+                            .opacity(isSelected ? 0.92 : 0.85)
+                        }
+                    }
+                }
+
+                RuleIconSlot(isVisible: displayValue.isEmpty || !hasAnyAction, aligned: alignIcons) {
                     RuleSettingIcon(
                         systemName: "exclamationmark.triangle.fill",
                         color: isSelected ? .primary : Color(red: 1.0, green: 0.84, blue: 0.0)
@@ -93,12 +98,15 @@ struct BrowserRuleRow: View {
                     .opacity(isSelected ? 0.92 : 0.85)
                 }
 
-                if let forcedKeyboard = rule.forcedKeyboard {
-                    InputSourceIconView(inputSource: forcedKeyboard, height: imgSize)
-                        .foregroundColor(.primary)
-                        .opacity(isSelected ? 0.92 : 0.85)
+                RuleIconSlot(isVisible: rule.forcedKeyboard != nil, aligned: alignIcons, width: 22) {
+                    if let forcedKeyboard = rule.forcedKeyboard {
+                        InputSourceIconView(inputSource: forcedKeyboard, height: imgSize)
+                            .foregroundColor(.primary)
+                            .opacity(isSelected ? 0.92 : 0.85)
+                    }
                 }
             }
+            .fixedSize()
         }
         .padding(.vertical, 2)
     }
