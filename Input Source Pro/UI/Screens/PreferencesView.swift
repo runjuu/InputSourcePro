@@ -91,6 +91,7 @@ private struct SidebarIconBadge: View {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .stroke(Color.white.opacity(0.2), lineWidth: 0.5)
                 )
+                .shadow(color: Color.black.opacity(0.18), radius: 2, x: 0, y: 1)
 
             SwiftUI.Image(systemName: systemName)
                 .font(.system(size: 11, weight: .semibold))

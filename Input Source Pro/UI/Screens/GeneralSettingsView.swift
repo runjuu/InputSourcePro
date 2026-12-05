@@ -155,19 +155,38 @@ struct GeneralSettingsView: View {
                     }
 
                     SettingsSection(title: "") {
+                        let hasUpdate = preferencesVM.availableUpdateVersion != nil
+                        let iconGradient: [Color] = hasUpdate
+                            ? [Color(hex: "#FF9F0A"), Color(hex: "#D97706")]
+                            : [Color(hex: "#34C759"), Color(hex: "#248A3D")]
+                        let statusTitle = preferencesVM.availableUpdateVersion.map {
+                            String(format: "Update available: %@".i18n(), $0)
+                        } ?? "Input Source Pro is up to date.".i18n()
+
                         HStack(spacing: 12) {
                             ZStack {
                                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(Color.green)
+                                    .fill(
+                                        LinearGradient(
+                                            colors: iconGradient,
+                                            startPoint: .top,
+                                            endPoint: .bottom
+                                        )
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                            .stroke(Color.white.opacity(0.2), lineWidth: 0.5)
+                                    )
+                                    .shadow(color: Color.black.opacity(0.18), radius: 2, x: 0, y: 1)
                                     .frame(width: 28, height: 28)
 
-                                SwiftUI.Image(systemName: "checkmark.circle.fill")
+                                SwiftUI.Image(systemName: hasUpdate ? "arrow.down.circle.fill" : "checkmark.circle.fill")
                                     .font(.system(size: 16, weight: .semibold))
                                     .foregroundColor(.white)
                             }
 
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Input Source Pro")
+                                Text(statusTitle)
                                     .font(.body.weight(.medium))
 
                                 Text("Version \(preferencesVM.versionStr) (\(preferencesVM.buildStr))")
@@ -191,6 +210,27 @@ struct GeneralSettingsView: View {
                             isOn: $preferencesVM.receivesBetaUpdates
                         )
                         .help("Stable updates resume when a newer stable build is available.".i18n())
+                        SettingsRowDivider()
+
+                        HStack(spacing: 12) {
+                            Text("Check for Updates Frequency".i18n())
+
+                            Spacer(minLength: 12)
+
+                            Picker("", selection: Binding(
+                                get: { preferencesVM.updateCheckFrequency },
+                                set: { preferencesVM.setUpdateCheckFrequency($0) }
+                            )) {
+                                ForEach(UpdateCheckFrequency.allCases) { item in
+                                    Text(item.title).tag(item)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .frame(width: 150, alignment: .trailing)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
                     }
                 }
 

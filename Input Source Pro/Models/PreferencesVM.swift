@@ -82,6 +82,12 @@ final class PreferencesVM: ObservableObject {
     @Published
     var canChecksForUpdates = false
 
+    @Published
+    var availableUpdateVersion: String? = nil
+
+    @Published
+    var updateCheckFrequency: UpdateCheckFrequency = .daily
+
     init(permissionsVM: PermissionsVM, container: NSPersistentContainer) {
         self.permissionsVM = permissionsVM
         self.container = container
@@ -207,6 +213,20 @@ extension PreferencesVM {
             userDriverDelegate: nil
         )
 
+        updateChannel.onValidUpdateFound = { [weak self] version in
+            self?.availableUpdateVersion = version
+        }
+        updateChannel.onNoUpdateFound = { [weak self] in
+            self?.availableUpdateVersion = nil
+        }
+
+        if let updater = updaterController?.updater {
+            updateCheckFrequency = UpdateCheckFrequency.from(
+                automaticallyChecks: updater.automaticallyChecksForUpdates,
+                interval: updater.updateCheckInterval
+            )
+        }
+
         updaterController?.updater
             .publisher(for: \.sessionInProgress)
             .filter { !$0 }
@@ -237,6 +257,45 @@ extension PreferencesVM {
         if !updater.sessionInProgress {
             isUserInitiatedUpdateSessionInProgress = false
         }
+    }
+
+    func setUpdateCheckFrequency(_ frequency: UpdateCheckFrequency) {
+        updateCheckFrequency = frequency
+        guard let updater = updaterController?.updater else { return }
+        updater.automaticallyChecksForUpdates = (frequency != .manual)
+        if frequency != .manual {
+            updater.updateCheckInterval = TimeInterval(frequency.rawValue)
+        }
+    }
+}
+
+enum UpdateCheckFrequency: Int, CaseIterable, Identifiable {
+    case manual = 0
+    case daily = 86400
+    case weekly = 604800
+    case monthly = 2592000
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .manual:
+            return "Manually".i18n()
+        case .daily:
+            return "Daily".i18n()
+        case .weekly:
+            return "Weekly".i18n()
+        case .monthly:
+            return "Monthly".i18n()
+        }
+    }
+
+    static func from(automaticallyChecks: Bool, interval: TimeInterval) -> UpdateCheckFrequency {
+        guard automaticallyChecks else { return .manual }
+        let candidates: [UpdateCheckFrequency] = [.daily, .weekly, .monthly]
+        return candidates.min {
+            abs(Double($0.rawValue) - interval) < abs(Double($1.rawValue) - interval)
+        } ?? .daily
     }
 }
 
@@ -856,6 +915,8 @@ extension PreferencesVM {
 final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
     static let preferenceKey = "receivesBetaUpdates"
     private let defaults: UserDefaults
+    var onValidUpdateFound: ((String) -> Void)?
+    var onNoUpdateFound: (() -> Void)?
 
     init(defaults: UserDefaults = .standard, isBetaBuild: Bool = Bundle.main.isBetaBuild) {
         self.defaults = defaults
@@ -876,5 +937,18 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
 
     func feedURLString(for updater: SPUUpdater) -> String? {
         feedURL
+    }
+
+    nonisolated func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        let version = item.displayVersionString
+        Task { @MainActor [weak self] in
+            self?.onValidUpdateFound?(version)
+        }
+    }
+
+    nonisolated func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
+        Task { @MainActor [weak self] in
+            self?.onNoUpdateFound?()
+        }
     }
 }
