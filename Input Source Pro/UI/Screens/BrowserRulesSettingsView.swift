@@ -59,22 +59,9 @@ struct BrowserRulesSettingsView: View {
             .border(width: 1, edges: [.bottom], color: NSColor.border.color)
 
             HStack(spacing: 0) {
-                let columns = RuleIconColumns(
-                    showIndicator: browserRules.contains { $0.hideIndicator },
-                    showPunctuation: browserRules.contains { $0.forceEnglishPunctuation },
-                    showRestoreStrategy: browserRules.contains { $0.keyboardRestoreStrategy != nil },
-                    showFunctionKeys: browserRules.contains { $0.functionKeyMode != nil },
-                    showWarning: browserRules.contains { BrowserRuleRow.isIncomplete($0) },
-                    showForcedKeyboard: browserRules.contains { $0.forcedKeyboard != nil }
-                )
-
                 VStack(alignment: .leading, spacing: 0) {
                     List(browserRules, id: \.self, selection: $selectedRules) { rule in
-                        BrowserRuleRow(
-                            isSelected: selectedRules.contains(rule),
-                            rule: rule,
-                            columns: columns
-                        )
+                        BrowserRuleRow(isSelected: selectedRules.contains(rule), rule: rule)
                     }
                     .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 
