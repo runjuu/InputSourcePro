@@ -35,8 +35,6 @@ extension PreferencesVM {
         if saveContext() {
             notifyRuntimeRulesChanged()
         }
-
-        return rule
     }
 
     func updateBrowserRule(
