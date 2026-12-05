@@ -2,16 +2,15 @@ import SwiftUI
 
 struct TerminalRulesSettingsView: View {
     @State var selectedRuleIds = Set<UUID>()
-    @State private var detailMinWidth: CGFloat = 240
 
     @EnvironmentObject var preferencesVM: PreferencesVM
 
     var body: some View {
         VStack(spacing: 0) {
             RulesSplitView(
-                leftMinWidth: 240,
-                rightMinWidth: detailMinWidth,
-                idealLeftWidth: 290
+                leftMinWidth: 200,
+                rightMinWidth: RuleSplitMetrics.detailMinWidth(),
+                idealLeftWidth: 270
             ) {
                 VStack(alignment: .leading, spacing: 0) {
                     List(preferencesVM.terminalRules, selection: $selectedRuleIds) { rule in
@@ -37,11 +36,6 @@ struct TerminalRulesSettingsView: View {
                 }
             } right: {
                 TerminalRuleDetailPane(selectedRuleIds: $selectedRuleIds)
-                    .onRuleDetailMinWidthChange { width in
-                        if width > 0 {
-                            detailMinWidth = max(240, min(width, 380))
-                        }
-                    }
             }
 
             HStack(spacing: 0) {
@@ -195,15 +189,11 @@ private struct TerminalRuleDetailPane: View {
                 Text(String(format: "%@ Rule(s) Selected".i18n(), "\(selectedRules.count)"))
                     .font(.subheadline.monospacedDigit())
                     .opacity(0.5)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .reportRuleDetailMinWidth()
                     .padding(.bottom, 5)
 
                 VStack(alignment: .leading) {
                     Text("Process Name".i18n())
                         .fontWeight(.medium)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .reportRuleDetailMinWidth()
 
                     TextField("Process Name".i18n(), text: $program)
                         .textFieldStyle(.roundedBorder)
@@ -219,8 +209,6 @@ private struct TerminalRuleDetailPane: View {
                 VStack(alignment: .leading) {
                     Text("Default Keyboard".i18n())
                         .fontWeight(.medium)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .reportRuleDetailMinWidth()
 
                     PopUpButtonPicker<PickerItem?>(
                         items: inputSourceItems,
@@ -231,7 +219,6 @@ private struct TerminalRuleDetailPane: View {
                         getToolTip: { $0?.toolTip },
                         onSelect: handleSelectKeyboard
                     )
-                    .reportRuleDetailMinWidth()
                 }
 
                 Divider()
@@ -240,8 +227,6 @@ private struct TerminalRuleDetailPane: View {
                 VStack(alignment: .leading) {
                     Text("Function Keys".i18n())
                         .fontWeight(.medium)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .reportRuleDetailMinWidth()
 
                     PopUpButtonPicker<PickerItem?>(
                         items: functionKeyItems,
@@ -251,7 +236,6 @@ private struct TerminalRuleDetailPane: View {
                         getToolTip: { $0?.toolTip },
                         onSelect: handleSelectFunctionKeyMode
                     )
-                    .reportRuleDetailMinWidth()
                 }
 
                 Divider()
@@ -260,8 +244,6 @@ private struct TerminalRuleDetailPane: View {
                 VStack(alignment: .leading) {
                     Text("Keyboard Restore Strategy".i18n())
                         .fontWeight(.medium)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .reportRuleDetailMinWidth()
 
                     PopUpButtonPicker<PickerItem?>(
                         items: restoreStrategyItems,
@@ -271,7 +253,6 @@ private struct TerminalRuleDetailPane: View {
                         getToolTip: { $0?.toolTip },
                         onSelect: handleSelectRestoreStrategy
                     )
-                    .reportRuleDetailMinWidth()
                 }
 
                 Divider()
@@ -280,8 +261,6 @@ private struct TerminalRuleDetailPane: View {
                 VStack(alignment: .leading) {
                     Text("Indicator".i18n())
                         .fontWeight(.medium)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .reportRuleDetailMinWidth()
 
                     NSToggleView(
                         label: "Hide Indicator".i18n(),
@@ -289,7 +268,6 @@ private struct TerminalRuleDetailPane: View {
                         onStateUpdate: handleToggleHideIndicator
                     )
                     .fixedSize()
-                    .reportRuleDetailMinWidth()
                 }
 
                 Divider()
@@ -302,15 +280,6 @@ private struct TerminalRuleDetailPane: View {
                         Spacer()
                         EnhancedModeRequiredBadge()
                     }
-                    .background(
-                        HStack(spacing: 12) {
-                            Text("Punctuation".i18n()).fontWeight(.medium)
-                            EnhancedModeRequiredBadge()
-                        }
-                        .fixedSize()
-                        .hidden()
-                        .reportRuleDetailMinWidth()
-                    )
 
                     NSToggleView(
                         label: "Force English Punctuation".i18n(),
@@ -318,7 +287,6 @@ private struct TerminalRuleDetailPane: View {
                         onStateUpdate: handleToggleForceEnglishPunctuation
                     )
                     .fixedSize()
-                    .reportRuleDetailMinWidth()
                     .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
 
                     if selectedRules.contains(where: \.forceEnglishPunctuation) && !PermissionsVM.checkInputMonitoring(prompt: false) {

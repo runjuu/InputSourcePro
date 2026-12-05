@@ -4,7 +4,6 @@ struct BrowserRulesSettingsView: View {
     @State var permissionRequest: Browser? = nil
 
     @State var selectedRules = Set<BrowserRule>()
-    @State private var detailMinWidth: CGFloat = 240
 
     @FetchRequest(sortDescriptors: [
         NSSortDescriptor(key: "createdAt", ascending: true),
@@ -60,9 +59,9 @@ struct BrowserRulesSettingsView: View {
             .border(width: 1, edges: [.bottom], color: NSColor.border.color)
 
             RulesSplitView(
-                leftMinWidth: 240,
-                rightMinWidth: detailMinWidth,
-                idealLeftWidth: 290
+                leftMinWidth: 200,
+                rightMinWidth: RuleSplitMetrics.detailMinWidth(includeBrowserMatchRow: true),
+                idealLeftWidth: 270
             ) {
                 VStack(alignment: .leading, spacing: 0) {
                     List(browserRules, id: \.self, selection: $selectedRules) { rule in
@@ -88,11 +87,6 @@ struct BrowserRulesSettingsView: View {
                 }
             } right: {
                 BrowserRuleDetailPane(selectedRules: $selectedRules)
-                    .onRuleDetailMinWidthChange { width in
-                        if width > 0 {
-                            detailMinWidth = max(240, min(width, 380))
-                        }
-                    }
             }
 
             HStack(spacing: 0) {
@@ -314,15 +308,11 @@ private struct BrowserRuleDetailPane: View {
                 Text(String(format: "%@ Rule(s) Selected".i18n(), "\(selectedRules.count)"))
                     .font(.subheadline.monospacedDigit())
                     .opacity(0.5)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .reportRuleDetailMinWidth()
                     .padding(.bottom, 5)
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Match".i18n())
                         .fontWeight(.medium)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .reportRuleDetailMinWidth()
 
                     HStack {
                         Text("Rule Type".i18n() + ":")
@@ -351,7 +341,6 @@ private struct BrowserRuleDetailPane: View {
                             }
                         )
                     }
-                    .reportRuleDetailMinWidth()
 
                     HStack {
                         TextField(ruleType.placeholder, text: $value)
@@ -383,8 +372,6 @@ private struct BrowserRuleDetailPane: View {
                 VStack(alignment: .leading) {
                     Text("Default Keyboard".i18n())
                         .fontWeight(.medium)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .reportRuleDetailMinWidth()
 
                     PopUpButtonPicker<PickerItem?>(
                         items: inputSourceItems,
@@ -395,7 +382,6 @@ private struct BrowserRuleDetailPane: View {
                         getToolTip: { $0?.toolTip },
                         onSelect: handleSelectKeyboard
                     )
-                    .reportRuleDetailMinWidth()
                 }
 
                 Divider()
@@ -404,8 +390,6 @@ private struct BrowserRuleDetailPane: View {
                 VStack(alignment: .leading) {
                     Text("Function Keys".i18n())
                         .fontWeight(.medium)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .reportRuleDetailMinWidth()
 
                     PopUpButtonPicker<PickerItem?>(
                         items: functionKeyItems,
@@ -415,7 +399,6 @@ private struct BrowserRuleDetailPane: View {
                         getToolTip: { $0?.toolTip },
                         onSelect: handleSelectFunctionKeyMode
                     )
-                    .reportRuleDetailMinWidth()
                 }
 
                 Divider()
@@ -424,8 +407,6 @@ private struct BrowserRuleDetailPane: View {
                 VStack(alignment: .leading) {
                     Text("Keyboard Restore Strategy".i18n())
                         .fontWeight(.medium)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .reportRuleDetailMinWidth()
 
                     PopUpButtonPicker<PickerItem?>(
                         items: restoreStrategyItems,
@@ -435,7 +416,6 @@ private struct BrowserRuleDetailPane: View {
                         getToolTip: { $0?.toolTip },
                         onSelect: handleSelectRestoreStrategy
                     )
-                    .reportRuleDetailMinWidth()
                 }
 
                 Divider()
@@ -444,8 +424,6 @@ private struct BrowserRuleDetailPane: View {
                 VStack(alignment: .leading) {
                     Text("Indicator".i18n())
                         .fontWeight(.medium)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .reportRuleDetailMinWidth()
 
                     NSToggleView(
                         label: "Hide Indicator".i18n(),
@@ -453,7 +431,6 @@ private struct BrowserRuleDetailPane: View {
                         onStateUpdate: handleToggleHideIndicator
                     )
                     .fixedSize()
-                    .reportRuleDetailMinWidth()
                 }
 
                 Divider()
@@ -466,15 +443,6 @@ private struct BrowserRuleDetailPane: View {
                         Spacer()
                         EnhancedModeRequiredBadge()
                     }
-                    .background(
-                        HStack(spacing: 12) {
-                            Text("Punctuation".i18n()).fontWeight(.medium)
-                            EnhancedModeRequiredBadge()
-                        }
-                        .fixedSize()
-                        .hidden()
-                        .reportRuleDetailMinWidth()
-                    )
 
                     NSToggleView(
                         label: "Force English Punctuation".i18n(),
@@ -482,7 +450,6 @@ private struct BrowserRuleDetailPane: View {
                         onStateUpdate: handleToggleForceEnglishPunctuation
                     )
                     .fixedSize()
-                    .reportRuleDetailMinWidth()
                     .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
 
                     if selectedRules.contains(where: { $0.forceEnglishPunctuation }) && !PermissionsVM.checkInputMonitoring(prompt: false) {

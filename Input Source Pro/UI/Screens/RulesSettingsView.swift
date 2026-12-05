@@ -2,8 +2,6 @@ import SwiftUI
 
 struct RulesSettingsView: View {
     @State var selectedApp = Set<AppRule>()
-    @State private var leftMinWidth: CGFloat = 250
-    @State private var detailMinWidth: CGFloat = 240
 
     @EnvironmentObject var preferencesVM: PreferencesVM
 
@@ -13,11 +11,13 @@ struct RulesSettingsView: View {
     }
 
     var body: some View {
+        let leftMinWidth = RuleSplitMetrics.appRulesLeftMinWidth
+
         VStack(alignment: .leading, spacing: 0) {
             RulesSplitView(
                 leftMinWidth: leftMinWidth,
-                rightMinWidth: detailMinWidth,
-                idealLeftWidth: max(leftMinWidth, 290)
+                rightMinWidth: RuleSplitMetrics.detailMinWidth(),
+                idealLeftWidth: max(leftMinWidth, 270)
             ) {
                 VStack(alignment: .leading, spacing: 0) {
                     ApplicationPicker(selectedApp: $selectedApp)
@@ -39,30 +39,10 @@ struct RulesSettingsView: View {
 
                         Spacer(minLength: 0)
                     }
-                    .background(
-                        HStack(spacing: 5) {
-                            SwiftUI.Image(systemName: "plus").frame(width: 14, height: 14)
-                            SwiftUI.Image(systemName: "minus").frame(width: 14, height: 14)
-                            RunningApplicationsPicker(onSelect: selectRunningApp)
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
-                        .hidden()
-                        .reportRuleLeftMinWidth(padding: 28)
-                    )
                     .padding(10)
-                }
-                .onRuleLeftMinWidthChange { width in
-                    if width > 0 {
-                        leftMinWidth = max(250, min(width, 340))
-                    }
                 }
             } right: {
                 ApplicationDetail(selectedApp: $selectedApp)
-                    .onRuleDetailMinWidthChange { width in
-                        if width > 0 {
-                            detailMinWidth = max(240, min(width, 380))
-                        }
-                    }
             }
         }
     }

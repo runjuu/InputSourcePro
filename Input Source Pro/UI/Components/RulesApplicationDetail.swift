@@ -91,15 +91,11 @@ struct ApplicationDetail: View {
                 Text(String(format: "%@ App(s) Selected".i18n(), "\(selectedApp.count)"))
                     .font(.subheadline.monospacedDigit())
                     .opacity(0.5)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .reportRuleDetailMinWidth()
                     .padding(.bottom, 5)
 
                 VStack(alignment: .leading) {
                     Text("Default Keyboard".i18n())
                         .fontWeight(.medium)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .reportRuleDetailMinWidth()
 
                     PopUpButtonPicker<PickerItem?>(
                         items: items,
@@ -110,7 +106,6 @@ struct ApplicationDetail: View {
                         getToolTip: { $0?.toolTip },
                         onSelect: handleSelect
                     )
-                    .reportRuleDetailMinWidth()
                 }
 
                 Divider()
@@ -119,8 +114,6 @@ struct ApplicationDetail: View {
                 VStack(alignment: .leading) {
                     Text("Function Keys".i18n())
                         .fontWeight(.medium)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .reportRuleDetailMinWidth()
 
                     PopUpButtonPicker<PickerItem?>(
                         items: functionKeyItems,
@@ -130,7 +123,6 @@ struct ApplicationDetail: View {
                         getToolTip: { $0?.toolTip },
                         onSelect: handleSelectFunctionKeyMode
                     )
-                    .reportRuleDetailMinWidth()
                 }
 
                 Divider()
@@ -139,8 +131,6 @@ struct ApplicationDetail: View {
                 VStack(alignment: .leading) {
                     Text("Keyboard Restore Strategy".i18n())
                         .fontWeight(.medium)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .reportRuleDetailMinWidth()
 
                     PopUpButtonPicker<PickerItem?>(
                         items: restoreStrategyItems,
@@ -150,7 +140,6 @@ struct ApplicationDetail: View {
                         getToolTip: { $0?.toolTip },
                         onSelect: handleSelectRestoreStrategy
                     )
-                    .reportRuleDetailMinWidth()
                 }
 
                 Divider()
@@ -159,15 +148,12 @@ struct ApplicationDetail: View {
                 VStack(alignment: .leading) {
                     Text("Indicator".i18n())
                         .fontWeight(.medium)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .reportRuleDetailMinWidth()
                     NSToggleView(
                         label: "Hide Indicator".i18n(),
                         state: hideIndicator,
                         onStateUpdate: handleToggleHideIndicator
                     )
                     .fixedSize()
-                    .reportRuleDetailMinWidth()
                 }
 
                 Divider()
@@ -180,15 +166,6 @@ struct ApplicationDetail: View {
                         Spacer()
                         EnhancedModeRequiredBadge()
                     }
-                    .background(
-                        HStack(spacing: 12) {
-                            Text("Punctuation".i18n()).fontWeight(.medium)
-                            EnhancedModeRequiredBadge()
-                        }
-                        .fixedSize()
-                        .hidden()
-                        .reportRuleDetailMinWidth()
-                    )
 
                     NSToggleView(
                         label: "Force English Punctuation".i18n(),
@@ -196,7 +173,6 @@ struct ApplicationDetail: View {
                         onStateUpdate: handleToggleForceEnglishPunctuation
                     )
                     .fixedSize()
-                    .reportRuleDetailMinWidth()
                     .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
                 
                 if selectedApp.contains(where: { $0.forceEnglishPunctuation }) && !PermissionsVM.checkInputMonitoring(prompt: false) {

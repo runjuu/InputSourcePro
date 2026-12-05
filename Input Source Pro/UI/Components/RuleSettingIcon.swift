@@ -177,51 +177,69 @@ enum RuleMenuIcon {
     }
 }
 
-private struct RuleDetailMinWidthKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
+enum RuleSplitMetrics {
+    static func detailMinWidth(includeBrowserMatchRow: Bool = false) -> CGFloat {
+        let regularFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let mediumFont = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+        let badgeFont = NSFont.systemFont(ofSize: 10, weight: .medium)
 
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
+        func textWidth(_ string: String, font: NSFont) -> CGFloat {
+            ceil((string as NSString).size(withAttributes: [.font: font]).width)
+        }
+
+        let titleWidths: [CGFloat] = [
+            textWidth("Default Keyboard".i18n(), font: mediumFont),
+            textWidth("Function Keys".i18n(), font: mediumFont),
+            textWidth("Keyboard Restore Strategy".i18n(), font: mediumFont),
+            textWidth("Indicator".i18n(), font: mediumFont),
+            textWidth("Process Name".i18n(), font: mediumFont),
+            textWidth("Match".i18n(), font: mediumFont),
+        ]
+
+        let checkboxWidths: [CGFloat] = [
+            textWidth("Hide Indicator".i18n(), font: regularFont) + 24,
+            textWidth("Force English Punctuation".i18n(), font: regularFont) + 24,
+        ]
+
+        let pickerOptionWidths: [CGFloat] = [
+            textWidth("Use Global Setting".i18n(), font: regularFont) + 44,
+            textWidth("Use Function Keys".i18n(), font: regularFont) + 44,
+            textWidth("Use Media Keys".i18n(), font: regularFont) + 44,
+            textWidth(KeyboardRestoreStrategy.UseDefaultKeyboardInstead.name, font: regularFont) + 44,
+            textWidth(KeyboardRestoreStrategy.RestorePreviouslyUsedOne.name, font: regularFont) + 44,
+        ]
+
+        let punctuationHeaderWidth =
+            textWidth("Punctuation".i18n(), font: mediumFont)
+            + 12
+            + textWidth("Enhanced Mode Required".i18n(), font: badgeFont)
+            + 14
+
+        var candidates = titleWidths + checkboxWidths + pickerOptionWidths + [punctuationHeaderWidth]
+
+        if includeBrowserMatchRow {
+            let maxRuleTypeWidth = BrowserRuleType.allCases
+                .map { textWidth($0.name, font: regularFont) }
+                .max() ?? 0
+            let ruleTypeRowWidth =
+                textWidth("Rule Type".i18n() + ":", font: regularFont)
+                + 8
+                + maxRuleTypeWidth
+                + 44
+                + 8
+                + 22
+            candidates.append(ruleTypeRowWidth)
+        }
+
+        let maxContentWidth = candidates.max() ?? 198
+        return min(max(maxContentWidth + 32, 230), 340)
     }
-}
 
-private struct RuleLeftMinWidthKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
-extension View {
-    func reportRuleDetailMinWidth(padding: CGFloat = 32) -> some View {
-        background(
-            GeometryReader { proxy in
-                Color.clear.preference(
-                    key: RuleDetailMinWidthKey.self,
-                    value: ceil(proxy.size.width) + padding
-                )
-            }
-        )
-    }
-
-    func onRuleDetailMinWidthChange(_ perform: @escaping (CGFloat) -> Void) -> some View {
-        onPreferenceChange(RuleDetailMinWidthKey.self, perform: perform)
-    }
-
-    func reportRuleLeftMinWidth(padding: CGFloat = 20) -> some View {
-        background(
-            GeometryReader { proxy in
-                Color.clear.preference(
-                    key: RuleLeftMinWidthKey.self,
-                    value: ceil(proxy.size.width) + padding
-                )
-            }
-        )
-    }
-
-    func onRuleLeftMinWidthChange(_ perform: @escaping (CGFloat) -> Void) -> some View {
-        onPreferenceChange(RuleLeftMinWidthKey.self, perform: perform)
+    static var appRulesLeftMinWidth: CGFloat {
+        let regularFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let titleWidth = ceil(("Add Running Apps".i18n() as NSString).size(withAttributes: [.font: regularFont]).width)
+        // + button (~28) + - button (~28) + spacing (10) + popup chrome (44) + outer padding (20)
+        return min(max(titleWidth + 44 + 56 + 10 + 20, 220), 300)
     }
 }
 
