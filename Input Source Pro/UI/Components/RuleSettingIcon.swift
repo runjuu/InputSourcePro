@@ -3,6 +3,7 @@ import SwiftUI
 
 enum RuleSettingIconStyle {
     static let size: CGFloat = 16
+    static let customFnCircleSymbolName = "custom.fn.circle.fill"
     static var imageFont: Font { .system(size: size) }
     static var textFont: Font { .system(size: size, weight: .regular, design: .rounded) }
 }
@@ -40,17 +41,23 @@ struct RuleSettingIcon: View {
                     .font(RuleSettingIconStyle.imageFont)
                     .foregroundColor(color)
             case .circledSymbol(let name):
-                ZStack {
-                    Circle()
-                        .fill(color)
+                if name == "fn", NSImage(named: RuleSettingIconStyle.customFnCircleSymbolName) != nil {
+                    Image(RuleSettingIconStyle.customFnCircleSymbolName)
+                        .font(RuleSettingIconStyle.imageFont)
+                        .foregroundColor(color)
+                } else {
+                    ZStack {
+                        Circle()
+                            .fill(color)
 
-                    Image(systemName: name)
-                        .font(.system(size: 8.5, weight: .bold))
-                        .foregroundColor(.black)
-                        .blendMode(.destinationOut)
+                        Image(systemName: name)
+                            .font(.system(size: 9.2, weight: .semibold))
+                            .foregroundColor(.black)
+                            .blendMode(.destinationOut)
+                    }
+                    .compositingGroup()
+                    .frame(width: RuleSettingIconStyle.size, height: RuleSettingIconStyle.size)
                 }
-                .compositingGroup()
-                .frame(width: 15, height: 15)
             case .text(let value):
                 Text(value)
                     .font(RuleSettingIconStyle.textFont)
@@ -82,12 +89,33 @@ enum RuleMenuIcon {
     static func image(forFunctionKeyModeId id: String?) -> NSImage? {
         switch id {
         case FKeyMode.functionKeys.rawValue:
-            return circledSymbolImage("fn")
+            return customTemplateSymbol(RuleSettingIconStyle.customFnCircleSymbolName) ?? circledSymbolImage("fn")
         case FKeyMode.mediaKeys.rawValue:
             return templateSymbol("play.circle.fill")
         default:
             return nil
         }
+    }
+
+    private static func customTemplateSymbol(_ name: String, size: CGFloat = 14) -> NSImage? {
+        let config = NSImage.SymbolConfiguration(pointSize: size - 1, weight: .medium)
+        guard let baseImage = NSImage(named: name) else { return nil }
+        let symbol = baseImage.withSymbolConfiguration(config) ?? baseImage
+
+        let canvasSize = NSSize(width: size, height: size)
+        let image = NSImage(size: canvasSize, flipped: false) { bounds in
+            let symbolSize = symbol.size
+            let drawRect = NSRect(
+                x: (bounds.width - symbolSize.width) / 2,
+                y: (bounds.height - symbolSize.height) / 2,
+                width: symbolSize.width,
+                height: symbolSize.height
+            )
+            symbol.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+            return true
+        }
+        image.isTemplate = true
+        return image
     }
 
     private static func templateSymbol(_ name: String, size: CGFloat = 14) -> NSImage? {
@@ -113,7 +141,7 @@ enum RuleMenuIcon {
     }
 
     private static func circledSymbolImage(_ name: String, size: CGFloat = 14) -> NSImage? {
-        let config = NSImage.SymbolConfiguration(pointSize: 7.5, weight: .bold)
+        let config = NSImage.SymbolConfiguration(pointSize: 8.2, weight: .semibold)
         guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
             .withSymbolConfiguration(config)
         else { return nil }
@@ -125,9 +153,8 @@ enum RuleMenuIcon {
             context.beginTransparencyLayer(auxiliaryInfo: nil)
 
             context.setFillColor(NSColor.black.cgColor)
-            context.fillEllipse(in: bounds.insetBy(dx: 0.5, dy: 0.5))
+            context.fillEllipse(in: bounds.insetBy(dx: 0.25, dy: 0.25))
 
-            context.setBlendMode(.destinationOut)
             let symbolSize = symbol.size
             let drawRect = NSRect(
                 x: (bounds.width - symbolSize.width) / 2,
@@ -135,7 +162,7 @@ enum RuleMenuIcon {
                 width: symbolSize.width,
                 height: symbolSize.height
             )
-            symbol.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+            symbol.draw(in: drawRect, from: .zero, operation: .destinationOut, fraction: 1.0)
 
             context.endTransparencyLayer()
             context.restoreGState()

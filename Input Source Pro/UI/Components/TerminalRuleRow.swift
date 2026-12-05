@@ -20,12 +20,12 @@ struct TerminalRuleRow: View {
 
             HStack(spacing: 6) {
                 if rule.hideIndicator {
-                    RuleSettingIcon(systemName: "eye.slash.circle.fill", color: isSelected ? .white : .gray)
+                    RuleSettingIcon(systemName: "eye.slash.circle.fill", color: isSelected ? .primary : .gray)
                         .opacity(isSelected ? 0.92 : 0.85)
                 }
 
                 if rule.forceEnglishPunctuation {
-                    RuleSettingIcon(systemName: "circle.lefthalf.filled", color: isSelected ? .white : .orange)
+                    RuleSettingIcon(systemName: "circle.lefthalf.filled", color: isSelected ? .primary : .orange)
                         .opacity(isSelected ? 0.92 : 0.85)
                 }
 
@@ -33,9 +33,9 @@ struct TerminalRuleRow: View {
                     let color: Color = {
                         switch keyboardRestoreStrategy {
                         case .UseDefaultKeyboardInstead:
-                            return isSelected ? .white : .green
+                            return isSelected ? .primary : .green
                         case .RestorePreviouslyUsedOne:
-                            return isSelected ? .white : .blue
+                            return isSelected ? .primary : .blue
                         }
                     }()
                     RuleSettingIcon(systemName: keyboardRestoreStrategy.systemImageName, color: color)
@@ -44,10 +44,10 @@ struct TerminalRuleRow: View {
 
                 if let functionKeyMode = rule.functionKeyMode {
                     if functionKeyMode == .functionKeys {
-                        RuleSettingIcon(circledSystemName: "fn", color: isSelected ? .white : .indigo)
+                        RuleSettingIcon(circledSystemName: "fn", color: isSelected ? .primary : .indigo)
                             .opacity(isSelected ? 0.92 : 0.85)
                     } else {
-                        RuleSettingIcon(systemName: "play.circle.fill", color: isSelected ? .white : .purple)
+                        RuleSettingIcon(systemName: "play.circle.fill", color: isSelected ? .primary : .purple)
                             .opacity(isSelected ? 0.92 : 0.85)
                     }
                 }
@@ -56,14 +56,14 @@ struct TerminalRuleRow: View {
                     // Its keyboard is not installed: the rule applies nothing until one is picked.
                     RuleSettingIcon(
                         systemName: "exclamationmark.triangle.fill",
-                        color: isSelected ? .white : Color(red: 1.0, green: 0.84, blue: 0.0)
+                        color: isSelected ? .primary : Color(red: 1.0, green: 0.84, blue: 0.0)
                     )
                     .opacity(isSelected ? 0.92 : 0.85)
                 }
 
                 if let forcedKeyboard = rule.forcedKeyboard {
                     InputSourceIconView(inputSource: forcedKeyboard, height: imgSize)
-                        .foregroundColor(isSelected ? .white : .primary)
+                        .foregroundColor(.primary)
                         .opacity(isSelected ? 0.92 : 0.85)
                 }
             }

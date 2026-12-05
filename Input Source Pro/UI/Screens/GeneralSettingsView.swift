@@ -69,7 +69,7 @@ struct GeneralSettingsView: View {
 
                         Picker("", selection: keyboardRestoreStrategyBinding) {
                             ForEach(KeyboardRestoreStrategy.allCases) { item in
-                                Label(item.name, systemImage: item.systemImageName).tag(item)
+                                Text(item.name).tag(item)
                             }
                         }
                         .labelsHidden()

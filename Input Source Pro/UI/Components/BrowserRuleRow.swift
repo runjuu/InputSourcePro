@@ -27,8 +27,8 @@ struct BrowserRuleRow: View {
                     .font(.system(size: 10, weight: .medium))
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
-                    .foregroundColor(isSelected ? .white : .accentColor)
-                    .background(isSelected ? Color.white.opacity(0.22) : Color.accentColor.opacity(0.14))
+                    .foregroundColor(isSelected ? .primary : .accentColor)
+                    .background(isSelected ? Color.primary.opacity(0.14) : Color.accentColor.opacity(0.14))
                     .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
             }
 
@@ -36,12 +36,12 @@ struct BrowserRuleRow: View {
 
             HStack(spacing: 6) {
                 if rule.hideIndicator == true {
-                    RuleSettingIcon(systemName: "eye.slash.circle.fill", color: isSelected ? .white : .gray)
+                    RuleSettingIcon(systemName: "eye.slash.circle.fill", color: isSelected ? .primary : .gray)
                         .opacity(isSelected ? 0.92 : 0.85)
                 }
 
                 if rule.forceEnglishPunctuation == true {
-                    RuleSettingIcon(systemName: "circle.lefthalf.filled", color: isSelected ? .white : .orange)
+                    RuleSettingIcon(systemName: "circle.lefthalf.filled", color: isSelected ? .primary : .orange)
                         .opacity(isSelected ? 0.92 : 0.85)
                 }
 
@@ -49,9 +49,9 @@ struct BrowserRuleRow: View {
                     let color: Color = {
                         switch keyboardRestoreStrategy {
                         case .UseDefaultKeyboardInstead:
-                            return isSelected ? .white : .green
+                            return isSelected ? .primary : .green
                         case .RestorePreviouslyUsedOne:
-                            return isSelected ? .white : .blue
+                            return isSelected ? .primary : .blue
                         }
                     }()
                     RuleSettingIcon(systemName: keyboardRestoreStrategy.systemImageName, color: color)
@@ -60,17 +60,17 @@ struct BrowserRuleRow: View {
 
                 if let functionKeyMode = rule.functionKeyMode {
                     if functionKeyMode == .functionKeys {
-                        RuleSettingIcon(circledSystemName: "fn", color: isSelected ? .white : .indigo)
+                        RuleSettingIcon(circledSystemName: "fn", color: isSelected ? .primary : .indigo)
                             .opacity(isSelected ? 0.92 : 0.85)
                     } else {
-                        RuleSettingIcon(systemName: "play.circle.fill", color: isSelected ? .white : .purple)
+                        RuleSettingIcon(systemName: "play.circle.fill", color: isSelected ? .primary : .purple)
                             .opacity(isSelected ? 0.92 : 0.85)
                     }
                 }
 
                 if let forcedKeyboard = rule.forcedKeyboard {
                     InputSourceIconView(inputSource: forcedKeyboard, height: imgSize)
-                        .foregroundColor(isSelected ? .white : .primary)
+                        .foregroundColor(.primary)
                         .opacity(isSelected ? 0.92 : 0.85)
                 }
             }
