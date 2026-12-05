@@ -23,18 +23,20 @@ struct AppearanceSettingsView: View {
             }
         )
 
-        let sizeBinding = Binding(
+        let sizeSliderBinding = Binding(
             get: {
-                preferencesVM.preferences.indicatorSize ?? .medium
+                Double((preferencesVM.preferences.indicatorSize ?? .medium).rawValue)
             },
             set: { newValue in
-                withAnimation(.easeInOut(duration: 0.3)) {
+                withAnimation(.easeInOut(duration: 0.2)) {
                     preferencesVM.update {
-                        $0.indicatorSize = newValue
+                        $0.indicatorSize = .fromSlide(value: newValue)
                     }
                 }
             }
         )
+
+        let currentSize = preferencesVM.preferences.indicatorSize ?? .medium
 
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -57,8 +59,8 @@ struct AppearanceSettingsView: View {
                                 }
                             }
                             .labelsHidden()
-                            .pickerStyle(.segmented)
-                            .frame(maxWidth: 320)
+                            .pickerStyle(.menu)
+                            .fixedSize()
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
@@ -70,14 +72,19 @@ struct AppearanceSettingsView: View {
 
                             Spacer(minLength: 12)
 
-                            Picker("Indicator Size", selection: sizeBinding) {
-                                ForEach(IndicatorSize.allCases) { item in
-                                    Text(item.displayName).tag(item)
-                                }
+                            HStack(spacing: 10) {
+                                Slider(value: sizeSliderBinding, in: 1 ... 3, step: 1)
+                                    .frame(width: 180)
+
+                                Text(currentSize.displayWithValue)
+                                    .font(.callout.monospacedDigit())
+                                    .foregroundColor(.primary)
+                                    .padding(.horizontal, 8)
+                                    .frame(minWidth: 94, height: 25)
+                                    .background(Color.primary.opacity(0.06))
+                                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    .noAnimation()
                             }
-                            .labelsHidden()
-                            .pickerStyle(.segmented)
-                            .frame(maxWidth: 260)
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)

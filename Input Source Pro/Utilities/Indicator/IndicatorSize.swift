@@ -16,6 +16,25 @@ enum IndicatorSize: Int32, CaseIterable, Identifiable {
         }
     }
 
+    var pixelLabel: String {
+        switch self {
+        case .small:
+            return "18px"
+        case .medium:
+            return "24px"
+        case .large:
+            return "36px"
+        }
+    }
+
+    var displayWithValue: String {
+        "\(displayName) (\(pixelLabel))"
+    }
+
+    static func fromSlide(value: Double) -> Self {
+        Self(rawValue: Int32(value.rounded())) ?? .medium
+    }
+
     var id: Self { self }
 }
 
