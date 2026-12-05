@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TerminalRulesSettingsView: View {
     @State var selectedRuleIds = Set<UUID>()
+    @State private var detailMinWidth: CGFloat = 260
 
     @EnvironmentObject var preferencesVM: PreferencesVM
 
@@ -30,10 +31,15 @@ struct TerminalRulesSettingsView: View {
                     }
                     .padding(10)
                 }
-                .frame(minWidth: 240, idealWidth: 320, maxWidth: 420)
+                .frame(minWidth: 240, idealWidth: 290, maxWidth: .infinity)
 
                 TerminalRuleDetailPane(selectedRuleIds: $selectedRuleIds)
-                    .frame(minWidth: 220, idealWidth: 290, maxWidth: .infinity, maxHeight: .infinity)
+                    .onRuleDetailMinWidthChange { width in
+                        if width > 0 {
+                            detailMinWidth = max(260, min(width, 340))
+                        }
+                    }
+                    .frame(minWidth: detailMinWidth, idealWidth: max(280, detailMinWidth), maxWidth: .infinity, maxHeight: .infinity)
             }
 
             HStack(spacing: 0) {
@@ -217,6 +223,7 @@ private struct TerminalRuleDetailPane: View {
                         getToolTip: { $0?.toolTip },
                         onSelect: handleSelectKeyboard
                     )
+                    .reportRuleDetailMinWidth()
                 }
 
                 Divider()
@@ -234,6 +241,7 @@ private struct TerminalRuleDetailPane: View {
                         getToolTip: { $0?.toolTip },
                         onSelect: handleSelectFunctionKeyMode
                     )
+                    .reportRuleDetailMinWidth()
                 }
 
                 Divider()
@@ -251,6 +259,7 @@ private struct TerminalRuleDetailPane: View {
                         getToolTip: { $0?.toolTip },
                         onSelect: handleSelectRestoreStrategy
                     )
+                    .reportRuleDetailMinWidth()
                 }
 
                 Divider()
@@ -266,6 +275,7 @@ private struct TerminalRuleDetailPane: View {
                         onStateUpdate: handleToggleHideIndicator
                     )
                     .fixedSize()
+                    .reportRuleDetailMinWidth()
                 }
 
                 Divider()
@@ -278,6 +288,15 @@ private struct TerminalRuleDetailPane: View {
                         Spacer()
                         EnhancedModeRequiredBadge()
                     }
+                    .background(
+                        HStack(spacing: 12) {
+                            Text("Punctuation".i18n()).fontWeight(.medium)
+                            EnhancedModeRequiredBadge()
+                        }
+                        .fixedSize()
+                        .hidden()
+                        .reportRuleDetailMinWidth()
+                    )
 
                     NSToggleView(
                         label: "Force English Punctuation".i18n(),
@@ -285,6 +304,7 @@ private struct TerminalRuleDetailPane: View {
                         onStateUpdate: handleToggleForceEnglishPunctuation
                     )
                     .fixedSize()
+                    .reportRuleDetailMinWidth()
                     .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
 
                     if selectedRules.contains(where: \.forceEnglishPunctuation) && !PermissionsVM.checkInputMonitoring(prompt: false) {

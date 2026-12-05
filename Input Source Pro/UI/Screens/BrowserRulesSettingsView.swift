@@ -4,6 +4,7 @@ struct BrowserRulesSettingsView: View {
     @State var permissionRequest: Browser? = nil
 
     @State var selectedRules = Set<BrowserRule>()
+    @State private var detailMinWidth: CGFloat = 260
 
     @FetchRequest(sortDescriptors: [
         NSSortDescriptor(key: "createdAt", ascending: true),
@@ -81,10 +82,15 @@ struct BrowserRulesSettingsView: View {
                     }
                     .padding(10)
                 }
-                .frame(minWidth: 240, idealWidth: 320, maxWidth: 420)
+                .frame(minWidth: 240, idealWidth: 290, maxWidth: .infinity)
 
                 BrowserRuleDetailPane(selectedRules: $selectedRules)
-                    .frame(minWidth: 220, idealWidth: 290, maxWidth: .infinity, maxHeight: .infinity)
+                    .onRuleDetailMinWidthChange { width in
+                        if width > 0 {
+                            detailMinWidth = max(260, min(width, 340))
+                        }
+                    }
+                    .frame(minWidth: detailMinWidth, idealWidth: max(280, detailMinWidth), maxWidth: .infinity, maxHeight: .infinity)
             }
 
             HStack(spacing: 0) {
@@ -339,6 +345,7 @@ private struct BrowserRuleDetailPane: View {
                             }
                         )
                     }
+                    .reportRuleDetailMinWidth()
 
                     HStack {
                         TextField(ruleType.placeholder, text: $value)
@@ -380,6 +387,7 @@ private struct BrowserRuleDetailPane: View {
                         getToolTip: { $0?.toolTip },
                         onSelect: handleSelectKeyboard
                     )
+                    .reportRuleDetailMinWidth()
                 }
 
                 Divider()
@@ -397,6 +405,7 @@ private struct BrowserRuleDetailPane: View {
                         getToolTip: { $0?.toolTip },
                         onSelect: handleSelectFunctionKeyMode
                     )
+                    .reportRuleDetailMinWidth()
                 }
 
                 Divider()
@@ -414,6 +423,7 @@ private struct BrowserRuleDetailPane: View {
                         getToolTip: { $0?.toolTip },
                         onSelect: handleSelectRestoreStrategy
                     )
+                    .reportRuleDetailMinWidth()
                 }
 
                 Divider()
@@ -429,6 +439,7 @@ private struct BrowserRuleDetailPane: View {
                         onStateUpdate: handleToggleHideIndicator
                     )
                     .fixedSize()
+                    .reportRuleDetailMinWidth()
                 }
 
                 Divider()
@@ -441,6 +452,15 @@ private struct BrowserRuleDetailPane: View {
                         Spacer()
                         EnhancedModeRequiredBadge()
                     }
+                    .background(
+                        HStack(spacing: 12) {
+                            Text("Punctuation".i18n()).fontWeight(.medium)
+                            EnhancedModeRequiredBadge()
+                        }
+                        .fixedSize()
+                        .hidden()
+                        .reportRuleDetailMinWidth()
+                    )
 
                     NSToggleView(
                         label: "Force English Punctuation".i18n(),
@@ -448,6 +468,7 @@ private struct BrowserRuleDetailPane: View {
                         onStateUpdate: handleToggleForceEnglishPunctuation
                     )
                     .fixedSize()
+                    .reportRuleDetailMinWidth()
                     .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
 
                     if selectedRules.contains(where: { $0.forceEnglishPunctuation }) && !PermissionsVM.checkInputMonitoring(prompt: false) {

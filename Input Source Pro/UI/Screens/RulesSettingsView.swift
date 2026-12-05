@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RulesSettingsView: View {
     @State var selectedApp = Set<AppRule>()
+    @State private var detailMinWidth: CGFloat = 260
 
     @EnvironmentObject var preferencesVM: PreferencesVM
 
@@ -33,11 +34,15 @@ struct RulesSettingsView: View {
                     }
                     .padding(10)
                 }
-                .frame(minWidth: 240, idealWidth: 320, maxWidth: 420)
+                .frame(minWidth: 268, idealWidth: 300, maxWidth: .infinity)
 
                 ApplicationDetail(selectedApp: $selectedApp)
-                    .padding()
-                    .frame(minWidth: 220, idealWidth: 290, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .onRuleDetailMinWidthChange { width in
+                        if width > 0 {
+                            detailMinWidth = max(260, min(width, 340))
+                        }
+                    }
+                    .frame(minWidth: detailMinWidth, idealWidth: max(280, detailMinWidth), maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }

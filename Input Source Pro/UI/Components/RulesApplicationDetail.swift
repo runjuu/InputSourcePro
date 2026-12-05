@@ -86,93 +86,108 @@ struct ApplicationDetail: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading) {
-            Text(String(format: "%@ App(s) Selected".i18n(), "\(selectedApp.count)"))
-                .font(.subheadline.monospacedDigit())
-                .opacity(0.5)
-                .padding(.bottom, 5)
-
+        ScrollView {
             VStack(alignment: .leading) {
-                Text("Default Keyboard".i18n())
-                    .fontWeight(.medium)
+                Text(String(format: "%@ App(s) Selected".i18n(), "\(selectedApp.count)"))
+                    .font(.subheadline.monospacedDigit())
+                    .opacity(0.5)
+                    .padding(.bottom, 5)
 
-                PopUpButtonPicker<PickerItem?>(
-                    items: items,
-                    isItemEnabled: { $0?.id != "mixed" },
-                    isItemSelected: { $0 == forceKeyboard },
-                    getTitle: { $0?.title ?? "" },
-                    getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
-                    getToolTip: { $0?.toolTip },
-                    onSelect: handleSelect
-                )
-            }
-
-            Divider()
-                .padding(.vertical, 4)
-
-            VStack(alignment: .leading) {
-                Text("Function Keys".i18n())
-                    .fontWeight(.medium)
-
-                PopUpButtonPicker<PickerItem?>(
-                    items: functionKeyItems,
-                    isItemEnabled: { $0?.id != "mixed" },
-                    isItemSelected: { $0 == functionKeyModeItem },
-                    getTitle: { $0?.title ?? "" },
-                    getToolTip: { $0?.toolTip },
-                    onSelect: handleSelectFunctionKeyMode
-                )
-            }
-
-            Divider()
-                .padding(.vertical, 4)
-
-            VStack(alignment: .leading) {
-                Text("Keyboard Restore Strategy".i18n())
-                    .fontWeight(.medium)
-
-                PopUpButtonPicker<PickerItem?>(
-                    items: restoreStrategyItems,
-                    isItemEnabled: { $0?.id != "mixed" },
-                    isItemSelected: { $0 == restoreStrategyItem },
-                    getTitle: { $0?.title ?? "" },
-                    getToolTip: { $0?.toolTip },
-                    onSelect: handleSelectRestoreStrategy
-                )
-            }
-
-            Divider()
-                .padding(.vertical, 4)
-
-            VStack(alignment: .leading) {
-                Text("Indicator".i18n())
-                    .fontWeight(.medium)
-                NSToggleView(
-                    label: "Hide Indicator".i18n(),
-                    state: hideIndicator,
-                    onStateUpdate: handleToggleHideIndicator
-                )
-                .fixedSize()
-            }
-
-            Divider()
-                .padding(.vertical, 4)
-
-            VStack(alignment: .leading) {
-                HStack {
-                    Text("Punctuation".i18n())
+                VStack(alignment: .leading) {
+                    Text("Default Keyboard".i18n())
                         .fontWeight(.medium)
-                    Spacer()
-                    EnhancedModeRequiredBadge()
+
+                    PopUpButtonPicker<PickerItem?>(
+                        items: items,
+                        isItemEnabled: { $0?.id != "mixed" },
+                        isItemSelected: { $0 == forceKeyboard },
+                        getTitle: { $0?.title ?? "" },
+                        getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
+                        getToolTip: { $0?.toolTip },
+                        onSelect: handleSelect
+                    )
+                    .reportRuleDetailMinWidth()
                 }
-                
-                NSToggleView(
-                    label: "Force English Punctuation".i18n(),
-                    state: forceEnglishPunctuation,
-                    onStateUpdate: handleToggleForceEnglishPunctuation
-                )
-                .fixedSize()
-                .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
+
+                Divider()
+                    .padding(.vertical, 4)
+
+                VStack(alignment: .leading) {
+                    Text("Function Keys".i18n())
+                        .fontWeight(.medium)
+
+                    PopUpButtonPicker<PickerItem?>(
+                        items: functionKeyItems,
+                        isItemEnabled: { $0?.id != "mixed" },
+                        isItemSelected: { $0 == functionKeyModeItem },
+                        getTitle: { $0?.title ?? "" },
+                        getToolTip: { $0?.toolTip },
+                        onSelect: handleSelectFunctionKeyMode
+                    )
+                    .reportRuleDetailMinWidth()
+                }
+
+                Divider()
+                    .padding(.vertical, 4)
+
+                VStack(alignment: .leading) {
+                    Text("Keyboard Restore Strategy".i18n())
+                        .fontWeight(.medium)
+
+                    PopUpButtonPicker<PickerItem?>(
+                        items: restoreStrategyItems,
+                        isItemEnabled: { $0?.id != "mixed" },
+                        isItemSelected: { $0 == restoreStrategyItem },
+                        getTitle: { $0?.title ?? "" },
+                        getToolTip: { $0?.toolTip },
+                        onSelect: handleSelectRestoreStrategy
+                    )
+                    .reportRuleDetailMinWidth()
+                }
+
+                Divider()
+                    .padding(.vertical, 4)
+
+                VStack(alignment: .leading) {
+                    Text("Indicator".i18n())
+                        .fontWeight(.medium)
+                    NSToggleView(
+                        label: "Hide Indicator".i18n(),
+                        state: hideIndicator,
+                        onStateUpdate: handleToggleHideIndicator
+                    )
+                    .fixedSize()
+                    .reportRuleDetailMinWidth()
+                }
+
+                Divider()
+                    .padding(.vertical, 4)
+
+                VStack(alignment: .leading) {
+                    HStack {
+                        Text("Punctuation".i18n())
+                            .fontWeight(.medium)
+                        Spacer()
+                        EnhancedModeRequiredBadge()
+                    }
+                    .background(
+                        HStack(spacing: 12) {
+                            Text("Punctuation".i18n()).fontWeight(.medium)
+                            EnhancedModeRequiredBadge()
+                        }
+                        .fixedSize()
+                        .hidden()
+                        .reportRuleDetailMinWidth()
+                    )
+
+                    NSToggleView(
+                        label: "Force English Punctuation".i18n(),
+                        state: forceEnglishPunctuation,
+                        onStateUpdate: handleToggleForceEnglishPunctuation
+                    )
+                    .fixedSize()
+                    .reportRuleDetailMinWidth()
+                    .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
                 
                 if selectedApp.contains(where: { $0.forceEnglishPunctuation }) && !PermissionsVM.checkInputMonitoring(prompt: false) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -193,13 +208,13 @@ struct ApplicationDetail: View {
                 }
             }
 
-            if selectedApp.contains(where: { preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: $0.bundleId) }) {
-                Divider().padding(.vertical, 4)
+                if selectedApp.contains(where: { preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: $0.bundleId) }) {
+                    Divider().padding(.vertical, 4)
 
-                EnhancedModeRequiredBadge()
+                    EnhancedModeRequiredBadge()
+                }
             }
-
-            Spacer()
+            .padding()
         }
         .disabled(selectedApp.isEmpty)
         .onChange(of: selectedApp) { _ in

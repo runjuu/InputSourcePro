@@ -176,3 +176,28 @@ enum RuleMenuIcon {
         return image
     }
 }
+
+private struct RuleDetailMinWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+extension View {
+    func reportRuleDetailMinWidth(padding: CGFloat = 32) -> some View {
+        background(
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: RuleDetailMinWidthKey.self,
+                    value: ceil(proxy.size.width) + padding
+                )
+            }
+        )
+    }
+
+    func onRuleDetailMinWidthChange(_ perform: @escaping (CGFloat) -> Void) -> some View {
+        onPreferenceChange(RuleDetailMinWidthKey.self, perform: perform)
+    }
+}
