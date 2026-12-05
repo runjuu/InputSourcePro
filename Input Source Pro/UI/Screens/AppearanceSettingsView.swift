@@ -38,35 +38,50 @@ struct AppearanceSettingsView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                SettingsSection(title: "Indicator Info") {
-                    VStack(spacing: 0) {
-                        ItemSection {
-                            IndicatorView()
-                        }
-                        .frame(height: 100)
-                        .padding(.horizontal)
-                        .padding(.top)
-
-                        Picker("Position", selection: infoBinding) {
-                            ForEach(IndicatorInfo.allCases) { item in
-                                Text(item.name).tag(item)
-                            }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.segmented)
-                        .padding()
-                    }
+                ItemSection {
+                    IndicatorView()
+                        .fixedSize()
                 }
+                .frame(height: 116)
 
-                SettingsSection(title: "Indicator Size") {
-                    Picker("Size", selection: sizeBinding) {
-                        ForEach(IndicatorSize.allCases) { item in
-                            Text(item.displayName).tag(item)
+                SettingsSection(title: "Indicator") {
+                    VStack(spacing: 0) {
+                        HStack(spacing: 12) {
+                            Text("Indicator Info".i18n())
+
+                            Spacer(minLength: 12)
+
+                            Picker("Indicator Info", selection: infoBinding) {
+                                ForEach(IndicatorInfo.allCases) { item in
+                                    Text(item.name).tag(item)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.segmented)
+                            .frame(maxWidth: 320)
                         }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+
+                        SettingsRowDivider()
+
+                        HStack(spacing: 12) {
+                            Text("Indicator Size".i18n())
+
+                            Spacer(minLength: 12)
+
+                            Picker("Indicator Size", selection: sizeBinding) {
+                                ForEach(IndicatorSize.allCases) { item in
+                                    Text(item.displayName).tag(item)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.segmented)
+                            .frame(maxWidth: 260)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
                     }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .padding()
                 }
 
                 SettingsSection(title: "Color Scheme") {
@@ -77,7 +92,7 @@ struct AppearanceSettingsView: View {
                         )
                         SettingsRowDivider()
 
-                        VStack(spacing: 16) {
+                        VStack(spacing: 14) {
                             Picker("", selection: $preferencesVM.preferences.appearanceMode) {
                                 Text("In Light Mode".i18n()).tag(Optional(Preferences.AppearanceMode.light))
                                 Text("In Dark Mode".i18n()).tag(Optional(Preferences.AppearanceMode.dark))
@@ -93,42 +108,48 @@ struct AppearanceSettingsView: View {
                                     }
                                 }
                             )
-
-                            ItemSection {
-                                IndicatorView()
-
-                                HStack {
-                                    ColorPicker(
-                                        "Color",
-                                        selection: $preferencesVM.preferences.indicatorForgegroundColor
-                                    )
-                                    .labelsHidden()
-
-                                    Button(
-                                        action: {
-                                            preferencesVM.update {
-                                                let a = $0.indicatorForgegroundColor
-                                                let b = $0.indicatorBackgroundColor
-
-                                                $0.indicatorForgegroundColor = b
-                                                $0.indicatorBackgroundColor = a
-                                            }
-                                        },
-                                        label: {
-                                            Image(systemName: "repeat")
-                                        }
-                                    )
-
-                                    ColorPicker(
-                                        "Background",
-                                        selection: $preferencesVM.preferences.indicatorBackgroundColor
-                                    )
-                                    .labelsHidden()
-                                }
-                            }
-                            .frame(height: 130)
                         }
-                        .padding()
+                        .padding(14)
+
+                        SettingsRowDivider()
+
+                        HStack(spacing: 12) {
+                            Text("Custom Colors".i18n())
+
+                            Spacer()
+
+                            ColorPicker(
+                                "Color",
+                                selection: $preferencesVM.preferences.indicatorForgegroundColor
+                            )
+                            .labelsHidden()
+
+                            Button(
+                                action: {
+                                    preferencesVM.update {
+                                        let a = $0.indicatorForgegroundColor
+                                        let b = $0.indicatorBackgroundColor
+
+                                        $0.indicatorForgegroundColor = b
+                                        $0.indicatorBackgroundColor = a
+                                    }
+                                },
+                                label: {
+                                    SwiftUI.Image(systemName: "arrow.left.arrow.right")
+                                }
+                            )
+                            .help("Swap Colors".i18n())
+
+                            ColorPicker(
+                                "Background",
+                                selection: $preferencesVM.preferences.indicatorBackgroundColor
+                            )
+                            .labelsHidden()
+
+                            Button("Reset".i18n(), action: resetColors)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
                     }
                 }
             }
