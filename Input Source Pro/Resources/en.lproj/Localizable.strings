@@ -66,6 +66,7 @@
 "Keyboard Indicator Style" = "Tooltip";
 "Always-On Indicator Style" = "Always-On Indicator";
 "Reset" = "Reset";
+"Custom" = "Custom";
 "Use Global Colors" = "Use Global Colors";
 
 "tryToDisplayIndicatorNearCursor" = "Display the Default Indicator Near the Input Cursor if Available";

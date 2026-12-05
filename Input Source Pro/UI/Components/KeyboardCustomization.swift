@@ -24,16 +24,20 @@ struct KeyboardCustomization: View {
                         kind: .alwaysOn,
                         size: preferencesVM.preferences.indicatorSize ?? .medium,
                         bgColor: NSColor(bgColor.wrappedValue),
-                        textColor: NSColor(textColor.wrappedValue)
+                        textColor: NSColor(textColor.wrappedValue),
+                        appearanceMode: preferencesVM.preferences.appearanceMode
                     ))
+                    .fixedSize()
 
                     DumpIndicatorView(config: IndicatorViewConfig(
                         inputSource: inputSource,
                         kind: preferencesVM.preferences.indicatorKind,
                         size: preferencesVM.preferences.indicatorSize ?? .medium,
                         bgColor: NSColor(bgColor.wrappedValue),
-                        textColor: NSColor(textColor.wrappedValue)
+                        textColor: NSColor(textColor.wrappedValue),
+                        appearanceMode: preferencesVM.preferences.appearanceMode
                     ))
+                    .fixedSize()
 
                     Text("Always-On Indicator Style")
                         .font(.caption)
@@ -64,33 +68,21 @@ struct KeyboardCustomization: View {
                 .padding(.trailing, 4)
                 .padding(.bottom, 4)
             }
+            .padding(.horizontal, 14)
+            .environment(\.colorScheme, preferencesVM.preferences.appearanceMode == .dark ? .dark : .light)
 
-            VStack(alignment: .center) {
-                ColorBlocks(onSelectColor: { scheme in
-                    preferencesVM.updateKeyboardConfig(inputSource) {
-                        $0.textColor = scheme.a
-                        $0.bgColor = scheme.b
-                    }
-                })
-                .padding(.vertical, 8)
-
-                HStack {
-                    ColorPicker("Color", selection: textColor)
-
-                    Button(
-                        action: { preferencesVM.swapKeyboardColors(inputSource) },
-                        label: {
-                            Image(systemName: "repeat")
-                        }
-                    )
-
-                    ColorPicker("Background", selection: bgColor)
-                }
-                .labelsHidden()
-            }
-            .padding(.horizontal)
+            SystemColorSchemeRow(
+                background: bgColor,
+                foreground: textColor,
+                defaultBackground: preferencesVM.preferences.appearanceMode == .dark
+                    ? IndicatorColor.background.dark
+                    : IndicatorColor.background.light,
+                defaultForeground: preferencesVM.preferences.appearanceMode == .dark
+                    ? IndicatorColor.forgeground.dark
+                    : IndicatorColor.forgeground.light
+            )
         }
-        .padding()
+        .padding(.vertical, 8)
         .onDisappear {
             NSColorPanel.shared.close()
         }

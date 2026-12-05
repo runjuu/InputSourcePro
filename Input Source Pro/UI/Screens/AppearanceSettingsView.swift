@@ -41,11 +41,21 @@ struct AppearanceSettingsView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                Picker("", selection: $preferencesVM.preferences.appearanceMode) {
+                    Text("In Light Mode".i18n()).tag(Optional(Preferences.AppearanceMode.light))
+                    Text("In Dark Mode".i18n()).tag(Optional(Preferences.AppearanceMode.dark))
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .flexibleButtonSizing()
+                .frame(maxWidth: .infinity)
+
                 ItemSection {
                     IndicatorView()
                         .fixedSize()
                 }
                 .frame(height: 116)
+                .environment(\.colorScheme, preferencesVM.preferences.appearanceMode == .dark ? .dark : .light)
 
                 SettingsSection(title: "Indicator") {
                     VStack(spacing: 0) {
@@ -78,17 +88,10 @@ struct AppearanceSettingsView: View {
                                 VStack(spacing: 4) {
                                     Slider(value: sizeSliderBinding, in: 1 ... 3, step: 1)
 
-                                    HStack {
-                                        ForEach(IndicatorSize.allCases) { item in
-                                            Text(item.displayName)
-                                                .font(.caption)
-                                                .fontWeight(item == currentSize ? .medium : .regular)
-                                                .foregroundColor(item == currentSize ? .primary : .secondary)
-                                            if item != IndicatorSize.allCases.last {
-                                                Spacer()
-                                            }
-                                        }
-                                    }
+                                    SliderTickLabels(
+                                        labels: IndicatorSize.allCases.map(\.displayName),
+                                        selectedIndex: Int(currentSize.rawValue) - 1
+                                    )
                                 }
                                 .frame(width: 190)
 
@@ -116,64 +119,12 @@ struct AppearanceSettingsView: View {
                         )
                         SettingsRowDivider()
 
-                        VStack(spacing: 14) {
-                            Picker("", selection: $preferencesVM.preferences.appearanceMode) {
-                                Text("In Light Mode".i18n()).tag(Optional(Preferences.AppearanceMode.light))
-                                Text("In Dark Mode".i18n()).tag(Optional(Preferences.AppearanceMode.dark))
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.segmented)
-
-                            ColorBlocks(
-                                onSelectColor: { scheme in
-                                    preferencesVM.update {
-                                        $0.indicatorForgegroundColor = scheme.a
-                                        $0.indicatorBackgroundColor = scheme.b
-                                    }
-                                }
-                            )
-                        }
-                        .padding(14)
-
-                        SettingsRowDivider()
-
-                        HStack(spacing: 12) {
-                            Text("Custom Colors".i18n())
-
-                            Spacer()
-
-                            ColorPicker(
-                                "Color",
-                                selection: $preferencesVM.preferences.indicatorForgegroundColor
-                            )
-                            .labelsHidden()
-
-                            Button(
-                                action: {
-                                    preferencesVM.update {
-                                        let a = $0.indicatorForgegroundColor
-                                        let b = $0.indicatorBackgroundColor
-
-                                        $0.indicatorForgegroundColor = b
-                                        $0.indicatorBackgroundColor = a
-                                    }
-                                },
-                                label: {
-                                    SwiftUI.Image(systemName: "arrow.left.arrow.right")
-                                }
-                            )
-                            .help("Swap Colors".i18n())
-
-                            ColorPicker(
-                                "Background",
-                                selection: $preferencesVM.preferences.indicatorBackgroundColor
-                            )
-                            .labelsHidden()
-
-                            Button("Reset".i18n(), action: resetColors)
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
+                        SystemColorSchemeRow(
+                            background: $preferencesVM.preferences.indicatorBackgroundColor,
+                            foreground: $preferencesVM.preferences.indicatorForgegroundColor,
+                            defaultBackground: defaultBackgroundColor,
+                            defaultForeground: defaultForegroundColor
+                        )
                     }
                 }
 
@@ -196,12 +147,15 @@ struct AppearanceSettingsView: View {
                                         Spacer()
 
                                         CustomizedIndicatorView(inputSource: inputSource)
+                                            .fixedSize()
+                                            .allowsHitTesting(false)
 
                                         SwiftUI.Image(systemName: "chevron.right")
                                             .font(.system(size: 11, weight: .semibold))
                                             .foregroundColor(.secondary)
                                             .rotationEffect(.degrees(isExpanded ? 90 : 0))
                                     }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 10)
                                     .contentShape(Rectangle())
@@ -229,6 +183,18 @@ struct AppearanceSettingsView: View {
         .onDisappear {
             NSColorPanel.shared.close()
         }
+    }
+
+    private var defaultBackgroundColor: Color {
+        preferencesVM.preferences.appearanceMode == .dark
+            ? IndicatorColor.background.dark
+            : IndicatorColor.background.light
+    }
+
+    private var defaultForegroundColor: Color {
+        preferencesVM.preferences.appearanceMode == .dark
+            ? IndicatorColor.forgeground.dark
+            : IndicatorColor.forgeground.light
     }
 
     func updatePreviewModeOnAppear() {

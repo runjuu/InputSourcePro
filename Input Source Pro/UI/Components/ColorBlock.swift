@@ -32,7 +32,6 @@ struct ColorBlocks: View {
 
 struct ColorBlock: View {
     let colorA: Color
-
     let colorB: Color
 
     var body: some View {
@@ -58,6 +57,192 @@ struct ColorBlock: View {
                         .font(.system(size: 12, weight: .semibold))
                 )
                 .frame(width: 28, height: 20)
+        }
+    }
+}
+
+private struct ColorPreset: Identifiable {
+    let id: String
+    let name: String
+    let color: Color
+    let foreground: Color
+}
+
+private let systemColorPresets: [ColorPreset] = [
+    ColorPreset(id: "blue", name: "Blue", color: Color(hex: "#007AFF"), foreground: .white),
+    ColorPreset(id: "purple", name: "Purple", color: Color(hex: "#AF52DE"), foreground: .white),
+    ColorPreset(id: "pink", name: "Pink", color: Color(hex: "#FF2D55"), foreground: .white),
+    ColorPreset(id: "red", name: "Red", color: Color(hex: "#FF3B30"), foreground: .white),
+    ColorPreset(id: "orange", name: "Orange", color: Color(hex: "#FF9500"), foreground: .white),
+    ColorPreset(id: "yellow", name: "Yellow", color: Color(hex: "#FFCC00"), foreground: .black),
+    ColorPreset(id: "green", name: "Green", color: Color(hex: "#34C759"), foreground: .white),
+    ColorPreset(id: "graphite", name: "Graphite", color: Color(hex: "#8E8E93"), foreground: .white),
+]
+
+private func colorsApproximatelyEqual(_ lhs: Color, _ rhs: Color) -> Bool {
+    guard let a = NSColor(lhs).usingColorSpace(.sRGB),
+          let b = NSColor(rhs).usingColorSpace(.sRGB)
+    else { return false }
+
+    return abs(a.redComponent - b.redComponent) < 0.03
+        && abs(a.greenComponent - b.greenComponent) < 0.03
+        && abs(a.blueComponent - b.blueComponent) < 0.03
+        && abs(a.alphaComponent - b.alphaComponent) < 0.05
+}
+
+/// System Settings-style circular color row:
+/// Default (Clear Glass) -> 8 system swatches -> Multicolor custom picker (Background + Color) at the end.
+struct SystemColorSchemeRow: View {
+    @Binding var background: Color
+    @Binding var foreground: Color
+    let defaultBackground: Color
+    let defaultForeground: Color
+
+    @State private var showCustomPicker = false
+
+    private var isDefaultSelected: Bool {
+        colorsApproximatelyEqual(background, defaultBackground)
+            && colorsApproximatelyEqual(foreground, defaultForeground)
+    }
+
+    private var matchedPreset: ColorPreset? {
+        guard !isDefaultSelected else { return nil }
+        return systemColorPresets.first {
+            colorsApproximatelyEqual(background, $0.color)
+                && colorsApproximatelyEqual(foreground, $0.foreground)
+        }
+    }
+
+    private var isCustomSelected: Bool {
+        !isDefaultSelected && matchedPreset == nil
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text("Color".i18n())
+                .padding(.top, 2)
+
+            Spacer(minLength: 12)
+
+            HStack(spacing: 8) {
+                defaultSwatchButton
+
+                ForEach(systemColorPresets) { preset in
+                    presetSwatchButton(preset)
+                }
+
+                multicolorSwatchButton
+            }
+            .padding(.bottom, 16)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    @ViewBuilder
+    private func selectedCaption(_ text: String, isSelected: Bool) -> some View {
+        if isSelected {
+            Text(text)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .fixedSize()
+                .offset(y: 28)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private var defaultSwatchButton: some View {
+        Button(action: {
+            background = defaultBackground
+            foreground = defaultForeground
+        }) {
+            Circle()
+                .fill(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.65), Color.gray.opacity(0.25)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .overlay(
+                    Circle()
+                        .stroke(Color.primary.opacity(0.22), lineWidth: 0.75)
+                )
+                .frame(width: 20, height: 20)
+                .padding(2)
+                .overlay(
+                    Circle()
+                        .stroke(isDefaultSelected ? Color.accentColor : Color.clear, lineWidth: 2)
+                )
+        }
+        .buttonStyle(.plain)
+        .help("Default".i18n())
+        .overlay(alignment: .top) {
+            selectedCaption("Default".i18n(), isSelected: isDefaultSelected)
+        }
+    }
+
+    private func presetSwatchButton(_ preset: ColorPreset) -> some View {
+        let isSelected = matchedPreset?.id == preset.id
+
+        return Button(action: {
+            background = preset.color
+            foreground = preset.foreground
+        }) {
+            Circle()
+                .fill(preset.color)
+                .overlay(
+                    Circle()
+                        .stroke(Color.primary.opacity(0.16), lineWidth: 0.5)
+                )
+                .frame(width: 20, height: 20)
+                .padding(2)
+                .overlay(
+                    Circle()
+                        .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
+                )
+        }
+        .buttonStyle(.plain)
+        .help(preset.name)
+        .overlay(alignment: .top) {
+            selectedCaption(preset.name, isSelected: isSelected)
+        }
+    }
+
+    private var multicolorSwatchButton: some View {
+        Button(action: { showCustomPicker.toggle() }) {
+            Circle()
+                .fill(
+                    AngularGradient(
+                        colors: [.red, .orange, .yellow, .green, .cyan, .blue, .purple, .pink, .red],
+                        center: .center
+                    )
+                )
+                .overlay(
+                    Circle()
+                        .stroke(Color.primary.opacity(0.16), lineWidth: 0.5)
+                )
+                .frame(width: 20, height: 20)
+                .padding(2)
+                .overlay(
+                    Circle()
+                        .stroke(isCustomSelected ? Color.accentColor : Color.clear, lineWidth: 2)
+                )
+        }
+        .buttonStyle(.plain)
+        .help("Custom".i18n())
+        .overlay(alignment: .top) {
+            selectedCaption("Custom".i18n(), isSelected: isCustomSelected)
+        }
+        .popover(isPresented: $showCustomPicker, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Custom".i18n())
+                    .font(.headline)
+
+                ColorPicker("Background".i18n(), selection: $background)
+                ColorPicker("Color".i18n(), selection: $foreground)
+            }
+            .padding(14)
         }
     }
 }
