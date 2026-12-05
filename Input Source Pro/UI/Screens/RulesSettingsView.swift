@@ -12,7 +12,7 @@ struct RulesSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
+            HSplitView {
                 VStack(alignment: .leading, spacing: 0) {
                     ApplicationPicker(selectedApp: $selectedApp)
                         .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
@@ -33,13 +33,11 @@ struct RulesSettingsView: View {
                     }
                     .padding(10)
                 }
-                .frame(width: 268)
-                .border(width: 1, edges: [.trailing], color: Color(NSColor.gridColor))
+                .frame(minWidth: 240, idealWidth: 320, maxWidth: 420)
 
                 ApplicationDetail(selectedApp: $selectedApp)
                     .padding()
-
-                Spacer(minLength: 0)
+                    .frame(minWidth: 220, idealWidth: 290, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
     }

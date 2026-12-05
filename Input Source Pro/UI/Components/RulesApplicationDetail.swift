@@ -119,7 +119,6 @@ struct ApplicationDetail: View {
                     isItemEnabled: { $0?.id != "mixed" },
                     isItemSelected: { $0 == functionKeyModeItem },
                     getTitle: { $0?.title ?? "" },
-                    getImage: { RuleMenuIcon.image(forFunctionKeyModeId: $0?.id) },
                     getToolTip: { $0?.toolTip },
                     onSelect: handleSelectFunctionKeyMode
                 )
@@ -137,7 +136,6 @@ struct ApplicationDetail: View {
                     isItemEnabled: { $0?.id != "mixed" },
                     isItemSelected: { $0 == restoreStrategyItem },
                     getTitle: { $0?.title ?? "" },
-                    getImage: { RuleMenuIcon.image(forRestoreStrategyId: $0?.id) },
                     getToolTip: { $0?.toolTip },
                     onSelect: handleSelectRestoreStrategy
                 )
@@ -149,15 +147,12 @@ struct ApplicationDetail: View {
             VStack(alignment: .leading) {
                 Text("Indicator".i18n())
                     .fontWeight(.medium)
-                HStack {
-                    RuleSettingIcon(systemName: "eye.slash.circle.fill", color: .gray)
-                    NSToggleView(
-                        label: "Hide Indicator".i18n(),
-                        state: hideIndicator,
-                        onStateUpdate: handleToggleHideIndicator
-                    )
-                    .fixedSize()
-                }
+                NSToggleView(
+                    label: "Hide Indicator".i18n(),
+                    state: hideIndicator,
+                    onStateUpdate: handleToggleHideIndicator
+                )
+                .fixedSize()
             }
 
             Divider()
@@ -171,16 +166,13 @@ struct ApplicationDetail: View {
                     EnhancedModeRequiredBadge()
                 }
                 
-                HStack {
-                    RuleSettingIcon(systemName: "circle.lefthalf.filled", color: .orange)
-                    NSToggleView(
-                        label: "Force English Punctuation".i18n(),
-                        state: forceEnglishPunctuation,
-                        onStateUpdate: handleToggleForceEnglishPunctuation
-                    )
-                    .fixedSize()
-                    .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
-                }
+                NSToggleView(
+                    label: "Force English Punctuation".i18n(),
+                    state: forceEnglishPunctuation,
+                    onStateUpdate: handleToggleForceEnglishPunctuation
+                )
+                .fixedSize()
+                .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
                 
                 if selectedApp.contains(where: { $0.forceEnglishPunctuation }) && !PermissionsVM.checkInputMonitoring(prompt: false) {
                     VStack(alignment: .leading, spacing: 8) {

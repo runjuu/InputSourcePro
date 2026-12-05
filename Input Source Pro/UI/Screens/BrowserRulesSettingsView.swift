@@ -58,7 +58,7 @@ struct BrowserRulesSettingsView: View {
             .padding(.vertical, 10)
             .border(width: 1, edges: [.bottom], color: NSColor.border.color)
 
-            HStack(spacing: 0) {
+            HSplitView {
                 VStack(alignment: .leading, spacing: 0) {
                     List(browserRules, id: \.self, selection: $selectedRules) { rule in
                         BrowserRuleRow(isSelected: selectedRules.contains(rule), rule: rule)
@@ -81,12 +81,10 @@ struct BrowserRulesSettingsView: View {
                     }
                     .padding(10)
                 }
-                .frame(width: 268)
-                .border(width: 1, edges: [.trailing], color: Color(NSColor.gridColor))
+                .frame(minWidth: 240, idealWidth: 320, maxWidth: 420)
 
                 BrowserRuleDetailPane(selectedRules: $selectedRules)
-
-                Spacer(minLength: 0)
+                    .frame(minWidth: 220, idealWidth: 290, maxWidth: .infinity, maxHeight: .infinity)
             }
 
             HStack(spacing: 0) {
@@ -396,7 +394,6 @@ private struct BrowserRuleDetailPane: View {
                         isItemEnabled: { $0?.id != "mixed" },
                         isItemSelected: { $0 == functionKeyModeItem },
                         getTitle: { $0?.title ?? "" },
-                        getImage: { RuleMenuIcon.image(forFunctionKeyModeId: $0?.id) },
                         getToolTip: { $0?.toolTip },
                         onSelect: handleSelectFunctionKeyMode
                     )
@@ -414,7 +411,6 @@ private struct BrowserRuleDetailPane: View {
                         isItemEnabled: { $0?.id != "mixed" },
                         isItemSelected: { $0 == restoreStrategyItem },
                         getTitle: { $0?.title ?? "" },
-                        getImage: { RuleMenuIcon.image(forRestoreStrategyId: $0?.id) },
                         getToolTip: { $0?.toolTip },
                         onSelect: handleSelectRestoreStrategy
                     )
@@ -427,15 +423,12 @@ private struct BrowserRuleDetailPane: View {
                     Text("Indicator".i18n())
                         .fontWeight(.medium)
 
-                    HStack {
-                        RuleSettingIcon(systemName: "eye.slash.circle.fill", color: .gray)
-                        NSToggleView(
-                            label: "Hide Indicator".i18n(),
-                            state: hideIndicatorState,
-                            onStateUpdate: handleToggleHideIndicator
-                        )
-                        .fixedSize()
-                    }
+                    NSToggleView(
+                        label: "Hide Indicator".i18n(),
+                        state: hideIndicatorState,
+                        onStateUpdate: handleToggleHideIndicator
+                    )
+                    .fixedSize()
                 }
 
                 Divider()
@@ -449,16 +442,13 @@ private struct BrowserRuleDetailPane: View {
                         EnhancedModeRequiredBadge()
                     }
 
-                    HStack {
-                        RuleSettingIcon(systemName: "circle.lefthalf.filled", color: .orange)
-                        NSToggleView(
-                            label: "Force English Punctuation".i18n(),
-                            state: forceEnglishPunctuationState,
-                            onStateUpdate: handleToggleForceEnglishPunctuation
-                        )
-                        .fixedSize()
-                        .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
-                    }
+                    NSToggleView(
+                        label: "Force English Punctuation".i18n(),
+                        state: forceEnglishPunctuationState,
+                        onStateUpdate: handleToggleForceEnglishPunctuation
+                    )
+                    .fixedSize()
+                    .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
 
                     if selectedRules.contains(where: { $0.forceEnglishPunctuation }) && !PermissionsVM.checkInputMonitoring(prompt: false) {
                         VStack(alignment: .leading, spacing: 8) {
