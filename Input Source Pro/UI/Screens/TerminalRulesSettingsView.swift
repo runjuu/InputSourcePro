@@ -1,70 +1,101 @@
 import SwiftUI
 
-struct TerminalRulesSettingsView: View {
-    @State var selectedRuleIds = Set<UUID>()
-
+struct TerminalRulesListColumn: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
+    @EnvironmentObject var rulesSelection: RulesSelectionState
 
     var body: some View {
-        RulesCardContainer {
-            VStack(spacing: 0) {
-                RulesSplitView(
-                    leftMinWidth: 200,
-                    rightMinWidth: RuleSplitMetrics.detailMinWidth(),
-                    idealLeftWidth: 270
-                ) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        List(preferencesVM.terminalRules, selection: $selectedRuleIds) { rule in
-                            TerminalRuleRow(isSelected: selectedRuleIds.contains(rule.id), rule: rule)
-                        }
-                        .hideRuleListScrollBackground()
-                        .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
+        VStack(alignment: .leading, spacing: 0) {
+            List(preferencesVM.terminalRules, selection: $rulesSelection.selectedTerminalRuleIds) { rule in
+                TerminalRuleRow(
+                    isSelected: rulesSelection.selectedTerminalRuleIds.contains(rule.id),
+                    alignIcons: rulesSelection.alignRuleIcons,
+                    rule: rule
+                )
+            }
+            .hideRuleListScrollBackground()
+            .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 
-                        HStack(spacing: 5) {
-                            Button(action: addRule) {
-                                SwiftUI.Image(systemName: "plus")
-                                    .frame(width: 14, height: 14)
-                            }
-                            .fixedSize()
-
-                            Button(action: removeRules) {
-                                SwiftUI.Image(systemName: "minus")
-                                    .frame(width: 14, height: 14)
-                            }
-                            .fixedSize()
-                            .disabled(selectedRuleIds.isEmpty)
-
-                            Spacer(minLength: 0)
-                        }
-                        .padding(10)
-                    }
-                } right: {
-                    TerminalRuleDetailPane(selectedRuleIds: $selectedRuleIds)
+            HStack(spacing: 5) {
+                Button(action: addRule) {
+                    SwiftUI.Image(systemName: "plus")
+                        .frame(width: 14, height: 14)
                 }
+                .fixedSize()
 
-                HStack(spacing: 0) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            ForEach(Terminal.allCases.filter(\.isInstalled), id: \.rawValue) { terminal in
-                                Toggle(isOn: isEnableFor(terminal)) {
-                                    Text(terminal.displayName)
-                                }
-                            }
-                        }
-                    }
-
-                    QuestionMark { programControlHelp }
-                        .padding(.leading, 8)
+                Button(action: removeRules) {
+                    SwiftUI.Image(systemName: "minus")
+                        .frame(width: 14, height: 14)
                 }
-                .padding(.horizontal, 10)
-                .frame(height: RuleSplitMetrics.bottomToggleBarHeight)
-                .border(width: 1, edges: [.top], color: NSColor.gridColor.color)
+                .fixedSize()
+                .disabled(rulesSelection.selectedTerminalRuleIds.isEmpty)
+
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+        }
+        .onAppear {
+            if rulesSelection.selectedTerminalRuleIds.isEmpty, let firstRule = preferencesVM.terminalRules.first {
+                rulesSelection.selectedTerminalRuleIds = [firstRule.id]
             }
         }
     }
 
+    func addRule() {
+        let rule = TerminalRule(
+            program: "",
+            inputSourceId: nil
+        )
+        preferencesVM.saveTerminalRule(rule)
+        rulesSelection.selectedTerminalRuleIds = [rule.id]
+    }
+
+    func removeRules() {
+        preferencesVM.deleteTerminalRules(ids: rulesSelection.selectedTerminalRuleIds)
+        rulesSelection.selectedTerminalRuleIds.removeAll()
+    }
+}
+
+struct TerminalRulesSettingsView: View {
+    @StateObject private var rulesSelection = RulesSelectionState()
+
+    var body: some View {
+        HStack(spacing: 0) {
+            TerminalRulesListColumn()
+                .frame(width: RuleSplitMetrics.terminalRulesLeftMinWidth)
+            Divider()
+            TerminalRuleDetailPane(selectedRuleIds: $rulesSelection.selectedTerminalRuleIds)
+        }
+        .environmentObject(rulesSelection)
+    }
+}
+
+struct TerminalTogglesPopoverView: View {
+    @EnvironmentObject var preferencesVM: PreferencesVM
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Terminal.allCases.filter(\.isInstalled), id: \.rawValue) { terminal in
+                Toggle(isOn: isEnableFor(terminal)) {
+                    Text(terminal.displayName)
+                }
+            }
+        }
+        .padding(14)
+        .frame(minWidth: 200, alignment: .leading)
+    }
+
+    func isEnableFor(_ terminal: Terminal) -> Binding<Bool> {
+        Binding(
+            get: { preferencesVM.isTerminalEnabled(terminal) },
+            set: { preferencesVM.setTerminal(terminal, enabled: $0) }
+        )
+    }
+}
+
+struct TerminalProgramControlHelpView: View {
     /// The `isp:` protocol, see `TerminalControlCommand`.
-    var programControlHelp: some View {
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Enable your terminal, then send one command per line to control the input source in your pane.".i18n())
             Text("~/Library/Application Support/Input Source Pro/terminal-control")
@@ -95,30 +126,9 @@ struct TerminalRulesSettingsView: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding()
     }
-
-    func addRule() {
-        let rule = TerminalRule(
-            program: "",
-            inputSourceId: nil
-        )
-        preferencesVM.saveTerminalRule(rule)
-        selectedRuleIds = [rule.id]
-    }
-
-    func removeRules() {
-        preferencesVM.deleteTerminalRules(ids: selectedRuleIds)
-        selectedRuleIds.removeAll()
-    }
-
-    func isEnableFor(_ terminal: Terminal) -> Binding<Bool> {
-        Binding(
-            get: { preferencesVM.isTerminalEnabled(terminal) },
-            set: { preferencesVM.setTerminal(terminal, enabled: $0) }
-        )
-    }
 }
 
-private struct TerminalRuleDetailPane: View {
+struct TerminalRuleDetailPane: View {
     @Binding var selectedRuleIds: Set<UUID>
 
     @EnvironmentObject var preferencesVM: PreferencesVM

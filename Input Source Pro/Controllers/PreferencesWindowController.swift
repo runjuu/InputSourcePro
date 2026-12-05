@@ -1,15 +1,39 @@
 import AppKit
 import SwiftUI
 
+private final class PreferencesSplitViewController: NSSplitViewController {
+    var onRulesListWidthChanged: ((CGFloat) -> Void)?
+
+    override func splitViewDidResizeSubviews(_ notification: Notification) {
+        super.splitViewDidResizeSubviews(notification)
+        guard splitViewItems.count == 3, splitView.arrangedSubviews.count == 3 else { return }
+        onRulesListWidthChanged?(splitView.arrangedSubviews[1].frame.width)
+    }
+}
+
 @MainActor
 class PreferencesWindowController: NSWindowController {
+    private static let rulesListWidthDefaultsKey = "PreferencesRulesListWidth"
+
     let navigationVM: NavigationVM
     let permissionsVM: PermissionsVM
     let preferencesVM: PreferencesVM
     let indicatorVM: IndicatorVM
     let feedbackVM: FeedbackVM
     let inputSourceVM: InputSourceVM
+    let rulesSelection = RulesSelectionState()
 
+    let splitViewController: NSSplitViewController
+    private let preferencesSplitViewController = PreferencesSplitViewController()
+    private let sidebarItem: NSSplitViewItem
+    private let detailItem: NSSplitViewItem
+    private let rulesListItem: NSSplitViewItem
+    private let rulesDetailItem: NSSplitViewItem
+
+    var activePopover: NSPopover?
+    var activePopoverIdentifier: NSToolbarItem.Identifier?
+
+    private var isUpdatingLayout = false
     private var cancelBag = CancelBag()
 
     init(
@@ -26,8 +50,7 @@ class PreferencesWindowController: NSWindowController {
         self.indicatorVM = indicatorVM
         self.feedbackVM = feedbackVM
         self.inputSourceVM = inputSourceVM
-
-        let splitViewController = NSSplitViewController()
+        self.splitViewController = preferencesSplitViewController
 
         let sidebarHC = NSHostingController(
             rootView: PreferencesSidebarView()
@@ -41,7 +64,7 @@ class PreferencesWindowController: NSWindowController {
         let sidebarWidth = Self.preferredSidebarWidth(
             versionText: "\(preferencesVM.versionStr) (\(preferencesVM.buildStr))"
         )
-        let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebarHC)
+        sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebarHC)
         sidebarItem.canCollapse = false
         sidebarItem.minimumThickness = sidebarWidth
         sidebarItem.maximumThickness = sidebarWidth
@@ -55,17 +78,50 @@ class PreferencesWindowController: NSWindowController {
                 .environmentObject(feedbackVM)
                 .environmentObject(inputSourceVM)
         )
-        let detailItem = NSSplitViewItem(viewController: detailHC)
+        detailItem = NSSplitViewItem(viewController: detailHC)
         detailItem.minimumThickness = 520
 
-        splitViewController.addSplitViewItem(sidebarItem)
-        splitViewController.addSplitViewItem(detailItem)
+        let rulesListHC = NSHostingController(
+            rootView: RulesListColumnView()
+                .environmentObject(navigationVM)
+                .environmentObject(preferencesVM)
+                .environmentObject(indicatorVM)
+                .environmentObject(permissionsVM)
+                .environmentObject(feedbackVM)
+                .environmentObject(inputSourceVM)
+                .environmentObject(rulesSelection)
+        )
+        rulesListItem = NSSplitViewItem(contentListWithViewController: rulesListHC)
+        rulesListItem.canCollapse = false
 
-        let window = NSWindow(contentViewController: splitViewController)
+        let rulesDetailHC = NSHostingController(
+            rootView: RulesDetailColumnView()
+                .environmentObject(navigationVM)
+                .environmentObject(preferencesVM)
+                .environmentObject(indicatorVM)
+                .environmentObject(permissionsVM)
+                .environmentObject(feedbackVM)
+                .environmentObject(inputSourceVM)
+                .environmentObject(rulesSelection)
+        )
+        rulesDetailItem = NSSplitViewItem(viewController: rulesDetailHC)
+
+        preferencesSplitViewController.addSplitViewItem(sidebarItem)
+        preferencesSplitViewController.addSplitViewItem(detailItem)
+
+        let window = NSWindow(contentViewController: preferencesSplitViewController)
 
         super.init(window: window)
 
         window.delegate = self
+
+        preferencesSplitViewController.onRulesListWidthChanged = { [weak self] width in
+            guard let self, !self.isUpdatingLayout, width > 0 else { return }
+            if abs(self.rulesSelection.rulesListWidth - width) > 0.5 {
+                self.rulesSelection.rulesListWidth = width
+            }
+            UserDefaults.standard.set(Double(width), forKey: Self.rulesListWidthDefaultsKey)
+        }
 
         configureWindow()
     }
@@ -89,31 +145,97 @@ class PreferencesWindowController: NSWindowController {
         window?.minSize = NSSize(width: 840, height: 580)
         window?.maxSize = NSSize(width: 840, height: CGFloat.greatestFiniteMagnitude)
         window?.setContentSize(NSSize(width: 840, height: 640))
+        window?.setFrameAutosaveName("PreferencesWindow")
 
         navigationVM.$selection
             .receive(on: DispatchQueue.main)
             .sink { [weak self] nav in
                 self?.window?.title = nav.displayName
                 self?.window?.subtitle = "Input Source Pro"
-                self?.updateToolbarItems(for: nav)
+                self?.updateLayout(for: nav)
             }
             .store(in: cancelBag)
+    }
+
+    private func updateLayout(for nav: NavigationVM.Nav) {
+        activePopover?.close()
+        activePopover = nil
+        activePopoverIdentifier = nil
+
+        let isRulesTab = (nav == .appRules || nav == .browserRules || nav == .terminalRules)
+
+        isUpdatingLayout = true
+        defer { isUpdatingLayout = false }
+
+        if isRulesTab {
+            let listMin: CGFloat
+            switch nav {
+            case .appRules:
+                listMin = RuleSplitMetrics.appRulesLeftMinWidth
+            case .browserRules:
+                listMin = RuleSplitMetrics.browserRulesLeftMinWidth
+            case .terminalRules:
+                listMin = RuleSplitMetrics.terminalRulesLeftMinWidth
+            default:
+                listMin = 220
+            }
+
+            let detailMin = RuleSplitMetrics.detailMinWidth(includeBrowserMatchRow: nav == .browserRules)
+            rulesListItem.minimumThickness = listMin
+            rulesDetailItem.minimumThickness = detailMin
+
+            if splitViewController.splitViewItems.count == 2 {
+                splitViewController.removeSplitViewItem(detailItem)
+                splitViewController.addSplitViewItem(rulesListItem)
+                splitViewController.addSplitViewItem(rulesDetailItem)
+            }
+
+            splitViewController.splitView.layoutSubtreeIfNeeded()
+
+            let saved = UserDefaults.standard.double(forKey: Self.rulesListWidthDefaultsKey)
+            let targetWidth = saved > 0 ? CGFloat(saved) : max(listMin, 270)
+            let dividerThickness = splitViewController.splitView.dividerThickness
+            let sidebarEnd = splitViewController.splitView.arrangedSubviews[0].frame.maxX + dividerThickness
+            let totalWidth = splitViewController.splitView.bounds.width
+            let maxMiddle = max(listMin, totalWidth - sidebarEnd - detailMin - dividerThickness)
+            let finalMiddleWidth = min(max(targetWidth, listMin), maxMiddle)
+
+            splitViewController.splitView.setPosition(sidebarEnd + finalMiddleWidth, ofDividerAt: 1)
+            rulesSelection.rulesListWidth = finalMiddleWidth
+
+            updateToolbarItems(for: nav)
+        } else {
+            updateToolbarItems(for: nav)
+
+            if splitViewController.splitViewItems.count == 3 {
+                splitViewController.removeSplitViewItem(rulesDetailItem)
+                splitViewController.removeSplitViewItem(rulesListItem)
+                splitViewController.addSplitViewItem(detailItem)
+            }
+        }
     }
 
     private func updateToolbarItems(for nav: NavigationVM.Nav) {
         guard let toolbar = window?.toolbar else { return }
 
-        let shouldShowBrowserAddressBar = (nav == .browserRules)
-        let existingIndex = toolbar.items.firstIndex { $0.itemIdentifier == .browserAddressBarKeyboard }
+        let desiredIds: [NSToolbarItem.Identifier]
+        switch nav {
+        case .appRules:
+            desiredIds = [.rulesListTrackingSeparator]
+        case .browserRules:
+            desiredIds = [.rulesListTrackingSeparator, .flexibleSpace, .browserAddressBarKeyboard, .browserToggles]
+        case .terminalRules:
+            desiredIds = [.rulesListTrackingSeparator, .flexibleSpace, .terminalToggles, .terminalControlHelp]
+        default:
+            desiredIds = []
+        }
 
-        if shouldShowBrowserAddressBar, existingIndex == nil {
-            toolbar.insertItem(withItemIdentifier: .flexibleSpace, at: toolbar.items.count)
-            toolbar.insertItem(withItemIdentifier: .browserAddressBarKeyboard, at: toolbar.items.count)
-        } else if !shouldShowBrowserAddressBar, let index = existingIndex {
-            toolbar.removeItem(at: index)
-            if index > 0, toolbar.items[index - 1].itemIdentifier == .flexibleSpace {
-                toolbar.removeItem(at: index - 1)
-            }
+        while toolbar.items.count > 1 {
+            toolbar.removeItem(at: toolbar.items.count - 1)
+        }
+
+        for id in desiredIds {
+            toolbar.insertItem(withItemIdentifier: id, at: toolbar.items.count)
         }
     }
 

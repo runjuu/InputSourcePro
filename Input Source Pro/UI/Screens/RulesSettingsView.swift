@@ -1,54 +1,37 @@
 import SwiftUI
 
-struct RulesSettingsView: View {
-    @State var selectedApp = Set<AppRule>()
-
+struct AppRulesListColumn: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
-
-    var items: [PickerItem] {
-        [PickerItem.empty]
-            + InputSource.sources.map { PickerItem(id: $0.id, title: $0.name, toolTip: $0.id) }
-    }
+    @EnvironmentObject var rulesSelection: RulesSelectionState
 
     var body: some View {
-        let leftMinWidth = RuleSplitMetrics.appRulesLeftMinWidth
+        VStack(alignment: .leading, spacing: 0) {
+            ApplicationPicker(
+                selectedApp: $rulesSelection.selectedApps,
+                alignIcons: rulesSelection.alignRuleIcons
+            )
+            .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 
-        RulesCardContainer {
-            VStack(alignment: .leading, spacing: 0) {
-                RulesSplitView(
-                    leftMinWidth: leftMinWidth,
-                    rightMinWidth: RuleSplitMetrics.detailMinWidth(),
-                    idealLeftWidth: max(leftMinWidth, 270)
-                ) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ApplicationPicker(selectedApp: $selectedApp)
-                            .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
-
-                        HStack(spacing: 5) {
-                            Button(action: selectApp) {
-                                SwiftUI.Image(systemName: "plus")
-                                    .frame(width: 14, height: 14)
-                            }
-                            .fixedSize()
-
-                            Button(action: removeApp) {
-                                SwiftUI.Image(systemName: "minus")
-                                    .frame(width: 14, height: 14)
-                            }
-                            .fixedSize()
-                            .disabled(selectedApp.isEmpty)
-
-                            RunningApplicationsPicker(onSelect: selectRunningApp)
-                                .fixedSize()
-
-                            Spacer(minLength: 0)
-                        }
-                        .padding(10)
-                    }
-                } right: {
-                    ApplicationDetail(selectedApp: $selectedApp)
+            HStack(spacing: 5) {
+                Button(action: selectApp) {
+                    SwiftUI.Image(systemName: "plus")
+                        .frame(width: 14, height: 14)
                 }
+                .fixedSize()
+
+                Button(action: removeApp) {
+                    SwiftUI.Image(systemName: "minus")
+                        .frame(width: 14, height: 14)
+                }
+                .fixedSize()
+                .disabled(rulesSelection.selectedApps.isEmpty)
+
+                RunningApplicationsPicker(onSelect: selectRunningApp)
+                    .fixedSize()
+
+                Spacer(minLength: 0)
             }
+            .padding(10)
         }
     }
 
@@ -68,22 +51,36 @@ struct RulesSettingsView: View {
         }
 
         if panel.runModal() == .OK {
-            selectedApp = Set(panel.urls.map {
+            rulesSelection.selectedApps = Set(panel.urls.map {
                 preferencesVM.addAppCustomization($0, bundleId: $0.bundleId())
             })
         }
     }
 
     func removeApp() {
-        for app in selectedApp {
+        for app in rulesSelection.selectedApps {
             preferencesVM.removeAppCustomization(app)
         }
-        selectedApp.removeAll()
+        rulesSelection.selectedApps.removeAll()
     }
 
     func selectRunningApp(_ app: NSRunningApplication) {
         if let appRule = preferencesVM.addAppCustomization(app) {
-            selectedApp = Set([appRule])
+            rulesSelection.selectedApps = Set([appRule])
         }
+    }
+}
+
+struct RulesSettingsView: View {
+    @StateObject private var rulesSelection = RulesSelectionState()
+
+    var body: some View {
+        HStack(spacing: 0) {
+            AppRulesListColumn()
+                .frame(width: RuleSplitMetrics.appRulesLeftMinWidth)
+            Divider()
+            ApplicationDetail(selectedApp: $rulesSelection.selectedApps)
+        }
+        .environmentObject(rulesSelection)
     }
 }

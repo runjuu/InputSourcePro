@@ -207,7 +207,6 @@ struct RuleIconSlot<Content: View>: View {
 }
 
 enum RuleSplitMetrics {
-    static let bottomToggleBarHeight: CGFloat = 38
 
     static var browserRulesLeftMinWidth: CGFloat {
         let badgeFont = NSFont.systemFont(ofSize: 10, weight: .medium)
@@ -279,68 +278,6 @@ enum RuleSplitMetrics {
     }
 }
 
-struct RulesSplitView<Left: View, Right: View>: View {
-    let leftMinWidth: CGFloat
-    let rightMinWidth: CGFloat
-    let idealLeftWidth: CGFloat
-    @ViewBuilder let left: () -> Left
-    @ViewBuilder let right: () -> Right
-
-    @State private var leftWidth: CGFloat?
-    @State private var dragStartLeftWidth: CGFloat?
-
-    var body: some View {
-        GeometryReader { proxy in
-            let totalWidth = proxy.size.width
-            let maxLeftWidth = max(leftMinWidth, totalWidth - rightMinWidth - 1)
-            let resolvedLeftWidth = min(
-                max(leftWidth ?? idealLeftWidth, leftMinWidth),
-                maxLeftWidth
-            )
-
-            HStack(spacing: 0) {
-                left()
-                    .frame(width: resolvedLeftWidth, alignment: .leading)
-                    .frame(maxHeight: .infinity)
-
-                Rectangle()
-                    .fill(Color(NSColor.gridColor))
-                    .frame(width: 1)
-                    .overlay(
-                        Color.clear
-                            .frame(width: 7)
-                            .contentShape(Rectangle())
-                            .onHover { hovering in
-                                if hovering {
-                                    NSCursor.resizeLeftRight.push()
-                                } else {
-                                    NSCursor.pop()
-                                }
-                            }
-                            .gesture(
-                                DragGesture(minimumDistance: 1, coordinateSpace: .named("RulesSplitView"))
-                                    .onChanged { value in
-                                        let baseWidth = dragStartLeftWidth ?? resolvedLeftWidth
-                                        if dragStartLeftWidth == nil {
-                                            dragStartLeftWidth = resolvedLeftWidth
-                                        }
-                                        let proposed = baseWidth + value.translation.width
-                                        leftWidth = min(max(proposed, leftMinWidth), maxLeftWidth)
-                                    }
-                                    .onEnded { _ in
-                                        dragStartLeftWidth = nil
-                                    }
-                            )
-                    )
-
-                right()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .coordinateSpace(name: "RulesSplitView")
-        }
-    }
-}
-
 extension View {
     @ViewBuilder
     func hideRuleListScrollBackground() -> some View {
@@ -358,34 +295,5 @@ extension View {
         } else {
             self
         }
-    }
-}
-
-struct RulesCardContainer<Content: View>: View {
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        Group {
-            if #available(macOS 26.0, *) {
-                content()
-                    .background(Color.settingsCardBackground)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(Color.settingsCardBorder, lineWidth: 1)
-                    )
-            } else {
-                content()
-                    .background(NSColor.background2.color)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(NSColor.border2.color, lineWidth: 1)
-                    )
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 16)
     }
 }

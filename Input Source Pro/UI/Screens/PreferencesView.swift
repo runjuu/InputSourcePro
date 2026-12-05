@@ -69,6 +69,52 @@ struct PreferencesDetailView: View {
     }
 }
 
+struct RulesListColumnView: View {
+    @EnvironmentObject var navigationVM: NavigationVM
+    @EnvironmentObject var preferencesVM: PreferencesVM
+
+    var body: some View {
+        Group {
+            switch navigationVM.selection {
+            case .appRules:
+                AppRulesListColumn()
+            case .browserRules:
+                BrowserRulesListColumn()
+            case .terminalRules:
+                TerminalRulesListColumn()
+            default:
+                EmptyView()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .environment(\.managedObjectContext, preferencesVM.container.viewContext)
+    }
+}
+
+struct RulesDetailColumnView: View {
+    @EnvironmentObject var navigationVM: NavigationVM
+    @EnvironmentObject var preferencesVM: PreferencesVM
+    @EnvironmentObject var rulesSelection: RulesSelectionState
+
+    var body: some View {
+        Group {
+            switch navigationVM.selection {
+            case .appRules:
+                ApplicationDetail(selectedApp: $rulesSelection.selectedApps)
+            case .browserRules:
+                BrowserRuleDetailPane(selectedRules: $rulesSelection.selectedBrowserRules)
+            case .terminalRules:
+                TerminalRuleDetailPane(selectedRuleIds: $rulesSelection.selectedTerminalRuleIds)
+            default:
+                EmptyView()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .environment(\.managedObjectContext, preferencesVM.container.viewContext)
+        .modifier(FeedbackModal())
+    }
+}
+
 private struct SidebarIconBadge: View {
     let systemName: String
     let gradient: (Color, Color)
