@@ -27,6 +27,7 @@ struct IndicatorViewConfig {
     /// non-input-source state.
     var badge: Badge? = nil
     var showsCapsLock = false
+    var appearanceMode: Preferences.AppearanceMode? = nil
 
     func render() -> NSView? {
         switch kind {
@@ -495,10 +496,18 @@ struct IndicatorViewConfig {
             return color.withAlphaComponent(min(color.alphaComponent, 0.72))
         }
 
-        let defaults = [
-            NSColor(IndicatorColor.background.light).usingColorSpace(.sRGB),
-            NSColor(IndicatorColor.background.dark).usingColorSpace(.sRGB),
-        ].compactMap { $0 }
+        let defaults: [NSColor]
+        switch appearanceMode {
+        case .light?:
+            defaults = [NSColor(IndicatorColor.background.light).usingColorSpace(.sRGB)].compactMap { $0 }
+        case .dark?:
+            defaults = [NSColor(IndicatorColor.background.dark).usingColorSpace(.sRGB)].compactMap { $0 }
+        case nil:
+            defaults = [
+                NSColor(IndicatorColor.background.light).usingColorSpace(.sRGB),
+                NSColor(IndicatorColor.background.dark).usingColorSpace(.sRGB),
+            ].compactMap { $0 }
+        }
 
         let matchesDefault = defaults.contains { target in
             abs(srgb.redComponent - target.redComponent) < 0.02

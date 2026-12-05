@@ -10,13 +10,18 @@ struct IndicatorView: NSViewControllerRepresentable {
     }
 
     func updateNSViewController(_ indicatorViewController: IndicatorViewController, context _: Context) {
+        let mode = preferencesVM.preferences.appearanceMode
+        indicatorViewController.view.appearance = NSAppearance(
+            named: mode == .dark ? .darkAqua : .aqua
+        )
         indicatorViewController.prepare(config: IndicatorViewConfig(
             inputSource: indicatorVM.state.inputSource,
             kind: preferencesVM.preferences.indicatorKind,
             size: preferencesVM.preferences.indicatorSize ?? .medium,
             bgColor: NSColor(preferencesVM.preferences.indicatorBackgroundColor),
             textColor: NSColor(preferencesVM.preferences.indicatorForgegroundColor),
-            showsCapsLock: preferencesVM.preferences.isShowCapsLockStatus && indicatorVM.isCapsLockOn
+            showsCapsLock: preferencesVM.preferences.isShowCapsLockStatus && indicatorVM.isCapsLockOn,
+            appearanceMode: mode
         ))
 
         indicatorViewController.refresh()
