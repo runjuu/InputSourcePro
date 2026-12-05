@@ -14,7 +14,7 @@
 "Quit" = "結束";
 "Default Keyboard for %@" = "為「%@」設定預設輸入法";
 "Current App" = "目前應用程式";
-"Default Keyboard Tooltip" = "選擇空白選項時，Input Source Pro 不會自動切換目前 App 的輸入法";
+"Default Keyboard Tooltip" = "選擇空白選項時，Input Source Pro 不會自動切換目前應用程式的輸入法";
 "Default" = "預設";
 
 "Promotion" = "Input Source Pro 免費、開源，無廣告、無內購。如果你覺得好用，可以透過以下方式支持它的持續開發。";
@@ -36,9 +36,8 @@
 "System" = "系統";
 "Launch at Login" = "在登入時啟動";
 "Display Icon in Menu Bar" = "在選單列中顯示圖示";
-"Support Spotlight-Like Apps" = "支援 Spotlight 類應用程式";
 "Enhanced Mode" = "增強模式";
-"Enhanced Mode Description" = "啟用增強模式讓輸入法提示位置更為準確，同時為 Spotlight 類應用程式提供更完善的支援";
+"Enhanced Mode Description" = "啟用增強模式讓輸入法指示器位置更為準確，同時為 Spotlight 類應用程式提供更完善的支援";
 "Enhanced Mode Permission Description" = "為了啟用「增強模式」，Input Source Pro 需要您為其開啟系統的「輔助功能」權限。";
 "Enhanced Mode Required Tips" = "開啟此功能需先啟用「增強模式」";
 "Open Accessibility Preferences" = "打開「輔助功能」設定";
@@ -46,8 +45,8 @@
 "For All Apps and Websites" = "適用於所有應用程式和網站";
 "When Switching Back to the App or Website" = "切換回應用程式或網站時";
 
-"Tooltip" = "提示";
-"Indicator Triggers" = "提示觸發規則";
+"Tooltip" = "指示器";
+"Indicator Triggers" = "指示器觸發規則";
 "isActiveWhenFocusedElementChanges" = "切換輸入焦點時顯示";
 "isActiveWhenSwitchApp" = "切換應用程式時顯示";
 "isActiveWhenSwitchInputSource" = "切換輸入法時顯示";
@@ -62,7 +61,7 @@
 "Enabled CJKV Fix Shortcut Img" = "CJKVFixEnableShortcut-CN";
 "CJKV Fix Method" = "修復方式";
 "CJKV Fix Method Switching Focus" = "切換焦點";
-"CJKV Fix Method Switching Focus Description" = "短暫切換焦點，以促使 macOS 確認所選輸入法。此方法在 macOS 26 上效果更好，但不適用於懸浮類 App。";
+"CJKV Fix Method Switching Focus Description" = "短暫切換焦點，以促使 macOS 確認所選輸入法。此方法在 macOS 26 上效果更好，但不適用於懸浮類應用程式。";
 "CJKV Fix Method Shortcut Simulation" = "模擬快速鍵";
 "CJKV Fix Method Shortcut Simulation Description" = "模擬系統的「選擇上一個輸入法」快速鍵。它在 macOS 26 之前表現穩定，但在 macOS 26 可能引發其他意外的系統行為。";
 "CJKV Fix Method Direct Activation" = "直接啟用（實驗性）";
@@ -78,13 +77,11 @@
 "Custom" = "自訂";
 "Use Global Colors" = "使用全域顏色";
 
-"Enhanced" = "實驗性功能";
-"tryToDisplayIndicatorNearCursor" = "優先在輸入游標附近顯示預設提示";
-"isEnableAlwaysOnIndicator" = "在輸入游標處顯示常駐提示";
-"alwaysOnIndicatorTips" = "常駐提示跟隨輸入游標，不受預設提示的位置與觸發條件影響。需要啟用增強模式。";
-"isAlwaysDisplayIndicatorNearMouse" = "始終在滑鼠指標附近顯示提示";
-"alwaysDisplayIndicatorNearMouseTips" = "提示不會隱藏，並會跟隨滑鼠指標移動。若已開啟「在輸入游標處顯示常駐提示」，在文字欄位取得焦點時提示會停留在輸入游標旁，其餘情況跟隨滑鼠。";
-"Customize Styles" = "自訂樣式";
+"tryToDisplayIndicatorNearCursor" = "優先在輸入游標附近顯示預設指示器";
+"isEnableAlwaysOnIndicator" = "在輸入游標處顯示常駐指示器";
+"alwaysOnIndicatorTips" = "常駐指示器跟隨輸入游標，不受預設指示器的位置與觸發條件影響。需要啟用增強模式。";
+"isAlwaysDisplayIndicatorNearMouse" = "始終在滑鼠指標附近顯示指示器";
+"alwaysDisplayIndicatorNearMouseTips" = "指示器不會隱藏，並會跟隨滑鼠指標移動。若已開啟「在輸入游標處顯示常駐指示器」，在文字欄位取得焦點時指示器會停留在輸入游標旁，其餘情況跟隨滑鼠。";
 
 "Show" = "顯示";
 "Keyboard Label" = "輸入法標籤";
@@ -131,7 +128,7 @@
 "Reset Colors" = "復原預設顏色";
 
 "%@ App(s) Selected" = "已選取 %@ 個應用程式";
-"%@ Rule(s) Selected" = "已選擇 %@ 條規則";
+"%@ Rule(s) Selected" = "已選取 %@ 條規則";
 "Enabled" = "已啟用";
 "System-Wide" = "全域";
 "Default Keyboard" = "預設輸入法";
@@ -146,22 +143,22 @@
 "Restore Previously Used Keyboard" = "自動復原應用程式上次使用的輸入法";
 "Use Default Keyboard Instead" = "總是切換至預設輸入法";
 "Restore Previously Used One" = "復原上次使用的輸入法";
-"Indicator" = "提示";
-"Hide Indicator" = "隱藏輸入法提示";
+"Indicator" = "指示器";
+"Hide Indicator" = "隱藏輸入法指示器";
 "Punctuation" = "標點符號";
 "ASCII Punctuation" = "ASCII 標點符號";
 "Force English Punctuation" = "強制使用半形標點符號";
-"Use Function Keys" = "使用功能鍵 (F1、F2 等)";
-"Use Media Keys" = "使用媒體鍵 (亮度、音量等)";
+"Use Function Keys" = "使用功能鍵（F1、F2 等）";
+"Use Media Keys" = "使用媒體鍵（亮度、音量等）";
 "Use Global Setting" = "使用全域設定";
 "Function Keys Description" = "將 F1、F2 等用作標準功能鍵，而不是媒體鍵";
 "Toggle Function Keys" = "切換功能鍵";
-"Toggle Function Keys Description" = "使用快速鍵在標準功能鍵 (F1、F2…) 和媒體鍵 (亮度、音量…) 之間切換。";
+"Toggle Function Keys Description" = "使用快速鍵在標準功能鍵（F1、F2…）和媒體鍵（亮度、音量…）之間切換。";
 "Input Sources" = "輸入法";
 "Input Monitoring Required" = "需要輸入監控權限";
 "This feature requires input monitoring permission to work" = "此功能需要輸入監控權限才能使用";
 "Open Permission Settings" = "打開權限設定";
-"Add Running Apps" = "加入執行中的 Apps";
+"Add Running Apps" = "加入執行中的應用程式";
 "(unknown)" = "（未知）";
 
 "Permission Required" = "需要授權";
@@ -184,7 +181,7 @@
 "Save" = "儲存";
 "Close" = "關閉";
 
-"DOMAIN-SUFFIX Explanation" = "目前規則會比對網域後綴。比如 `google.com` 符合 `www.google.com`、`mail.google.com` 以及 `google.com` 本身，但**不符合**  `xxx-google.com`。";
+"DOMAIN-SUFFIX Explanation" = "目前規則會比對網域後綴。比如 `google.com` 符合 `www.google.com`、`mail.google.com` 以及 `google.com` 本身，但**不符合** `xxx-google.com`。";
 "DOMAIN Explanation" = "目前規則會比對完整網域。比如 `google.com` 只符合 `google.com`，而 `www.google.com`、`mail.google.com` 以及 `xxx-google.com` 均**不符合**。";
 "URL-REGEX Explanation" = "目前規則會使用[正規表示式](https://inputsource.pro/help/regex)進行比對。在使用時請不要忘了對特殊字元（比如 `\\` 符號）進行轉義。";
 
@@ -198,7 +195,7 @@
 "Website" = "網站";
 "Email" = "電子郵件";
 "Copy" = "複製";
-"Twitter" = "推特";
+"Twitter" = "X (formerly Twitter)";
 
 "Privacy" = "隱私";
 "Privacy Content" = "我們會收集啟動以及當機資料。所有收集的資料均不包括任何個人資訊。";
@@ -207,11 +204,11 @@
 "Right click each section to copy link" = "右鍵點選各項可以複製連結";
 
 "Send Feedback" = "傳送使用者意見";
-"FeedbackTips" = "👀";
-"FeedbackMessageTitle" = "說點什麼";
+"FeedbackTips" = "歡迎告訴我們如何改進 Input Source Pro，填寫表單後我們會盡快回覆。🥰";
+"FeedbackMessageTitle" = "意見內容";
 "FeedbackMessagePlaceholder" = "發現了 Bug 或者是少了一個你超想要的功能？";
-"FeedbackEmailTitle" = "回信信箱（可選）";
-"FeedbackSuccessTips" = "感謝回報～我們會盡快回覆你的！❤️";
+"FeedbackEmailTitle" = "聯絡信箱（可選）";
+"FeedbackSuccessTips" = "感謝回饋，我們會盡快回覆你！❤️";
 
 "Delete" = "刪除";
 "Select Input Sources" = "選擇輸入法";
@@ -220,7 +217,7 @@
 
 "System Reboot Required" = "重新啟動 Mac 後變更即會生效";
 "Cursor Lag Fix" = "修復輸入／游標延遲";
-"Cursor Lag Fix Description" = "macOS 14 Sonoma 引入了一項實驗性的文字游標功能，會在插入點下方顯示小提示（例如 Caps Lock 狀態、輸入來源切換）。在部分 Mac 上，該功能可能導致 CursorUIViewService 行程凍結，進而造成輸入與游標延遲。若遇到此問題，可嘗試開啟此選項以停用實驗性游標並恢復經典 I-beam 游標。";
+"Cursor Lag Fix Description" = "macOS 14 Sonoma 引入了一項實驗性的文字游標功能，會在插入點下方顯示小提示（例如 Caps Lock 狀態、輸入法切換）。在部分 Mac 上，該功能可能導致 CursorUIViewService 行程凍結，進而造成輸入與游標延遲。若遇到此問題，可嘗試開啟此選項以停用實驗性游標並恢復經典 I-beam 游標。";
 
 "Shortcut Mode" = "快捷鍵模式";
 "Shortcut Type" = "快捷鍵類型";
@@ -252,7 +249,7 @@
 "Open Input Monitoring Settings" = "打開「輸入監控」設定";
 "Open Input Monitoring Settings, click the \"+\" button and add \"Input Source Pro\" to the list." = "打開「輸入監控」設定，點擊「+」按鈕並將「Input Source Pro」加入列表。";
 "Disabled until permissions are granted" = "權限授予前將被停用";
-"Conflicts with the %@ shortcut" = "與%@快捷鍵設定衝突";
+"Conflicts with the %@ shortcut" = "與「%@」快捷鍵設定衝突";
 
 "Settings Backup" = "設定備份";
 "Export Settings" = "匯出設定";
@@ -286,6 +283,6 @@
 "Enable your terminal, then send one command per line to control the input source in your pane." = "啟用使用的終端機後，將指令寫入以下檔案即可控制目前窗格的輸入法，每行一個指令。";
 "Switch to the input source" = "切換到該輸入法";
 "Remember the current input source, then switch" = "記住目前輸入法，再切換";
-"Switch back to the remembered input source" = "切回記住的輸入法";
-"Hand the pane back to the rules" = "把窗格交還給規則";
+"Switch back to the remembered input source" = "切回先前記住的輸入法";
+"Hand the pane back to the rules" = "將窗格恢復由規則控制";
 "<pid> is a process running in that pane; <id> is an input source ID such as com.apple.keylayout.ABC. For program control in Alacritty, use one window per Alacritty process. Panes inside Zellij are not supported." = "<pid> 是在該窗格裡執行的程序；<id> 是輸入法 ID，例如 com.apple.keylayout.ABC。若要在 Alacritty 中使用程式控制，請在每個 Alacritty 程序中只開啟一個視窗。不支援 Zellij 裡的窗格。";

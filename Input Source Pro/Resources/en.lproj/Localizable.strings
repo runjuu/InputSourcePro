@@ -82,7 +82,6 @@
 "alwaysOnIndicatorTips" = "The always-on indicator follows the input cursor independently of the default indicator’s position and triggers. Enhanced Mode is required.";
 "isAlwaysDisplayIndicatorNearMouse" = "Always Display Indicator Near the Mouse Cursor";
 "alwaysDisplayIndicatorNearMouseTips" = "The indicator stays visible and follows the mouse cursor. With \"Display Always-On Indicator Near the Input Cursor\" enabled, it stays next to the input cursor while a text field is focused and follows the mouse otherwise.";
-"Customize Styles" = "Customize Styles";
 
 "Show" = "Show";
 "Keyboard Label" = "Keyboard Label";
@@ -196,7 +195,7 @@
 "Website" = "Website";
 "Email" = "Email";
 "Copy" = "Copy";
-"Twitter" = "Twitter";
+"Twitter" = "X (formerly Twitter)";
 
 "Privacy" = "Privacy";
 "Privacy Content" = "We only collect startup and crash data which does not include any personal information.";

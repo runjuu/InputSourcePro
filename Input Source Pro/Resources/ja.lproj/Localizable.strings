@@ -45,8 +45,8 @@
 "For All Apps and Websites" = "全アプリ・ウェブサイトに";
 "When Switching Back to the App or Website" = "アプリケーションまたはウェブサイトに戻るとき";
 
-"Tooltip" = "ツールチップ";
-"Indicator Triggers" = "ツールチップトリガールール";
+"Tooltip" = "インジケーター";
+"Indicator Triggers" = "インジケーターのトリガー";
 "isActiveWhenFocusedElementChanges" = "フォーカスが変わった際に表示";
 "isActiveWhenSwitchApp" = "アプリ切り替え時に表示";
 "isActiveWhenSwitchInputSource" = "キーボード切り替え時に表示";
@@ -55,7 +55,7 @@
 
 "Advanced" = "詳細設定";
 "Troubleshooting" = "トラブルシューティング";
-"Enhanced Mode Required" = "エンハンスモードが必要です";
+"Enhanced Mode Required" = "拡張モードが必要です";
 "Enabled CJKV Fix" = "入力ソースの切り替え問題を修正";
 "Enabled CJKV Fix Description" = "この機能を有効にすると、入力ソースのアイコンが変わったのに、入力中にシステムが前の入力ソースを使い続ける問題を修正できます。";
 "Enabled CJKV Fix Shortcut Img" = "CJKVFixEnableShortcut-EN";
@@ -70,7 +70,7 @@
 "Open Keyboard Settings" = "キーボード設定を開く";
 
 "Customize Keyboard" = "カスタマイズ";
-"Keyboard Indicator Style" = "ツールチップ";
+"Keyboard Indicator Style" = "インジケーター";
 "Always-On Indicator Style" = "常時表示インジケーター";
 "Reset" = "リセット";
 "Colors" = "カラー";
@@ -82,7 +82,6 @@
 "alwaysOnIndicatorTips" = "常時表示インジケーターは、通常のインジケーターの位置や表示条件に関係なく入力カーソルに追従します。拡張モードが必要です。";
 "isAlwaysDisplayIndicatorNearMouse" = "マウスカーソルの近くに常にインジケーターを表示";
 "alwaysDisplayIndicatorNearMouseTips" = "インジケーターは非表示にならず、マウスカーソルに追従します。「入力カーソルの近くに常時表示インジケーターを表示」が有効な場合、テキストフィールドにフォーカスがある間は入力カーソルの横に留まり、それ以外ではマウスに追従します。";
-"Customize Styles" = "スタイルのカスタマイズ";
 
 "Show" = "表示";
 "Keyboard Label" = "キーボードラベル";
@@ -144,8 +143,8 @@
 "Restore Previously Used Keyboard" = "以前使用していたキーボードを復元";
 "Use Default Keyboard Instead" = "代わりにデフォルトキーボードを使用";
 "Restore Previously Used One" = "以前使用したものを復元";
-"Indicator" = "ツールチップ";
-"Hide Indicator" = "ツールチップを隠す";
+"Indicator" = "インジケーター";
+"Hide Indicator" = "インジケーターを隠す";
 "Punctuation" = "句読点";
 "ASCII Punctuation" = "ASCII 句読点";
 "Force English Punctuation" = "半角句読点を強制使用";
@@ -196,7 +195,7 @@
 "Website" = "ウェブサイト";
 "Email" = "メール";
 "Copy" = "コピー";
-"Twitter" = "ツイッター";
+"Twitter" = "X (formerly Twitter)";
 
 "Privacy" = "プライバシー";
 "Privacy Content" = "個人情報を含まない、起動時およびクラッシュ時のデータのみを収集します。";
@@ -250,7 +249,7 @@
 "Open Input Monitoring Settings" = "入力監視設定を開く";
 "Open Input Monitoring Settings, click the \"+\" button and add \"Input Source Pro\" to the list." = "入力監視設定を開き、「+」ボタンをクリックして一覧に「Input Source Pro」を追加してください。";
 "Disabled until permissions are granted" = "権限が付与されるまで無効";
-"Conflicts with the %@ shortcut" = "%@のショートカット設定と競合しています";
+"Conflicts with the %@ shortcut" = "%@ のショートカット設定と競合しています";
 
 "Settings Backup" = "設定バックアップ";
 "Export Settings" = "設定を書き出す";
