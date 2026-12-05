@@ -148,11 +148,17 @@ class PreferencesWindowController: NSWindowController {
         window?.setFrameAutosaveName("PreferencesWindow")
 
         navigationVM.$selection
-            .receive(on: DispatchQueue.main)
             .sink { [weak self] nav in
-                self?.window?.title = nav.displayName
-                self?.window?.subtitle = "Input Source Pro"
-                self?.updateLayout(for: nav)
+                let apply = {
+                    self?.window?.title = nav.displayName
+                    self?.window?.subtitle = "Input Source Pro"
+                    self?.updateLayout(for: nav)
+                }
+                if Thread.isMainThread {
+                    apply()
+                } else {
+                    DispatchQueue.main.async(execute: apply)
+                }
             }
             .store(in: cancelBag)
     }
@@ -164,6 +170,10 @@ class PreferencesWindowController: NSWindowController {
 
         isUpdatingLayout = true
         defer { isUpdatingLayout = false }
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
 
         if isRulesTab {
             let listMin: CGFloat
@@ -182,23 +192,28 @@ class PreferencesWindowController: NSWindowController {
             rulesListItem.minimumThickness = listMin
             rulesDetailItem.minimumThickness = detailMin
 
+            let splitView = splitViewController.splitView
+            let dividerThickness = splitView.dividerThickness
+            let sidebarWidth = splitView.arrangedSubviews.first?.frame.width ?? sidebarItem.minimumThickness
+            let sidebarEnd = sidebarWidth + dividerThickness
+            let totalWidth = max(splitView.bounds.width, 840)
+            let saved = UserDefaults.standard.double(forKey: Self.rulesListWidthDefaultsKey)
+            let targetWidth = saved > 0 ? CGFloat(saved) : max(listMin, 270)
+            let maxMiddle = max(listMin, totalWidth - sidebarEnd - detailMin - dividerThickness)
+            let finalMiddleWidth = min(max(targetWidth, listMin), maxMiddle)
+            let finalDetailWidth = max(detailMin, totalWidth - sidebarEnd - finalMiddleWidth - dividerThickness)
+
             if splitViewController.splitViewItems.count == 2 {
+                let height = splitView.bounds.height
+                rulesListItem.viewController.view.setFrameSize(NSSize(width: finalMiddleWidth, height: height))
+                rulesDetailItem.viewController.view.setFrameSize(NSSize(width: finalDetailWidth, height: height))
                 splitViewController.removeSplitViewItem(detailItem)
                 splitViewController.addSplitViewItem(rulesListItem)
                 splitViewController.addSplitViewItem(rulesDetailItem)
             }
 
-            splitViewController.splitView.layoutSubtreeIfNeeded()
-
-            let saved = UserDefaults.standard.double(forKey: Self.rulesListWidthDefaultsKey)
-            let targetWidth = saved > 0 ? CGFloat(saved) : max(listMin, 270)
-            let dividerThickness = splitViewController.splitView.dividerThickness
-            let sidebarEnd = splitViewController.splitView.arrangedSubviews[0].frame.maxX + dividerThickness
-            let totalWidth = splitViewController.splitView.bounds.width
-            let maxMiddle = max(listMin, totalWidth - sidebarEnd - detailMin - dividerThickness)
-            let finalMiddleWidth = min(max(targetWidth, listMin), maxMiddle)
-
-            splitViewController.splitView.setPosition(sidebarEnd + finalMiddleWidth, ofDividerAt: 1)
+            splitView.adjustSubviews()
+            splitView.setPosition(sidebarEnd + finalMiddleWidth, ofDividerAt: 1)
             rulesSelection.rulesListWidth = finalMiddleWidth
 
             updateToolbarItems(for: nav)
