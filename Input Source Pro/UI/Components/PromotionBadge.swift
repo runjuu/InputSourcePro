@@ -2,14 +2,16 @@ import SwiftUI
 
 struct PromotionBadge: View {
     var body: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 0) {
             Text("Promotion".i18n())
-            
-            Spacer(minLength: 10)
-            
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+
+            SettingsRowDivider()
+
             HStack {
                 Spacer()
-                
+
                 if #available(macOS 13, *) {
                     ShareLink(item: .website) {
                         Label {
@@ -31,8 +33,7 @@ struct PromotionBadge: View {
                         }
                     }
                 }
-                
-                
+
                 Button(action: {
                     URL(string: "https://github.com/runjuu/InputSourcePro")?.open()
                 }) {
@@ -43,7 +44,7 @@ struct PromotionBadge: View {
                             .foregroundColor(Color(red: 1.0, green: 0.84, blue: 0.0))
                     }
                 }
-                
+
                 Button(action: {
                     URL(string: "https://github.com/sponsors/runjuu")?.open()
                 }) {
@@ -55,8 +56,9 @@ struct PromotionBadge: View {
                     }
                 }
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
         }
-        .padding()
     }
 }
 

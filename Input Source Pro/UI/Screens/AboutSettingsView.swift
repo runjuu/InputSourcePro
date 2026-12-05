@@ -116,7 +116,7 @@ struct AboutSettingsView: View {
                     .foregroundColor(.secondary)
 
                 Text("Created by Runju & Die2")
-                    .font(.footnote)
+                    .font(.callout)
                     .foregroundColor(.secondary)
             }
 
