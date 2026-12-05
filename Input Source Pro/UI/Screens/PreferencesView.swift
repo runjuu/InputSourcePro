@@ -59,21 +59,13 @@ struct PreferencesDetailView: View {
         asyncSelection.getView()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .environment(\.managedObjectContext, preferencesVM.container.viewContext)
-            .onChange(of: navigationVM.selection) { newValue in
-                if !isRulesTab(newValue) {
-                    asyncSelection = newValue
-                }
+            .onChange(of: navigationVM.selection) { _ in
+                asyncSelection = navigationVM.selection
             }
             .onAppear {
-                if !isRulesTab(navigationVM.selection) {
-                    asyncSelection = navigationVM.selection
-                }
+                asyncSelection = navigationVM.selection
             }
             .modifier(FeedbackModal())
-    }
-
-    private func isRulesTab(_ nav: NavigationVM.Nav) -> Bool {
-        nav == .appRules || nav == .browserRules || nav == .terminalRules
     }
 }
 
