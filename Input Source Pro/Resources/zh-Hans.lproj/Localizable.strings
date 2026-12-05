@@ -134,7 +134,7 @@
 "Hide Indicator" = "隐藏输入法提示";
 "Punctuation" = "标点符号";
 "ASCII Punctuation" = "ASCII 标点符号";
-"Force English Punctuation" = "强制使用英文标点符号";
+"Force English Punctuation" = "强制使用半角标点符号";
 "Use Function Keys" = "使用功能键 (F1、F2 等)";
 "Use Media Keys" = "使用媒体键 (亮度、音量等)";
 "Use Global Setting" = "使用全局设置";

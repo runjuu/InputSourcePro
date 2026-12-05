@@ -158,7 +158,7 @@ struct ApplicationDetail: View {
                 }
                 
                 HStack {
-                    RuleSettingIcon(text: "Aa", color: .orange)
+                    RuleSettingIcon(systemName: "square.lefthalf.filled", color: .orange)
                     NSToggleView(
                         label: "Force English Punctuation".i18n(),
                         state: forceEnglishPunctuation,

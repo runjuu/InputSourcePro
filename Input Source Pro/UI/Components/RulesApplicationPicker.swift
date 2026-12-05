@@ -63,7 +63,7 @@ private struct ApplicationPickerRow: View {
             }
 
             if app.forceEnglishPunctuation {
-                RuleSettingIcon(text: "Aa", color: .orange)
+                RuleSettingIcon(systemName: "square.lefthalf.filled", color: .orange)
                     .opacity(0.7)
             }
 

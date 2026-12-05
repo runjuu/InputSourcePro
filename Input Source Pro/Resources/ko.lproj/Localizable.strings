@@ -132,7 +132,7 @@
 "Hide Indicator" = "표시기 숨기기";
 "Punctuation" = "구두점";
 "ASCII Punctuation" = "ASCII 구두점";
-"Force English Punctuation" = "영어 구두점 강제 사용";
+"Force English Punctuation" = "반각 구두점 강제 사용";
 "Use Function Keys" = "기능 키 사용 (F1, F2 등)";
 "Use Media Keys" = "미디어 키 사용 (밝기, 음량 등)";
 "Use Global Setting" = "전역 설정 사용";

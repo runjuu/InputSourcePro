@@ -132,7 +132,7 @@
 "Hide Indicator" = "Hide Indicator";
 "Punctuation" = "Punctuation";
 "ASCII Punctuation" = "ASCII Punctuation";
-"Force English Punctuation" = "Force English Punctuation";
+"Force English Punctuation" = "Force Half-Width Punctuation";
 "Use Function Keys" = "Use Function Keys (F1, F2, etc.)";
 "Use Media Keys" = "Use Media Keys (brightness, volume, etc.)";
 "Use Global Setting" = "Use Global Setting";
