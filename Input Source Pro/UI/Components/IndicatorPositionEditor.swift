@@ -215,8 +215,13 @@ private extension IndicatorPosition.Alignment {
 /// Top-right corner L-badge whose outer arc matches `outerRadius` so the four
 /// corner alignment indicators stay concentric with their enclosing window or screen.
 private struct ConcentricCornerBadge: Shape {
-    let outerRadius: CGFloat
+    var outerRadius: CGFloat
     let thickness: CGFloat = 8
+
+    var animatableData: CGFloat {
+        get { outerRadius }
+        set { outerRadius = newValue }
+    }
 
     func path(in rect: CGRect) -> Path {
         let r = min(outerRadius, min(rect.width, rect.height) * 0.6)

@@ -173,3 +173,33 @@ struct InputSourceIconView: View {
         }
     }
 }
+
+struct SliderTickLabels: View {
+    let labels: [String]
+    let selectedIndex: Int
+
+    private let thumbInset: CGFloat = 8
+
+    var body: some View {
+        GeometryReader { geometry in
+            let usableWidth = max(0, geometry.size.width - thumbInset * 2)
+            let count = max(1, labels.count - 1)
+
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(labels.enumerated()), id: \.offset) { index, label in
+                    let fraction = CGFloat(index) / CGFloat(count)
+                    let xCenter = thumbInset + usableWidth * fraction
+                    let clampedX = min(max(xCenter, 14), max(14, geometry.size.width - 14))
+
+                    Text(label)
+                        .font(.caption)
+                        .fontWeight(index == selectedIndex ? .medium : .regular)
+                        .foregroundColor(index == selectedIndex ? .primary : .secondary)
+                        .fixedSize()
+                        .position(x: clampedX, y: geometry.size.height / 2)
+                }
+            }
+        }
+        .frame(height: 14)
+    }
+}

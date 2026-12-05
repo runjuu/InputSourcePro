@@ -84,7 +84,6 @@ struct PositionSettingsView: View {
                                     content: {
                                         SwiftUI.Image(systemName: "questionmark")
                                             .font(.system(size: 11, weight: .bold))
-                                            .padding(6)
                                     },
                                     popover: { _ in
                                         Text("alwaysDisplayIndicatorNearMouseTips".i18n())
@@ -107,17 +106,10 @@ struct PositionSettingsView: View {
                                     VStack(spacing: 4) {
                                         Slider(value: sliderBinding, in: 0 ... 5, step: 1)
 
-                                        HStack {
-                                            ForEach(IndicatorPosition.Spacing.allCases, id: \.rawValue) { item in
-                                                Text(item.name)
-                                                    .font(.caption)
-                                                    .fontWeight(item == preferencesVM.preferences.indicatorPositionSpacing ? .medium : .regular)
-                                                    .foregroundColor(item == preferencesVM.preferences.indicatorPositionSpacing ? .primary : .secondary)
-                                                if item != IndicatorPosition.Spacing.allCases.last {
-                                                    Spacer()
-                                                }
-                                            }
-                                        }
+                                        SliderTickLabels(
+                                            labels: IndicatorPosition.Spacing.allCases.map(\.name),
+                                            selectedIndex: Int(preferencesVM.preferences.indicatorPositionSpacing?.rawValue ?? 3)
+                                        )
                                     }
 
                                     if let spacing = preferencesVM.preferences.indicatorPositionSpacing {
@@ -175,7 +167,6 @@ struct PositionSettingsView: View {
                                 content: {
                                     SwiftUI.Image(systemName: "video")
                                         .font(.system(size: 11, weight: .bold))
-                                        .padding(6)
                                 },
                                 popover: {
                                     PlayerView(url: Bundle.main.url(

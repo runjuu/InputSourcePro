@@ -36,6 +36,7 @@ struct QuestionButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .frame(width: 22, height: 22)
             .opacity(isHover ? 1 : 0.8)
             .background(Color.gray.opacity(configuration.isPressed ? 0.6 : isHover ? 0.3 : 0.15))
             .clipShape(Circle())
