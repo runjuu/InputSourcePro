@@ -8,9 +8,22 @@ struct TerminalRulesSettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
+                let columns = RuleIconColumns(
+                    showIndicator: preferencesVM.terminalRules.contains { $0.hideIndicator },
+                    showPunctuation: preferencesVM.terminalRules.contains { $0.forceEnglishPunctuation },
+                    showRestoreStrategy: preferencesVM.terminalRules.contains { $0.keyboardRestoreStrategy != nil },
+                    showFunctionKeys: preferencesVM.terminalRules.contains { $0.functionKeyMode != nil },
+                    showWarning: preferencesVM.terminalRules.contains { TerminalRuleRow.isIncomplete($0) },
+                    showForcedKeyboard: preferencesVM.terminalRules.contains { $0.forcedKeyboard != nil }
+                )
+
                 VStack(alignment: .leading, spacing: 0) {
                     List(preferencesVM.terminalRules, selection: $selectedRuleIds) { rule in
-                        TerminalRuleRow(isSelected: selectedRuleIds.contains(rule.id), rule: rule)
+                        TerminalRuleRow(
+                            isSelected: selectedRuleIds.contains(rule.id),
+                            rule: rule,
+                            columns: columns
+                        )
                     }
                     .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 

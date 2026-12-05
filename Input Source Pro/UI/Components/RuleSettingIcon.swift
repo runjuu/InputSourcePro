@@ -10,6 +10,38 @@ enum RuleSettingIconStyle {
     static let functionKeysColor: Color = .purple
     static var imageFont: Font { .system(size: size) }
     static var textFont: Font { .system(size: size, weight: .regular, design: .rounded) }
+
+    static var keyboardSlotWidth: CGFloat {
+        if #available(macOS 26.0, *) {
+            return round(size * 1.35)
+        }
+        return size
+    }
+}
+
+struct RuleIconColumns: Equatable {
+    var showIndicator = false
+    var showPunctuation = false
+    var showRestoreStrategy = false
+    var showFunctionKeys = false
+    var showWarning = false
+    var showForcedKeyboard = false
+}
+
+struct RuleIconSlot<Content: View>: View {
+    let isVisible: Bool
+    var width: CGFloat = RuleSettingIconStyle.size
+    var height: CGFloat = RuleSettingIconStyle.size
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ZStack {
+            if isVisible {
+                content()
+            }
+        }
+        .frame(width: width, height: height, alignment: .center)
+    }
 }
 
 struct RuleSettingIcon: View {
