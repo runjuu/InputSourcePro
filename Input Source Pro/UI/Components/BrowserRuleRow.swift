@@ -4,11 +4,20 @@ struct BrowserRuleRow: View {
     var isSelected: Bool = false
 
     @ObservedObject var rule: BrowserRule
+    @EnvironmentObject var preferencesVM: PreferencesVM
 
     let imgSize: CGFloat = 16
 
     var body: some View {
         HStack(spacing: 8) {
+            Toggle("", isOn: Binding(
+                get: { !rule.disabled },
+                set: { isEnabled in
+                    preferencesVM.setBrowserRuleDisabled(rule, !isEnabled)
+                }
+            ))
+            .labelsHidden()
+
             VStack(alignment: .leading, spacing: 3) {
                 Text(rule.value ?? "")
                     .lineLimit(1)
@@ -26,9 +35,13 @@ struct BrowserRuleRow: View {
 
             HStack(spacing: 6) {
                 if rule.hideIndicator == true {
-                    Image(systemName: "eye.slash.circle.fill")
-                        .foregroundColor(isSelected ? .white.opacity(0.85) : .secondary)
-                        .frame(width: imgSize, height: imgSize)
+                    RuleSettingIcon(systemName: "eye.slash.circle.fill", color: isSelected ? .primary : .gray)
+                        .opacity(0.75)
+                }
+
+                if rule.forceEnglishPunctuation == true {
+                    RuleSettingIcon(systemName: "square.lefthalf.filled", color: isSelected ? .primary : .orange)
+                        .opacity(0.75)
                 }
 
                 if let keyboardRestoreStrategy = rule.keyboardRestoreStrategy {
@@ -36,16 +49,21 @@ struct BrowserRuleRow: View {
                     let color: Color = {
                         switch symbolName {
                         case "d.circle.fill", "d.square.fill":
-                            return isSelected ? .white.opacity(0.85) : .green
+                            return isSelected ? .primary : .green
                         case "arrow.uturn.left.circle.fill":
-                            return isSelected ? .white.opacity(0.85) : .blue
+                            return isSelected ? .primary : .blue
                         default:
-                            return isSelected ? .white.opacity(0.85) : .primary
+                            return .primary
                         }
                     }()
-                    Image(systemName: symbolName)
-                        .foregroundColor(color)
-                        .frame(width: imgSize, height: imgSize)
+                    RuleSettingIcon(systemName: symbolName, color: color)
+                        .opacity(isSelected ? 0.7 : 1.0)
+                }
+
+                if let functionKeyMode = rule.functionKeyMode {
+                    let systemName = functionKeyMode == .functionKeys ? "keyboard" : "sun.max"
+                    RuleSettingIcon(systemName: systemName)
+                        .opacity(0.7)
                 }
 
                 if let forcedKeyboard = rule.forcedKeyboard {

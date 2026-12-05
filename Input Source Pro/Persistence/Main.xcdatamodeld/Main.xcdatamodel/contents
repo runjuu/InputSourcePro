@@ -4,6 +4,7 @@
         <attribute name="bundleId" attributeType="String"/>
         <attribute name="bundleName" attributeType="String"/>
         <attribute name="createdAt" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="disabled" optional="YES" attributeType="Boolean" usesScalarValueType="YES"/>
         <attribute name="doNotRestoreKeyboard" optional="YES" attributeType="Boolean" usesScalarValueType="YES"/>
         <attribute name="doRestoreKeyboard" optional="YES" attributeType="Boolean" usesScalarValueType="YES"/>
         <attribute name="forceEnglishPunctuation" optional="YES" attributeType="Boolean" usesScalarValueType="YES"/>
@@ -16,6 +17,8 @@
     <entity name="BrowserRule" representedClassName="BrowserRule" syncable="YES" codeGenerationType="class">
         <attribute name="createdAt" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
         <attribute name="disabled" optional="YES" attributeType="Boolean" usesScalarValueType="YES"/>
+        <attribute name="forceEnglishPunctuation" optional="YES" attributeType="Boolean" usesScalarValueType="YES"/>
+        <attribute name="functionKeyModeRaw" optional="YES" attributeType="String"/>
         <attribute name="hideIndicator" optional="YES" attributeType="Boolean" usesScalarValueType="YES"/>
         <attribute name="inputSourceId" optional="YES" attributeType="String"/>
         <attribute name="keyboardRestoreStrategyRaw" optional="YES" attributeType="String"/>

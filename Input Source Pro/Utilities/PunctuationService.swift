@@ -231,9 +231,14 @@ class PunctuationService: ObservableObject {
 
     func shouldEnableForApp(_ app: NSRunningApplication) -> Bool {
         guard let preferencesVM = preferencesVM else { return false }
-        
-        let appRule = preferencesVM.getAppCustomization(app: app)
-        return appRule?.shouldForceEnglishPunctuation == true
+
+        if preferencesVM.isBrowserAndEnabled(app),
+           preferencesVM.getBrowserInfo(app: app)?.rule?.forceEnglishPunctuation == true
+        {
+            return true
+        }
+
+        return preferencesVM.getActiveAppCustomization(app: app)?.shouldForceEnglishPunctuation == true
     }
     
     /// Get current input source with caching to improve performance during rapid typing

@@ -778,7 +778,15 @@ extension PreferencesVM {
 
 extension PreferencesVM {
     func functionKeyMode(for appKind: AppKind) -> FKeyMode {
-        if let appMode = getAppCustomization(app: appKind.getApp())?.functionKeyMode {
+        if let browserMode = appKind.getBrowserInfo()?.rule?.functionKeyMode {
+            return browserMode
+        }
+
+        if let terminalMode = appKind.getTerminalInfo()?.rule?.functionKeyMode {
+            return terminalMode
+        }
+
+        if let appMode = getActiveAppCustomization(app: appKind.getApp())?.functionKeyMode {
             return appMode
         }
 
@@ -830,7 +838,13 @@ extension PreferencesVM {
             return true
         }
 
-        return getAppCustomization(app: appKind.getApp())?.hideIndicator == true
+        if let terminalRule = appKind.getTerminalInfo()?.rule,
+           terminalRule.hideIndicator
+        {
+            return true
+        }
+
+        return getActiveAppCustomization(app: appKind.getApp())?.hideIndicator == true
     }
 
     func needDisplayEnhancedModePrompt(bundleIdentifier: String?) -> Bool {

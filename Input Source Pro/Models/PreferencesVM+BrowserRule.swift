@@ -63,6 +63,30 @@ extension PreferencesVM {
         }
     }
 
+    func setBrowserRuleDisabled(_ rule: BrowserRule, _ disabled: Bool) {
+        if saveContext({
+            rule.disabled = disabled
+        }) {
+            notifyRuntimeRulesChanged()
+        }
+    }
+
+    func setBrowserRuleForceEnglishPunctuation(_ rule: BrowserRule, _ forceEnglishPunctuation: Bool) {
+        if saveContext({
+            rule.forceEnglishPunctuation = forceEnglishPunctuation
+        }) {
+            notifyRuntimeRulesChanged()
+        }
+    }
+
+    func setBrowserRuleFunctionKeyMode(_ rule: BrowserRule, _ mode: FKeyMode?) {
+        if saveContext({
+            rule.functionKeyMode = mode
+        }) {
+            notifyRuntimeRulesChanged()
+        }
+    }
+
     private func getBrowserRules() -> [BrowserRule] {
         let request = NSFetchRequest<BrowserRule>(entityName: "BrowserRule")
 

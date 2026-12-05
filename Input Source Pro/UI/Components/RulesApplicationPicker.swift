@@ -42,6 +42,14 @@ private struct ApplicationPickerRow: View {
 
     var body: some View {
         HStack {
+            Toggle("", isOn: Binding(
+                get: { !app.disabled },
+                set: { isEnabled in
+                    preferencesVM.setDisabled(app, !isEnabled)
+                }
+            ))
+            .labelsHidden()
+
             if let image = app.image {
                 SwiftUI.Image(nsImage: image)
                     .resizable()

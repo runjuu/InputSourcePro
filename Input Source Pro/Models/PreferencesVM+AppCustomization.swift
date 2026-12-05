@@ -97,6 +97,21 @@ extension PreferencesVM {
         }
     }
 
+    func setDisabled(_ appCustomization: AppRule?, _ disabled: Bool) {
+        guard let appCustomization = appCustomization else { return }
+
+        if saveContext({
+            appCustomization.disabled = disabled
+        }) {
+            notifyRuntimeRulesChanged()
+        }
+    }
+
+    func getActiveAppCustomization(app: NSRunningApplication) -> AppRule? {
+        guard let rule = getAppCustomization(app: app), !rule.disabled else { return nil }
+        return rule
+    }
+
     func getAppCustomization(app: NSRunningApplication) -> AppRule? {
         return getAppCustomization(bundleId: app.bundleId())
     }

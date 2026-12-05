@@ -50,9 +50,9 @@ struct BrowserRulesSettingsView: View {
                     )
                     .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
 
-                    EnhancedModeRequiredBadge()
-
                     Spacer(minLength: 0)
+
+                    EnhancedModeRequiredBadge()
                 }
             }
             .padding(.horizontal, 14)
@@ -86,7 +86,6 @@ struct BrowserRulesSettingsView: View {
                 .border(width: 1, edges: [.trailing], color: Color(NSColor.gridColor))
 
                 BrowserRuleDetailPane(selectedRules: $selectedRules)
-                    .padding()
 
                 Spacer(minLength: 0)
             }
@@ -227,9 +226,11 @@ private struct BrowserRuleDetailPane: View {
     @State private var sampleValue: String = ""
     @State private var ruleType: BrowserRuleType = .domainSuffix
     @State private var inputSourceItem: PickerItem? = PickerItem.empty
+    @State private var functionKeyModeItem: PickerItem? = nil
     @State private var doRestoreKeyboardState = NSToggleViewState.off
     @State private var doNotRestoreKeyboardState = NSToggleViewState.off
     @State private var hideIndicatorState = NSToggleViewState.off
+    @State private var forceEnglishPunctuationState = NSToggleViewState.off
     @State private var isSyncing = false
 
     private var singleRule: BrowserRule? {
@@ -238,6 +239,10 @@ private struct BrowserRuleDetailPane: View {
 
     private var isKeyboardMixed: Bool {
         Set(selectedRules.map { $0.forcedKeyboard?.persistentIdentifier }).count > 1
+    }
+
+    private var isFunctionKeyModeMixed: Bool {
+        Set(selectedRules.map { $0.functionKeyMode }).count > 1
     }
 
     private var ruleTypes: [BrowserRuleType] {
@@ -249,6 +254,22 @@ private struct BrowserRuleDetailPane: View {
             + InputSource.sources.map {
                 PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
             }
+    }
+
+    private var functionKeyDefaultItem: PickerItem {
+        PickerItem(id: "default", title: "Use Global Setting".i18n(), toolTip: nil)
+    }
+
+    private var functionKeyOptionItems: [PickerItem] {
+        [
+            PickerItem(id: FKeyMode.functionKeys.rawValue, title: "Use Function Keys".i18n(), toolTip: nil),
+            PickerItem(id: FKeyMode.mediaKeys.rawValue, title: "Use Media Keys".i18n(), toolTip: nil),
+        ]
+    }
+
+    private var functionKeyItems: [PickerItem] {
+        [isFunctionKeyModeMixed ? PickerItem.mixed : nil, functionKeyDefaultItem].compactMap { $0 }
+            + functionKeyOptionItems
     }
 
     private var sampleURL: URL? {
@@ -349,6 +370,23 @@ private struct BrowserRuleDetailPane: View {
                     .padding(.vertical, 4)
 
                 VStack(alignment: .leading) {
+                    Text("Function Keys".i18n())
+                        .fontWeight(.medium)
+
+                    PopUpButtonPicker<PickerItem?>(
+                        items: functionKeyItems,
+                        isItemEnabled: { $0?.id != "mixed" },
+                        isItemSelected: { $0 == functionKeyModeItem },
+                        getTitle: { $0?.title ?? "" },
+                        getToolTip: { $0?.toolTip },
+                        onSelect: handleSelectFunctionKeyMode
+                    )
+                }
+
+                Divider()
+                    .padding(.vertical, 4)
+
+                VStack(alignment: .leading) {
                     Text("Keyboard Restore Strategy".i18n())
                         .fontWeight(.medium)
 
@@ -397,8 +435,50 @@ private struct BrowserRuleDetailPane: View {
                     }
                 }
 
+                Divider()
+                    .padding(.vertical, 4)
+
+                VStack(alignment: .leading) {
+                    HStack {
+                        Text("Punctuation".i18n())
+                            .fontWeight(.medium)
+                        Spacer()
+                        EnhancedModeRequiredBadge()
+                    }
+
+                    HStack {
+                        RuleSettingIcon(systemName: "square.lefthalf.filled", color: .orange)
+                        NSToggleView(
+                            label: "Force English Punctuation".i18n(),
+                            state: forceEnglishPunctuationState,
+                            onStateUpdate: handleToggleForceEnglishPunctuation
+                        )
+                        .fixedSize()
+                        .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
+                    }
+
+                    if selectedRules.contains(where: { $0.forceEnglishPunctuation }) && !PermissionsVM.checkInputMonitoring(prompt: false) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("This feature requires input monitoring permission to work".i18n())
+
+                            HStack {
+                                Spacer()
+                                Button("Open Permission Settings".i18n()) {
+                                    NSWorkspace.shared.openInputMonitoringPreferences()
+                                }
+                            }
+                        }
+                        .padding(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(NSColor.background1.color)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .padding(.top)
+                    }
+                }
+
                 Spacer()
             }
+            .padding()
         }
         .disabled(selectedRules.isEmpty)
         .onAppear(perform: syncFromSelection)
@@ -448,6 +528,22 @@ private struct BrowserRuleDetailPane: View {
             hideIndicatorState = .mixed
         } else {
             hideIndicatorState = hideSet.first == true ? .on : .off
+        }
+
+        let punctuationSet = Set(selectedRules.map(\.forceEnglishPunctuation))
+        if punctuationSet.count > 1 {
+            forceEnglishPunctuationState = .mixed
+        } else {
+            forceEnglishPunctuationState = punctuationSet.first == true ? .on : .off
+        }
+
+        let modeSet = Set(selectedRules.map(\.functionKeyMode))
+        if modeSet.count > 1 {
+            functionKeyModeItem = PickerItem.mixed
+        } else if let mode = modeSet.first ?? nil {
+            functionKeyModeItem = functionKeyOptionItems.first(where: { $0.id == mode.rawValue }) ?? functionKeyDefaultItem
+        } else {
+            functionKeyModeItem = functionKeyDefaultItem
         }
     }
 
@@ -575,6 +671,48 @@ private struct BrowserRuleDetailPane: View {
                 )
             }
             hideIndicatorState = .on
+            return .on
+        }
+    }
+
+    private func handleSelectFunctionKeyMode(_ index: Int) {
+        let selection = functionKeyItems[index]
+        functionKeyModeItem = selection
+
+        let mode: FKeyMode?
+        switch selection.id {
+        case functionKeyDefaultItem.id:
+            mode = nil
+        case FKeyMode.functionKeys.rawValue:
+            mode = .functionKeys
+        case FKeyMode.mediaKeys.rawValue:
+            mode = .mediaKeys
+        default:
+            mode = nil
+        }
+
+        for rule in selectedRules {
+            preferencesVM.setBrowserRuleFunctionKeyMode(rule, mode)
+        }
+    }
+
+    private func handleToggleForceEnglishPunctuation() -> NSControl.StateValue {
+        switch forceEnglishPunctuationState {
+        case .on:
+            for rule in selectedRules {
+                preferencesVM.setBrowserRuleForceEnglishPunctuation(rule, false)
+            }
+            forceEnglishPunctuationState = .off
+            return .off
+        case .off, .mixed:
+            for rule in selectedRules {
+                preferencesVM.setBrowserRuleForceEnglishPunctuation(rule, true)
+            }
+            forceEnglishPunctuationState = .on
+
+            if !PermissionsVM.checkInputMonitoring(prompt: false) {
+                PermissionsVM.checkInputMonitoring(prompt: true)
+            }
             return .on
         }
     }

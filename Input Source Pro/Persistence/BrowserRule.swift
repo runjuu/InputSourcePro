@@ -91,4 +91,14 @@ extension BrowserRule {
 
         return KeyboardRestoreStrategy(rawValue: rawValue)
     }
+
+    var functionKeyMode: FKeyMode? {
+        get {
+            guard let rawValue = functionKeyModeRaw else { return nil }
+            return FKeyMode(rawValue: rawValue)
+        }
+        set {
+            functionKeyModeRaw = newValue?.rawValue
+        }
+    }
 }
