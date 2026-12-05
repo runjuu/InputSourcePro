@@ -465,9 +465,7 @@ struct IndicatorViewConfig {
             let glassView = NSGlassEffectView()
             glassView.style = .regular
             glassView.cornerRadius = cornerRadius
-            if let bgColor {
-                glassView.tintColor = bgColor.withAlphaComponent(min(bgColor.alphaComponent, 0.72))
-            }
+            glassView.tintColor = resolvedGlassTintColor(for: bgColor)
 
             let contentContainer = NSView()
             contentContainer.addSubview(content)
@@ -486,6 +484,33 @@ struct IndicatorViewConfig {
             make.edges.equalToSuperview().inset(insets)
         }
         return containerView
+    }
+
+    /// Returns `nil` for default neutral or transparent backgrounds so `NSGlassEffectView`
+    /// renders pure clear system Liquid Glass rather than a milky opaque tint.
+    @available(macOS 26.0, *)
+    private func resolvedGlassTintColor(for color: NSColor?) -> NSColor? {
+        guard let color, color.alphaComponent > 0.01 else { return nil }
+        guard let srgb = color.usingColorSpace(.sRGB) else {
+            return color.withAlphaComponent(min(color.alphaComponent, 0.72))
+        }
+
+        let defaults = [
+            NSColor(IndicatorColor.background.light).usingColorSpace(.sRGB),
+            NSColor(IndicatorColor.background.dark).usingColorSpace(.sRGB),
+        ].compactMap { $0 }
+
+        let matchesDefault = defaults.contains { target in
+            abs(srgb.redComponent - target.redComponent) < 0.02
+                && abs(srgb.greenComponent - target.greenComponent) < 0.02
+                && abs(srgb.blueComponent - target.blueComponent) < 0.02
+        }
+
+        if matchesDefault {
+            return nil
+        }
+
+        return color.withAlphaComponent(min(color.alphaComponent, 0.72))
     }
 
     private func getContainerView() -> NSView {
