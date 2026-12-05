@@ -16,8 +16,10 @@ struct CustomizedIndicatorView: View {
                 kind: preferencesVM.preferences.indicatorKind,
                 size: preferencesVM.preferences.indicatorSize ?? .medium,
                 bgColor: NSColor(preferencesVM.getBgColor(inputSource)),
-                textColor: NSColor(preferencesVM.getTextColor(inputSource))
+                textColor: NSColor(preferencesVM.getTextColor(inputSource)),
+                appearanceMode: preferencesVM.preferences.appearanceMode
             ))
+            .fixedSize()
         }
     }
 }

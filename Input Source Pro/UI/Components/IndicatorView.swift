@@ -40,6 +40,11 @@ struct DumpIndicatorView: NSViewControllerRepresentable {
     }
 
     func updateNSViewController(_ indicatorViewController: IndicatorViewController, context _: Context) {
+        if let mode = config.appearanceMode {
+            indicatorViewController.view.appearance = NSAppearance(
+                named: mode == .dark ? .darkAqua : .aqua
+            )
+        }
         indicatorViewController.prepare(config: config)
         indicatorViewController.refresh()
     }
