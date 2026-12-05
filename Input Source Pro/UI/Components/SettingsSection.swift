@@ -41,11 +41,11 @@ struct SettingsSection<Content: View, Tips: View>: View {
                     content
                 }
                 .frame(maxWidth: .infinity)
-                .background(Color(nsColor: .controlBackgroundColor).opacity(0.7))
+                .background(Color.settingsCardBackground)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 1)
+                        .stroke(Color.settingsCardBorder, lineWidth: 1)
                 )
             } else {
                 VStack(alignment: .leading, spacing: 0) {

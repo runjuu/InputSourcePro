@@ -36,13 +36,28 @@ struct ColorBlock: View {
     let colorB: Color
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 4)
-            .fill(colorB)
-            .overlay(
-                SwiftUI.Image(systemName: "textformat")
-                    .foregroundColor(colorA)
-                    .font(.system(size: 12, weight: .semibold))
-            )
-            .frame(width: 28, height: 20)
+        if #available(macOS 26.0, *) {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(colorB)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .stroke(Color.primary.opacity(0.15), lineWidth: 0.5)
+                )
+                .overlay(
+                    SwiftUI.Image(systemName: "textformat")
+                        .foregroundColor(colorA)
+                        .font(.system(size: 12, weight: .semibold))
+                )
+                .frame(width: 30, height: 22)
+        } else {
+            RoundedRectangle(cornerRadius: 4)
+                .fill(colorB)
+                .overlay(
+                    SwiftUI.Image(systemName: "textformat")
+                        .foregroundColor(colorA)
+                        .font(.system(size: 12, weight: .semibold))
+                )
+                .frame(width: 28, height: 20)
+        }
     }
 }

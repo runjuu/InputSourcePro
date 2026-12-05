@@ -21,9 +21,38 @@ extension View {
 }
 
 extension Color {
+    static var settingsCardBackground: Color {
+        Color(NSColor(name: nil) { appearance in
+            switch appearance.bestMatch(from: [.darkAqua, .aqua]) {
+            case .darkAqua?:
+                return NSColor.white.withAlphaComponent(0.055)
+            default:
+                return NSColor.black.withAlphaComponent(0.035)
+            }
+        })
+    }
+
+    static var settingsCardBorder: Color {
+        Color(NSColor(name: nil) { appearance in
+            switch appearance.bestMatch(from: [.darkAqua, .aqua]) {
+            case .darkAqua?:
+                return NSColor.white.withAlphaComponent(0.085)
+            default:
+                return NSColor.black.withAlphaComponent(0.07)
+            }
+        })
+    }
+
     static var settingsHairline: Color {
         if #available(macOS 26.0, *) {
-            return Color(nsColor: .separatorColor).opacity(0.6)
+            return Color(NSColor(name: nil) { appearance in
+                switch appearance.bestMatch(from: [.darkAqua, .aqua]) {
+                case .darkAqua?:
+                    return NSColor.white.withAlphaComponent(0.08)
+                default:
+                    return NSColor.black.withAlphaComponent(0.07)
+                }
+            })
         } else {
             return NSColor.border2.color
         }

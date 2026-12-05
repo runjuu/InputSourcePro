@@ -37,11 +37,13 @@ struct KeyboardCustomization: View {
 
                     Text("Always-On Indicator Style")
                         .font(.caption)
-                        .opacity(0.5)
+                        .foregroundStyle(.white.opacity(0.88))
+                        .shadow(color: .black.opacity(0.55), radius: 2, y: 1)
 
                     Text("Keyboard Indicator Style")
                         .font(.caption)
-                        .opacity(0.5)
+                        .foregroundStyle(.white.opacity(0.88))
+                        .shadow(color: .black.opacity(0.55), radius: 2, y: 1)
                 }
                 .padding()
                 .itemSectionStyle()
@@ -55,6 +57,8 @@ struct KeyboardCustomization: View {
                             Text("Use Global Colors")
                         }
                         .buttonStyle(GhostButton(icon: Image(systemName: "arrow.clockwise")))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
                     }
                 }
                 .padding(.trailing, 4)
