@@ -22,9 +22,9 @@ class NavigationVM: ObservableObject {
 
         static var grouped: [(id: String, title: String, nav: [Nav])] {
             [
-                ("general", "", [.general]),
+                ("general", "", [.general, .keyboardShortcut]),
                 ("rule", "Rules", [.appRules, .browserRules, .terminalRules]),
-                ("theme", "Indicator", [.position, .appearance, .inputSourcesColorScheme, .keyboardShortcut]),
+                ("theme", "Indicator", [.position, .appearance]),
                 ("others", "Others", [.troubleshooting, .about]),
             ]
         }

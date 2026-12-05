@@ -8,6 +8,7 @@ struct AppearanceSettingsView: View {
     @Environment(\.colorScheme) var colorScheme: ColorScheme
 
     @State private var width = CGFloat.zero
+    @State private var expandedInputSourceID: String? = nil
 
     var body: some View {
         let infoBinding = Binding(
@@ -173,6 +174,50 @@ struct AppearanceSettingsView: View {
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
+                    }
+                }
+
+                SettingsSection(title: "Input Sources") {
+                    VStack(spacing: 0) {
+                        let sources = InputSource.sources
+                        ForEach(Array(sources.enumerated()), id: \.element.persistentIdentifier) { index, inputSource in
+                            let isExpanded = expandedInputSourceID == inputSource.persistentIdentifier
+
+                            VStack(spacing: 0) {
+                                Button(action: {
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        expandedInputSourceID = isExpanded ? nil : inputSource.persistentIdentifier
+                                    }
+                                }) {
+                                    HStack(spacing: 12) {
+                                        Text(inputSource.name)
+                                            .foregroundColor(.primary)
+
+                                        Spacer()
+
+                                        CustomizedIndicatorView(inputSource: inputSource)
+
+                                        SwiftUI.Image(systemName: "chevron.right")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundColor(.secondary)
+                                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 10)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                if isExpanded {
+                                    SettingsRowDivider()
+                                    KeyboardCustomization(inputSource: inputSource)
+                                }
+
+                                if index < sources.count - 1 {
+                                    SettingsRowDivider()
+                                }
+                            }
+                        }
                     }
                 }
             }
