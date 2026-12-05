@@ -36,41 +36,42 @@ struct BrowserRuleRow: View {
 
             HStack(spacing: 6) {
                 if rule.hideIndicator == true {
-                    RuleSettingIcon(systemName: "eye.slash.circle.fill", color: isSelected ? .primary : .gray)
-                        .opacity(0.75)
+                    RuleSettingIcon(systemName: "eye.slash.circle.fill", color: isSelected ? .white : .gray)
+                        .opacity(isSelected ? 0.92 : 0.85)
                 }
 
                 if rule.forceEnglishPunctuation == true {
-                    RuleSettingIcon(systemName: "circle.lefthalf.filled", color: isSelected ? .primary : .orange)
-                        .opacity(0.75)
+                    RuleSettingIcon(systemName: "circle.lefthalf.filled", color: isSelected ? .white : .orange)
+                        .opacity(isSelected ? 0.92 : 0.85)
                 }
 
                 if let keyboardRestoreStrategy = rule.keyboardRestoreStrategy {
-                    let symbolName = keyboardRestoreStrategy.systemImageName
                     let color: Color = {
-                        switch symbolName {
-                        case "d.circle.fill", "d.square.fill":
-                            return isSelected ? .primary : .green
-                        case "arrow.uturn.left.circle.fill":
-                            return isSelected ? .primary : .blue
-                        default:
-                            return .primary
+                        switch keyboardRestoreStrategy {
+                        case .UseDefaultKeyboardInstead:
+                            return isSelected ? .white : .green
+                        case .RestorePreviouslyUsedOne:
+                            return isSelected ? .white : .blue
                         }
                     }()
-                    RuleSettingIcon(systemName: symbolName, color: color)
-                        .opacity(isSelected ? 0.7 : 1.0)
+                    RuleSettingIcon(systemName: keyboardRestoreStrategy.systemImageName, color: color)
+                        .opacity(isSelected ? 0.92 : 0.85)
                 }
 
                 if let functionKeyMode = rule.functionKeyMode {
-                    let systemName = functionKeyMode == .functionKeys ? "keyboard" : "sun.max"
-                    RuleSettingIcon(systemName: systemName)
-                        .opacity(0.7)
+                    if functionKeyMode == .functionKeys {
+                        RuleSettingIcon(circledSystemName: "fn", color: isSelected ? .white : .indigo)
+                            .opacity(isSelected ? 0.92 : 0.85)
+                    } else {
+                        RuleSettingIcon(systemName: "play.circle.fill", color: isSelected ? .white : .purple)
+                            .opacity(isSelected ? 0.92 : 0.85)
+                    }
                 }
 
                 if let forcedKeyboard = rule.forcedKeyboard {
                     InputSourceIconView(inputSource: forcedKeyboard, height: imgSize)
                         .foregroundColor(isSelected ? .white : .primary)
-                        .opacity(isSelected ? 0.95 : 0.75)
+                        .opacity(isSelected ? 0.92 : 0.85)
                 }
             }
         }

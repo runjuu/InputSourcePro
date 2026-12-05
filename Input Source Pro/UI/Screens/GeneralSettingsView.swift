@@ -69,7 +69,7 @@ struct GeneralSettingsView: View {
 
                         Picker("", selection: keyboardRestoreStrategyBinding) {
                             ForEach(KeyboardRestoreStrategy.allCases) { item in
-                                Text(item.name).tag(item)
+                                Label(item.name, systemImage: item.systemImageName).tag(item)
                             }
                         }
                         .labelsHidden()
@@ -205,13 +205,6 @@ struct GeneralSettingsView: View {
                         .padding(.vertical, 10)
                         SettingsRowDivider()
 
-                        SettingsToggleRow(
-                            title: "Receive beta updates".i18n(),
-                            isOn: $preferencesVM.receivesBetaUpdates
-                        )
-                        .help("Stable updates resume when a newer stable build is available.".i18n())
-                        SettingsRowDivider()
-
                         HStack(spacing: 12) {
                             Text("Check for Updates Frequency".i18n())
 
@@ -231,6 +224,13 @@ struct GeneralSettingsView: View {
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
+                        SettingsRowDivider()
+
+                        SettingsToggleRow(
+                            title: "Receive beta updates".i18n(),
+                            isOn: $preferencesVM.receivesBetaUpdates
+                        )
+                        .help("Stable updates resume when a newer stable build is available.".i18n())
                     }
                 }
 

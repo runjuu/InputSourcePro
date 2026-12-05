@@ -119,6 +119,7 @@ struct ApplicationDetail: View {
                     isItemEnabled: { $0?.id != "mixed" },
                     isItemSelected: { $0 == functionKeyModeItem },
                     getTitle: { $0?.title ?? "" },
+                    getImage: { RuleMenuIcon.image(forFunctionKeyModeId: $0?.id) },
                     getToolTip: { $0?.toolTip },
                     onSelect: handleSelectFunctionKeyMode
                 )
@@ -136,6 +137,7 @@ struct ApplicationDetail: View {
                     isItemEnabled: { $0?.id != "mixed" },
                     isItemSelected: { $0 == restoreStrategyItem },
                     getTitle: { $0?.title ?? "" },
+                    getImage: { RuleMenuIcon.image(forRestoreStrategyId: $0?.id) },
                     getToolTip: { $0?.toolTip },
                     onSelect: handleSelectRestoreStrategy
                 )
