@@ -7,6 +7,9 @@ struct TerminalRulesSettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            Color.clear
+                .frame(height: 1)
+
             RulesSplitView(
                 leftMinWidth: 200,
                 rightMinWidth: RuleSplitMetrics.detailMinWidth(),

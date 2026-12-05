@@ -32,31 +32,8 @@ struct BrowserRulesSettingsView: View {
         )
 
         return VStack(spacing: 0) {
-            VStack {
-                HStack {
-                    Text("Default Keyboard for Address Bar".i18n())
-
-                    PopUpButtonPicker<PickerItem?>(
-                        items: inputSourceItems,
-                        width: 150,
-                        isItemSelected: {
-                            $0?.id == (preferencesVM.browserAddressDefaultKeyboard?.persistentIdentifier ?? PickerItem.empty.id)
-                        },
-                        getTitle: { $0?.title ?? "" },
-                        getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
-                        getToolTip: { $0?.toolTip },
-                        onSelect: handleBrowserAddressDefaultKeyboardSelect
-                    )
-                    .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
-
-                    Spacer(minLength: 0)
-
-                    EnhancedModeRequiredBadge()
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .border(width: 1, edges: [.bottom], color: NSColor.border.color)
+            Color.clear
+                .frame(height: 1)
 
             RulesSplitView(
                 leftMinWidth: 200,
@@ -90,6 +67,9 @@ struct BrowserRulesSettingsView: View {
             } right: {
                 BrowserRuleDetailPane(selectedRules: $selectedRules)
             }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                addressBarHeader
+            }
 
             HStack(spacing: 0) {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -114,6 +94,32 @@ struct BrowserRulesSettingsView: View {
                 )
             }
         }
+    }
+
+    var addressBarHeader: some View {
+        HStack {
+            Text("Default Keyboard for Address Bar".i18n())
+                .lineLimit(1)
+                .fixedSize()
+
+            PopUpButtonPicker<PickerItem?>(
+                items: inputSourceItems,
+                width: 150,
+                isItemSelected: {
+                    $0?.id == (preferencesVM.browserAddressDefaultKeyboard?.persistentIdentifier ?? PickerItem.empty.id)
+                },
+                getTitle: { $0?.title ?? "" },
+                getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
+                getToolTip: { $0?.toolTip },
+                onSelect: handleBrowserAddressDefaultKeyboardSelect
+            )
+            .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
+
+            Spacer(minLength: 0)
+
+            EnhancedModeRequiredBadge()
+        }
+        .addressBarHeaderSurface()
     }
 
     func addRule() {
@@ -696,6 +702,27 @@ private struct BrowserRuleDetailPane: View {
             return preferencesVM.preferences.isRestorePreviouslyUsedInputSource ? " (\("Default".i18n()))" : ""
         case .UseDefaultKeyboardInstead:
             return !preferencesVM.preferences.isRestorePreviouslyUsedInputSource ? " (\("Default".i18n()))" : ""
+        }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func addressBarHeaderSurface() -> some View {
+        if #available(macOS 26.0, *) {
+            padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .glassEffect(.regular, in: Rectangle())
+                .overlay(alignment: .bottom) {
+                    Rectangle()
+                        .fill(Color.settingsHairline)
+                        .frame(height: 1)
+                }
+        } else {
+            padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(.ultraThinMaterial)
+                .border(width: 1, edges: [.bottom], color: NSColor.border.color)
         }
     }
 }
