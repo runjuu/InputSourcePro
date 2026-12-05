@@ -4,6 +4,10 @@ import SwiftUI
 enum RuleSettingIconStyle {
     static let size: CGFloat = 16
     static let customFnCircleSymbolName = "custom.fn.circle.fill"
+    static let indicatorColor: Color = .gray
+    static let punctuationColor: Color = .orange
+    static let restoreStrategyColor: Color = .blue
+    static let functionKeysColor: Color = .purple
     static var imageFont: Font { .system(size: size) }
     static var textFont: Font { .system(size: size, weight: .regular, design: .rounded) }
 }

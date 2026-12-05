@@ -20,35 +20,42 @@ struct TerminalRuleRow: View {
 
             HStack(spacing: 6) {
                 if rule.hideIndicator {
-                    RuleSettingIcon(systemName: "eye.slash.circle.fill", color: isSelected ? .primary : .gray)
-                        .opacity(isSelected ? 0.92 : 0.85)
+                    RuleSettingIcon(
+                        systemName: "eye.slash.circle.fill",
+                        color: isSelected ? .primary : RuleSettingIconStyle.indicatorColor
+                    )
+                    .opacity(isSelected ? 0.92 : 0.85)
                 }
 
                 if rule.forceEnglishPunctuation {
-                    RuleSettingIcon(systemName: "circle.lefthalf.filled", color: isSelected ? .primary : .orange)
-                        .opacity(isSelected ? 0.92 : 0.85)
+                    RuleSettingIcon(
+                        systemName: "circle.lefthalf.filled",
+                        color: isSelected ? .primary : RuleSettingIconStyle.punctuationColor
+                    )
+                    .opacity(isSelected ? 0.92 : 0.85)
                 }
 
                 if let keyboardRestoreStrategy = rule.keyboardRestoreStrategy {
-                    let color: Color = {
-                        switch keyboardRestoreStrategy {
-                        case .UseDefaultKeyboardInstead:
-                            return isSelected ? .primary : .green
-                        case .RestorePreviouslyUsedOne:
-                            return isSelected ? .primary : .blue
-                        }
-                    }()
-                    RuleSettingIcon(systemName: keyboardRestoreStrategy.systemImageName, color: color)
-                        .opacity(isSelected ? 0.92 : 0.85)
+                    RuleSettingIcon(
+                        systemName: keyboardRestoreStrategy.systemImageName,
+                        color: isSelected ? .primary : RuleSettingIconStyle.restoreStrategyColor
+                    )
+                    .opacity(isSelected ? 0.92 : 0.85)
                 }
 
                 if let functionKeyMode = rule.functionKeyMode {
                     if functionKeyMode == .functionKeys {
-                        RuleSettingIcon(circledSystemName: "fn", color: isSelected ? .primary : .indigo)
-                            .opacity(isSelected ? 0.92 : 0.85)
+                        RuleSettingIcon(
+                            circledSystemName: "fn",
+                            color: isSelected ? .primary : RuleSettingIconStyle.functionKeysColor
+                        )
+                        .opacity(isSelected ? 0.92 : 0.85)
                     } else {
-                        RuleSettingIcon(systemName: "play.circle.fill", color: isSelected ? .primary : .purple)
-                            .opacity(isSelected ? 0.92 : 0.85)
+                        RuleSettingIcon(
+                            systemName: "play.circle.fill",
+                            color: isSelected ? .primary : RuleSettingIconStyle.functionKeysColor
+                        )
+                        .opacity(isSelected ? 0.92 : 0.85)
                     }
                 }
 

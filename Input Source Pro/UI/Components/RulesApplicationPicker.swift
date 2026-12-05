@@ -66,13 +66,19 @@ private struct ApplicationPickerRow: View {
             Spacer()
 
             if app.hideIndicator {
-                RuleSettingIcon(systemName: "eye.slash.circle.fill", color: isSelected ? .primary : .gray)
-                    .opacity(isSelected ? 0.92 : 0.85)
+                RuleSettingIcon(
+                    systemName: "eye.slash.circle.fill",
+                    color: isSelected ? .primary : RuleSettingIconStyle.indicatorColor
+                )
+                .opacity(isSelected ? 0.92 : 0.85)
             }
 
             if app.forceEnglishPunctuation {
-                RuleSettingIcon(systemName: "circle.lefthalf.filled", color: isSelected ? .primary : .orange)
-                    .opacity(isSelected ? 0.92 : 0.85)
+                RuleSettingIcon(
+                    systemName: "circle.lefthalf.filled",
+                    color: isSelected ? .primary : RuleSettingIconStyle.punctuationColor
+                )
+                .opacity(isSelected ? 0.92 : 0.85)
             }
 
             if preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: app.bundleId) {
@@ -86,24 +92,30 @@ private struct ApplicationPickerRow: View {
             if app.doNotRestoreKeyboard {
                 RuleSettingIcon(
                     systemName: KeyboardRestoreStrategy.UseDefaultKeyboardInstead.systemImageName,
-                    color: isSelected ? .primary : .green
+                    color: isSelected ? .primary : RuleSettingIconStyle.restoreStrategyColor
                 )
                 .opacity(isSelected ? 0.92 : 0.85)
             } else if app.doRestoreKeyboard {
                 RuleSettingIcon(
                     systemName: KeyboardRestoreStrategy.RestorePreviouslyUsedOne.systemImageName,
-                    color: isSelected ? .primary : .blue
+                    color: isSelected ? .primary : RuleSettingIconStyle.restoreStrategyColor
                 )
                 .opacity(isSelected ? 0.92 : 0.85)
             }
 
             if let functionKeyMode = app.functionKeyMode {
                 if functionKeyMode == .functionKeys {
-                    RuleSettingIcon(circledSystemName: "fn", color: isSelected ? .primary : .indigo)
-                        .opacity(isSelected ? 0.92 : 0.85)
+                    RuleSettingIcon(
+                        circledSystemName: "fn",
+                        color: isSelected ? .primary : RuleSettingIconStyle.functionKeysColor
+                    )
+                    .opacity(isSelected ? 0.92 : 0.85)
                 } else {
-                    RuleSettingIcon(systemName: "play.circle.fill", color: isSelected ? .primary : .purple)
-                        .opacity(isSelected ? 0.92 : 0.85)
+                    RuleSettingIcon(
+                        systemName: "play.circle.fill",
+                        color: isSelected ? .primary : RuleSettingIconStyle.functionKeysColor
+                    )
+                    .opacity(isSelected ? 0.92 : 0.85)
                 }
             }
 
