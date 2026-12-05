@@ -10,11 +10,24 @@ struct BrowserRulesListColumn: View {
     @EnvironmentObject var rulesSelection: RulesSelectionState
 
     var body: some View {
+        let activeColumns = RuleActiveIconColumns(
+            hideIndicator: browserRules.contains { $0.hideIndicator },
+            forceEnglishPunctuation: browserRules.contains { $0.forceEnglishPunctuation },
+            restoreStrategy: browserRules.contains { $0.keyboardRestoreStrategy != nil },
+            functionKeyMode: browserRules.contains { $0.functionKeyMode != nil },
+            forcedKeyboard: browserRules.contains { $0.forcedKeyboard != nil }
+        )
+        let alignIcons = activeColumns.shouldAlign(
+            inListWidth: rulesSelection.rulesListWidth,
+            minContentWidth: 185
+        )
+
         VStack(alignment: .leading, spacing: 0) {
             List(browserRules, id: \.self, selection: $rulesSelection.selectedBrowserRules) { rule in
                 BrowserRuleRow(
                     isSelected: rulesSelection.selectedBrowserRules.contains(rule),
-                    alignIcons: rulesSelection.alignRuleIcons,
+                    alignIcons: alignIcons,
+                    activeColumns: activeColumns,
                     rule: rule
                 )
             }

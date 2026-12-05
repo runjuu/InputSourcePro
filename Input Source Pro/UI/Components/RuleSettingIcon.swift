@@ -177,6 +177,29 @@ enum RuleMenuIcon {
     }
 }
 
+struct RuleActiveIconColumns: Equatable {
+    var hideIndicator: Bool = false
+    var forceEnglishPunctuation: Bool = false
+    var restoreStrategy: Bool = false
+    var functionKeyMode: Bool = false
+    var forcedKeyboard: Bool = false
+
+    var alignedColumnsWidth: CGFloat {
+        var widths: [CGFloat] = []
+        if hideIndicator { widths.append(RuleSettingIconStyle.size) }
+        if forceEnglishPunctuation { widths.append(RuleSettingIconStyle.size) }
+        if restoreStrategy { widths.append(RuleSettingIconStyle.size) }
+        if functionKeyMode { widths.append(RuleSettingIconStyle.size) }
+        if forcedKeyboard { widths.append(22) }
+        guard !widths.isEmpty else { return 0 }
+        return widths.reduce(0, +) + CGFloat(widths.count - 1) * 6
+    }
+
+    func shouldAlign(inListWidth listWidth: CGFloat, minContentWidth: CGFloat = 170) -> Bool {
+        listWidth >= minContentWidth + alignedColumnsWidth
+    }
+}
+
 @MainActor
 final class RulesSelectionState: ObservableObject {
     @Published var selectedApps = Set<AppRule>()
@@ -184,8 +207,8 @@ final class RulesSelectionState: ObservableObject {
     @Published var selectedTerminalRuleIds = Set<UUID>()
     @Published var rulesListWidth: CGFloat = 270
 
-    var alignRuleIcons: Bool {
-        rulesListWidth >= 300
+    func shouldAlignIcons(for activeColumns: RuleActiveIconColumns, minContentWidth: CGFloat = 170) -> Bool {
+        activeColumns.shouldAlign(inListWidth: rulesListWidth, minContentWidth: minContentWidth)
     }
 }
 

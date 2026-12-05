@@ -5,11 +5,21 @@ struct TerminalRulesListColumn: View {
     @EnvironmentObject var rulesSelection: RulesSelectionState
 
     var body: some View {
+        let activeColumns = RuleActiveIconColumns(
+            hideIndicator: preferencesVM.terminalRules.contains { $0.hideIndicator },
+            forceEnglishPunctuation: preferencesVM.terminalRules.contains { $0.forceEnglishPunctuation },
+            restoreStrategy: preferencesVM.terminalRules.contains { $0.keyboardRestoreStrategy != nil },
+            functionKeyMode: preferencesVM.terminalRules.contains { $0.functionKeyMode != nil },
+            forcedKeyboard: preferencesVM.terminalRules.contains { $0.forcedKeyboard != nil }
+        )
+        let alignIcons = activeColumns.shouldAlign(inListWidth: rulesSelection.rulesListWidth)
+
         VStack(alignment: .leading, spacing: 0) {
             List(preferencesVM.terminalRules, selection: $rulesSelection.selectedTerminalRuleIds) { rule in
                 TerminalRuleRow(
                     isSelected: rulesSelection.selectedTerminalRuleIds.contains(rule.id),
-                    alignIcons: rulesSelection.alignRuleIcons,
+                    alignIcons: alignIcons,
+                    activeColumns: activeColumns,
                     rule: rule
                 )
             }

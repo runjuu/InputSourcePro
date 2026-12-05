@@ -3,6 +3,7 @@ import SwiftUI
 struct BrowserRuleRow: View {
     var isSelected: Bool = false
     var alignIcons: Bool = false
+    var activeColumns: RuleActiveIconColumns = RuleActiveIconColumns()
 
     @ObservedObject var rule: BrowserRule
     @EnvironmentObject var preferencesVM: PreferencesVM
@@ -46,7 +47,15 @@ struct BrowserRuleRow: View {
             .layoutPriority(1)
 
             HStack(spacing: 6) {
-                RuleIconSlot(isVisible: rule.hideIndicator == true, aligned: alignIcons) {
+                if displayValue.isEmpty || !hasAnyAction {
+                    RuleSettingIcon(
+                        systemName: "exclamationmark.triangle.fill",
+                        color: isSelected ? .primary : Color(red: 1.0, green: 0.84, blue: 0.0)
+                    )
+                    .opacity(isSelected ? 0.92 : 0.85)
+                }
+
+                RuleIconSlot(isVisible: rule.hideIndicator == true, aligned: alignIcons && activeColumns.hideIndicator) {
                     RuleSettingIcon(
                         systemName: "eye.slash.circle.fill",
                         color: isSelected ? .primary : RuleSettingIconStyle.indicatorColor
@@ -54,7 +63,7 @@ struct BrowserRuleRow: View {
                     .opacity(isSelected ? 0.92 : 0.85)
                 }
 
-                RuleIconSlot(isVisible: rule.forceEnglishPunctuation == true, aligned: alignIcons) {
+                RuleIconSlot(isVisible: rule.forceEnglishPunctuation == true, aligned: alignIcons && activeColumns.forceEnglishPunctuation) {
                     RuleSettingIcon(
                         systemName: "circle.lefthalf.filled",
                         color: isSelected ? .primary : RuleSettingIconStyle.punctuationColor
@@ -62,7 +71,7 @@ struct BrowserRuleRow: View {
                     .opacity(isSelected ? 0.92 : 0.85)
                 }
 
-                RuleIconSlot(isVisible: rule.keyboardRestoreStrategy != nil, aligned: alignIcons) {
+                RuleIconSlot(isVisible: rule.keyboardRestoreStrategy != nil, aligned: alignIcons && activeColumns.restoreStrategy) {
                     if let keyboardRestoreStrategy = rule.keyboardRestoreStrategy {
                         RuleSettingIcon(
                             systemName: keyboardRestoreStrategy.systemImageName,
@@ -72,7 +81,7 @@ struct BrowserRuleRow: View {
                     }
                 }
 
-                RuleIconSlot(isVisible: rule.functionKeyMode != nil, aligned: alignIcons) {
+                RuleIconSlot(isVisible: rule.functionKeyMode != nil, aligned: alignIcons && activeColumns.functionKeyMode) {
                     if let functionKeyMode = rule.functionKeyMode {
                         if functionKeyMode == .functionKeys {
                             RuleSettingIcon(
@@ -90,15 +99,7 @@ struct BrowserRuleRow: View {
                     }
                 }
 
-                RuleIconSlot(isVisible: displayValue.isEmpty || !hasAnyAction, aligned: alignIcons) {
-                    RuleSettingIcon(
-                        systemName: "exclamationmark.triangle.fill",
-                        color: isSelected ? .primary : Color(red: 1.0, green: 0.84, blue: 0.0)
-                    )
-                    .opacity(isSelected ? 0.92 : 0.85)
-                }
-
-                RuleIconSlot(isVisible: rule.forcedKeyboard != nil, aligned: alignIcons, width: 22) {
+                RuleIconSlot(isVisible: rule.forcedKeyboard != nil, aligned: alignIcons && activeColumns.forcedKeyboard, width: 22) {
                     if let forcedKeyboard = rule.forcedKeyboard {
                         InputSourceIconView(inputSource: forcedKeyboard, height: imgSize)
                             .foregroundColor(.primary)

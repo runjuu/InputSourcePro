@@ -8,7 +8,7 @@ struct AppRulesListColumn: View {
         VStack(alignment: .leading, spacing: 0) {
             ApplicationPicker(
                 selectedApp: $rulesSelection.selectedApps,
-                alignIcons: rulesSelection.alignRuleIcons
+                listWidth: rulesSelection.rulesListWidth
             )
             .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 
