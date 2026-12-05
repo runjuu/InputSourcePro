@@ -1,8 +1,6 @@
 import SwiftUI
 
 struct TerminalRulesSettingsView: View {
-    @State var isPresented = false
-
     @State var selectedRuleIds = Set<UUID>()
 
     @EnvironmentObject var preferencesVM: PreferencesVM
@@ -56,9 +54,6 @@ struct TerminalRulesSettingsView: View {
             }
             .padding(10)
             .border(width: 1, edges: [.top], color: NSColor.gridColor.color)
-            .sheet(isPresented: $isPresented, content: {
-                TerminalRuleEditView(isPresented: $isPresented, rule: nil)
-            })
         }
     }
 
@@ -96,7 +91,12 @@ struct TerminalRulesSettingsView: View {
     }
 
     func addRule() {
-        isPresented = true
+        let rule = TerminalRule(
+            program: "",
+            inputSourceId: nil
+        )
+        preferencesVM.saveTerminalRule(rule)
+        selectedRuleIds = [rule.id]
     }
 
     func removeRules() {
@@ -381,7 +381,6 @@ private struct TerminalRuleDetailPane: View {
     private func saveProgramName() {
         guard var rule = singleRule else { return }
         let trimmed = program.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
 
         rule.program = trimmed
         preferencesVM.saveTerminalRule(rule)

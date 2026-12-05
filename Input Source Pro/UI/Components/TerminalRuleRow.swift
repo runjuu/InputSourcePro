@@ -13,7 +13,9 @@ struct TerminalRuleRow: View {
             Toggle("", isOn: isEnabled)
                 .labelsHidden()
 
-            Text(rule.program)
+            let displayProgram = rule.program.trimmingCharacters(in: .whitespacesAndNewlines)
+            Text(displayProgram.isEmpty ? "New Rule".i18n() : displayProgram)
+                .foregroundColor(displayProgram.isEmpty ? (isSelected ? .primary.opacity(0.7) : .secondary) : .primary)
                 .lineLimit(1)
 
             Spacer()

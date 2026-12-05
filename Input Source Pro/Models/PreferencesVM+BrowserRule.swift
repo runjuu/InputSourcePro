@@ -3,6 +3,7 @@ import AXSwift
 import Foundation
 
 extension PreferencesVM {
+    @discardableResult
     func addBrowserRule(
         type: BrowserRuleType,
         value: String,
@@ -10,7 +11,7 @@ extension PreferencesVM {
         inputSourceId: String,
         hideIndicator: Bool,
         keyboardRestoreStrategy: KeyboardRestoreStrategy?
-    ) {
+    ) -> BrowserRule {
         let rule = BrowserRule(context: container.viewContext)
 
         rule.createdAt = Date()
@@ -25,6 +26,8 @@ extension PreferencesVM {
         if saveContext() {
             notifyRuntimeRulesChanged()
         }
+
+        return rule
     }
 
     func deleteBrowserRule(_ rule: BrowserRule) {
@@ -32,6 +35,8 @@ extension PreferencesVM {
         if saveContext() {
             notifyRuntimeRulesChanged()
         }
+
+        return rule
     }
 
     func updateBrowserRule(

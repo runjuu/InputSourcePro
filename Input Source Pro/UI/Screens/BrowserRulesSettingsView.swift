@@ -1,8 +1,6 @@
 import SwiftUI
 
 struct BrowserRulesSettingsView: View {
-    @State var isPresented = false
-
     @State var permissionRequest: Browser? = nil
 
     @State var selectedRules = Set<BrowserRule>()
@@ -106,9 +104,6 @@ struct BrowserRulesSettingsView: View {
             }
             .padding(10)
             .border(width: 1, edges: [.top], color: NSColor.gridColor.color)
-            .sheet(isPresented: $isPresented, content: {
-                BrowserRuleEditView(isPresented: $isPresented, rule: nil)
-            })
             .sheet(isPresented: isShowPermissionRequest) {
                 BrowserPermissionRequestView(
                     isPresented: isShowPermissionRequest,
@@ -119,7 +114,15 @@ struct BrowserRulesSettingsView: View {
     }
 
     func addRule() {
-        isPresented = true
+        let rule = preferencesVM.addBrowserRule(
+            type: .domain,
+            value: "",
+            sample: "",
+            inputSourceId: "",
+            hideIndicator: false,
+            keyboardRestoreStrategy: nil
+        )
+        selectedRules = [rule]
     }
 
     func removeRules() {
@@ -547,7 +550,7 @@ private struct BrowserRuleDetailPane: View {
     }
 
     private func saveMatchFields() {
-        guard let rule = singleRule, !value.isEmpty else { return }
+        guard let rule = singleRule else { return }
         preferencesVM.updateBrowserRule(
             rule,
             type: ruleType,

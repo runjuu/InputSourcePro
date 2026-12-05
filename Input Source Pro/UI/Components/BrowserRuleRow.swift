@@ -20,7 +20,9 @@ struct BrowserRuleRow: View {
             .padding(.top, 1)
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(rule.value ?? "")
+                let displayValue = (rule.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                Text(displayValue.isEmpty ? "New Rule".i18n() : displayValue)
+                    .foregroundColor(displayValue.isEmpty ? (isSelected ? .primary.opacity(0.7) : .secondary) : .primary)
                     .lineLimit(1)
 
                 Text(rule.type.name)
