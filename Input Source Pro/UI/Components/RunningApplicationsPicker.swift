@@ -42,6 +42,9 @@ private struct RunningApplicationsPopUpButton: NSViewRepresentable {
                 item.target = self
                 item.representedObject = app
                 item.image = Self.resizedAppIcon(for: app, size: 18)
+                if item.responds(to: NSSelectorFromString("setPreferredImageVisibility:")) {
+                    item.setValue(1, forKey: "preferredImageVisibility")
+                }
                 menu.addItem(item)
             }
         }

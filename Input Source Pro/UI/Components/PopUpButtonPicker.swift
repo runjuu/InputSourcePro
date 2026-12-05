@@ -68,6 +68,11 @@ struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
             menuItem.isEnabled = isItemEnabled(item)
             menuItem.title = getTitle(item)
             menuItem.image = getImage(item)
+            if menuItem.image != nil,
+               menuItem.responds(to: NSSelectorFromString("setPreferredImageVisibility:"))
+            {
+                menuItem.setValue(1, forKey: "preferredImageVisibility")
+            }
             menuItem.toolTip = getToolTip(item)
 
             popUpButton.menu?.addItem(menuItem)
