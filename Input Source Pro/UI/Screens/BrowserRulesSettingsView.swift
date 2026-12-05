@@ -17,10 +17,7 @@ struct BrowserRulesListColumn: View {
             functionKeyMode: browserRules.contains { $0.functionKeyMode != nil },
             forcedKeyboard: browserRules.contains { $0.forcedKeyboard != nil }
         )
-        let alignIcons = activeColumns.shouldAlign(
-            inListWidth: rulesSelection.rulesListWidth,
-            minContentWidth: 185
-        )
+        let alignIcons = activeColumns.shouldAlign(inListWidth: rulesSelection.rulesListWidth)
 
         VStack(alignment: .leading, spacing: 0) {
             List(browserRules, id: \.self, selection: $rulesSelection.selectedBrowserRules) { rule in
@@ -85,7 +82,7 @@ struct BrowserRulesSettingsView: View {
     var body: some View {
         HStack(spacing: 0) {
             BrowserRulesListColumn()
-                .frame(width: RuleSplitMetrics.browserRulesLeftMinWidth)
+                .frame(width: RuleSplitMetrics.rulesListMinWidth)
             Divider()
             BrowserRuleDetailPane(selectedRules: $rulesSelection.selectedBrowserRules)
         }

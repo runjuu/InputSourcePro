@@ -170,18 +170,7 @@ class PreferencesWindowController: NSWindowController {
             context.allowsImplicitAnimation = false
 
             if isRulesTab {
-                let listMin: CGFloat
-                switch nav {
-                case .appRules:
-                    listMin = RuleSplitMetrics.appRulesLeftMinWidth
-                case .browserRules:
-                    listMin = RuleSplitMetrics.browserRulesLeftMinWidth
-                case .terminalRules:
-                    listMin = RuleSplitMetrics.terminalRulesLeftMinWidth
-                default:
-                    listMin = 220
-                }
-
+                let listMin = RuleSplitMetrics.rulesListMinWidth
                 let detailMin = RuleSplitMetrics.detailMinWidth(includeBrowserMatchRow: nav == .browserRules)
                 rulesListItem.minimumThickness = listMin
                 rulesDetailItem.minimumThickness = detailMin

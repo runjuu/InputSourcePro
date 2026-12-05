@@ -230,6 +230,9 @@ struct RuleIconSlot<Content: View>: View {
 }
 
 enum RuleSplitMetrics {
+    static var rulesListMinWidth: CGFloat {
+        max(appRulesLeftMinWidth, browserRulesLeftMinWidth, terminalRulesLeftMinWidth)
+    }
 
     static var browserRulesLeftMinWidth: CGFloat {
         let badgeFont = NSFont.systemFont(ofSize: 10, weight: .medium)

@@ -72,7 +72,7 @@ struct TerminalRulesSettingsView: View {
     var body: some View {
         HStack(spacing: 0) {
             TerminalRulesListColumn()
-                .frame(width: RuleSplitMetrics.terminalRulesLeftMinWidth)
+                .frame(width: RuleSplitMetrics.rulesListMinWidth)
             Divider()
             TerminalRuleDetailPane(selectedRuleIds: $rulesSelection.selectedTerminalRuleIds)
         }

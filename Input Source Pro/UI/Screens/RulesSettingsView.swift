@@ -77,7 +77,7 @@ struct RulesSettingsView: View {
     var body: some View {
         HStack(spacing: 0) {
             AppRulesListColumn()
-                .frame(width: RuleSplitMetrics.appRulesLeftMinWidth)
+                .frame(width: RuleSplitMetrics.rulesListMinWidth)
             Divider()
             ApplicationDetail(selectedApp: $rulesSelection.selectedApps)
         }
