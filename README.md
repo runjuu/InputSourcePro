@@ -52,18 +52,19 @@
 - Set input sources per **website** when using browsers (Safari, Chrome, Arc, Edge, Vivaldi, Opera, Brave, Firefox, Zen, Dia, and more).
 - Switch automatically as you move between apps/websites.
 
-### Terminal Rules in Herdr
-
-Enable **Herdr** in Terminal Rules to follow the program in the displayed local terminal. Input Source Pro installs a small mod under `mods/input-source-pro` in that Herdr window’s configuration directory and activates it while the window is frontmost. The mod tracks terminals swapped into the same pane. Rules pause when a dialog or an ambiguous layout obscures the terminal. Find shares the rule in a regular pane. Opening Find in a terminal peek pauses its rule until Herdr identifies the peek again.
-
-For the **Herdr TUI** inside another supported terminal, enable Terminal Rules for the outer terminal. Split panes are supported in a local session with one client, one workspace, one tab, and no enabled remote machines. Other sessions and plugin terminal popups use the rule for the Herdr client itself. Client-local prompts, such as Rename Tab, keep the selected pane’s rule.
+### 💻 Context-Aware Terminal Rules
+- Automatically switch input sources based on the foreground program running in your focused terminal pane (e.g., `vim`, `nvim`, CLI tools).
+- Works with **Terminal**, **iTerm2**, **Ghostty**, **WezTerm**, **Alacritty**, and **Herdr**.
+- Inspects focused panes inside terminal multiplexers including **tmux**, **Zellij**, and **Herdr TUI**.
+- Supports per-pane programmatic control by sending commands for supported terminals.
+- **Herdr notes**: Enabling Herdr installs a small mod (`mods/input-source-pro`) to track pane focus; for Herdr TUI inside another terminal, enable Terminal Rules for the outer terminal (local single-client sessions without remote machines).
 
 ### 🐈‍⬛ Elegant Input Source Indicator
 - Shows your current input source with a clean on-screen indicator.
 - Customizable and designed to stay out of your way.
 
 ### ✍️ App-Aware Punctuation Modes
-Keep punctuation consistent across different languages by enabling **Force English Punctuation** for specific apps.
+Keep punctuation consistent across different languages by enabling **Force Half-Width Punctuation** for specific apps.
 - Automatically types standard symbols (`` ` ~ - _ $ ^ , . ; ' " [ ] ``) even when your current input source would normally produce localized or full-width characters.
 - Enable it only for the apps where you need it, such as code editors or terminal windows.
 
