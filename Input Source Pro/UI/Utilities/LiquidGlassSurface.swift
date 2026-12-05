@@ -333,11 +333,7 @@ struct SliderTickLabels: View {
     let selectedFraction: CGFloat
 
     private var thumbInset: CGFloat {
-        if #available(macOS 26.0, *) {
-            return 19
-        } else {
-            return 10
-        }
+        10
     }
 
     var body: some View {

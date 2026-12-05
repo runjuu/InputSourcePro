@@ -120,7 +120,7 @@ struct SystemColorSchemeRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Text("Color".i18n())
+            Text("Colors".i18n())
                 .padding(.top, 2)
 
             Spacer(minLength: 12)
@@ -240,10 +240,22 @@ struct SystemColorSchemeRow: View {
                 Text("Custom".i18n())
                     .font(.headline)
 
-                ColorPicker("Background".i18n(), selection: $background)
-                ColorPicker("Color".i18n(), selection: $foreground)
+                HStack {
+                    Text("Background".i18n())
+                    Spacer()
+                    ColorPicker("", selection: $background)
+                        .labelsHidden()
+                }
+
+                HStack {
+                    Text("Color".i18n())
+                    Spacer()
+                    ColorPicker("", selection: $foreground)
+                        .labelsHidden()
+                }
             }
             .padding(14)
+            .frame(width: 180)
         }
     }
 }
