@@ -16,6 +16,7 @@ struct TerminalRulesSettingsView: View {
                     List(preferencesVM.terminalRules, selection: $selectedRuleIds) { rule in
                         TerminalRuleRow(isSelected: selectedRuleIds.contains(rule.id), rule: rule)
                     }
+                    .hideRuleListScrollBackground()
                     .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 
                     HStack(spacing: 5) {

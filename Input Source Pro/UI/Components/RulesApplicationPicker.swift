@@ -21,6 +21,7 @@ struct ApplicationPicker: View {
                     keyboardIconSize: keyboardIconSize
                 )
             }
+            .hideRuleListScrollBackground()
         }
         .onAppear {
             if let app = appCustomizations.first {

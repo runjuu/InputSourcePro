@@ -260,7 +260,6 @@ struct RulesSplitView<Left: View, Right: View>: View {
                 left()
                     .frame(width: resolvedLeftWidth)
                     .frame(maxHeight: .infinity)
-                    .clipped()
 
                 Rectangle()
                     .fill(Color(NSColor.gridColor))
@@ -294,15 +293,22 @@ struct RulesSplitView<Left: View, Right: View>: View {
 
                 right()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
             }
             .coordinateSpace(name: "RulesSplitView")
         }
-        .clipped()
     }
 }
 
 extension View {
+    @ViewBuilder
+    func hideRuleListScrollBackground() -> some View {
+        if #available(macOS 13.0, *) {
+            scrollContentBackground(.hidden)
+        } else {
+            self
+        }
+    }
+
     @ViewBuilder
     func scrollBounceBehaviorBasedOnSize() -> some View {
         if #available(macOS 13.3, *) {

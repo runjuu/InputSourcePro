@@ -67,6 +67,7 @@ struct BrowserRulesSettingsView: View {
                     List(browserRules, id: \.self, selection: $selectedRules) { rule in
                         BrowserRuleRow(isSelected: selectedRules.contains(rule), rule: rule)
                     }
+                    .hideRuleListScrollBackground()
                     .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 
                     HStack(spacing: 5) {
