@@ -34,15 +34,27 @@ struct GeneralSettingsView: View {
             }
         )
 
+        let defaultFunctionKeysBinding = Binding<FKeyMode>(
+            get: {
+                preferencesVM.preferences.isFunctionKeysEnabled
+                    ? .functionKeys
+                    : .mediaKeys
+            },
+            set: { newValue in
+                preferencesVM.update {
+                    $0.isFunctionKeysEnabled = (newValue == .functionKeys)
+                }
+            }
+        )
+
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                SettingsSection(title: "Default Keyboard") {
-                    HStack {
-                        Text("For All Apps and Websites".i18n())
+                SettingsSection(title: "Default") {
+                    HStack(spacing: 12) {
+                        Text("Default Keyboard".i18n())
+                            .fixedSize(horizontal: false, vertical: true)
 
-                        if #available(macOS 26.0, *) {
-                            Spacer(minLength: 12)
-                        }
+                        Spacer(minLength: 12)
 
                         PopUpButtonPicker<PickerItem?>(
                             items: items,
@@ -58,11 +70,11 @@ struct GeneralSettingsView: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                }
 
-                SettingsSection(title: "Keyboard Restore Strategy") {
+                    SettingsRowDivider()
+
                     HStack(spacing: 12) {
-                        Text("When Switching Back to the App or Website".i18n())
+                        Text("Keyboard Restore Strategy".i18n())
                             .fixedSize(horizontal: false, vertical: true)
 
                         Spacer(minLength: 12)
@@ -78,13 +90,26 @@ struct GeneralSettingsView: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                }
-                
-                SettingsSection(title: "Default Function Keys") {
-                    SettingsToggleRow(
-                        title: "Function Keys Description".i18n(),
-                        isOn: $preferencesVM.preferences.isFunctionKeysEnabled
-                    )
+
+                    SettingsRowDivider()
+
+                    HStack(spacing: 12) {
+                        Text("Default Function Keys".i18n())
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Spacer(minLength: 12)
+
+                        Picker("", selection: defaultFunctionKeysBinding) {
+                            ForEach(FKeyMode.allCases) { mode in
+                                Text(mode.displayName).tag(mode)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .frame(width: 220, alignment: .trailing)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
                 }
 
                 Group {

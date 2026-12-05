@@ -140,31 +140,6 @@ struct PositionSettingsView: View {
                             }
                             .padding(.horizontal, 14)
                             .padding(.vertical, 10)
-                            SettingsRowDivider()
-
-                            HStack {
-                                Text("Alignment".i18n() + ":")
-                                    .alignedView(width: $width, alignment: .leading)
-
-                                HStack {
-                                    PopUpButtonPicker<IndicatorPosition.Alignment>(
-                                        items: IndicatorPosition.Alignment.allCases,
-                                        isItemSelected: { $0 == preferencesVM.preferences.indicatorPositionAlignment },
-                                        getTitle: { $0.name },
-                                        getToolTip: { $0.name },
-                                        onSelect: { index in
-                                            withAnimation(.easeInOut(duration: 0.3)) {
-                                                preferencesVM.update {
-                                                    let value = IndicatorPosition.Alignment.allCases[index]
-                                                    $0.indicatorPositionAlignment = value
-                                                }
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
                         }
                     }
                 }

@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 enum KeyboardRestoreStrategy: String, CaseIterable, Codable, Identifiable {
@@ -17,9 +16,7 @@ enum KeyboardRestoreStrategy: String, CaseIterable, Codable, Identifiable {
     var systemImageName: String {
         switch self {
         case .UseDefaultKeyboardInstead:
-            return NSImage(systemSymbolName: "globe.fill", accessibilityDescription: nil) != nil
-                ? "globe.fill"
-                : "globe"
+            return "d.circle.fill"
         case .RestorePreviouslyUsedOne:
             return "arrow.uturn.left.circle.fill"
         }
