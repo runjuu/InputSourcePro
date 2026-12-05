@@ -100,17 +100,17 @@ struct IndicatorViewConfig {
 
         switch size {
         case .small:
-            cornerRadius = labeledPillCornerRadius(legacy: 3, glass: 7)
+            cornerRadius = labeledPillCornerRadius(legacy: 3, glass: 8.5)
             label.font = .systemFont(ofSize: 10)
-            insets = NSEdgeInsets(top: 3, left: 3, bottom: 3, right: 3)
+            insets = labeledPillInsets(legacy: 3, glass: NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 6))
         case .medium:
-            cornerRadius = labeledPillCornerRadius(legacy: 4, glass: 9)
+            cornerRadius = labeledPillCornerRadius(legacy: 4, glass: 10.5)
             label.font = .systemFont(ofSize: 12.6)
-            insets = NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 4)
+            insets = labeledPillInsets(legacy: 4, glass: NSEdgeInsets(top: 5, left: 5, bottom: 5, right: 8))
         case .large:
-            cornerRadius = labeledPillCornerRadius(legacy: 6, glass: 12)
+            cornerRadius = labeledPillCornerRadius(legacy: 6, glass: 14.5)
             label.font = .systemFont(ofSize: 20)
-            insets = NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 6)
+            insets = labeledPillInsets(legacy: 6, glass: NSEdgeInsets(top: 7, left: 7, bottom: 7, right: 11))
         }
 
         label.textColor = textColor
@@ -140,6 +140,14 @@ struct IndicatorViewConfig {
             content: stackView,
             insets: NSEdgeInsets(top: 3, left: 3, bottom: 3, right: 3)
         )
+    }
+
+    private func labeledPillInsets(legacy: CGFloat, glass: NSEdgeInsets) -> NSEdgeInsets {
+        if #available(macOS 26.0, *) {
+            return glass
+        } else {
+            return NSEdgeInsets(top: legacy, left: legacy, bottom: legacy, right: legacy)
+        }
     }
 
     private func labeledPillCornerRadius(legacy: CGFloat, glass: CGFloat) -> CGFloat {
@@ -231,6 +239,15 @@ struct IndicatorViewConfig {
     }
 
     private func renderWithLabel() -> NSView? {
+        if #available(macOS 26.0, *),
+           let labelName = inputSource.getSystemLabelName()
+        {
+            return renderLabeledPill(
+                leading: makeModernIconBadge(labelName),
+                label: NSTextField(labelWithString: inputSource.name)
+            )
+        }
+
         guard let imageView = getImageView(inputSource)
         else { return renderOnlyLabel() }
 
@@ -241,6 +258,12 @@ struct IndicatorViewConfig {
     }
 
     private func renderWithoutLabel() -> NSView? {
+        if #available(macOS 26.0, *),
+           let labelName = inputSource.getSystemLabelName()
+        {
+            return renderCapsuleGlyphPill(labelName)
+        }
+
         guard let imageView = getImageView(inputSource)
         else { return renderOnlyLabel() }
 
@@ -288,6 +311,16 @@ struct IndicatorViewConfig {
     }
 
     private var leadingIconCornerRadius: CGFloat {
+        if #available(macOS 26.0, *) {
+            switch size {
+            case .small:
+                return 4.5
+            case .medium:
+                return 5.5
+            case .large:
+                return 7.5
+            }
+        }
         switch size {
         case .small:
             return 2
@@ -296,6 +329,110 @@ struct IndicatorViewConfig {
         case .large:
             return 4
         }
+    }
+
+    /// macOS 26+ standalone icon-only capsule popup: crisp glyph directly inside the
+    /// Liquid Glass capsule without an inner icon box or extra border.
+    @available(macOS 26.0, *)
+    private func renderCapsuleGlyphPill(_ labelName: String) -> NSView {
+        let pillHeight: CGFloat
+        let minWidth: CGFloat
+        let horizontalInset: CGFloat
+        let fontSize: CGFloat
+
+        switch size {
+        case .small:
+            pillHeight = 18
+            minWidth = 24
+            horizontalInset = 6
+            fontSize = labelName.count > 1 ? 9.5 : 11
+        case .medium:
+            pillHeight = 24
+            minWidth = 32
+            horizontalInset = 8
+            fontSize = labelName.count > 1 ? 11.5 : 14
+        case .large:
+            pillHeight = 36
+            minWidth = 48
+            horizontalInset = 12
+            fontSize = labelName.count > 1 ? 17 : 21
+        }
+
+        let labelView = NSTextField(labelWithString: labelName)
+        labelView.font = .systemFont(ofSize: fontSize, weight: .medium)
+        labelView.textColor = textColor
+        labelView.alignment = .center
+
+        let content: NSView
+        if showsCapsLock {
+            let stackView = NSStackView(views: withCapsLockPrefix([labelView]))
+            stackView.spacing = contentSpacing
+            stackView.alignment = .centerY
+            content = stackView
+        } else {
+            content = labelView
+        }
+
+        let wrapper = NSView()
+        wrapper.addSubview(content)
+        wrapper.snp.makeConstraints { make in
+            make.height.equalTo(pillHeight)
+            make.width.greaterThanOrEqualTo(minWidth)
+        }
+        content.snp.makeConstraints { make in
+            make.centerY.equalToSuperview()
+            make.leading.greaterThanOrEqualToSuperview().inset(horizontalInset)
+            make.trailing.lessThanOrEqualToSuperview().inset(horizontalInset)
+            make.centerX.equalToSuperview()
+        }
+
+        return makeIndicatorContainer(
+            cornerRadius: pillHeight / 2,
+            content: wrapper,
+            insets: NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
+        )
+    }
+
+    /// macOS 26+ horizontal squircle badge for Icon + Title mode, matching the
+    /// system input-source switcher glyph badge and concentric with outer glass radius.
+    @available(macOS 26.0, *)
+    private func makeModernIconBadge(_ labelName: String) -> NSView {
+        let badgeSize: CGSize
+        let fontSize: CGFloat
+
+        switch size {
+        case .small:
+            badgeSize = CGSize(width: 19, height: 14)
+            fontSize = labelName.count > 1 ? 8.5 : 10
+        case .medium:
+            badgeSize = CGSize(width: 23, height: 17)
+            fontSize = labelName.count > 1 ? 10 : 12
+        case .large:
+            badgeSize = CGSize(width: 32, height: 24)
+            fontSize = labelName.count > 1 ? 14 : 17
+        }
+
+        let labelView = NSTextField(labelWithString: labelName)
+        labelView.font = .systemFont(ofSize: fontSize, weight: .semibold)
+        labelView.textColor = bgColor?.withAlphaComponent(1) ?? .windowBackgroundColor
+        labelView.alignment = .center
+
+        let badgeView = NSView()
+        badgeView.wantsLayer = true
+        badgeView.setValue(textColor, forKey: "backgroundColor")
+        badgeView.layer?.cornerRadius = leadingIconCornerRadius
+        badgeView.layer?.masksToBounds = true
+        badgeView.addSubview(labelView)
+
+        labelView.snp.makeConstraints { make in
+            make.center.equalToSuperview()
+        }
+
+        badgeView.snp.makeConstraints { make in
+            make.size.equalTo(badgeSize)
+        }
+
+        return badgeView
     }
 
     private func getTextImageView(_ inputSource: InputSource) -> NSView? {
@@ -338,7 +475,7 @@ struct IndicatorViewConfig {
             glassView.style = .regular
             glassView.cornerRadius = cornerRadius
             if let bgColor {
-                glassView.tintColor = bgColor.withAlphaComponent(min(bgColor.alphaComponent, 0.55))
+                glassView.tintColor = bgColor.withAlphaComponent(min(bgColor.alphaComponent, 0.72))
             }
 
             let contentContainer = NSView()

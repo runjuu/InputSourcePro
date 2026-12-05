@@ -26,6 +26,7 @@ private let nameMap = [
     "com.apple.keylayout.USInternational-PC": "US",
     "com.apple.keylayout.US": "US",
     "com.apple.keylayout.USExtended": "A",
+    "com.apple.keylayout.ABC-Extended": "A",
     "com.apple.keylayout.ABC": "A",
     "com.apple.keylayout.Canadian": "CA",
 
@@ -50,6 +51,6 @@ private let nameMap = [
 
 extension InputSource {
     func getSystemLabelName() -> String? {
-        return nameMap[id]
+        return nameMap[id] ?? inputModeID.flatMap { nameMap[$0] }
     }
 }
