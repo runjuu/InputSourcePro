@@ -173,7 +173,8 @@
 "Sample URL" = "测试链接";
 "Rule Type" = "类型";
 "Domain" = "域名";
-"Program Name" = "程序名";
+"Process Name" = "进程名";
+"New Rule" = "新建规则";
 "Restore Strategy" = "恢复策略";
 "Keyboard" = "输入法";
 "Cancel" = "取消";

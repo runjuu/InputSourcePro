@@ -171,7 +171,8 @@
 "Sample URL" = "サンプルURL";
 "Rule Type" = "ルールタイプ";
 "Domain" = "ドメイン";
-"Program Name" = "プログラム名";
+"Process Name" = "プロセス名";
+"New Rule" = "新規ルール";
 "Restore Strategy" = "復元戦略";
 "Keyboard" = "キーボード";
 "Cancel" = "キャンセル";

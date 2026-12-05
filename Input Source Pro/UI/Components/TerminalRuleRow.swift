@@ -9,11 +9,12 @@ struct TerminalRuleRow: View {
     let imgSize: CGFloat = 16
 
     var body: some View {
+        let displayProgram = rule.program.trimmingCharacters(in: .whitespacesAndNewlines)
+
         HStack {
             Toggle("", isOn: isEnabled)
                 .labelsHidden()
 
-            let displayProgram = rule.program.trimmingCharacters(in: .whitespacesAndNewlines)
             Text(displayProgram.isEmpty ? "New Rule".i18n() : displayProgram)
                 .foregroundColor(displayProgram.isEmpty ? (isSelected ? .primary.opacity(0.7) : .secondary) : .primary)
                 .lineLimit(1)
@@ -61,7 +62,7 @@ struct TerminalRuleRow: View {
                     }
                 }
 
-                if rule.forcedKeyboard == nil {
+                if displayProgram.isEmpty || rule.forcedKeyboard == nil {
                     // Its keyboard is not installed: the rule applies nothing until one is picked.
                     RuleSettingIcon(
                         systemName: "exclamationmark.triangle.fill",

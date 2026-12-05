@@ -19,8 +19,14 @@ struct BrowserRuleRow: View {
             .labelsHidden()
             .padding(.top, 1)
 
+            let displayValue = (rule.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let hasAnyAction = rule.forcedKeyboard != nil
+                || rule.hideIndicator
+                || rule.forceEnglishPunctuation
+                || rule.keyboardRestoreStrategy != nil
+                || rule.functionKeyMode != nil
+
             VStack(alignment: .leading, spacing: 3) {
-                let displayValue = (rule.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 Text(displayValue.isEmpty ? "New Rule".i18n() : displayValue)
                     .foregroundColor(displayValue.isEmpty ? (isSelected ? .primary.opacity(0.7) : .secondary) : .primary)
                     .lineLimit(1)
@@ -75,6 +81,14 @@ struct BrowserRuleRow: View {
                         )
                         .opacity(isSelected ? 0.92 : 0.85)
                     }
+                }
+
+                if displayValue.isEmpty || !hasAnyAction {
+                    RuleSettingIcon(
+                        systemName: "exclamationmark.triangle.fill",
+                        color: isSelected ? .primary : Color(red: 1.0, green: 0.84, blue: 0.0)
+                    )
+                    .opacity(isSelected ? 0.92 : 0.85)
                 }
 
                 if let forcedKeyboard = rule.forcedKeyboard {

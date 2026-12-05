@@ -192,7 +192,7 @@ private struct TerminalRuleDetailPane: View {
                     .padding(.bottom, 5)
 
                 VStack(alignment: .leading) {
-                    Text("Program Name".i18n())
+                    Text("Process Name".i18n())
                         .fontWeight(.medium)
 
                     TextField("claude", text: $program)

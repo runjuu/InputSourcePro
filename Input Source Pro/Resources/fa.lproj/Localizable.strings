@@ -171,7 +171,8 @@
 "Sample URL" = "نمونهٔ URL";
 "Rule Type" = "نوع قانون";
 "Domain" = "دامنه";
-"Program Name" = "نام برنامه";
+"Process Name" = "نام پردازش";
+"New Rule" = "قانون جدید";
 "Restore Strategy" = "راهبرد بازیابی";
 "Keyboard" = "صفحه‌کلید";
 "Cancel" = "لغو";
