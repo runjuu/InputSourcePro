@@ -55,31 +55,43 @@ struct BrowserRulesSettingsView: View {
                     Spacer(minLength: 0)
                 }
             }
-            .padding()
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
             .border(width: 1, edges: [.bottom], color: NSColor.border.color)
 
-            List(browserRules, id: \.self, selection: $selectedRules) { rule in
-                BrowserRuleRow(isSelected: selectedRules.contains(rule), rule: rule)
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    List(browserRules, id: \.self, selection: $selectedRules) { rule in
+                        BrowserRuleRow(isSelected: selectedRules.contains(rule), rule: rule)
+                    }
+                    .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
+
+                    HStack(spacing: 5) {
+                        Button(action: addRule) {
+                            SwiftUI.Image(systemName: "plus")
+                                .frame(width: 14, height: 14)
+                        }
+
+                        Button(action: removeRules) {
+                            SwiftUI.Image(systemName: "minus")
+                                .frame(width: 14, height: 14)
+                        }
+                        .disabled(selectedRules.isEmpty)
+
+                        Spacer(minLength: 0)
+                    }
+                    .padding(10)
+                }
+                .frame(width: 268)
+                .border(width: 1, edges: [.trailing], color: Color(NSColor.gridColor))
+
+                BrowserRuleDetailPane(selectedRules: $selectedRules)
+                    .padding()
+
+                Spacer(minLength: 0)
             }
 
             HStack(spacing: 0) {
-                HStack(spacing: 5) {
-                    Button(action: addRule) {
-                        SwiftUI.Image(systemName: "plus")
-                            .frame(width: 14, height: 14)
-                    }
-
-                    Button(action: removeRules) {
-                        SwiftUI.Image(systemName: "minus")
-                            .frame(width: 14, height: 14)
-                    }
-                    .disabled(selectedRules.isEmpty)
-                }
-
-                Divider()
-                    .frame(height: 16)
-                    .padding(.horizontal, 8)
-
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         ForEach(Browser.allCases.sorted { $0.rawValue < $1.rawValue }, id: \.rawValue) { browser in
@@ -203,5 +215,242 @@ struct BrowserRulesSettingsView: View {
         preferencesVM.update {
             $0.browserAddressDefaultKeyboardId = browserAddressDefaultKeyboard.id
         }
+    }
+}
+
+private struct BrowserRuleDetailPane: View {
+    @Binding var selectedRules: Set<BrowserRule>
+
+    @EnvironmentObject var preferencesVM: PreferencesVM
+
+    @State private var value: String = ""
+    @State private var sampleValue: String = ""
+    @State private var ruleType: BrowserRuleType = .domainSuffix
+    @State private var inputSourceItem: PickerItem = .empty
+    @State private var restoreStrategyItem: PickerItem = .empty
+    @State private var hideIndicator = false
+    @State private var isExplanationPopover = false
+    @State private var isSyncing = false
+
+    private var singleRule: BrowserRule? {
+        selectedRules.count == 1 ? selectedRules.first : nil
+    }
+
+    private var ruleTypes: [BrowserRuleType] {
+        BrowserRuleType.allCases
+    }
+
+    private var inputSourceItems: [PickerItem] {
+        [PickerItem.empty]
+            + InputSource.sources.map {
+                PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
+            }
+    }
+
+    private var restoreStrategyItems: [PickerItem] {
+        [PickerItem.empty]
+            + KeyboardRestoreStrategy.allCases.map {
+                PickerItem(id: $0.rawValue, title: $0.name, toolTip: nil)
+            }
+    }
+
+    private var sampleURL: URL? {
+        guard !sampleValue.isEmpty else { return nil }
+        if sampleValue.starts(with: "http://") || sampleValue.starts(with: "https://") {
+            return URL(string: sampleValue)
+        }
+        return URL(string: "http://\(sampleValue)")
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading) {
+                Text(singleRule?.value ?? "\(selectedRules.count)")
+                    .font(.subheadline.monospacedDigit())
+                    .opacity(0.5)
+                    .padding(.bottom, 5)
+                    .lineLimit(1)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Match".i18n())
+                        .fontWeight(.medium)
+
+                    HStack {
+                        Text("Rule Type".i18n() + ":")
+                            .foregroundColor(.secondary)
+
+                        PopUpButtonPicker<BrowserRuleType>(
+                            items: ruleTypes,
+                            isItemSelected: { $0 == ruleType },
+                            getTitle: { $0.name },
+                            getToolTip: { $0.explanation },
+                            onSelect: { index in
+                                ruleType = ruleTypes[index]
+                                saveCurrentRule()
+                            }
+                        )
+
+                        QuestionButton(
+                            content: {
+                                SwiftUI.Image(systemName: "questionmark")
+                                    .font(.system(size: 11, weight: .bold))
+                            },
+                            popover: { _ in
+                                Text(.init(ruleType.explanation))
+                                    .lineSpacing(3)
+                                    .frame(width: 280)
+                                    .padding()
+                            }
+                        )
+                    }
+
+                    HStack {
+                        TextField("twitter.com", text: $value)
+                            .textFieldStyle(.roundedBorder)
+                            .onChange(of: value) { _ in
+                                if !isSyncing { saveCurrentRule() }
+                            }
+
+                        if let url = sampleURL, !value.isEmpty {
+                            SwiftUI.Image(
+                                systemName: BrowserRule.validate(type: ruleType, url: url, value: value)
+                                    ? "checkmark.circle.fill"
+                                    : "x.circle.fill"
+                            )
+                            .foregroundColor(
+                                BrowserRule.validate(type: ruleType, url: url, value: value) ? .green : .red
+                            )
+                            .frame(width: 18, height: 18)
+                        }
+                    }
+
+                    TextField("Sample URL".i18n(), text: $sampleValue)
+                        .textFieldStyle(.roundedBorder)
+                        .onChange(of: sampleValue) { _ in
+                            if !isSyncing { saveCurrentRule() }
+                        }
+                }
+                .disabled(singleRule == nil)
+
+                Divider()
+                    .padding(.vertical, 4)
+
+                VStack(alignment: .leading) {
+                    Text("Default Keyboard".i18n())
+                        .fontWeight(.medium)
+
+                    PopUpButtonPicker<PickerItem?>(
+                        items: inputSourceItems,
+                        isItemSelected: { $0 == inputSourceItem },
+                        getTitle: { $0?.title ?? "" },
+                        getToolTip: { $0?.toolTip },
+                        onSelect: { index in
+                            inputSourceItem = inputSourceItems[index]
+                            saveCurrentRule()
+                        }
+                    )
+                }
+
+                Divider()
+                    .padding(.vertical, 4)
+
+                VStack(alignment: .leading) {
+                    Text("Restore Strategy".i18n())
+                        .fontWeight(.medium)
+
+                    PopUpButtonPicker<PickerItem?>(
+                        items: restoreStrategyItems,
+                        isItemSelected: { $0 == restoreStrategyItem },
+                        getTitle: { $0?.title ?? "" },
+                        getToolTip: { $0?.toolTip },
+                        onSelect: { index in
+                            restoreStrategyItem = restoreStrategyItems[index]
+                            saveCurrentRule()
+                        }
+                    )
+                }
+
+                Divider()
+                    .padding(.vertical, 4)
+
+                VStack(alignment: .leading) {
+                    Text("Indicator".i18n())
+                        .fontWeight(.medium)
+
+                    HStack {
+                        RuleSettingIcon(systemName: "eye.slash.circle.fill", color: .gray)
+                        Toggle("Hide Indicator".i18n(), isOn: $hideIndicator)
+                            .onChange(of: hideIndicator) { _ in
+                                if !isSyncing { saveCurrentRule() }
+                            }
+                    }
+                }
+
+                Spacer()
+            }
+        }
+        .disabled(selectedRules.isEmpty)
+        .onAppear(perform: syncFromSelection)
+        .onChange(of: selectedRules) { _ in
+            syncFromSelection()
+        }
+    }
+
+    private func syncFromSelection() {
+        isSyncing = true
+        defer { isSyncing = false }
+
+        guard let rule = singleRule else {
+            value = ""
+            sampleValue = ""
+            ruleType = .domainSuffix
+            inputSourceItem = .empty
+            restoreStrategyItem = .empty
+            hideIndicator = false
+            return
+        }
+
+        value = rule.value ?? ""
+        sampleValue = rule.sample ?? ""
+        ruleType = rule.type
+        hideIndicator = rule.hideIndicator
+
+        if let inputSource = rule.forcedKeyboard {
+            inputSourceItem = PickerItem(
+                id: inputSource.persistentIdentifier,
+                title: inputSource.name,
+                toolTip: inputSource.persistentIdentifier
+            )
+        } else {
+            inputSourceItem = .empty
+        }
+
+        if let strategy = rule.keyboardRestoreStrategy {
+            restoreStrategyItem = PickerItem(
+                id: strategy.rawValue,
+                title: strategy.name,
+                toolTip: nil
+            )
+        } else {
+            restoreStrategyItem = .empty
+        }
+    }
+
+    private func saveCurrentRule() {
+        guard let rule = singleRule, !value.isEmpty else { return }
+
+        let strategy = restoreStrategyItem == .empty
+            ? nil
+            : KeyboardRestoreStrategy(rawValue: restoreStrategyItem.id)
+
+        preferencesVM.updateBrowserRule(
+            rule,
+            type: ruleType,
+            value: value,
+            sample: sampleValue,
+            inputSourceId: inputSourceItem.id,
+            hideIndicator: hideIndicator,
+            keyboardRestoreStrategy: strategy
+        )
     }
 }

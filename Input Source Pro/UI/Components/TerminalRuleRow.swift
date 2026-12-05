@@ -1,8 +1,6 @@
 import SwiftUI
 
 struct TerminalRuleRow: View {
-    @State var showModal = false
-
     @EnvironmentObject var preferencesVM: PreferencesVM
 
     let rule: TerminalRule
@@ -15,6 +13,7 @@ struct TerminalRuleRow: View {
                 .labelsHidden()
 
             Text(rule.program)
+                .lineLimit(1)
 
             Spacer()
 
@@ -28,14 +27,7 @@ struct TerminalRuleRow: View {
                 InputSourceIconView(inputSource: forcedKeyboard, height: imgSize)
                     .opacity(0.75)
             }
-
-            Button("Edit") {
-                showModal = true
-            }
         }
-        .sheet(isPresented: $showModal, content: {
-            TerminalRuleEditView(isPresented: $showModal, rule: rule)
-        })
     }
 
     var isEnabled: Binding<Bool> {

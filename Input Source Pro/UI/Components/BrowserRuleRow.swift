@@ -1,10 +1,8 @@
 import SwiftUI
 
 struct BrowserRuleRow: View {
-    @State var showModal = false
-    
     var isSelected: Bool = false
-    
+
     @ObservedObject var rule: BrowserRule
 
     let imgSize: CGFloat = 16
@@ -12,6 +10,7 @@ struct BrowserRuleRow: View {
     var body: some View {
         HStack {
             Text(rule.value ?? "")
+                .lineLimit(1)
 
             Spacer()
 
@@ -50,13 +49,6 @@ struct BrowserRuleRow: View {
                 .foregroundColor(.white)
                 .background(Color.accentColor)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-
-            Button("Edit") {
-                showModal = true
-            }
         }
-        .sheet(isPresented: $showModal, content: {
-            BrowserRuleEditView(isPresented: $showModal, rule: rule)
-        })
     }
 }

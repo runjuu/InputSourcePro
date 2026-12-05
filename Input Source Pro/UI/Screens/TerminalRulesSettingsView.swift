@@ -9,28 +9,39 @@ struct TerminalRulesSettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            List(preferencesVM.terminalRules, selection: $selectedRuleIds) { rule in
-                TerminalRuleRow(rule: rule)
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    List(preferencesVM.terminalRules, selection: $selectedRuleIds) { rule in
+                        TerminalRuleRow(rule: rule)
+                    }
+                    .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
+
+                    HStack(spacing: 5) {
+                        Button(action: addRule) {
+                            SwiftUI.Image(systemName: "plus")
+                                .frame(width: 14, height: 14)
+                        }
+
+                        Button(action: removeRules) {
+                            SwiftUI.Image(systemName: "minus")
+                                .frame(width: 14, height: 14)
+                        }
+                        .disabled(selectedRuleIds.isEmpty)
+
+                        Spacer(minLength: 0)
+                    }
+                    .padding(10)
+                }
+                .frame(width: 268)
+                .border(width: 1, edges: [.trailing], color: Color(NSColor.gridColor))
+
+                TerminalRuleDetailPane(selectedRuleIds: $selectedRuleIds)
+                    .padding()
+
+                Spacer(minLength: 0)
             }
 
             HStack(spacing: 0) {
-                HStack(spacing: 5) {
-                    Button(action: addRule) {
-                        SwiftUI.Image(systemName: "plus")
-                            .frame(width: 14, height: 14)
-                    }
-
-                    Button(action: removeRules) {
-                        SwiftUI.Image(systemName: "minus")
-                            .frame(width: 14, height: 14)
-                    }
-                    .disabled(selectedRuleIds.isEmpty)
-                }
-
-                Divider()
-                    .frame(height: 16)
-                    .padding(.horizontal, 8)
-
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         ForEach(Terminal.allCases.filter(\.isInstalled), id: \.rawValue) { terminal in
@@ -99,5 +110,106 @@ struct TerminalRulesSettingsView: View {
             get: { preferencesVM.isTerminalEnabled(terminal) },
             set: { preferencesVM.setTerminal(terminal, enabled: $0) }
         )
+    }
+}
+
+private struct TerminalRuleDetailPane: View {
+    @Binding var selectedRuleIds: Set<UUID>
+
+    @EnvironmentObject var preferencesVM: PreferencesVM
+
+    @State private var program: String = ""
+    @State private var inputSourceItem: PickerItem = .empty
+    @State private var isSyncing = false
+
+    private var selectedRule: TerminalRule? {
+        guard selectedRuleIds.count == 1, let id = selectedRuleIds.first else { return nil }
+        return preferencesVM.terminalRules.first { $0.id == id }
+    }
+
+    private var inputSourceItems: [PickerItem] {
+        [PickerItem.empty]
+            + InputSource.sources.map {
+                PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
+            }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text(selectedRule?.program ?? "\(selectedRuleIds.count)")
+                .font(.subheadline.monospacedDigit())
+                .opacity(0.5)
+                .padding(.bottom, 5)
+                .lineLimit(1)
+
+            VStack(alignment: .leading) {
+                Text("Program Name".i18n())
+                    .fontWeight(.medium)
+
+                TextField("claude", text: $program)
+                    .textFieldStyle(.roundedBorder)
+                    .onChange(of: program) { _ in
+                        if !isSyncing { saveCurrentRule() }
+                    }
+            }
+
+            Divider()
+                .padding(.vertical, 4)
+
+            VStack(alignment: .leading) {
+                Text("Default Keyboard".i18n())
+                    .fontWeight(.medium)
+
+                PopUpButtonPicker<PickerItem?>(
+                    items: inputSourceItems,
+                    isItemSelected: { $0 == inputSourceItem },
+                    getTitle: { $0?.title ?? "" },
+                    getToolTip: { $0?.toolTip },
+                    onSelect: { index in
+                        inputSourceItem = inputSourceItems[index]
+                        saveCurrentRule()
+                    }
+                )
+            }
+
+            Spacer()
+        }
+        .disabled(selectedRule == nil)
+        .onAppear(perform: syncFromSelection)
+        .onChange(of: selectedRuleIds) { _ in
+            syncFromSelection()
+        }
+    }
+
+    private func syncFromSelection() {
+        isSyncing = true
+        defer { isSyncing = false }
+
+        guard let rule = selectedRule else {
+            program = ""
+            inputSourceItem = .empty
+            return
+        }
+
+        program = rule.program
+        if let inputSource = rule.forcedKeyboard {
+            inputSourceItem = PickerItem(
+                id: inputSource.persistentIdentifier,
+                title: inputSource.name,
+                toolTip: inputSource.persistentIdentifier
+            )
+        } else {
+            inputSourceItem = .empty
+        }
+    }
+
+    private func saveCurrentRule() {
+        guard var rule = selectedRule else { return }
+        let trimmed = program.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        rule.program = trimmed
+        rule.inputSourceId = inputSourceItem == .empty ? nil : inputSourceItem.id
+        preferencesVM.saveTerminalRule(rule)
     }
 }
