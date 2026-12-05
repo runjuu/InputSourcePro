@@ -106,8 +106,14 @@ struct BrowserAddressBarPopoverView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Default Keyboard for Address Bar".i18n())
-                .fontWeight(.medium)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Default Keyboard for Address Bar".i18n())
+                    .fontWeight(.medium)
+
+                if !preferencesVM.preferences.isEnhancedModeEnabled {
+                    EnhancedModeRequiredBadge()
+                }
+            }
 
             PopUpButtonPicker<PickerItem?>(
                 items: inputSourceItems,
@@ -126,10 +132,6 @@ struct BrowserAddressBarPopoverView: View {
                 }
             )
             .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
-
-            if !preferencesVM.preferences.isEnhancedModeEnabled {
-                EnhancedModeRequiredBadge()
-            }
         }
         .padding(14)
     }
@@ -360,7 +362,7 @@ struct BrowserRuleDetailPane: View {
                                 saveMatchFields()
                             }
                         )
-                        .fixedSize()
+                        .frame(maxWidth: .infinity)
 
                         QuestionButton(
                             content: {
@@ -374,8 +376,6 @@ struct BrowserRuleDetailPane: View {
                             }
                         )
                         .fixedSize()
-
-                        Spacer(minLength: 0)
                     }
 
                     HStack {

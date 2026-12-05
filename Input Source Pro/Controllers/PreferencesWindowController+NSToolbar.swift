@@ -171,17 +171,22 @@ extension PreferencesWindowController: NSToolbarDelegate {
         content: Content
     ) {
         if activePopover?.isShown == true, activePopoverIdentifier == identifier {
-            activePopover?.close()
-            activePopover = nil
-            activePopoverIdentifier = nil
+            activePopover?.performClose(nil)
             return
         }
 
-        activePopover?.close()
+        activePopover?.performClose(nil)
+
+        let hostingController = NSHostingController(rootView: content)
+        if #available(macOS 13.0, *) {
+            hostingController.sizingOptions = .preferredContentSize
+        }
 
         let popover = NSPopover()
+        popover.animates = true
         popover.behavior = .transient
-        popover.contentViewController = NSHostingController(rootView: content)
+        popover.delegate = self
+        popover.contentViewController = hostingController
         activePopover = popover
         activePopoverIdentifier = identifier
 
@@ -194,6 +199,14 @@ extension PreferencesWindowController: NSToolbarDelegate {
                 preferredEdge: .minY
             )
         }
+    }
+}
+
+extension PreferencesWindowController: NSPopoverDelegate {
+    func popoverDidClose(_ notification: Notification) {
+        guard let closed = notification.object as? NSPopover, closed === activePopover else { return }
+        activePopover = nil
+        activePopoverIdentifier = nil
     }
 }
 

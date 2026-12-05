@@ -56,7 +56,7 @@ struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
             popUpButton.lineBreakMode = .byTruncatingTail
         } else {
             popUpButton.setContentCompressionResistancePriority(.required, for: .horizontal)
-            popUpButton.setContentHuggingPriority(.required, for: .horizontal)
+            popUpButton.setContentHuggingPriority(.defaultLow, for: .horizontal)
         }
 
         return popUpButton

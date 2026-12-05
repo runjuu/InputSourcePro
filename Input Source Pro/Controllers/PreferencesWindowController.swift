@@ -158,9 +158,7 @@ class PreferencesWindowController: NSWindowController {
     }
 
     private func updateLayout(for nav: NavigationVM.Nav) {
-        activePopover?.close()
-        activePopover = nil
-        activePopoverIdentifier = nil
+        activePopover?.performClose(nil)
 
         let isRulesTab = (nav == .appRules || nav == .browserRules || nav == .terminalRules)
 
