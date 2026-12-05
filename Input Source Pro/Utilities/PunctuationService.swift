@@ -229,6 +229,20 @@ class PunctuationService: ObservableObject {
         return flags.intersection(shortcutModifiers).isEmpty
     }
 
+    func shouldEnable(for appKind: AppKind) -> Bool {
+        guard let preferencesVM = preferencesVM else { return false }
+
+        if appKind.getBrowserInfo()?.rule?.forceEnglishPunctuation == true {
+            return true
+        }
+
+        if appKind.getTerminalInfo()?.rule?.forceEnglishPunctuation == true {
+            return true
+        }
+
+        return preferencesVM.getActiveAppCustomization(app: appKind.getApp())?.shouldForceEnglishPunctuation == true
+    }
+
     func shouldEnableForApp(_ app: NSRunningApplication) -> Bool {
         guard let preferencesVM = preferencesVM else { return false }
 

@@ -62,8 +62,15 @@ struct TerminalRuleRow: View {
                     }
                 }
 
-                if displayProgram.isEmpty || rule.forcedKeyboard == nil {
-                    // Its keyboard is not installed: the rule applies nothing until one is picked.
+                let hasAnyAction = rule.forcedKeyboard != nil
+                    || rule.hideIndicator
+                    || rule.forceEnglishPunctuation
+                    || rule.keyboardRestoreStrategy != nil
+                    || rule.functionKeyMode != nil
+                let hasMissingKeyboard = rule.inputSourceId != nil && rule.forcedKeyboard == nil
+
+                if displayProgram.isEmpty || hasMissingKeyboard || !hasAnyAction {
+                    // Process name is empty, keyboard is not installed, or no action is configured.
                     RuleSettingIcon(
                         systemName: "exclamationmark.triangle.fill",
                         color: isSelected ? .primary : Color(red: 1.0, green: 0.84, blue: 0.0)

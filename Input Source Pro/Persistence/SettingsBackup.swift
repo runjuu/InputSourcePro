@@ -325,6 +325,7 @@ struct SettingsBackupAppRule: Codable {
     let bundleId: String?
     let bundleName: String?
     let createdAt: Date?
+    let disabled: Bool?
     let doNotRestoreKeyboard: Bool?
     let doRestoreKeyboard: Bool?
     let forceEnglishPunctuation: Bool?
@@ -338,6 +339,7 @@ struct SettingsBackupAppRule: Codable {
         bundleId = rule.bundleId
         bundleName = rule.bundleName
         createdAt = rule.createdAt
+        disabled = rule.disabled
         doNotRestoreKeyboard = rule.doNotRestoreKeyboard
         doRestoreKeyboard = rule.doRestoreKeyboard
         forceEnglishPunctuation = rule.forceEnglishPunctuation
@@ -354,6 +356,7 @@ struct SettingsBackupAppRule: Codable {
         bundleId = try container.decodeIfPresent(String.self, forKey: .bundleId)
         bundleName = try container.decodeIfPresent(String.self, forKey: .bundleName)
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
+        disabled = try container.decodeIfPresent(Bool.self, forKey: .disabled)
         forceEnglishPunctuation = try container.decodeIfPresent(Bool.self, forKey: .forceEnglishPunctuation)
         functionKeyModeRaw = try container.decodeIfPresent(String.self, forKey: .functionKeyModeRaw)
         hideIndicator = try container.decodeIfPresent(Bool.self, forKey: .hideIndicator)
@@ -382,6 +385,7 @@ struct SettingsBackupAppRule: Codable {
         try container.encodeIfPresent(bundleId, forKey: .bundleId)
         try container.encodeIfPresent(bundleName, forKey: .bundleName)
         try container.encodeIfPresent(createdAt, forKey: .createdAt)
+        try container.encodeIfPresent(disabled, forKey: .disabled)
         try container.encodeIfPresent(doNotRestoreKeyboard, forKey: .doNotRestoreKeyboard)
         try container.encodeIfPresent(doRestoreKeyboard, forKey: .doRestoreKeyboard)
         try container.encodeIfPresent(forceEnglishPunctuation, forKey: .forceEnglishPunctuation)
@@ -397,6 +401,7 @@ struct SettingsBackupAppRule: Codable {
         rule.bundleId = bundleId
         rule.bundleName = bundleName
         rule.createdAt = createdAt
+        rule.disabled = disabled ?? false
         rule.forceEnglishPunctuation = forceEnglishPunctuation ?? false
         rule.functionKeyModeRaw = functionKeyModeRaw
         rule.hideIndicator = hideIndicator ?? false
@@ -411,6 +416,7 @@ struct SettingsBackupAppRule: Codable {
         case bundleId
         case bundleName
         case createdAt
+        case disabled
         case doNotRestoreKeyboard
         case doRestoreKeyboard
         case forceEnglishPunctuation
@@ -426,6 +432,8 @@ struct SettingsBackupAppRule: Codable {
 struct SettingsBackupBrowserRule: Codable {
     let createdAt: Date?
     let disabled: Bool?
+    let forceEnglishPunctuation: Bool?
+    let functionKeyModeRaw: String?
     let hideIndicator: Bool?
     let inputSourceId: String?
     let keyboardRestoreStrategyRaw: String?
@@ -436,6 +444,8 @@ struct SettingsBackupBrowserRule: Codable {
     init(_ rule: BrowserRule) {
         createdAt = rule.createdAt
         disabled = rule.disabled
+        forceEnglishPunctuation = rule.forceEnglishPunctuation
+        functionKeyModeRaw = rule.functionKeyModeRaw
         hideIndicator = rule.hideIndicator
         inputSourceId = rule.inputSourceId
         keyboardRestoreStrategyRaw = rule.keyboardRestoreStrategyRaw
@@ -448,6 +458,8 @@ struct SettingsBackupBrowserRule: Codable {
         let rule = BrowserRule(context: context)
         rule.createdAt = createdAt
         rule.disabled = disabled ?? false
+        rule.forceEnglishPunctuation = forceEnglishPunctuation ?? false
+        rule.functionKeyModeRaw = functionKeyModeRaw
         rule.hideIndicator = hideIndicator ?? false
         rule.inputSourceId = inputSourceId
         rule.keyboardRestoreStrategyRaw = keyboardRestoreStrategyRaw

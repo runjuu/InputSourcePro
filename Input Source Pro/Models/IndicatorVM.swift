@@ -186,7 +186,7 @@ final class IndicatorVM: ObservableObject {
                 guard let self = self else { return }
                 
                 let app = appKind.getApp()
-                if self.punctuationService.shouldEnableForApp(app) {
+                if self.punctuationService.shouldEnable(for: appKind) {
                     self.logger.debug { "Enabling English punctuation for app: \(app.localizedName ?? app.bundleIdentifier ?? "Unknown")" }
                     self.punctuationService.enable()
                 } else {
