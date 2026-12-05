@@ -163,7 +163,9 @@ struct ApplicationDetail: View {
                     HStack {
                         Text("Punctuation".i18n())
                             .fontWeight(.medium)
-                        Spacer()
+                            .lineLimit(1)
+                            .fixedSize()
+                        Spacer(minLength: 8)
                         EnhancedModeRequiredBadge()
                     }
 
@@ -200,6 +202,7 @@ struct ApplicationDetail: View {
                     EnhancedModeRequiredBadge()
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
         }
         .disabled(selectedApp.isEmpty)

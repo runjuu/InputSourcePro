@@ -88,8 +88,9 @@ private struct RunningApplicationsPopUpButton: NSViewRepresentable {
         let button = NSPopUpButton(frame: .zero, pullsDown: true)
         button.autoenablesItems = false
         button.menu?.delegate = context.coordinator
-        button.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        button.setContentHuggingPriority(.required, for: .horizontal)
+        button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        button.setContentHuggingPriority(.required, for: .vertical)
         button.addItem(withTitle: "Add Running Apps".i18n())
         return button
     }

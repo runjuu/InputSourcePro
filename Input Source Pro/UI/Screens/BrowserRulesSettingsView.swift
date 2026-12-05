@@ -74,11 +74,13 @@ struct BrowserRulesSettingsView: View {
                             SwiftUI.Image(systemName: "plus")
                                 .frame(width: 14, height: 14)
                         }
+                        .fixedSize()
 
                         Button(action: removeRules) {
                             SwiftUI.Image(systemName: "minus")
                                 .frame(width: 14, height: 14)
                         }
+                        .fixedSize()
                         .disabled(selectedRules.isEmpty)
 
                         Spacer(minLength: 0)
@@ -317,9 +319,12 @@ private struct BrowserRuleDetailPane: View {
                     HStack {
                         Text("Rule Type".i18n() + ":")
                             .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .fixedSize()
 
                         PopUpButtonPicker<BrowserRuleType>(
                             items: ruleTypes,
+                            allowCompression: false,
                             isItemSelected: { $0 == ruleType },
                             getTitle: { $0.name },
                             getToolTip: { $0.explanation },
@@ -328,6 +333,7 @@ private struct BrowserRuleDetailPane: View {
                                 saveMatchFields()
                             }
                         )
+                        .fixedSize()
 
                         QuestionButton(
                             content: {
@@ -340,6 +346,9 @@ private struct BrowserRuleDetailPane: View {
                                     .padding(14)
                             }
                         )
+                        .fixedSize()
+
+                        Spacer(minLength: 0)
                     }
 
                     HStack {
@@ -440,7 +449,9 @@ private struct BrowserRuleDetailPane: View {
                     HStack {
                         Text("Punctuation".i18n())
                             .fontWeight(.medium)
-                        Spacer()
+                            .lineLimit(1)
+                            .fixedSize()
+                        Spacer(minLength: 8)
                         EnhancedModeRequiredBadge()
                     }
 
@@ -473,6 +484,7 @@ private struct BrowserRuleDetailPane: View {
 
                 Spacer()
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
         }
         .disabled(selectedRules.isEmpty)

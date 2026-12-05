@@ -26,6 +26,7 @@ struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
 
     let items: [Item]
     var width: CGFloat? = nil
+    var allowCompression: Bool = true
     var isItemEnabled: (Item) -> Bool = { _ in true }
     let isItemSelected: (Item) -> Bool
     let getTitle: (Item) -> String
@@ -43,10 +44,19 @@ struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
         popUpButton.target = context.coordinator
         popUpButton.action = #selector(Coordinator.selectItem(_:))
 
+        popUpButton.setContentHuggingPriority(.required, for: .vertical)
+
         if let width = width {
             popUpButton.snp.makeConstraints { make in
                 make.width.equalTo(width)
             }
+        } else if allowCompression {
+            popUpButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            popUpButton.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            popUpButton.lineBreakMode = .byTruncatingTail
+        } else {
+            popUpButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+            popUpButton.setContentHuggingPriority(.required, for: .horizontal)
         }
 
         return popUpButton

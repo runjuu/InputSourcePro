@@ -28,14 +28,17 @@ struct RulesSettingsView: View {
                             SwiftUI.Image(systemName: "plus")
                                 .frame(width: 14, height: 14)
                         }
+                        .fixedSize()
 
                         Button(action: removeApp) {
                             SwiftUI.Image(systemName: "minus")
                                 .frame(width: 14, height: 14)
                         }
+                        .fixedSize()
                         .disabled(selectedApp.isEmpty)
 
                         RunningApplicationsPicker(onSelect: selectRunningApp)
+                            .fixedSize()
 
                         Spacer(minLength: 0)
                     }

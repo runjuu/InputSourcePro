@@ -178,6 +178,8 @@ enum RuleMenuIcon {
 }
 
 enum RuleSplitMetrics {
+    static let bottomToggleBarHeight: CGFloat = 38
+
     static func detailMinWidth(includeBrowserMatchRow: Bool = false) -> CGFloat {
         let regularFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
         let mediumFont = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
@@ -201,21 +203,13 @@ enum RuleSplitMetrics {
             textWidth("Force English Punctuation".i18n(), font: regularFont) + 24,
         ]
 
-        let pickerOptionWidths: [CGFloat] = [
-            textWidth("Use Global Setting".i18n(), font: regularFont) + 44,
-            textWidth("Use Function Keys".i18n(), font: regularFont) + 44,
-            textWidth("Use Media Keys".i18n(), font: regularFont) + 44,
-            textWidth(KeyboardRestoreStrategy.UseDefaultKeyboardInstead.name, font: regularFont) + 44,
-            textWidth(KeyboardRestoreStrategy.RestorePreviouslyUsedOne.name, font: regularFont) + 44,
-        ]
-
         let punctuationHeaderWidth =
             textWidth("Punctuation".i18n(), font: mediumFont)
             + 12
             + textWidth("Enhanced Mode Required".i18n(), font: badgeFont)
             + 14
 
-        var candidates = titleWidths + checkboxWidths + pickerOptionWidths + [punctuationHeaderWidth]
+        var candidates = titleWidths + checkboxWidths + [punctuationHeaderWidth]
 
         if includeBrowserMatchRow {
             let maxRuleTypeWidth = BrowserRuleType.allCases
@@ -231,15 +225,15 @@ enum RuleSplitMetrics {
             candidates.append(ruleTypeRowWidth)
         }
 
-        let maxContentWidth = candidates.max() ?? 198
-        return min(max(maxContentWidth + 32, 230), 340)
+        let maxContentWidth = candidates.max() ?? 148
+        return min(max(maxContentWidth + 32, 180), 340)
     }
 
     static var appRulesLeftMinWidth: CGFloat {
         let regularFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
         let titleWidth = ceil(("Add Running Apps".i18n() as NSString).size(withAttributes: [.font: regularFont]).width)
         // + button (~28) + - button (~28) + spacing (10) + popup chrome (44) + outer padding (20)
-        return min(max(titleWidth + 44 + 56 + 10 + 20, 220), 300)
+        return min(max(titleWidth + 44 + 56 + 10 + 20, 220), 340)
     }
 }
 
@@ -266,6 +260,7 @@ struct RulesSplitView<Left: View, Right: View>: View {
                 left()
                     .frame(width: resolvedLeftWidth)
                     .frame(maxHeight: .infinity)
+                    .clipped()
 
                 Rectangle()
                     .fill(Color(NSColor.gridColor))
@@ -299,8 +294,21 @@ struct RulesSplitView<Left: View, Right: View>: View {
 
                 right()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
             }
             .coordinateSpace(name: "RulesSplitView")
+        }
+        .clipped()
+    }
+}
+
+extension View {
+    @ViewBuilder
+    func scrollBounceBehaviorBasedOnSize() -> some View {
+        if #available(macOS 13.3, *) {
+            scrollBounceBehavior(.basedOnSize)
+        } else {
+            self
         }
     }
 }

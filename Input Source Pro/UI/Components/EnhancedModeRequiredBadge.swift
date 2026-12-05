@@ -9,8 +9,10 @@ struct EnhancedModeRequiredBadge: View {
     var body: some View {
         Button(action: enableEnhancedMode) {
             Text("Enhanced Mode Required".i18n())
+                .lineLimit(1)
         }
         .buttonStyle(EnhanceModeRequiredButtonStyle())
+        .fixedSize()
         .disabled(preferencesVM.preferences.isEnhancedModeEnabled)
         .accessibilityHidden(preferencesVM.preferences.isEnhancedModeEnabled)
         .opacity(preferencesVM.preferences.isEnhancedModeEnabled ? 0 : 1)

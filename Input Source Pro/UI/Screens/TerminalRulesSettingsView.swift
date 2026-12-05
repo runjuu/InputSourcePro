@@ -23,11 +23,13 @@ struct TerminalRulesSettingsView: View {
                             SwiftUI.Image(systemName: "plus")
                                 .frame(width: 14, height: 14)
                         }
+                        .fixedSize()
 
                         Button(action: removeRules) {
                             SwiftUI.Image(systemName: "minus")
                                 .frame(width: 14, height: 14)
                         }
+                        .fixedSize()
                         .disabled(selectedRuleIds.isEmpty)
 
                         Spacer(minLength: 0)
@@ -277,7 +279,9 @@ private struct TerminalRuleDetailPane: View {
                     HStack {
                         Text("Punctuation".i18n())
                             .fontWeight(.medium)
-                        Spacer()
+                            .lineLimit(1)
+                            .fixedSize()
+                        Spacer(minLength: 8)
                         EnhancedModeRequiredBadge()
                     }
 
@@ -310,6 +314,7 @@ private struct TerminalRuleDetailPane: View {
 
                 Spacer()
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
         }
         .disabled(selectedRules.isEmpty)
