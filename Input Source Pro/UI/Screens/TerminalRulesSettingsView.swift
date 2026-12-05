@@ -12,7 +12,7 @@ struct TerminalRulesSettingsView: View {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
                     List(preferencesVM.terminalRules, selection: $selectedRuleIds) { rule in
-                        TerminalRuleRow(rule: rule)
+                        TerminalRuleRow(isSelected: selectedRuleIds.contains(rule.id), rule: rule)
                     }
                     .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 
@@ -119,62 +119,85 @@ private struct TerminalRuleDetailPane: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
 
     @State private var program: String = ""
-    @State private var inputSourceItem: PickerItem = .empty
+    @State private var inputSourceItem: PickerItem? = PickerItem.empty
+    @State private var enabledState = NSToggleViewState.on
     @State private var isSyncing = false
 
-    private var selectedRule: TerminalRule? {
-        guard selectedRuleIds.count == 1, let id = selectedRuleIds.first else { return nil }
-        return preferencesVM.terminalRules.first { $0.id == id }
+    private var selectedRules: [TerminalRule] {
+        preferencesVM.terminalRules.filter { selectedRuleIds.contains($0.id) }
+    }
+
+    private var singleRule: TerminalRule? {
+        selectedRules.count == 1 ? selectedRules.first : nil
+    }
+
+    private var isKeyboardMixed: Bool {
+        Set(selectedRules.map { $0.forcedKeyboard?.persistentIdentifier }).count > 1
     }
 
     private var inputSourceItems: [PickerItem] {
-        [PickerItem.empty]
+        [isKeyboardMixed ? PickerItem.mixed : nil, PickerItem.empty].compactMap { $0 }
             + InputSource.sources.map {
                 PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
             }
     }
 
     var body: some View {
-        VStack(alignment: .leading) {
-            Text(selectedRule?.program ?? "\(selectedRuleIds.count)")
-                .font(.subheadline.monospacedDigit())
-                .opacity(0.5)
-                .padding(.bottom, 5)
-                .lineLimit(1)
-
+        ScrollView {
             VStack(alignment: .leading) {
-                Text("Program Name".i18n())
-                    .fontWeight(.medium)
+                Text(String(format: "%@ Rule(s) Selected".i18n(), "\(selectedRules.count)"))
+                    .font(.subheadline.monospacedDigit())
+                    .opacity(0.5)
+                    .padding(.bottom, 5)
 
-                TextField("claude", text: $program)
-                    .textFieldStyle(.roundedBorder)
-                    .onChange(of: program) { _ in
-                        if !isSyncing { saveCurrentRule() }
-                    }
+                VStack(alignment: .leading) {
+                    Text("Program Name".i18n())
+                        .fontWeight(.medium)
+
+                    TextField("claude", text: $program)
+                        .textFieldStyle(.roundedBorder)
+                        .onChange(of: program) { _ in
+                            if !isSyncing { saveProgramName() }
+                        }
+                }
+                .disabled(singleRule == nil)
+
+                Divider()
+                    .padding(.vertical, 4)
+
+                VStack(alignment: .leading) {
+                    Text("Default Keyboard".i18n())
+                        .fontWeight(.medium)
+
+                    PopUpButtonPicker<PickerItem?>(
+                        items: inputSourceItems,
+                        isItemEnabled: { $0?.id != "mixed" },
+                        isItemSelected: { $0 == inputSourceItem },
+                        getTitle: { $0?.title ?? "" },
+                        getToolTip: { $0?.toolTip },
+                        onSelect: handleSelectKeyboard
+                    )
+                }
+
+                Divider()
+                    .padding(.vertical, 4)
+
+                VStack(alignment: .leading) {
+                    Text("Enabled".i18n())
+                        .fontWeight(.medium)
+
+                    NSToggleView(
+                        label: "Enabled".i18n(),
+                        state: enabledState,
+                        onStateUpdate: handleToggleEnabled
+                    )
+                    .fixedSize()
+                }
+
+                Spacer()
             }
-
-            Divider()
-                .padding(.vertical, 4)
-
-            VStack(alignment: .leading) {
-                Text("Default Keyboard".i18n())
-                    .fontWeight(.medium)
-
-                PopUpButtonPicker<PickerItem?>(
-                    items: inputSourceItems,
-                    isItemSelected: { $0 == inputSourceItem },
-                    getTitle: { $0?.title ?? "" },
-                    getToolTip: { $0?.toolTip },
-                    onSelect: { index in
-                        inputSourceItem = inputSourceItems[index]
-                        saveCurrentRule()
-                    }
-                )
-            }
-
-            Spacer()
         }
-        .disabled(selectedRule == nil)
+        .disabled(selectedRules.isEmpty)
         .onAppear(perform: syncFromSelection)
         .onChange(of: selectedRuleIds) { _ in
             syncFromSelection()
@@ -185,31 +208,62 @@ private struct TerminalRuleDetailPane: View {
         isSyncing = true
         defer { isSyncing = false }
 
-        guard let rule = selectedRule else {
-            program = ""
-            inputSourceItem = .empty
-            return
-        }
+        program = singleRule?.program ?? ""
 
-        program = rule.program
-        if let inputSource = rule.forcedKeyboard {
+        if isKeyboardMixed {
+            inputSourceItem = PickerItem.mixed
+        } else if let inputSource = selectedRules.first?.forcedKeyboard {
             inputSourceItem = PickerItem(
                 id: inputSource.persistentIdentifier,
                 title: inputSource.name,
                 toolTip: inputSource.persistentIdentifier
             )
         } else {
-            inputSourceItem = .empty
+            inputSourceItem = PickerItem.empty
+        }
+
+        let enabledSet = Set(selectedRules.map { !$0.disabled })
+        if enabledSet.count > 1 {
+            enabledState = .mixed
+        } else {
+            enabledState = enabledSet.first == true ? .on : .off
         }
     }
 
-    private func saveCurrentRule() {
-        guard var rule = selectedRule else { return }
+    private func saveProgramName() {
+        guard var rule = singleRule else { return }
         let trimmed = program.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
         rule.program = trimmed
-        rule.inputSourceId = inputSourceItem == .empty ? nil : inputSourceItem.id
         preferencesVM.saveTerminalRule(rule)
+    }
+
+    private func handleSelectKeyboard(_ index: Int) {
+        let selection = inputSourceItems[index]
+        inputSourceItem = selection
+        for var rule in selectedRules {
+            rule.inputSourceId = selection == PickerItem.empty ? nil : selection.id
+            preferencesVM.saveTerminalRule(rule)
+        }
+    }
+
+    private func handleToggleEnabled() -> NSControl.StateValue {
+        switch enabledState {
+        case .on:
+            for var rule in selectedRules {
+                rule.disabled = true
+                preferencesVM.saveTerminalRule(rule)
+            }
+            enabledState = .off
+            return .off
+        case .off, .mixed:
+            for var rule in selectedRules {
+                rule.disabled = false
+                preferencesVM.saveTerminalRule(rule)
+            }
+            enabledState = .on
+            return .on
+        }
     }
 }

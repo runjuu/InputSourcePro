@@ -226,14 +226,18 @@ private struct BrowserRuleDetailPane: View {
     @State private var value: String = ""
     @State private var sampleValue: String = ""
     @State private var ruleType: BrowserRuleType = .domainSuffix
-    @State private var inputSourceItem: PickerItem = .empty
-    @State private var restoreStrategyItem: PickerItem = .empty
-    @State private var hideIndicator = false
-    @State private var isExplanationPopover = false
+    @State private var inputSourceItem: PickerItem? = PickerItem.empty
+    @State private var doRestoreKeyboardState = NSToggleViewState.off
+    @State private var doNotRestoreKeyboardState = NSToggleViewState.off
+    @State private var hideIndicatorState = NSToggleViewState.off
     @State private var isSyncing = false
 
     private var singleRule: BrowserRule? {
         selectedRules.count == 1 ? selectedRules.first : nil
+    }
+
+    private var isKeyboardMixed: Bool {
+        Set(selectedRules.map { $0.forcedKeyboard?.persistentIdentifier }).count > 1
     }
 
     private var ruleTypes: [BrowserRuleType] {
@@ -241,16 +245,9 @@ private struct BrowserRuleDetailPane: View {
     }
 
     private var inputSourceItems: [PickerItem] {
-        [PickerItem.empty]
+        [isKeyboardMixed ? PickerItem.mixed : nil, PickerItem.empty].compactMap { $0 }
             + InputSource.sources.map {
                 PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
-            }
-    }
-
-    private var restoreStrategyItems: [PickerItem] {
-        [PickerItem.empty]
-            + KeyboardRestoreStrategy.allCases.map {
-                PickerItem(id: $0.rawValue, title: $0.name, toolTip: nil)
             }
     }
 
@@ -265,11 +262,10 @@ private struct BrowserRuleDetailPane: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading) {
-                Text(singleRule?.value ?? "\(selectedRules.count)")
+                Text(String(format: "%@ Rule(s) Selected".i18n(), "\(selectedRules.count)"))
                     .font(.subheadline.monospacedDigit())
                     .opacity(0.5)
                     .padding(.bottom, 5)
-                    .lineLimit(1)
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Match".i18n())
@@ -286,7 +282,7 @@ private struct BrowserRuleDetailPane: View {
                             getToolTip: { $0.explanation },
                             onSelect: { index in
                                 ruleType = ruleTypes[index]
-                                saveCurrentRule()
+                                saveMatchFields()
                             }
                         )
 
@@ -308,7 +304,7 @@ private struct BrowserRuleDetailPane: View {
                         TextField("twitter.com", text: $value)
                             .textFieldStyle(.roundedBorder)
                             .onChange(of: value) { _ in
-                                if !isSyncing { saveCurrentRule() }
+                                if !isSyncing { saveMatchFields() }
                             }
 
                         if let url = sampleURL, !value.isEmpty {
@@ -327,7 +323,7 @@ private struct BrowserRuleDetailPane: View {
                     TextField("Sample URL".i18n(), text: $sampleValue)
                         .textFieldStyle(.roundedBorder)
                         .onChange(of: sampleValue) { _ in
-                            if !isSyncing { saveCurrentRule() }
+                            if !isSyncing { saveMatchFields() }
                         }
                 }
                 .disabled(singleRule == nil)
@@ -341,13 +337,11 @@ private struct BrowserRuleDetailPane: View {
 
                     PopUpButtonPicker<PickerItem?>(
                         items: inputSourceItems,
+                        isItemEnabled: { $0?.id != "mixed" },
                         isItemSelected: { $0 == inputSourceItem },
                         getTitle: { $0?.title ?? "" },
                         getToolTip: { $0?.toolTip },
-                        onSelect: { index in
-                            inputSourceItem = inputSourceItems[index]
-                            saveCurrentRule()
-                        }
+                        onSelect: handleSelectKeyboard
                     )
                 }
 
@@ -355,19 +349,34 @@ private struct BrowserRuleDetailPane: View {
                     .padding(.vertical, 4)
 
                 VStack(alignment: .leading) {
-                    Text("Restore Strategy".i18n())
+                    Text("Keyboard Restore Strategy".i18n())
                         .fontWeight(.medium)
 
-                    PopUpButtonPicker<PickerItem?>(
-                        items: restoreStrategyItems,
-                        isItemSelected: { $0 == restoreStrategyItem },
-                        getTitle: { $0?.title ?? "" },
-                        getToolTip: { $0?.toolTip },
-                        onSelect: { index in
-                            restoreStrategyItem = restoreStrategyItems[index]
-                            saveCurrentRule()
-                        }
-                    )
+                    HStack {
+                        RuleSettingIcon(systemName: "d.circle.fill", color: .green)
+                        NSToggleView(
+                            label: restoreStrategyName(strategy: .UseDefaultKeyboardInstead),
+                            state: preferencesVM.preferences.isRestorePreviouslyUsedInputSource
+                                ? doNotRestoreKeyboardState
+                                : .on,
+                            onStateUpdate: handleToggleDoNotRestoreKeyboard
+                        )
+                        .fixedSize()
+                        .disabled(!preferencesVM.preferences.isRestorePreviouslyUsedInputSource)
+                    }
+
+                    HStack {
+                        RuleSettingIcon(systemName: "arrow.uturn.left.circle.fill", color: .blue)
+                        NSToggleView(
+                            label: restoreStrategyName(strategy: .RestorePreviouslyUsedOne),
+                            state: preferencesVM.preferences.isRestorePreviouslyUsedInputSource
+                                ? .on
+                                : doRestoreKeyboardState,
+                            onStateUpdate: handleToggleDoRestoreKeyboard
+                        )
+                        .fixedSize()
+                        .disabled(preferencesVM.preferences.isRestorePreviouslyUsedInputSource)
+                    }
                 }
 
                 Divider()
@@ -379,10 +388,12 @@ private struct BrowserRuleDetailPane: View {
 
                     HStack {
                         RuleSettingIcon(systemName: "eye.slash.circle.fill", color: .gray)
-                        Toggle("Hide Indicator".i18n(), isOn: $hideIndicator)
-                            .onChange(of: hideIndicator) { _ in
-                                if !isSyncing { saveCurrentRule() }
-                            }
+                        NSToggleView(
+                            label: "Hide Indicator".i18n(),
+                            state: hideIndicatorState,
+                            onStateUpdate: handleToggleHideIndicator
+                        )
+                        .fixedSize()
                     }
                 }
 
@@ -400,57 +411,184 @@ private struct BrowserRuleDetailPane: View {
         isSyncing = true
         defer { isSyncing = false }
 
-        guard let rule = singleRule else {
+        if let rule = singleRule {
+            value = rule.value ?? ""
+            sampleValue = rule.sample ?? ""
+            ruleType = rule.type
+        } else {
             value = ""
             sampleValue = ""
             ruleType = .domainSuffix
-            inputSourceItem = .empty
-            restoreStrategyItem = .empty
-            hideIndicator = false
-            return
         }
 
-        value = rule.value ?? ""
-        sampleValue = rule.sample ?? ""
-        ruleType = rule.type
-        hideIndicator = rule.hideIndicator
-
-        if let inputSource = rule.forcedKeyboard {
+        if isKeyboardMixed {
+            inputSourceItem = PickerItem.mixed
+        } else if let inputSource = selectedRules.first?.forcedKeyboard {
             inputSourceItem = PickerItem(
                 id: inputSource.persistentIdentifier,
                 title: inputSource.name,
                 toolTip: inputSource.persistentIdentifier
             )
         } else {
-            inputSourceItem = .empty
+            inputSourceItem = PickerItem.empty
         }
 
-        if let strategy = rule.keyboardRestoreStrategy {
-            restoreStrategyItem = PickerItem(
-                id: strategy.rawValue,
-                title: strategy.name,
-                toolTip: nil
-            )
+        let strategies = Set(selectedRules.map(\.keyboardRestoreStrategy))
+        if strategies.count > 1 {
+            doRestoreKeyboardState = .mixed
+            doNotRestoreKeyboardState = .mixed
         } else {
-            restoreStrategyItem = .empty
+            let strategy = strategies.first ?? nil
+            doRestoreKeyboardState = strategy == .RestorePreviouslyUsedOne ? .on : .off
+            doNotRestoreKeyboardState = strategy == .UseDefaultKeyboardInstead ? .on : .off
+        }
+
+        let hideSet = Set(selectedRules.map(\.hideIndicator))
+        if hideSet.count > 1 {
+            hideIndicatorState = .mixed
+        } else {
+            hideIndicatorState = hideSet.first == true ? .on : .off
         }
     }
 
-    private func saveCurrentRule() {
+    private func saveMatchFields() {
         guard let rule = singleRule, !value.isEmpty else { return }
-
-        let strategy = restoreStrategyItem == .empty
-            ? nil
-            : KeyboardRestoreStrategy(rawValue: restoreStrategyItem.id)
-
         preferencesVM.updateBrowserRule(
             rule,
             type: ruleType,
             value: value,
             sample: sampleValue,
-            inputSourceId: inputSourceItem.id,
-            hideIndicator: hideIndicator,
-            keyboardRestoreStrategy: strategy
+            inputSourceId: rule.inputSourceId ?? PickerItem.empty.id,
+            hideIndicator: rule.hideIndicator,
+            keyboardRestoreStrategy: rule.keyboardRestoreStrategy
         )
+    }
+
+    private func handleSelectKeyboard(_ index: Int) {
+        let selection = inputSourceItems[index]
+        inputSourceItem = selection
+        for rule in selectedRules {
+            preferencesVM.updateBrowserRule(
+                rule,
+                type: rule.type,
+                value: rule.value ?? "",
+                sample: rule.sample ?? "",
+                inputSourceId: selection.id,
+                hideIndicator: rule.hideIndicator,
+                keyboardRestoreStrategy: rule.keyboardRestoreStrategy
+            )
+        }
+    }
+
+    private func handleToggleDoNotRestoreKeyboard() -> NSControl.StateValue {
+        switch doNotRestoreKeyboardState {
+        case .on:
+            for rule in selectedRules {
+                preferencesVM.updateBrowserRule(
+                    rule,
+                    type: rule.type,
+                    value: rule.value ?? "",
+                    sample: rule.sample ?? "",
+                    inputSourceId: rule.inputSourceId ?? PickerItem.empty.id,
+                    hideIndicator: rule.hideIndicator,
+                    keyboardRestoreStrategy: nil
+                )
+            }
+            doNotRestoreKeyboardState = .off
+            return .off
+        case .off, .mixed:
+            for rule in selectedRules {
+                preferencesVM.updateBrowserRule(
+                    rule,
+                    type: rule.type,
+                    value: rule.value ?? "",
+                    sample: rule.sample ?? "",
+                    inputSourceId: rule.inputSourceId ?? PickerItem.empty.id,
+                    hideIndicator: rule.hideIndicator,
+                    keyboardRestoreStrategy: .UseDefaultKeyboardInstead
+                )
+            }
+            doNotRestoreKeyboardState = .on
+            return .on
+        }
+    }
+
+    private func handleToggleDoRestoreKeyboard() -> NSControl.StateValue {
+        switch doRestoreKeyboardState {
+        case .on:
+            for rule in selectedRules {
+                preferencesVM.updateBrowserRule(
+                    rule,
+                    type: rule.type,
+                    value: rule.value ?? "",
+                    sample: rule.sample ?? "",
+                    inputSourceId: rule.inputSourceId ?? PickerItem.empty.id,
+                    hideIndicator: rule.hideIndicator,
+                    keyboardRestoreStrategy: nil
+                )
+            }
+            doRestoreKeyboardState = .off
+            return .off
+        case .off, .mixed:
+            for rule in selectedRules {
+                preferencesVM.updateBrowserRule(
+                    rule,
+                    type: rule.type,
+                    value: rule.value ?? "",
+                    sample: rule.sample ?? "",
+                    inputSourceId: rule.inputSourceId ?? PickerItem.empty.id,
+                    hideIndicator: rule.hideIndicator,
+                    keyboardRestoreStrategy: .RestorePreviouslyUsedOne
+                )
+            }
+            doRestoreKeyboardState = .on
+            return .on
+        }
+    }
+
+    private func handleToggleHideIndicator() -> NSControl.StateValue {
+        switch hideIndicatorState {
+        case .on:
+            for rule in selectedRules {
+                preferencesVM.updateBrowserRule(
+                    rule,
+                    type: rule.type,
+                    value: rule.value ?? "",
+                    sample: rule.sample ?? "",
+                    inputSourceId: rule.inputSourceId ?? PickerItem.empty.id,
+                    hideIndicator: false,
+                    keyboardRestoreStrategy: rule.keyboardRestoreStrategy
+                )
+            }
+            hideIndicatorState = .off
+            return .off
+        case .off, .mixed:
+            for rule in selectedRules {
+                preferencesVM.updateBrowserRule(
+                    rule,
+                    type: rule.type,
+                    value: rule.value ?? "",
+                    sample: rule.sample ?? "",
+                    inputSourceId: rule.inputSourceId ?? PickerItem.empty.id,
+                    hideIndicator: true,
+                    keyboardRestoreStrategy: rule.keyboardRestoreStrategy
+                )
+            }
+            hideIndicatorState = .on
+            return .on
+        }
+    }
+
+    private func restoreStrategyName(strategy: KeyboardRestoreStrategy) -> String {
+        strategy.name + restoreStrategyTips(strategy: strategy)
+    }
+
+    private func restoreStrategyTips(strategy: KeyboardRestoreStrategy) -> String {
+        switch strategy {
+        case .RestorePreviouslyUsedOne:
+            return preferencesVM.preferences.isRestorePreviouslyUsedInputSource ? " (\("Default".i18n()))" : ""
+        case .UseDefaultKeyboardInstead:
+            return !preferencesVM.preferences.isRestorePreviouslyUsedInputSource ? " (\("Default".i18n()))" : ""
+        }
     }
 }

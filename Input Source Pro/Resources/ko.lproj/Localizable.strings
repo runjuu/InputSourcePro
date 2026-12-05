@@ -121,6 +121,8 @@
 "Reset Colors" = "색상 초기화";
 
 "%@ App(s) Selected" = "%@개 앱 선택됨";
+"%@ Rule(s) Selected" = "%@개의 규칙 선택됨";
+"Enabled" = "활성화됨";
 "System-Wide" = "시스템 전체";
 "Default Keyboard" = "기본 입력 소스";
 "Default Function Keys" = "기본 기능 키";

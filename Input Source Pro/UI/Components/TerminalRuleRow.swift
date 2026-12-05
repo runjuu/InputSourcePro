@@ -3,6 +3,7 @@ import SwiftUI
 struct TerminalRuleRow: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
 
+    var isSelected: Bool = false
     let rule: TerminalRule
 
     let imgSize: CGFloat = 16
@@ -20,12 +21,13 @@ struct TerminalRuleRow: View {
             if rule.forcedKeyboard == nil {
                 // Its keyboard is not installed: the rule applies nothing until one is picked.
                 SwiftUI.Image(systemName: "exclamationmark.triangle")
-                    .opacity(0.7)
+                    .foregroundColor(isSelected ? .white.opacity(0.85) : .secondary)
             }
 
             if let forcedKeyboard = rule.forcedKeyboard {
                 InputSourceIconView(inputSource: forcedKeyboard, height: imgSize)
-                    .opacity(0.75)
+                    .foregroundColor(isSelected ? .white : .primary)
+                    .opacity(isSelected ? 0.95 : 0.75)
             }
         }
     }

@@ -121,6 +121,8 @@
 "Reset Colors" = "بازنشانی رنگ‌ها";
 
 "%@ App(s) Selected" = "تعداد %@ برنامه انتخاب شد";
+"%@ Rule(s) Selected" = "%@ قانون انتخاب شده";
+"Enabled" = "فعال";
 "System-Wide" = "سرتاسر سیستم";
 "Default Keyboard" = "منبع ورودی پیش‌فرض";
 "Default Function Keys" = "کلیدهای عملکردی پیش‌فرض";

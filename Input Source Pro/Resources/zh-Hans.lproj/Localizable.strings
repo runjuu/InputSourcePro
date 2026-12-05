@@ -123,6 +123,8 @@
 "Reset Colors" = "恢复默认颜色";
 
 "%@ App(s) Selected" = "已选中 %@ 个应用";
+"%@ Rule(s) Selected" = "已选择 %@ 条规则";
+"Enabled" = "已启用";
 "System-Wide" = "全局";
 "Default Keyboard" = "默认输入法";
 "Default Function Keys" = "默认功能键";

@@ -121,6 +121,8 @@
 "Reset Colors" = "Reset Colors";
 
 "%@ App(s) Selected" = "%@ App(s) Selected";
+"%@ Rule(s) Selected" = "%@ Rule(s) Selected";
+"Enabled" = "Enabled";
 "System-Wide" = "System-Wide";
 "Default Keyboard" = "Default Input Source";
 "Default Function Keys" = "Default Function Keys";

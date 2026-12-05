@@ -121,6 +121,8 @@
 "Reset Colors" = "色をリセット";
 
 "%@ App(s) Selected" = "%@個のアプリが選択されました";
+"%@ Rule(s) Selected" = "%@ 件のルールを選択中";
+"Enabled" = "有効";
 "System-Wide" = "システム全体";
 "Default Keyboard" = "デフォルトキーボード";
 "Default Function Keys" = "デフォルトのファンクションキー";
