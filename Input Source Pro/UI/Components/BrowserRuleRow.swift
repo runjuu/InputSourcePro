@@ -49,7 +49,7 @@ struct BrowserRuleRow: View {
                 .padding(.vertical, 2)
                 .foregroundColor(.white)
                 .background(Color.accentColor)
-                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
 
             Button("Edit") {
                 showModal = true
