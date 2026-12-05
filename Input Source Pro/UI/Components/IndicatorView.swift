@@ -21,7 +21,9 @@ struct IndicatorView: NSViewControllerRepresentable {
             bgColor: NSColor(preferencesVM.preferences.indicatorBackgroundColor),
             textColor: NSColor(preferencesVM.preferences.indicatorForgegroundColor),
             showsCapsLock: preferencesVM.preferences.isShowCapsLockStatus && indicatorVM.isCapsLockOn,
-            appearanceMode: mode
+            appearanceMode: mode,
+            customSize: CGFloat(preferencesVM.preferences.effectiveIndicatorSizeHeight),
+            opacity: preferencesVM.preferences.indicatorOpacity
         ))
 
         indicatorViewController.refresh()

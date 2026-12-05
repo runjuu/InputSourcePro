@@ -107,6 +107,7 @@
 "Icon" = "آیکون";
 "Title" = "عنوان";
 "Indicator Size" = "اندازهٔ نشانگر";
+"Indicator Opacity" = "شفافیت نشانگر";
 "Small" = "کوچک";
 "Medium" = "متوسط";
 "Large" = "بزرگ";

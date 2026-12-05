@@ -17,7 +17,9 @@ extension IndicatorWindowController {
                 size: preferences.indicatorSize ?? .medium,
                 bgColor: preferencesVM.defaultIndicatorBgNSColor,
                 textColor: preferencesVM.defaultIndicatorTextNSColor,
-                badge: badge
+                badge: badge,
+                customSize: CGFloat(preferences.effectiveIndicatorSizeHeight),
+                opacity: preferences.indicatorOpacity
             ))
 
             return
@@ -29,7 +31,9 @@ extension IndicatorWindowController {
             size: preferences.indicatorSize ?? .medium,
             bgColor: preferencesVM.getBgNSColor(inputSource),
             textColor: preferencesVM.getTextNSColor(inputSource),
-            showsCapsLock: preferences.isShowCapsLockStatus && indicatorVM.isCapsLockOn
+            showsCapsLock: preferences.isShowCapsLockStatus && indicatorVM.isCapsLockOn,
+            customSize: CGFloat(preferences.effectiveIndicatorSizeHeight),
+            opacity: preferences.indicatorOpacity
         ))
     }
 

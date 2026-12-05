@@ -27,6 +27,17 @@ enum IndicatorSize: Int32, CaseIterable, Identifiable {
         }
     }
 
+    var baseHeight: Double {
+        switch self {
+        case .small:
+            return 18
+        case .medium:
+            return 24
+        case .large:
+            return 36
+        }
+    }
+
     var displayWithValue: String {
         "\(displayName) (\(pixelLabel))"
     }

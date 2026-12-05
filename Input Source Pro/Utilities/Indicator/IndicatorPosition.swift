@@ -145,6 +145,23 @@ extension IndicatorPosition.Spacing {
         }
     }
 
+    var ratio: Double {
+        switch self {
+        case .none:
+            return 0
+        case .xs:
+            return 0.02
+        case .s:
+            return 0.05
+        case .m:
+            return 0.08
+        case .l:
+            return 0.13
+        case .xl:
+            return 0.21
+        }
+    }
+
     var displayWithValue: String {
         "\(name) (\(percentageLabel))"
     }

@@ -26,18 +26,37 @@ struct AppearanceSettingsView: View {
 
         let sizeSliderBinding = Binding(
             get: {
-                Double((preferencesVM.preferences.indicatorSize ?? .medium).rawValue)
+                preferencesVM.preferences.effectiveIndicatorSizeHeight
             },
             set: { newValue in
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    preferencesVM.update {
-                        $0.indicatorSize = .fromSlide(value: newValue)
+                let snapped = snappedSliderValue(newValue, snapPoints: [18, 24, 36], threshold: 1.2)
+                preferencesVM.update {
+                    $0.indicatorCustomSize = snapped
+                    if snapped <= 21 {
+                        $0.indicatorSize = .small
+                    } else if snapped <= 30 {
+                        $0.indicatorSize = .medium
+                    } else {
+                        $0.indicatorSize = .large
                     }
                 }
             }
         )
 
-        let currentSize = preferencesVM.preferences.indicatorSize ?? .medium
+        let opacitySliderBinding = Binding(
+            get: {
+                preferencesVM.preferences.indicatorOpacity
+            },
+            set: { newValue in
+                let snapped = snappedSliderValue(newValue, snapPoints: [0.25, 0.5, 0.75, 1.0], threshold: 0.03)
+                preferencesVM.update {
+                    $0.indicatorOpacity = snapped
+                }
+            }
+        )
+
+        let currentSizeHeight = preferencesVM.preferences.effectiveIndicatorSizeHeight
+        let currentOpacity = preferencesVM.preferences.indicatorOpacity
 
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -86,16 +105,58 @@ struct AppearanceSettingsView: View {
 
                             HStack(alignment: .top, spacing: 10) {
                                 VStack(spacing: 4) {
-                                    Slider(value: sizeSliderBinding, in: 1 ... 3, step: 1)
+                                    Slider(value: sizeSliderBinding, in: 14 ... 44)
 
                                     SliderTickLabels(
-                                        labels: IndicatorSize.allCases.map(\.displayName),
-                                        selectedIndex: Int(currentSize.rawValue) - 1
+                                        ticks: [
+                                            SliderTick(label: "Small".i18n(), fraction: 4.0 / 30.0),
+                                            SliderTick(label: "Medium".i18n(), fraction: 10.0 / 30.0),
+                                            SliderTick(label: "Large".i18n(), fraction: 22.0 / 30.0),
+                                        ],
+                                        selectedFraction: CGFloat((currentSizeHeight - 14.0) / 30.0)
                                     )
                                 }
                                 .frame(width: 190)
 
-                                Text(currentSize.pixelLabel)
+                                Text("\(Int(currentSizeHeight.rounded()))px")
+                                    .font(.callout.monospacedDigit())
+                                    .foregroundColor(.primary)
+                                    .padding(.horizontal, 8)
+                                    .frame(minWidth: 54)
+                                    .frame(height: 25)
+                                    .background(Color.primary.opacity(0.06))
+                                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    .noAnimation()
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+
+                        SettingsRowDivider()
+
+                        HStack(alignment: .top, spacing: 12) {
+                            Text("Indicator Opacity".i18n())
+                                .padding(.top, 3)
+
+                            Spacer(minLength: 12)
+
+                            HStack(alignment: .top, spacing: 10) {
+                                VStack(spacing: 4) {
+                                    Slider(value: opacitySliderBinding, in: 0.2 ... 1.0)
+
+                                    SliderTickLabels(
+                                        ticks: [
+                                            SliderTick(label: "25%", fraction: 0.05 / 0.8),
+                                            SliderTick(label: "50%", fraction: 0.30 / 0.8),
+                                            SliderTick(label: "75%", fraction: 0.55 / 0.8),
+                                            SliderTick(label: "100%", fraction: 1.0),
+                                        ],
+                                        selectedFraction: CGFloat((currentOpacity - 0.2) / 0.8)
+                                    )
+                                }
+                                .frame(width: 190)
+
+                                Text("\(Int((currentOpacity * 100).rounded()))%")
                                     .font(.callout.monospacedDigit())
                                     .foregroundColor(.primary)
                                     .padding(.horizontal, 8)

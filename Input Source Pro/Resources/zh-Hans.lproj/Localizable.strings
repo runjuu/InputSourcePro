@@ -109,6 +109,7 @@
 "Icon" = "图标";
 "Title" = "标题";
 "Indicator Size" = "指示器大小";
+"Indicator Opacity" = "指示器不透明度";
 "Small" = "小";
 "Medium" = "中";
 "Large" = "大";

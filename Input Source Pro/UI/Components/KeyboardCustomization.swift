@@ -25,7 +25,9 @@ struct KeyboardCustomization: View {
                         size: preferencesVM.preferences.indicatorSize ?? .medium,
                         bgColor: NSColor(bgColor.wrappedValue),
                         textColor: NSColor(textColor.wrappedValue),
-                        appearanceMode: preferencesVM.preferences.appearanceMode
+                        appearanceMode: preferencesVM.preferences.appearanceMode,
+                        customSize: CGFloat(preferencesVM.preferences.effectiveIndicatorSizeHeight),
+                        opacity: preferencesVM.preferences.indicatorOpacity
                     ))
                     .fixedSize()
 
@@ -35,7 +37,9 @@ struct KeyboardCustomization: View {
                         size: preferencesVM.preferences.indicatorSize ?? .medium,
                         bgColor: NSColor(bgColor.wrappedValue),
                         textColor: NSColor(textColor.wrappedValue),
-                        appearanceMode: preferencesVM.preferences.appearanceMode
+                        appearanceMode: preferencesVM.preferences.appearanceMode,
+                        customSize: CGFloat(preferencesVM.preferences.effectiveIndicatorSizeHeight),
+                        opacity: preferencesVM.preferences.indicatorOpacity
                     ))
                     .fixedSize()
 

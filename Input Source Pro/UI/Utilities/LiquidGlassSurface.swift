@@ -174,29 +174,52 @@ struct InputSourceIconView: View {
     }
 }
 
-struct SliderTickLabels: View {
-    let labels: [String]
-    let selectedIndex: Int
+func snappedSliderValue(_ value: Double, snapPoints: [Double], threshold: Double) -> Double {
+    for target in snapPoints where abs(value - target) <= threshold {
+        return target
+    }
+    return value
+}
 
-    private let thumbInset: CGFloat = 8
+struct SliderTick: Identifiable {
+    let id: String
+    let label: String
+    let fraction: CGFloat
+
+    init(label: String, fraction: CGFloat) {
+        self.id = "\(label)-\(fraction)"
+        self.label = label
+        self.fraction = fraction
+    }
+}
+
+struct SliderTickLabels: View {
+    let ticks: [SliderTick]
+    let selectedFraction: CGFloat
+
+    private var thumbInset: CGFloat {
+        if #available(macOS 26.0, *) {
+            return 18
+        } else {
+            return 10
+        }
+    }
 
     var body: some View {
         GeometryReader { geometry in
             let usableWidth = max(0, geometry.size.width - thumbInset * 2)
-            let count = max(1, labels.count - 1)
 
             ZStack(alignment: .topLeading) {
-                ForEach(Array(labels.enumerated()), id: \.offset) { index, label in
-                    let fraction = CGFloat(index) / CGFloat(count)
-                    let xCenter = thumbInset + usableWidth * fraction
-                    let clampedX = min(max(xCenter, 14), max(14, geometry.size.width - 14))
+                ForEach(ticks) { tick in
+                    let isSelected = abs(tick.fraction - selectedFraction) < 0.02
+                    let xCenter = thumbInset + usableWidth * tick.fraction
 
-                    Text(label)
+                    Text(tick.label)
                         .font(.caption)
-                        .fontWeight(index == selectedIndex ? .medium : .regular)
-                        .foregroundColor(index == selectedIndex ? .primary : .secondary)
+                        .fontWeight(isSelected ? .medium : .regular)
+                        .foregroundColor(isSelected ? .primary : .secondary)
                         .fixedSize()
-                        .position(x: clampedX, y: geometry.size.height / 2)
+                        .position(x: xCenter, y: geometry.size.height / 2)
                 }
             }
         }

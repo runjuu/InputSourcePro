@@ -107,6 +107,7 @@
 "Icon" = "아이콘";
 "Title" = "제목";
 "Indicator Size" = "표시기 크기";
+"Indicator Opacity" = "표시기 불투명도";
 "Small" = "작음";
 "Medium" = "중간";
 "Large" = "큼";

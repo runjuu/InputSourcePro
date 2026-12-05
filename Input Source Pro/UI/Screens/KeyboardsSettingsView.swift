@@ -142,7 +142,9 @@ struct KeyboardsSettingsView: View {
                         badge: .init(
                             glyph: currentFunctionKeyMode.badgeGlyph,
                             title: currentFunctionKeyMode.displayName
-                        )
+                        ),
+                        customSize: CGFloat(preferencesVM.preferences.effectiveIndicatorSizeHeight),
+                        opacity: preferencesVM.preferences.indicatorOpacity
                     ))
 
                     QuestionMark {

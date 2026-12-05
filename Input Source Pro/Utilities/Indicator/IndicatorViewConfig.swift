@@ -28,6 +28,29 @@ struct IndicatorViewConfig {
     var badge: Badge? = nil
     var showsCapsLock = false
     var appearanceMode: Preferences.AppearanceMode? = nil
+    var customSize: CGFloat? = nil
+    var opacity: Double = 1.0
+
+    private var resolvedAlpha: CGFloat {
+        CGFloat(min(max(opacity, 0.1), 1.0))
+    }
+
+    private func scaledMetric(small: CGFloat, medium: CGFloat, large: CGFloat) -> CGFloat {
+        guard let customSize else {
+            switch size {
+            case .small: return small
+            case .medium: return medium
+            case .large: return large
+            }
+        }
+        if customSize <= 24 {
+            let t = (customSize - 18) / (24 - 18)
+            return small + (medium - small) * t
+        } else {
+            let t = (customSize - 24) / (36 - 24)
+            return medium + (large - medium) * t
+        }
+    }
 
     func render() -> NSView? {
         switch kind {
@@ -59,6 +82,7 @@ struct IndicatorViewConfig {
         }
 
         let containerView = getContainerView()
+        containerView.alphaValue = resolvedAlpha
 
         containerView.layer?.cornerRadius = 8
 
@@ -96,23 +120,20 @@ struct IndicatorViewConfig {
     private func renderLabeledPill(leading: NSView?, label: NSTextField) -> NSView {
         let stackView = NSStackView(views: withCapsLockPrefix([leading, label].compactMap { $0 }))
 
-        let cornerRadius: CGFloat
-        let insets: NSEdgeInsets
-
-        switch size {
-        case .small:
-            cornerRadius = labeledPillCornerRadius(legacy: 3, glass: 8.5)
-            label.font = .systemFont(ofSize: 10)
-            insets = labeledPillInsets(legacy: 3, glass: NSEdgeInsets(top: 4, left: 4, bottom: 4, right: 6))
-        case .medium:
-            cornerRadius = labeledPillCornerRadius(legacy: 4, glass: 10.5)
-            label.font = .systemFont(ofSize: 12.6)
-            insets = labeledPillInsets(legacy: 4, glass: NSEdgeInsets(top: 5, left: 5, bottom: 5, right: 8))
-        case .large:
-            cornerRadius = labeledPillCornerRadius(legacy: 6, glass: 14.5)
-            label.font = .systemFont(ofSize: 20)
-            insets = labeledPillInsets(legacy: 6, glass: NSEdgeInsets(top: 7, left: 7, bottom: 7, right: 11))
-        }
+        let cornerRadius = labeledPillCornerRadius(
+            legacy: scaledMetric(small: 3, medium: 4, large: 6),
+            glass: scaledMetric(small: 8.5, medium: 10.5, large: 14.5)
+        )
+        label.font = .systemFont(ofSize: scaledMetric(small: 10, medium: 12.6, large: 20))
+        let insets = labeledPillInsets(
+            legacy: scaledMetric(small: 3, medium: 4, large: 6),
+            glass: NSEdgeInsets(
+                top: scaledMetric(small: 4, medium: 5, large: 7),
+                left: scaledMetric(small: 4, medium: 5, large: 7),
+                bottom: scaledMetric(small: 4, medium: 5, large: 7),
+                right: scaledMetric(small: 6, medium: 8, large: 11)
+            )
+        )
 
         label.textColor = textColor
         stackView.spacing = contentSpacing
@@ -126,15 +147,10 @@ struct IndicatorViewConfig {
         stackView.spacing = contentSpacing
         stackView.alignment = .centerY
 
-        let cornerRadius: CGFloat
-        switch size {
-        case .small:
-            cornerRadius = labeledPillCornerRadius(legacy: 4, glass: 6)
-        case .medium:
-            cornerRadius = labeledPillCornerRadius(legacy: 4, glass: 8)
-        case .large:
-            cornerRadius = labeledPillCornerRadius(legacy: 4, glass: 11)
-        }
+        let cornerRadius = labeledPillCornerRadius(
+            legacy: 4,
+            glass: scaledMetric(small: 6, medium: 8, large: 11)
+        )
 
         return makeIndicatorContainer(
             cornerRadius: cornerRadius,
@@ -160,11 +176,7 @@ struct IndicatorViewConfig {
     }
 
     private var contentSpacing: CGFloat {
-        switch size {
-        case .small: return 3
-        case .medium: return 5
-        case .large: return 8
-        }
+        scaledMetric(small: 3, medium: 5, large: 8)
     }
 
     private func withCapsLockPrefix(_ content: [NSView]) -> [NSView] {
@@ -188,16 +200,7 @@ struct IndicatorViewConfig {
     /// so icon-only badge rows stay aligned with input-source rows.
     private func getGlyphBadgeView(_ glyph: BadgeGlyph) -> NSView? {
         let badgeSize = CGSize(width: leadingIconWidth, height: leadingIconWidth)
-        let pointSize: CGFloat
-
-        switch size {
-        case .small:
-            pointSize = 8
-        case .medium:
-            pointSize = 10
-        case .large:
-            pointSize = 16
-        }
+        let pointSize = scaledMetric(small: 8, medium: 10, large: 16)
 
         let glyphView: NSView
 
@@ -301,63 +304,26 @@ struct IndicatorViewConfig {
     }
 
     private var leadingIconWidth: CGFloat {
-        switch size {
-        case .small:
-            return 12
-        case .medium:
-            return 16
-        case .large:
-            return 24
-        }
+        scaledMetric(small: 12, medium: 16, large: 24)
     }
 
     private var leadingIconCornerRadius: CGFloat {
         if #available(macOS 26.0, *) {
-            switch size {
-            case .small:
-                return 4.5
-            case .medium:
-                return 5.5
-            case .large:
-                return 7.5
-            }
+            return scaledMetric(small: 4.5, medium: 5.5, large: 7.5)
         }
-        switch size {
-        case .small:
-            return 2
-        case .medium:
-            return 3
-        case .large:
-            return 4
-        }
+        return scaledMetric(small: 2, medium: 3, large: 4)
     }
 
     /// macOS 26+ standalone icon-only capsule popup: crisp glyph directly inside the
     /// Liquid Glass capsule without an inner icon box or extra border.
     @available(macOS 26.0, *)
     private func renderCapsuleGlyphPill(_ labelName: String) -> NSView {
-        let pillHeight: CGFloat
-        let minWidth: CGFloat
-        let horizontalInset: CGFloat
-        let fontSize: CGFloat
-
-        switch size {
-        case .small:
-            pillHeight = 18
-            minWidth = 24
-            horizontalInset = 6
-            fontSize = labelName.count > 1 ? 9.5 : 11
-        case .medium:
-            pillHeight = 24
-            minWidth = 32
-            horizontalInset = 8
-            fontSize = labelName.count > 1 ? 11.5 : 14
-        case .large:
-            pillHeight = 36
-            minWidth = 48
-            horizontalInset = 12
-            fontSize = labelName.count > 1 ? 17 : 21
-        }
+        let pillHeight = scaledMetric(small: 18, medium: 24, large: 36)
+        let minWidth = scaledMetric(small: 24, medium: 32, large: 48)
+        let horizontalInset = scaledMetric(small: 6, medium: 8, large: 12)
+        let fontSize = labelName.count > 1
+            ? scaledMetric(small: 9.5, medium: 11.5, large: 17)
+            : scaledMetric(small: 11, medium: 14, large: 21)
 
         let labelView = NSTextField(labelWithString: labelName)
         labelView.font = .systemFont(ofSize: fontSize, weight: .medium)
@@ -398,20 +364,13 @@ struct IndicatorViewConfig {
     /// system input-source switcher glyph badge and concentric with outer glass radius.
     @available(macOS 26.0, *)
     private func makeModernIconBadge(_ labelName: String) -> NSView {
-        let badgeSize: CGSize
-        let fontSize: CGFloat
-
-        switch size {
-        case .small:
-            badgeSize = CGSize(width: 19, height: 14)
-            fontSize = labelName.count > 1 ? 8.5 : 10
-        case .medium:
-            badgeSize = CGSize(width: 23, height: 17)
-            fontSize = labelName.count > 1 ? 10 : 12
-        case .large:
-            badgeSize = CGSize(width: 32, height: 24)
-            fontSize = labelName.count > 1 ? 14 : 17
-        }
+        let badgeSize = CGSize(
+            width: scaledMetric(small: 19, medium: 23, large: 32),
+            height: scaledMetric(small: 14, medium: 17, large: 24)
+        )
+        let fontSize = labelName.count > 1
+            ? scaledMetric(small: 8.5, medium: 10, large: 14)
+            : scaledMetric(small: 10, medium: 12, large: 17)
 
         let badgeView = CutoutGlyphBadgeView(
             text: labelName,
@@ -467,6 +426,7 @@ struct IndicatorViewConfig {
             glassView.style = .regular
             glassView.cornerRadius = cornerRadius
             glassView.tintColor = resolvedGlassTintColor(for: bgColor)
+            glassView.alphaValue = resolvedAlpha
 
             let contentContainer = NSView()
             contentContainer.addSubview(content)
@@ -479,6 +439,7 @@ struct IndicatorViewConfig {
         }
 
         let containerView = getContainerView()
+        containerView.alphaValue = resolvedAlpha
         containerView.layer?.cornerRadius = cornerRadius
         containerView.addSubview(content)
         content.snp.makeConstraints { make in

@@ -17,7 +17,9 @@ struct CustomizedIndicatorView: View {
                 size: preferencesVM.preferences.indicatorSize ?? .medium,
                 bgColor: NSColor(preferencesVM.getBgColor(inputSource)),
                 textColor: NSColor(preferencesVM.getTextColor(inputSource)),
-                appearanceMode: preferencesVM.preferences.appearanceMode
+                appearanceMode: preferencesVM.preferences.appearanceMode,
+                customSize: CGFloat(preferencesVM.preferences.effectiveIndicatorSizeHeight),
+                opacity: preferencesVM.preferences.indicatorOpacity
             ))
             .fixedSize()
         }

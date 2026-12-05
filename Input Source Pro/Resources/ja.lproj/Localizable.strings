@@ -107,6 +107,7 @@
 "Icon" = "アイコン";
 "Title" = "タイトル";
 "Indicator Size" = "インジケーターサイズ";
+"Indicator Opacity" = "インジケーターの不透明度";
 "Small" = "小";
 "Medium" = "中";
 "Large" = "大";

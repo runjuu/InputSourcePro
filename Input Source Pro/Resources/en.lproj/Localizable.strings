@@ -107,6 +107,7 @@
 "Icon" = "Icon";
 "Title" = "Title";
 "Indicator Size" = "Indicator Size";
+"Indicator Opacity" = "Indicator Opacity";
 "Small" = "Small";
 "Medium" = "Medium";
 "Large" = "Large";

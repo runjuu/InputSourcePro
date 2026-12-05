@@ -398,8 +398,11 @@ struct Preferences {
         static let indicatorPosition = "indicatorPosition"
         static let indicatorPositionAlignment = "indicatorPositionAlignment"
         static let indicatorPositionSpacing = "indicatorPositionSpacing"
+        static let indicatorCustomSpacing = "indicatorCustomSpacing"
 
         static let indicatorSize = "indicatorSize"
+        static let indicatorCustomSize = "indicatorCustomSize"
+        static let indicatorOpacity = "indicatorOpacity"
         static let isShowCapsLockStatus = "isShowCapsLockStatus"
         static let indicatorInfo = "indicatorInfo"
     }
@@ -600,6 +603,12 @@ struct Preferences {
     @CodableUserDefault(Preferences.Key.indicatorSize)
     var indicatorSize = IndicatorSize.medium
 
+    @UserDefault(Preferences.Key.indicatorCustomSize)
+    var indicatorCustomSize: Double = 0
+
+    @UserDefault(Preferences.Key.indicatorOpacity)
+    var indicatorOpacity: Double = 1.0
+
     @UserDefault(Preferences.Key.isAutoAppearanceMode)
     var isAutoAppearanceMode = true
 
@@ -629,6 +638,17 @@ struct Preferences {
 
     @CodableUserDefault(Preferences.Key.indicatorPositionSpacing)
     var indicatorPositionSpacing = IndicatorPosition.Spacing.s
+
+    @UserDefault(Preferences.Key.indicatorCustomSpacing)
+    var indicatorCustomSpacing: Double = -1
+
+    var effectiveIndicatorSizeHeight: Double {
+        indicatorCustomSize > 0 ? indicatorCustomSize : (indicatorSize ?? .medium).baseHeight
+    }
+
+    var effectiveIndicatorSpacingRatio: Double {
+        indicatorCustomSpacing >= 0 ? indicatorCustomSpacing : (indicatorPositionSpacing ?? .s).ratio
+    }
 }
 
 extension Preferences {

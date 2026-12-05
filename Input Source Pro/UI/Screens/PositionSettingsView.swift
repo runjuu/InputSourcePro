@@ -14,16 +14,24 @@ struct PositionSettingsView: View {
     var body: some View {
         let sliderBinding = Binding(
             get: {
-                Double(preferencesVM.preferences.indicatorPositionSpacing?.rawValue ?? 3)
+                preferencesVM.preferences.effectiveIndicatorSpacingRatio * 100.0
             },
             set: { newValue in
-                withAnimation(.easeInOut(duration: 0.2)) {
+                let snapped = snappedSliderValue(newValue, snapPoints: [0, 2, 5, 8, 13, 21], threshold: 0.6)
+                withAnimation(.easeInOut(duration: 0.15)) {
                     preferencesVM.update {
-                        $0.indicatorPositionSpacing = .fromSlide(value: newValue)
+                        $0.indicatorCustomSpacing = snapped / 100.0
+                        if let matched = IndicatorPosition.Spacing.allCases.min(by: {
+                            abs($0.ratio * 100.0 - snapped) < abs($1.ratio * 100.0 - snapped)
+                        }) {
+                            $0.indicatorPositionSpacing = matched
+                        }
                     }
                 }
             }
         )
+
+        let currentSpacingPercent = preferencesVM.preferences.effectiveIndicatorSpacingRatio * 100.0
 
         let positionBinding = Binding(
             get: {
@@ -104,25 +112,25 @@ struct PositionSettingsView: View {
 
                                 HStack(alignment: .top, spacing: 10) {
                                     VStack(spacing: 4) {
-                                        Slider(value: sliderBinding, in: 0 ... 5, step: 1)
+                                        Slider(value: sliderBinding, in: 0 ... 21)
 
                                         SliderTickLabels(
-                                            labels: IndicatorPosition.Spacing.allCases.map(\.name),
-                                            selectedIndex: Int(preferencesVM.preferences.indicatorPositionSpacing?.rawValue ?? 3)
+                                            ticks: IndicatorPosition.Spacing.allCases.map {
+                                                SliderTick(label: $0.name, fraction: CGFloat($0.ratio * 100.0 / 21.0))
+                                            },
+                                            selectedFraction: CGFloat(currentSpacingPercent / 21.0)
                                         )
                                     }
 
-                                    if let spacing = preferencesVM.preferences.indicatorPositionSpacing {
-                                        Text(spacing.percentageLabel)
-                                            .font(.callout.monospacedDigit())
-                                            .foregroundColor(.primary)
-                                            .padding(.horizontal, 8)
-                                            .frame(minWidth: 50)
-                                            .frame(height: 25)
-                                            .background(Color.primary.opacity(0.06))
-                                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                                            .noAnimation()
-                                    }
+                                    Text("\(Int(currentSpacingPercent.rounded()))%")
+                                        .font(.callout.monospacedDigit())
+                                        .foregroundColor(.primary)
+                                        .padding(.horizontal, 8)
+                                        .frame(minWidth: 50)
+                                        .frame(height: 25)
+                                        .background(Color.primary.opacity(0.06))
+                                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                        .noAnimation()
                                 }
                             }
                             .padding(.horizontal, 14)
