@@ -45,11 +45,11 @@ struct BrowserRuleRow: View {
 
             Text(rule.type.name)
                 .font(.footnote)
-                .padding(.horizontal, 4)
+                .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .foregroundColor(.white)
                 .background(Color.accentColor)
-                .clipShape(RoundedRectangle(cornerRadius: 2))
+                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
 
             Button("Edit") {
                 showModal = true

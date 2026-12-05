@@ -58,13 +58,13 @@ private struct ApplicationPickerRow: View {
             Spacer()
 
             if app.hideIndicator {
-                RuleSettingIcon(systemName: "eye.slash.circle.fill", color: .gray)
-                    .opacity(0.7)
+                RuleSettingIcon(systemName: "eye.slash.circle.fill", color: isSelected ? .primary : .gray)
+                    .opacity(0.75)
             }
 
             if app.forceEnglishPunctuation {
-                RuleSettingIcon(systemName: "square.lefthalf.filled", color: .orange)
-                    .opacity(0.7)
+                RuleSettingIcon(systemName: "square.lefthalf.filled", color: isSelected ? .primary : .orange)
+                    .opacity(0.75)
             }
 
             if preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: app.bundleId) {
