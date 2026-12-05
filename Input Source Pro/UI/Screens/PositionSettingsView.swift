@@ -17,7 +17,7 @@ struct PositionSettingsView: View {
                 preferencesVM.preferences.effectiveIndicatorSpacingRatio * 100.0
             },
             set: { newValue in
-                let snapped = snappedSliderValue(newValue, snapPoints: [0, 2, 5, 8, 13, 21], threshold: 0.6)
+                let snapped = snappedSliderValue(newValue, snapPoints: [0, 2, 5, 8, 13, 21], threshold: 0.5)
                 withAnimation(.easeInOut(duration: 0.15)) {
                     preferencesVM.update {
                         $0.indicatorCustomSpacing = snapped / 100.0
@@ -114,9 +114,13 @@ struct PositionSettingsView: View {
                                     TickedSlider(
                                         value: sliderBinding,
                                         range: 0 ... 21,
-                                        ticks: IndicatorPosition.Spacing.allCases.map {
-                                            SliderTickPoint(value: $0.ratio * 100.0, label: $0.name)
-                                        }
+                                        ticks: [
+                                            SliderTickPoint(value: 0, label: "0%"),
+                                            SliderTickPoint(value: 5, label: "5%"),
+                                            SliderTickPoint(value: 10, label: "10%"),
+                                            SliderTickPoint(value: 15, label: "15%"),
+                                            SliderTickPoint(value: 20, label: "20%"),
+                                        ]
                                     )
 
                                     EditableSliderValueBadge(
