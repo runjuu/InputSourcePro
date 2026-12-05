@@ -40,19 +40,15 @@ extension PreferencesVM {
 
         let appRule = getActiveAppCustomization(app: appKind.getApp())
 
-        if preferences.isRestorePreviouslyUsedInputSource,
-           appRule?.doNotRestoreKeyboard != true
-        {
+        if appRule?.doNotRestoreKeyboard == true {
+            return false
+        }
+
+        if appRule?.doRestoreKeyboard == true {
             return true
         }
 
-        if !preferences.isRestorePreviouslyUsedInputSource,
-           appRule?.doRestoreKeyboard == true
-        {
-            return true
-        }
-
-        return false
+        return preferences.isRestorePreviouslyUsedInputSource
     }
 
     func cacheKeyboardFor(_ appKind: AppKind, keyboard: InputSource) {
