@@ -2,6 +2,13 @@
 "Preferences" = "설정";
 "Changelog" = "변경 내역";
 "Check for Updates" = "업데이트 확인";
+"Input Source Pro is up to date." = "Input Source Pro가 최신 버전입니다.";
+"Update available: %@" = "새 업데이트 있음: %@";
+"Check for Updates Frequency" = "업데이트 확인 주기";
+"Manually" = "수동";
+"Daily" = "매일";
+"Weekly" = "매주";
+"Monthly" = "매월";
 "Buy me a bubble tea" = "Buy Me a Bubble Tea";
 "Join Our Community" = "커뮤니티 가입하기";
 "Quit" = "종료";
@@ -10,7 +17,7 @@
 "Default Keyboard Tooltip" = "공백 (기본값)을 두면 Input Source Pro가 키보드를 전환하지 않습니다";
 "Default" = "기본값";
 
-"Promotion" = "Input Source Pro는 100% 무료입니다 — 광고 없음, 인앱 결제 없음, 그리고 완전 오픈 소스입니다. 앱이 마음에 드셨다면, 향후 개발을 지원하는 방법들이 있습니다 ;)";
+"Promotion" = "Input Source Pro는 광고나 인앱 결제 없이 무료 오픈 소스로 제공됩니다. 유용하게 사용 중이라면 아래 방법으로 개발을 후원해 주세요.";
 "Star on GitHub" = "GitHub에서 별 주기";
 "Sponsor" = "후원";
 "Share with friends" = "친구와 공유하기";

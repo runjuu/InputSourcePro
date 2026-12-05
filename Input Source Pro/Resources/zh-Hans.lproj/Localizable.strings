@@ -2,6 +2,13 @@
 "Preferences" = "设置";
 "Changelog" = "更新日志";
 "Check for Updates" = "检查更新";
+"Input Source Pro is up to date." = "Input Source Pro 已是最新版本。";
+"Update available: %@" = "发现新版本：%@";
+"Check for Updates Frequency" = "检查更新频率";
+"Manually" = "手动";
+"Daily" = "每天";
+"Weekly" = "每周";
+"Monthly" = "每月";
 "Buy me a bubble tea" = "请我喝杯奶茶";
 "Join Our Community" = "加入社区";
 "Quit" = "退出";
@@ -10,7 +17,7 @@
 "Default Keyboard Tooltip" = "选择空选项时，Input Source Pro 不会自动切换当前 App 的输入法";
 "Default" = "默认";
 
-"Promotion" = "Input Source Pro 完全免费 —— 无广告、无应用内购买，并且完全开源。如果你喜欢这款应用，可以通过以下方式支持其未来的发展 ;)";
+"Promotion" = "Input Source Pro 免费、开源，无广告、无内购。如果你觉得好用，可以通过以下方式支持它的持续开发。";
 "Star on GitHub" = "在 GitHub 上点星标";
 "Sponsor" = "赞助";
 "Share with friends" = "分享给朋友";

@@ -2,6 +2,13 @@
 "Preferences" = "تنظیمات";
 "Changelog" = "تاریخچهٔ تغییرات";
 "Check for Updates" = "بررسی به‌روزرسانی‌ها";
+"Input Source Pro is up to date." = "برنامهٔ Input Source Pro به‌روز است.";
+"Update available: %@" = "به‌روزرسانی جدید موجود است: %@";
+"Check for Updates Frequency" = "دورهٔ بررسی به‌روزرسانی";
+"Manually" = "دستی";
+"Daily" = "روزانه";
+"Weekly" = "هفتگی";
+"Monthly" = "ماهانه";
 "Buy me a bubble tea" = "برایم یک بابل‌تی بخرید";
 "Join Our Community" = "پیوستن به انجمن ما";
 "Quit" = "خروج";
@@ -10,7 +17,7 @@
 "Default Keyboard Tooltip" = "خالی بگذارید (پیش‌فرض) تا Input Source Pro صفحه‌کلید را تغییر ندهد";
 "Default" = "پیش‌فرض";
 
-"Promotion" = "برنامهٔ Input Source Pro ۱۰۰٪ رایگان است — بدون تبلیغات، بدون خرید درون‌برنامه‌ای و کاملاً متن‌باز. اگر از این برنامه لذت می‌برید، چند روش برای حمایت از توسعهٔ آیندهٔ آن آورده شده است :)";
+"Promotion" = "برنامهٔ Input Source Pro رایگان و متن‌باز است و هیچ تبلیغ یا خرید درون‌برنامه‌ای ندارد. اگر برایتان مفید بوده است، می‌توانید از راه‌های زیر از توسعهٔ آن حمایت کنید.";
 "Star on GitHub" = "ستاره دادن در GitHub";
 "Sponsor" = "حمایت مالی";
 "Share with friends" = "اشتراک‌گذاری با دوستان";

@@ -2,6 +2,13 @@
 "Preferences" = "Settings";
 "Changelog" = "Changelog";
 "Check for Updates" = "Check for Updates";
+"Input Source Pro is up to date." = "Input Source Pro is up to date.";
+"Update available: %@" = "Update available: %@";
+"Check for Updates Frequency" = "Check for Updates Frequency";
+"Manually" = "Manually";
+"Daily" = "Daily";
+"Weekly" = "Weekly";
+"Monthly" = "Monthly";
 "Buy me a bubble tea" = "Buy Me a Bubble Tea";
 "Join Our Community" = "Join Our Community";
 "Quit" = "Quit";

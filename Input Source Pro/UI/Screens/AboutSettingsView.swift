@@ -8,79 +8,73 @@ struct AboutSettingsView: View {
             VStack(alignment: .leading, spacing: 18) {
                 headerCard
 
-                SettingsSection(title: "Also by Runju") {
-                    RefinePromotionCard()
+                SettingsSection(title: "") {
+                    PromotionBadge()
                 }
 
-                Group {
-                    SettingsSection(
-                        title: "Find Us",
-                        tips: Text("Right click each section to copy link").font(.subheadline).opacity(0.5)
-                    ) {
-                        Button(action: { URL.website.open() }) {
-                            HStack {
-                                Text("Website".i18n())
-                                    .foregroundColor(Color.primary)
+                SettingsSection(
+                    title: "Find Us",
+                    tips: Text("Right click each section to copy link").font(.subheadline).opacity(0.5)
+                ) {
+                    Button(action: { URL.website.open() }) {
+                        HStack {
+                            Text("Website".i18n())
+                                .foregroundColor(Color.primary)
 
-                                Spacer()
+                            Spacer()
 
-                                Text(URL.website.absoluteString)
-                            }
-                        }
-                        .buttonStyle(SectionButtonStyle())
-                        .contextMenu {
-                            Button("Copy") {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(URL.website.absoluteString, forType: .string)
-                            }
-                        }
-                        SettingsRowDivider()
-
-                        Button(action: { URL.twitter.open() }) {
-                            HStack {
-                                Text("Twitter")
-                                    .foregroundColor(Color.primary)
-
-                                Spacer()
-
-                                Text("@runjuuu")
-                            }
-                        }
-                        .buttonStyle(SectionButtonStyle())
-                        .contextMenu {
-                            Button("Copy") {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(URL.twitter.absoluteString, forType: .string)
-                            }
-                        }
-                        SettingsRowDivider()
-
-                        Button(action: { URL.email.open() }) {
-                            HStack {
-                                Text("Email")
-                                    .foregroundColor(Color.primary)
-
-                                Spacer()
-
-                                Text(URL.emailString)
-                            }
-                        }
-                        .buttonStyle(SectionButtonStyle())
-                        .contextMenu {
-                            Button("Copy") {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(URL.emailString, forType: .string)
-                            }
+                            Text(URL.website.absoluteString)
                         }
                     }
-
-                    SettingsSection(title: "") {
-                        PromotionBadge()
+                    .buttonStyle(SectionButtonStyle())
+                    .contextMenu {
+                        Button("Copy") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(URL.website.absoluteString, forType: .string)
+                        }
                     }
+                    SettingsRowDivider()
 
-                    SettingsSection(title: "") {
-                        FeedbackButton()
+                    Button(action: { URL.twitter.open() }) {
+                        HStack {
+                            Text("Twitter")
+                                .foregroundColor(Color.primary)
+
+                            Spacer()
+
+                            Text("@runjuuu")
+                        }
                     }
+                    .buttonStyle(SectionButtonStyle())
+                    .contextMenu {
+                        Button("Copy") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(URL.twitter.absoluteString, forType: .string)
+                        }
+                    }
+                    SettingsRowDivider()
+
+                    Button(action: { URL.email.open() }) {
+                        HStack {
+                            Text("Email")
+                                .foregroundColor(Color.primary)
+
+                            Spacer()
+
+                            Text(URL.emailString)
+                        }
+                    }
+                    .buttonStyle(SectionButtonStyle())
+                    .contextMenu {
+                        Button("Copy") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(URL.emailString, forType: .string)
+                        }
+                    }
+                }
+
+                SettingsSection(title: "") {
+                    FeedbackButton()
                 }
 
                 SettingsSection(title: "Privacy") {
@@ -92,6 +86,10 @@ struct AboutSettingsView: View {
 
                         Spacer(minLength: 0)
                     }
+                }
+
+                SettingsSection(title: "Also by Runju") {
+                    RefinePromotionCard()
                 }
             }
             .padding()

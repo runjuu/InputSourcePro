@@ -2,6 +2,13 @@
 "Preferences" = "設定";
 "Changelog" = "更新紀錄";
 "Check for Updates" = "檢查更新";
+"Input Source Pro is up to date." = "Input Source Pro 已是最新版本。";
+"Update available: %@" = "發現新版本：%@";
+"Check for Updates Frequency" = "檢查更新頻率";
+"Manually" = "手動";
+"Daily" = "每天";
+"Weekly" = "每週";
+"Monthly" = "每月";
 "Buy me a bubble tea" = "請我喝杯珍珠奶茶";
 "Join Our Community" = "加入社群";
 "Quit" = "結束";
@@ -10,7 +17,7 @@
 "Default Keyboard Tooltip" = "選擇空白選項時，Input Source Pro 不會自動切換目前 App 的輸入法";
 "Default" = "預設";
 
-"Promotion" = "Input Source Pro 完全免費 —— 無廣告、無應用內購買，並且完全開源。如果你喜歡這款應用，可以透過以下方式支持其未來的發展 ;)";
+"Promotion" = "Input Source Pro 免費、開源，無廣告、無內購。如果你覺得好用，可以透過以下方式支持它的持續開發。";
 "Star on GitHub" = "在 GitHub 上標星";
 "Sponsor" = "贊助";
 "Share with friends" = "分享給朋友";
