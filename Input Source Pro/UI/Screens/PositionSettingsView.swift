@@ -98,19 +98,34 @@ struct PositionSettingsView: View {
 
                         if preferencesVM.preferences.indicatorPosition != .nearMouse {
                             SettingsRowDivider()
-                            HStack {
+                            HStack(alignment: .top) {
                                 Text("Spacing".i18n() + ":")
                                     .alignedView(width: $width, alignment: .leading)
+                                    .padding(.top, 3)
 
-                                HStack {
-                                    Slider(value: sliderBinding, in: 0 ... 5, step: 1)
+                                HStack(alignment: .top, spacing: 10) {
+                                    VStack(spacing: 4) {
+                                        Slider(value: sliderBinding, in: 0 ... 5, step: 1)
+
+                                        HStack {
+                                            ForEach(IndicatorPosition.Spacing.allCases, id: \.rawValue) { item in
+                                                Text(item.name)
+                                                    .font(.caption)
+                                                    .fontWeight(item == preferencesVM.preferences.indicatorPositionSpacing ? .medium : .regular)
+                                                    .foregroundColor(item == preferencesVM.preferences.indicatorPositionSpacing ? .primary : .secondary)
+                                                if item != IndicatorPosition.Spacing.allCases.last {
+                                                    Spacer()
+                                                }
+                                            }
+                                        }
+                                    }
 
                                     if let spacing = preferencesVM.preferences.indicatorPositionSpacing {
-                                        Text(spacing.displayWithValue)
+                                        Text(spacing.percentageLabel)
                                             .font(.callout.monospacedDigit())
                                             .foregroundColor(.primary)
                                             .padding(.horizontal, 8)
-                                            .frame(minWidth: 76)
+                                            .frame(minWidth: 50)
                                             .frame(height: 25)
                                             .background(Color.primary.opacity(0.06))
                                             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))

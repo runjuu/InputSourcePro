@@ -67,20 +67,35 @@ struct AppearanceSettingsView: View {
 
                         SettingsRowDivider()
 
-                        HStack(spacing: 12) {
+                        HStack(alignment: .top, spacing: 12) {
                             Text("Indicator Size".i18n())
+                                .padding(.top, 3)
 
                             Spacer(minLength: 12)
 
-                            HStack(spacing: 10) {
-                                Slider(value: sizeSliderBinding, in: 1 ... 3, step: 1)
-                                    .frame(width: 180)
+                            HStack(alignment: .top, spacing: 10) {
+                                VStack(spacing: 4) {
+                                    Slider(value: sizeSliderBinding, in: 1 ... 3, step: 1)
 
-                                Text(currentSize.displayWithValue)
+                                    HStack {
+                                        ForEach(IndicatorSize.allCases) { item in
+                                            Text(item.displayName)
+                                                .font(.caption)
+                                                .fontWeight(item == currentSize ? .medium : .regular)
+                                                .foregroundColor(item == currentSize ? .primary : .secondary)
+                                            if item != IndicatorSize.allCases.last {
+                                                Spacer()
+                                            }
+                                        }
+                                    }
+                                }
+                                .frame(width: 190)
+
+                                Text(currentSize.pixelLabel)
                                     .font(.callout.monospacedDigit())
                                     .foregroundColor(.primary)
                                     .padding(.horizontal, 8)
-                                    .frame(minWidth: 94)
+                                    .frame(minWidth: 54)
                                     .frame(height: 25)
                                     .background(Color.primary.opacity(0.06))
                                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
