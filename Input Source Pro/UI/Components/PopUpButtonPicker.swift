@@ -12,7 +12,14 @@ struct PickerItem: Equatable, Identifiable {
 
 struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
     final class Coordinator: NSObject {
-        private let parent: PopUpButtonPicker
+        var parent: PopUpButtonPicker
+        var lastWidth: CGFloat?
+        var hasWidthConstraint = false
+        var lastItems: [Item] = []
+        var lastTitles: [String] = []
+        var lastEnabledStates: [Bool] = []
+        var lastToolTips: [String?] = []
+        var lastImages: [NSImage?] = []
 
         init(parent: PopUpButtonPicker) {
             self.parent = parent
@@ -20,7 +27,9 @@ struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
 
         @IBAction
         func selectItem(_ sender: NSPopUpButton) {
-            parent.onSelect(sender.indexOfSelectedItem)
+            let index = sender.indexOfSelectedItem
+            guard index >= 0, index < parent.items.count else { return }
+            parent.onSelect(index)
         }
     }
 
@@ -47,6 +56,8 @@ struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
         popUpButton.setContentHuggingPriority(.required, for: .vertical)
 
         if let width = width {
+            context.coordinator.lastWidth = width
+            context.coordinator.hasWidthConstraint = true
             popUpButton.snp.makeConstraints { make in
                 make.width.equalTo(width)
             }
@@ -62,39 +73,77 @@ struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
         return popUpButton
     }
 
-    func updateNSView(_ popUpButton: NSPopUpButton, context _: Self.Context) {
-        if let width = width {
-            popUpButton.snp.remakeConstraints { make in
-                make.width.equalTo(width)
+    func updateNSView(_ popUpButton: NSPopUpButton, context: Self.Context) {
+        let coordinator = context.coordinator
+        coordinator.parent = self
+
+        if coordinator.lastWidth != width {
+            coordinator.lastWidth = width
+            if let width = width {
+                coordinator.hasWidthConstraint = true
+                popUpButton.snp.remakeConstraints { make in
+                    make.width.equalTo(width)
+                }
+            } else if coordinator.hasWidthConstraint {
+                coordinator.hasWidthConstraint = false
+                popUpButton.snp.removeConstraints()
             }
         }
 
-        popUpButton.removeAllItems()
+        let titles = items.map(getTitle)
+        let enabledStates = items.map(isItemEnabled)
+        let toolTips = items.map(getToolTip)
+        let images = items.map(getImage)
 
-        for item in items {
-            let menuItem = NSMenuItem()
+        let imagesUnchanged = images.count == coordinator.lastImages.count
+            && zip(images, coordinator.lastImages).allSatisfy { $0 === $1 }
 
-            // in order for this to work, autoenablesItems must be set to false
-            menuItem.isEnabled = isItemEnabled(item)
-            menuItem.title = getTitle(item)
-            menuItem.image = getImage(item)
-            if menuItem.image != nil,
-               menuItem.responds(to: NSSelectorFromString("setPreferredImageVisibility:"))
-            {
-                menuItem.setValue(1, forKey: "preferredImageVisibility")
+        let needsMenuRebuild = coordinator.lastItems != items
+            || coordinator.lastTitles != titles
+            || coordinator.lastEnabledStates != enabledStates
+            || coordinator.lastToolTips != toolTips
+            || !imagesUnchanged
+
+        if needsMenuRebuild {
+            coordinator.lastItems = items
+            coordinator.lastTitles = titles
+            coordinator.lastEnabledStates = enabledStates
+            coordinator.lastToolTips = toolTips
+            coordinator.lastImages = images
+
+            popUpButton.removeAllItems()
+
+            for index in items.indices {
+                let menuItem = NSMenuItem()
+
+                // in order for this to work, autoenablesItems must be set to false
+                menuItem.isEnabled = enabledStates[index]
+                menuItem.title = titles[index]
+                menuItem.image = images[index]
+                if #available(macOS 26.0, *),
+                   menuItem.image != nil,
+                   menuItem.responds(to: NSSelectorFromString("setPreferredImageVisibility:"))
+                {
+                    menuItem.setValue(1, forKey: "preferredImageVisibility")
+                }
+                menuItem.toolTip = toolTips[index]
+
+                popUpButton.menu?.addItem(menuItem)
             }
-            menuItem.toolTip = getToolTip(item)
-
-            popUpButton.menu?.addItem(menuItem)
         }
 
-        if let selectedIndex = items.firstIndex(where: isItemSelected) {
+        if let selectedIndex = items.firstIndex(where: isItemSelected),
+           popUpButton.indexOfSelectedItem != selectedIndex
+        {
             popUpButton.selectItem(at: selectedIndex)
         }
     }
 }
 
 extension InputSource {
+    @MainActor
+    private static var menuIconCache: [String: NSImage] = [:]
+
     @MainActor
     static func menuIconImage(forPersistentId id: String?, height: CGFloat = 14) -> NSImage? {
         guard let id, !id.isEmpty, id != PickerItem.mixed.id,
@@ -104,6 +153,10 @@ extension InputSource {
         if #available(macOS 26.0, *),
            let label = source.getSystemLabelName()
         {
+            let cacheKey = "v26|\(id)|\(Int(round(height * 10)))|\(label)"
+            if let cached = menuIconCache[cacheKey] {
+                return cached
+            }
             let size = NSSize(width: round(height * 1.35), height: height)
             let image = NSImage(size: size, flipped: false) { bounds in
                 guard let context = NSGraphicsContext.current?.cgContext else { return false }
@@ -141,20 +194,27 @@ extension InputSource {
                 return true
             }
             image.isTemplate = true
+            menuIconCache[cacheKey] = image
             return image
         }
 
         guard let icon = source.icon else { return nil }
-        let resized = NSImage(size: NSSize(width: height, height: height))
-        resized.lockFocus()
-        icon.draw(
-            in: NSRect(origin: .zero, size: NSSize(width: height, height: height)),
-            from: .zero,
-            operation: .sourceOver,
-            fraction: 1.0
-        )
-        resized.unlockFocus()
+        let cacheKey = "legacy|\(id)|\(Int(round(height * 10)))"
+        if let cached = menuIconCache[cacheKey] {
+            return cached
+        }
+        let targetSize = NSSize(width: height, height: height)
+        let resized = NSImage(size: targetSize, flipped: false) { bounds in
+            icon.draw(
+                in: bounds,
+                from: .zero,
+                operation: .sourceOver,
+                fraction: 1.0
+            )
+            return true
+        }
         resized.isTemplate = icon.isTemplate
+        menuIconCache[cacheKey] = resized
         return resized
     }
 }
