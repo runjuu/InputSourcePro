@@ -250,15 +250,22 @@ enum TerminalProbe {
         return (try? snakeCaseDecoder.decode(Whoami.self, from: Data(output.utf8)))?.hostId
     }
 
-    /// Foreground (or child) process pid from `rex block call process`.
-    static func rexProcessPID(fromBlockCall output: String) -> pid_t? {
+    /// Candidate process pids from `rex block call process`, ordered from foreground through ancestors to child.
+    /// Including ancestors lets a user-owned shell resolve the tty even when the foreground process runs under `sudo`.
+    static func rexProcessPIDs(fromBlockCall output: String) -> [pid_t] {
         struct BlockProcess: Decodable {
             struct Proc: Decodable { let pid: pid_t }
             let foreground: Proc?
+            let ancestors: [Proc]?
             let child: Proc?
         }
-        guard let decoded = try? snakeCaseDecoder.decode(BlockProcess.self, from: Data(output.utf8)) else { return nil }
-        return decoded.foreground?.pid ?? decoded.child?.pid
+        guard let decoded = try? snakeCaseDecoder.decode(BlockProcess.self, from: Data(output.utf8)) else { return [] }
+        var seen = Set<pid_t>()
+        let ordered = [decoded.foreground?.pid] + (decoded.ancestors ?? []).map(\.pid) + [decoded.child?.pid]
+        return ordered.compactMap { pid in
+            guard let pid, pid > 0, seen.insert(pid).inserted else { return nil }
+            return pid
+        }
     }
 
     private static func rexReading(ofPID pid: pid_t) -> TerminalReading {
@@ -302,19 +309,18 @@ enum TerminalProbe {
         guard block.isTerminal else {
             return unavailableReading(pane: block.blockId)
         }
-        if let blockHostID = block.hostId,
-           let localHostID = cli(["whoami", "--json"]).flatMap(rexLocalHostID(fromWhoami:)),
-           blockHostID != localHostID
-        {
-            return unavailableReading(pane: block.blockId)
+        if let blockHostID = block.hostId {
+            guard let localHostID = cli(["whoami", "--json"]).flatMap(rexLocalHostID(fromWhoami:)),
+                  blockHostID == localHostID
+            else {
+                return unavailableReading(pane: block.blockId)
+            }
         }
 
-        let processPID = cli(["block", "call", "-b", block.blockId, "-s", sessionID, "process"])
-            .flatMap(rexProcessPID(fromBlockCall:))
-        let tty = processPID.flatMap { $0 > 0 ? TerminalProcess.ttyPath(ofPID: $0) : nil }
-        var reading = Terminal.rex.focusedProgram(onTTY: tty, pane: block.blockId, pid: pid)
-        reading.trail.rex = true
-        return reading
+        let candidatePIDs = cli(["block", "call", "-b", block.blockId, "-s", sessionID, "process"])
+            .map(rexProcessPIDs(fromBlockCall:)) ?? []
+        let tty = candidatePIDs.lazy.compactMap(TerminalProcess.ttyPath(ofPID:)).first
+        return Terminal.rex.focusedProgram(onTTY: tty, pane: block.blockId, pid: pid)
     }
 
     // MARK: - WezTerm

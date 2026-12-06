@@ -723,12 +723,12 @@ final class TerminalProbeTests: XCTestCase {
 
         XCTAssertEqual(TerminalProbe.rexLocalHostID(fromWhoami: #"{"host_id":"host-1"}"#), "host-1")
         XCTAssertEqual(
-            TerminalProbe.rexProcessPID(fromBlockCall: #"{"child":{"pid":100},"foreground":{"pid":200}}"#),
-            200
+            TerminalProbe.rexProcessPIDs(fromBlockCall: #"{"child":{"pid":100},"ancestors":[{"pid":150},{"pid":100}],"foreground":{"pid":200}}"#),
+            [200, 150, 100]
         )
         XCTAssertEqual(
-            TerminalProbe.rexProcessPID(fromBlockCall: #"{"child":{"pid":100},"foreground":null}"#),
-            100
+            TerminalProbe.rexProcessPIDs(fromBlockCall: #"{"child":{"pid":100},"foreground":null}"#),
+            [100]
         )
     }
 
