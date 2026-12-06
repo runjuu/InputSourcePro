@@ -59,6 +59,13 @@ struct FeedbackModal: ViewModifier {
 
                             ISPTextEditor(text: $feedbackVM.email, placeholder: "support@inputsource.pro", minHeight: 0)
 
+                            if let errorMessage = feedbackVM.lastError {
+                                Text(errorMessage)
+                                    .font(.caption)
+                                    .foregroundColor(.red)
+                                    .padding(.top, 4)
+                            }
+
                             HStack {
                                 Spacer()
 
