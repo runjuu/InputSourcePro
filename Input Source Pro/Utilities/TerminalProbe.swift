@@ -176,9 +176,11 @@ enum TerminalProbe {
     private static func isRexInputFocused(pid: pid_t) -> Bool {
         let app = Application(forProcessID: pid)
         app?.messagingTimeout = 0.25
-        let focused: UIElement? = try? app?.attribute(.focusedUIElement)
-        focused?.messagingTimeout = 0.25
-        return isRexInput(role: try? focused?.role(), description: try? focused?.attribute(.description))
+        guard let focused: UIElement = try? app?.attribute(.focusedUIElement) else { return false }
+        focused.messagingTimeout = 0.25
+        let role: Role? = try? focused.role()
+        if isRexInput(role: role, description: nil) { return true }
+        return isRexInput(role: role, description: try? focused.attribute(.description))
     }
 
     /// Find and the tab filter are text fields. The command palette is a text area, as panes are.
