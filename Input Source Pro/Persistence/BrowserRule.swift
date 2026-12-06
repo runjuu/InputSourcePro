@@ -48,6 +48,7 @@ extension BrowserRule {
         }
     }
 
+    @MainActor
     var hasConfiguredAction: Bool {
         forcedKeyboard != nil
             || hideIndicator
@@ -66,6 +67,7 @@ extension BrowserRule {
 }
 
 extension BrowserRule {
+    @MainActor
     static func firstEnabledRule(matching url: URL, in rules: [BrowserRule]) -> BrowserRule? {
         return rules.first { !$0.disabled && $0.hasConfiguredAction && $0.validate(url: url) }
     }
