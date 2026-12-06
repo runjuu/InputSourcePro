@@ -42,7 +42,7 @@ class AppKeyboardCache {
 
     func remove(byBundleId bundleId: String) {
         for key in cache.keys {
-            if key.starts(with: "\(bundleId)_") {
+            if key == bundleId || key.starts(with: "\(bundleId)_") {
                 logger.debug { "Remove \(bundleId)#\(key)" }
                 cache[key] = nil
             }
