@@ -23,7 +23,10 @@ extension PreferencesVM {
             }
         }
 
-        if appKind.getTerminalInfo() != nil || appKind.controlledShellTTY != nil {
+        if appKind.controlledShellTTY != nil
+            || controlledTerminalPane(appKind) != nil
+            || appKind.getTerminalInfo()?.rule?.forcedKeyboard != nil
+        {
             return false
         }
 

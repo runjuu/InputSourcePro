@@ -48,6 +48,14 @@ extension BrowserRule {
         }
     }
 
+    var hasConfiguredAction: Bool {
+        forcedKeyboard != nil
+            || hideIndicator
+            || forceEnglishPunctuation
+            || functionKeyMode != nil
+            || keyboardRestoreStrategy != nil
+    }
+
     func validate(url: URL) -> Bool {
         return Self.validate(type: type, url: url, value: value)
     }
@@ -59,7 +67,7 @@ extension BrowserRule {
 
 extension BrowserRule {
     static func firstEnabledRule(matching url: URL, in rules: [BrowserRule]) -> BrowserRule? {
-        return rules.first { !$0.disabled && $0.validate(url: url) }
+        return rules.first { !$0.disabled && $0.hasConfiguredAction && $0.validate(url: url) }
     }
 
     static func validate(type: BrowserRuleType, url: URL, value: String?) -> Bool {
@@ -77,7 +85,10 @@ extension BrowserRule {
 
             return host == domain
         case .urlRegex:
-            if let regex = try? NSRegularExpression(pattern: value ?? "", options: .caseInsensitive) {
+            guard let pattern = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !pattern.isEmpty
+            else { return false }
+            if let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) {
                 return regex.matches(url.absoluteString)
             }
             return false
