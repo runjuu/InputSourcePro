@@ -10,6 +10,8 @@ class PunctuationService: ObservableObject {
     
     private var isEnabled = false
     private var eventTap: CFMachPort?
+    private var runLoopSource: CFRunLoopSource?
+    private var inputSourceObserver: NSObjectProtocol?
     private weak var preferencesVM: PreferencesVM?
     
     // Performance optimization: Cache input source state to reduce system calls
@@ -33,11 +35,27 @@ class PunctuationService: ObservableObject {
     
     init(preferencesVM: PreferencesVM) {
         self.preferencesVM = preferencesVM
+        self.inputSourceObserver = DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.cachedInputSource = nil
+                self?.inputSourceCacheTime = 0
+            }
+        }
     }
-    
+
     deinit {
+        if let observer = inputSourceObserver {
+            DistributedNotificationCenter.default().removeObserver(observer)
+        }
         // Ensure cleanup happens regardless of disable() being called
         // Note: Direct cleanup since deinit is not on MainActor
+        if let runLoopSource = runLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+        }
         if let eventTap = eventTap {
             CGEvent.tapEnable(tap: eventTap, enable: false)
             CFMachPortInvalidate(eventTap)
@@ -118,8 +136,9 @@ class PunctuationService: ObservableObject {
             )
             
             if let eventTap = eventTap {
-                let runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, eventTap, 0)
-                CFRunLoopAddSource(CFRunLoopGetCurrent(), runLoopSource, .commonModes)
+                let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, eventTap, 0)
+                self.runLoopSource = source
+                CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
                 CGEvent.tapEnable(tap: eventTap, enable: true)
                 
                 logger.debug { "✅ Event tap created successfully using \(config.description)" }
@@ -139,6 +158,11 @@ class PunctuationService: ObservableObject {
     }
     
     private func stopMonitoring() {
+        if let runLoopSource = runLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+            self.runLoopSource = nil
+        }
+
         if let eventTap = eventTap {
             CGEvent.tapEnable(tap: eventTap, enable: false)
             CFMachPortInvalidate(eventTap)
@@ -152,6 +176,14 @@ class PunctuationService: ObservableObject {
     }
     
     private func handleKeyEvent(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent> {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if isEnabled, let eventTap = eventTap {
+                CGEvent.tapEnable(tap: eventTap, enable: true)
+                logger.debug { "Re-enabled punctuation event tap after system disable (\(type.rawValue))" }
+            }
+            return Unmanaged.passUnretained(event)
+        }
+
         // Handle event tap being disabled (can happen if permissions are revoked)
         guard isEnabled else {
             return Unmanaged.passUnretained(event)
@@ -161,10 +193,12 @@ class PunctuationService: ObservableObject {
             return Unmanaged.passUnretained(event)
         }
         
-        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+        let rawKeyCode = event.getIntegerValueField(.keyboardEventKeycode)
         
         // Check if this is a punctuation key we want to intercept
-        guard let mapping = cjkvToEnglishPunctuationMap[UInt16(keyCode)] else {
+        guard let keyCode = UInt16(exactly: rawKeyCode),
+              let mapping = cjkvToEnglishPunctuationMap[keyCode]
+        else {
             // Not a punctuation key we're interested in
             return Unmanaged.passUnretained(event)
         }
@@ -188,7 +222,7 @@ class PunctuationService: ObservableObject {
         logger.debug { "🎯 Intercepting punctuation key: \(keyCode) ('\(englishReplacement)') in CJKV input method: \(currentInputSource.name)" }
         
         // Create a new event with English replacement
-        if let newEvent = createEnglishPunctuationEvent(originalEvent: event, replacement: englishReplacement) {
+        if let newEvent = createEnglishPunctuationEvent(originalEvent: event, keyCode: keyCode, replacement: englishReplacement) {
             logger.debug { "✅ Successfully created replacement event, returning new event" }
             return Unmanaged.passRetained(newEvent)
         } else {
@@ -197,9 +231,9 @@ class PunctuationService: ObservableObject {
         }
     }
     
-    private func createEnglishPunctuationEvent(originalEvent: CGEvent, replacement: String) -> CGEvent? {
+    private func createEnglishPunctuationEvent(originalEvent: CGEvent, keyCode: CGKeyCode, replacement: String) -> CGEvent? {
         // Use the original keyCode but with English character replacement
-        let originalKeyCode = CGKeyCode(originalEvent.getIntegerValueField(.keyboardEventKeycode))
+        let originalKeyCode = keyCode
         
         // Create a new keyboard event using the original key code with privateState to avoid modifier pollution
         guard let source = CGEventSource(stateID: .privateState),
