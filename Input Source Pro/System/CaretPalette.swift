@@ -244,8 +244,9 @@ final class CaretPalette {
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             // Expire a stale sample even if the helper stops sending.
             MainActor.assumeIsolated {
-                self?.sendActivity(isInputEvent: false)
-                self?.updates.send(())
+                guard let self, !self.suspension.isSuspended else { return }
+                self.sendActivity(isInputEvent: false)
+                self.updates.send(())
             }
         }
         let activityEvents: NSEvent.EventTypeMask = [
