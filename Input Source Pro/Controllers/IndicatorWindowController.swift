@@ -68,9 +68,10 @@ class IndicatorWindowController: FloatWindowController {
 
         IndicatorDiagnostics.record("indicator.init screens=\(NSScreen.screens.map { "frame=\($0.frame) visible=\($0.visibleFrame) scale=\($0.backingScaleFactor)" })")
 
+        let indicatorVM = self.indicatorVM
         let indicatorPublisher = indicatorVM.activateEventPublisher
             .receive(on: DispatchQueue.main)
-            .map { (event: $0, inputSource: self.indicatorVM.state.inputSource) }
+            .map { (event: $0, inputSource: indicatorVM.state.inputSource) }
             .flatMapLatest { [weak self] params -> AnyPublisher<Void, Never> in
                 let event = params.event
                 let inputSource = params.inputSource
