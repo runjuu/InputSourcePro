@@ -26,6 +26,11 @@ final class PermissionsVM: ObservableObject {
     private var cancelBag = Set<AnyCancellable>()
     private var pollingCancellable: AnyCancellable?
     private var distributedObserver: NSObjectProtocol?
+    private var workspaceObserver: NSObjectProtocol?
+
+    private var isSystemSettingsFrontmost: Bool {
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.systempreferences"
+    }
 
     init() {
         watchPermissionNotifications()
@@ -35,6 +40,9 @@ final class PermissionsVM: ObservableObject {
     deinit {
         if let observer = distributedObserver {
             DistributedNotificationCenter.default().removeObserver(observer)
+        }
+        if let observer = workspaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
         }
     }
 
@@ -63,6 +71,16 @@ final class PermissionsVM: ObservableObject {
             }
         }
 
+        workspaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.handleFrontmostAppChange()
+            }
+        }
+
         NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
             .filter { _ in !InputSourceSwitcher.isHandlingTemporaryInputWindowActivation }
             .sink { [weak self] _ in
@@ -72,13 +90,22 @@ final class PermissionsVM: ObservableObject {
 
         NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)
             .sink { [weak self] _ in
-                self?.pollingCancellable = nil
+                self?.updatePollingState()
             }
             .store(in: &cancelBag)
     }
 
+    private func handleFrontmostAppChange() {
+        if isSystemSettingsFrontmost || pollingCancellable != nil {
+            refresh()
+        } else {
+            updatePollingState()
+        }
+    }
+
     private func updatePollingState() {
-        let needsPolling = (!isAccessibilityEnabled || !isInputMonitoringEnabled) && (NSApp?.isActive == true)
+        let needsPolling = (!isAccessibilityEnabled || !isInputMonitoringEnabled)
+            && ((NSApp?.isActive == true) || isSystemSettingsFrontmost)
         guard needsPolling else {
             pollingCancellable = nil
             return
