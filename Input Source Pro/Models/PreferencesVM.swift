@@ -207,18 +207,18 @@ extension PreferencesVM {
 
 extension PreferencesVM {
     private func setupAutoUpdate() {
-        updaterController = SPUStandardUpdaterController(
-            startingUpdater: true,
-            updaterDelegate: updateChannel,
-            userDriverDelegate: nil
-        )
-
         updateChannel.onValidUpdateFound = { [weak self] version in
             self?.availableUpdateVersion = version
         }
         updateChannel.onNoUpdateFound = { [weak self] in
             self?.availableUpdateVersion = nil
         }
+
+        updaterController = SPUStandardUpdaterController(
+            startingUpdater: true,
+            updaterDelegate: updateChannel,
+            userDriverDelegate: nil
+        )
 
         if let updater = updaterController?.updater {
             updateCheckFrequency = UpdateCheckFrequency.from(
@@ -236,7 +236,17 @@ extension PreferencesVM {
         updaterController?.updater
             .publisher(for: \.automaticallyChecksForUpdates)
             .removeDuplicates()
-            .assign(to: &$automaticallyChecksForUpdates)
+            .sink { [weak self] autoChecks in
+                guard let self else { return }
+                self.automaticallyChecksForUpdates = autoChecks
+                if let interval = self.updaterController?.updater.updateCheckInterval {
+                    self.updateCheckFrequency = UpdateCheckFrequency.from(
+                        automaticallyChecks: autoChecks,
+                        interval: interval
+                    )
+                }
+            }
+            .store(in: cancelBag)
 
         $automaticallyChecksForUpdates
             .dropFirst()

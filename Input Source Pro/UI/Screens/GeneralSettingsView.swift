@@ -194,13 +194,29 @@ struct GeneralSettingsView: View {
                     }
 
                     SettingsSection(title: "") {
+                        let hasUpdater = preferencesVM.updaterController != nil
                         let hasUpdate = preferencesVM.availableUpdateVersion != nil
-                        let iconGradient: [Color] = hasUpdate
-                            ? [Color(hex: "#FF9F0A"), Color(hex: "#D97706")]
-                            : [Color(hex: "#34C759"), Color(hex: "#248A3D")]
-                        let statusTitle = preferencesVM.availableUpdateVersion.map {
-                            String(format: "Update available: %@".i18n(), $0)
-                        } ?? "Input Source Pro is up to date.".i18n()
+                        let iconGradient: [Color] = {
+                            if hasUpdate {
+                                return [Color(hex: "#FF9F0A"), Color(hex: "#D97706")]
+                            } else if hasUpdater {
+                                return [Color(hex: "#34C759"), Color(hex: "#248A3D")]
+                            } else {
+                                return [Color(hex: "#8E8E93"), Color(hex: "#636366")]
+                            }
+                        }()
+                        let statusTitle: String = {
+                            if let version = preferencesVM.availableUpdateVersion {
+                                return String(format: "Update available: %@".i18n(), version)
+                            } else if hasUpdater {
+                                return "Input Source Pro is up to date.".i18n()
+                            } else {
+                                return "Updates".i18n()
+                            }
+                        }()
+                        let statusSymbol = hasUpdate
+                            ? "arrow.down.circle.fill"
+                            : (hasUpdater ? "checkmark.circle.fill" : "arrow.triangle.2.circlepath")
 
                         HStack(spacing: 12) {
                             ZStack {
@@ -219,7 +235,7 @@ struct GeneralSettingsView: View {
                                     .shadow(color: Color.black.opacity(0.18), radius: 2, x: 0, y: 1)
                                     .frame(width: 28, height: 28)
 
-                                SwiftUI.Image(systemName: hasUpdate ? "arrow.down.circle.fill" : "checkmark.circle.fill")
+                                SwiftUI.Image(systemName: statusSymbol)
                                     .font(.system(size: 16, weight: .semibold))
                                     .foregroundColor(.white)
                             }
@@ -239,6 +255,7 @@ struct GeneralSettingsView: View {
                                 preferencesVM.checkUpdates()
                             }
                             .buttonStyle(.bordered)
+                            .disabled(!preferencesVM.canChecksForUpdates)
                             .background(
                                 GeometryReader { proxy in
                                     Color.clear
