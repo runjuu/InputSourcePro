@@ -20,20 +20,33 @@ extension NSImage {
             return true
         }
 
-        guard let imageData = imageRef.dataProvider?.data,
-              let rawData = CFDataGetBytePtr(imageData)
-        else { return false }
+        let width = imageRef.width
+        let height = imageRef.height
+        guard width > 0, height > 0 else { return false }
 
-        var byteIndex = 0
+        let bytesPerRow = width * 4
+        var pixelBuffer = [UInt8](repeating: 0, count: height * bytesPerRow)
+        guard let context = CGContext(
+            data: &pixelBuffer,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return false
+        }
 
-        for _ in 0 ..< imageRef.width * imageRef.height {
-            let r = rawData[byteIndex]
-            let g = rawData[byteIndex + 1]
-            let b = rawData[byteIndex + 2]
+        context.draw(imageRef, in: CGRect(x: 0, y: 0, width: width, height: height))
 
-            if r == g && g == b {
-                byteIndex += 4
-            } else {
+        for pixelIndex in 0 ..< (width * height) {
+            let offset = pixelIndex * 4
+            let r = pixelBuffer[offset]
+            let g = pixelBuffer[offset + 1]
+            let b = pixelBuffer[offset + 2]
+
+            if r != g || g != b {
                 return false
             }
         }
