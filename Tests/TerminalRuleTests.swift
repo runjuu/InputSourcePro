@@ -1,4 +1,5 @@
 import AppKit
+import AXSwift
 import Combine
 import XCTest
 @testable import Input_Source_Pro
@@ -680,66 +681,25 @@ final class TerminalProbeTests: XCTestCase {
         XCTAssertNil(TerminalProbe.tty(ofPane: 0, in: "not json"))
     }
 
-    func testRexParsesClientSessionFocusedBlockAndProcessPID() {
-        XCTAssertEqual(
-            TerminalProbe.rexSessionID(fromAppleEventID: "A4D68E7A-8A6E-4C39-9D9D-CFFEA559A42C/session:01a2"),
-            "session:01a2"
-        )
-        XCTAssertEqual(TerminalProbe.rexSessionID(fromAppleEventID: "session:01a2"), "session:01a2")
-
-        let clients = """
-        {
-          "clients": [
-            {"info": {"kind": "app"}, "principal": {"pid": 28326}, "connection_state": "connected", "session_ids": ["session:01a2"]},
-            {"info": {"kind": "app"}, "principal": {"pid": 26773}, "connection_state": "lost", "session_ids": ["session:01a2"]},
-            {"info": {"kind": "cli"}, "principal": {"pid": 27130}, "connection_state": "connected"}
-          ]
-        }
+    func testRexIsAskedForTheFocusedPaneNotTheOneISPWasOpenedFrom() throws {
+        let cli = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let script = """
+        #!/bin/sh
+        [ "${REX_BLOCK-inherited}" = "" ] || exit 1
+        printf '{"child":{"pid":10},"foreground":{"pid":12},"ancestors":[{"pid":11},{"pid":10}]}'
         """
-        XCTAssertEqual(TerminalProbe.rexSessionID(fromClients: clients, pid: 28326), "session:01a2")
-        XCTAssertNil(TerminalProbe.rexSessionID(fromClients: clients, pid: 26773))
-        XCTAssertNil(TerminalProbe.rexSessionID(fromClients: clients, pid: 27130))
+        try script.write(to: cli, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: cli) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
 
-        let inspect = """
-        {
-          "active_window_id": "window:2",
-          "windows": [
-            {
-              "window_id": "window:1",
-              "focused_block_id": "block:1",
-              "layers": [{"blocks": [{"block_id": "block:1", "host_id": "host-1", "flavor": "com.superlogical.terminal.shell"}]}]
-            },
-            {
-              "window_id": "window:2",
-              "focused_block_id": "block:2",
-              "layers": [{"blocks": [{"block_id": "block:2", "host_id": "host-1", "flavor": "com.superlogical.terminal.shell"}]}]
-            }
-          ]
-        }
-        """
-        let block = TerminalProbe.rexFocusedBlock(inSessionInspect: inspect)
-        XCTAssertEqual(block, TerminalProbe.RexBlock(blockId: "block:2", hostId: "host-1", flavor: "com.superlogical.terminal.shell"))
-        XCTAssertTrue(block?.isTerminal == true)
-
-        XCTAssertEqual(TerminalProbe.rexLocalHostID(fromWhoami: #"{"host_id":"host-1"}"#), "host-1")
-        XCTAssertEqual(
-            TerminalProbe.rexProcessPIDs(fromBlockCall: #"{"child":{"pid":100},"ancestors":[{"pid":150},{"pid":100}],"foreground":{"pid":200}}"#),
-            [200, 150, 100]
-        )
-        XCTAssertEqual(
-            TerminalProbe.rexProcessPIDs(fromBlockCall: #"{"child":{"pid":100},"foreground":null}"#),
-            [100]
-        )
+        XCTAssertEqual(TerminalProbe.rexPIDs(session: "session:1", executable: cli.path), [12, 11, 10])
     }
 
-    func testRexCachedRefreshKeepsEventTrailActive() throws {
-        try TerminalProcess.queue.sync {
-            defer { _ = Terminal.rex.focusedProgram(onTTY: nil, pid: getpid()) }
-            let initial = Terminal.rex.focusedProgram(onTTY: "/dev/null", pane: "block:1", pid: getpid())
-            XCTAssertTrue(initial.trail.rex)
-            let refreshed = try XCTUnwrap(Terminal.rex.refreshedProgram(pid: getpid()))
-            XCTAssertTrue(refreshed.trail.rex)
-        }
+    func testRexInputsAreToldFromItsPanes() {
+        XCTAssertTrue(TerminalProbe.isRexInput(role: .textArea, description: "Command Palette Search"))
+        XCTAssertTrue(TerminalProbe.isRexInput(role: .textField, description: nil))
+        XCTAssertFalse(TerminalProbe.isRexInput(role: .textArea, description: "Terminal"))
+        XCTAssertFalse(TerminalProbe.isRexInput(role: nil, description: nil))
     }
 
     func testAlacrittyWindowTitleSelectsARuleContextWithoutAuthorizingItsTTY() {

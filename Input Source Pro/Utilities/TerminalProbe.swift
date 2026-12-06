@@ -42,7 +42,13 @@ enum TerminalProbe {
         case .alacritty:
             return alacrittyReading(ofPID: pid)
         case .rex:
-            return rexReading(ofPID: pid)
+            if isRexInputFocused(pid: pid) {
+                _ = terminal.focusedProgram(onTTY: nil, pid: pid)
+                return TerminalReading(program: nil, pane: nil, paneControlUnavailable: true)
+            }
+            // id of current session
+            tty = ask(terminal, pid: pid, property("ID  ", of: property("RxCS")))?.stringValue
+                .flatMap { session in rexExecutable(pid: pid).flatMap { rexTTY(session: session, executable: $0) } }
         }
         return terminal.focusedProgram(onTTY: tty, pid: pid)
     }
@@ -162,165 +168,50 @@ enum TerminalProbe {
 
     // MARK: - Rex
 
-    struct RexBlock: Equatable {
-        let blockId: String
-        let hostId: String?
-        let flavor: String?
-
-        var isTerminal: Bool {
-            flavor?.hasPrefix("com.superlogical.terminal") == true
-        }
+    /// Whether Rex's own text input has focus rather than a pane. Unanswered, the pane is read as usual.
+    private static func isRexInputFocused(pid: pid_t) -> Bool {
+        let app = Application(forProcessID: pid)
+        app?.messagingTimeout = 0.25
+        let focused: UIElement? = try? app?.attribute(.focusedUIElement)
+        focused?.messagingTimeout = 0.25
+        return isRexInput(role: try? focused?.role(), description: try? focused?.attribute(.description))
     }
 
-    static var rexServerSocket: String {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.path
-            ?? (NSHomeDirectory() + "/Library/Application Support")
-        return appSupport + "/rex/server.sock"
+    /// Find and the tab filter are text fields. The command palette is a text area, as panes are.
+    static func isRexInput(role: Role?, description: String?) -> Bool {
+        role == .textField || description == "Command Palette Search"
     }
 
-    /// The `rex` CLI: the one bundled inside Rex.app, else one in standard PATH locations.
-    static func rexExecutable(pid: pid_t? = nil) -> String? {
-        let appURL = pid.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleURL }
-            ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: Terminal.rex.rawValue)
-        let bundled = appURL?.appendingPathComponent("Contents/Helpers/Rex Server.rex/Contents/MacOS/rex").path
-        return bundled.flatMap { FileManager.default.isExecutableFile(atPath: $0) ? $0 : nil }
+    /// The `rex` CLI: the one inside the running app, else the server Rex installed, else one on a package manager's path.
+    private static func rexExecutable(pid: pid_t) -> String? {
+        let bundled = NSRunningApplication(processIdentifier: pid)?.bundleURL?
+            .appendingPathComponent("Contents/Helpers/Rex Server.rex/Contents/MacOS/rex").path
+        let installed = NSHomeDirectory() + "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+        return [bundled, installed].lazy.compactMap { $0 }.first(where: FileManager.default.isExecutableFile(atPath:))
             ?? TerminalProcess.executable(named: "rex")
     }
 
-    /// Strips any `<host-id>/` prefix from a Rex AppleScript session `uniqueID`.
-    static func rexSessionID(fromAppleEventID value: String) -> String {
-        if let slash = value.firstIndex(of: "/") {
-            return String(value[value.index(after: slash)...])
-        }
-        return value
+    /// The tty of the focused pane in `session`, as Rex's scripting names it (`<host>/session:<id>`).
+    /// This Mac's server doesn't know a remote session, which has no local tty.
+    private static func rexTTY(session: String, executable: String) -> String? {
+        rexPIDs(session: (session as NSString).lastPathComponent, executable: executable)
+            .lazy.compactMap(TerminalProcess.ttyPath(ofPID:)).first
     }
 
-    /// The single connected app client's session when Apple Events are unavailable.
-    static func rexSessionID(fromClients output: String, pid: pid_t) -> String? {
-        struct ClientsResponse: Decodable {
-            struct Client: Decodable {
-                struct Info: Decodable { let kind: String? }
-                struct Principal: Decodable { let pid: pid_t? }
-                let info: Info?
-                let principal: Principal?
-                let connectionState: String?
-                let sessionIds: [String]?
-            }
-            let clients: [Client]
+    /// The focused pane's foreground process, then its ancestors: one run with `sudo` hides its tty, its shell doesn't.
+    static func rexPIDs(session id: String, executable: String) -> [pid_t] {
+        struct Reply: Decodable {
+            struct Process: Decodable { let pid: pid_t }
+            let foreground: Process?
+            let ancestors: [Process]?
         }
-        guard let decoded = try? snakeCaseDecoder.decode(ClientsResponse.self, from: Data(output.utf8)) else { return nil }
-        let matches = decoded.clients.filter {
-            $0.principal?.pid == pid && $0.connectionState == "connected" && $0.info?.kind == "app"
-        }
-        guard matches.count == 1, let sessions = matches[0].sessionIds, sessions.count == 1 else { return nil }
-        return sessions[0]
-    }
-
-    /// The focused block of the active window in `rex session inspect --json`.
-    static func rexFocusedBlock(inSessionInspect output: String) -> RexBlock? {
-        struct SessionInspect: Decodable {
-            struct Window: Decodable {
-                struct Layer: Decodable {
-                    struct Block: Decodable {
-                        let blockId: String
-                        let hostId: String?
-                        let flavor: String?
-                    }
-                    let blocks: [Block]
-                }
-                let windowId: String
-                let focusedBlockId: String?
-                let layers: [Layer]
-            }
-            let activeWindowId: String?
-            let windows: [Window]
-        }
-        guard let session = try? snakeCaseDecoder.decode(SessionInspect.self, from: Data(output.utf8)),
-              let activeWindowID = session.activeWindowId,
-              let window = session.windows.first(where: { $0.windowId == activeWindowID }),
-              let focusedBlockID = window.focusedBlockId,
-              let block = window.layers.lazy.flatMap(\.blocks).first(where: { $0.blockId == focusedBlockID })
-        else { return nil }
-        return RexBlock(blockId: block.blockId, hostId: block.hostId, flavor: block.flavor)
-    }
-
-    /// Local server `host_id` from `rex whoami --json`.
-    static func rexLocalHostID(fromWhoami output: String) -> String? {
-        struct Whoami: Decodable { let hostId: String? }
-        return (try? snakeCaseDecoder.decode(Whoami.self, from: Data(output.utf8)))?.hostId
-    }
-
-    /// Candidate process pids from `rex block call process`, ordered from foreground through ancestors to child.
-    /// Including ancestors lets a user-owned shell resolve the tty even when the foreground process runs under `sudo`.
-    static func rexProcessPIDs(fromBlockCall output: String) -> [pid_t] {
-        struct BlockProcess: Decodable {
-            struct Proc: Decodable { let pid: pid_t }
-            let foreground: Proc?
-            let ancestors: [Proc]?
-            let child: Proc?
-        }
-        guard let decoded = try? snakeCaseDecoder.decode(BlockProcess.self, from: Data(output.utf8)) else { return [] }
-        var seen = Set<pid_t>()
-        let ordered = [decoded.foreground?.pid] + (decoded.ancestors ?? []).map(\.pid) + [decoded.child?.pid]
-        return ordered.compactMap { pid in
-            guard let pid, pid > 0, seen.insert(pid).inserted else { return nil }
-            return pid
-        }
-    }
-
-    private static func rexReading(ofPID pid: pid_t) -> TerminalReading {
-        guard let executable = rexExecutable(pid: pid) else {
-            return Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
-        }
-        let cli = { (arguments: [String]) in
-            TerminalProcess.output(of: executable, arguments: ["--autostart=false"] + arguments)
-        }
-
-        let sessionID: String?
-        var isRemote = false
-        if let rawID = ask(.rex, pid: pid, property("ID  ", of: property("RxCS")))?.stringValue {
-            sessionID = rexSessionID(fromAppleEventID: rawID)
-            isRemote = ask(.rex, pid: pid, property("RxRm", of: property("RxCS")))?.booleanValue ?? false
-        } else {
-            sessionID = cli(["client", "ls", "--json"]).flatMap { rexSessionID(fromClients: $0, pid: pid) }
-        }
-
-        func unavailableReading(pane: String?) -> TerminalReading {
-            _ = Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
-            var reading = TerminalReading(program: nil, pane: pane, paneControlUnavailable: true)
-            reading.trail.rex = true
-            return reading
-        }
-
-        guard let sessionID else {
-            var reading = Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
-            reading.trail.rex = true
-            return reading
-        }
-        if isRemote {
-            return unavailableReading(pane: sessionID)
-        }
-
-        guard let block = cli(["session", "inspect", sessionID, "--json"]).flatMap(rexFocusedBlock(inSessionInspect:)) else {
-            var reading = Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
-            reading.trail.rex = true
-            return reading
-        }
-        guard block.isTerminal else {
-            return unavailableReading(pane: block.blockId)
-        }
-        if let blockHostID = block.hostId {
-            guard let localHostID = cli(["whoami", "--json"]).flatMap(rexLocalHostID(fromWhoami:)),
-                  blockHostID == localHostID
-            else {
-                return unavailableReading(pane: block.blockId)
-            }
-        }
-
-        let candidatePIDs = cli(["block", "call", "-b", block.blockId, "-s", sessionID, "process"])
-            .map(rexProcessPIDs(fromBlockCall:)) ?? []
-        let tty = candidatePIDs.lazy.compactMap(TerminalProcess.ttyPath(ofPID:)).first
-        return Terminal.rex.focusedProgram(onTTY: tty, pane: block.blockId, pid: pid)
+        // ISP opened from a Rex terminal inherits REX_BLOCK, which rex would answer for instead of the focused pane.
+        let output = TerminalProcess.output(
+            of: executable, arguments: ["--autostart=false", "block", "call", "-s", id, "process"],
+            overridingEnvironment: ["REX_BLOCK": ""]
+        )
+        guard let output, let reply = try? JSONDecoder().decode(Reply.self, from: Data(output.utf8)) else { return [] }
+        return ([reply.foreground].compactMap { $0 } + (reply.ancestors ?? [])).map(\.pid)
     }
 
     // MARK: - WezTerm
