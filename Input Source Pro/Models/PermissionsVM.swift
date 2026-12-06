@@ -104,8 +104,8 @@ final class PermissionsVM: ObservableObject {
     }
 
     private func updatePollingState() {
-        let needsPolling = (!isAccessibilityEnabled || !isInputMonitoringEnabled)
-            && ((NSApp?.isActive == true) || isSystemSettingsFrontmost)
+        let needsPolling = ((!isAccessibilityEnabled || !isInputMonitoringEnabled) && (NSApp?.isActive == true))
+            || isSystemSettingsFrontmost
         guard needsPolling else {
             pollingCancellable = nil
             return

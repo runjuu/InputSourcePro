@@ -249,6 +249,9 @@ final class CaretPalette {
                 self.updates.send(())
             }
         }
+        if suspension.isSuspended {
+            timer?.fireDate = .distantFuture
+        }
         let activityEvents: NSEvent.EventTypeMask = [
             .keyDown, .flagsChanged, .leftMouseDown, .leftMouseUp,
             .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp,
@@ -335,9 +338,11 @@ final class CaretPalette {
         focusedAt = ProcessInfo.processInfo.systemUptime
         updates.send(())
         if suspension.isSuspended {
+            timer?.fireDate = .distantFuture
             focusGeneration += 1
             focusObserver?.watch(pid: nil, generation: focusGeneration)
         } else {
+            timer?.fireDate = Date(timeIntervalSinceNow: 0.25)
             watchTextFocus()
         }
         sendActivity(isInputEvent: false)
