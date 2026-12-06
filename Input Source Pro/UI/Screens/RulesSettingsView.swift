@@ -3,12 +3,13 @@ import SwiftUI
 struct AppRulesListColumn: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
     @EnvironmentObject var rulesSelection: RulesSelectionState
+    @EnvironmentObject var rulesLayout: RulesLayoutState
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ApplicationPicker(
                 selectedApp: $rulesSelection.selectedApps,
-                listWidth: rulesSelection.rulesListWidth
+                listWidth: rulesLayout.rulesListWidth
             )
             .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 
@@ -73,6 +74,7 @@ struct AppRulesListColumn: View {
 
 struct RulesSettingsView: View {
     @StateObject private var rulesSelection = RulesSelectionState()
+    @StateObject private var rulesLayout = RulesLayoutState()
 
     var body: some View {
         HStack(spacing: 0) {
@@ -82,5 +84,6 @@ struct RulesSettingsView: View {
             ApplicationDetail(selectedApp: $rulesSelection.selectedApps)
         }
         .environmentObject(rulesSelection)
+        .environmentObject(rulesLayout)
     }
 }

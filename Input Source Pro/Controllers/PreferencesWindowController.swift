@@ -22,6 +22,8 @@ class PreferencesWindowController: NSWindowController {
     let feedbackVM: FeedbackVM
     let inputSourceVM: InputSourceVM
     let rulesSelection = RulesSelectionState()
+    let rulesLayout = RulesLayoutState()
+    private let sidebarWidth: CGFloat
 
     let splitViewController: NSSplitViewController
     private let preferencesSplitViewController = PreferencesSplitViewController()
@@ -64,6 +66,7 @@ class PreferencesWindowController: NSWindowController {
         let sidebarWidth = Self.preferredSidebarWidth(
             versionText: "\(preferencesVM.versionStr) (\(preferencesVM.buildStr))"
         )
+        self.sidebarWidth = sidebarWidth
         sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebarHC)
         sidebarItem.canCollapse = false
         sidebarItem.minimumThickness = sidebarWidth
@@ -90,6 +93,7 @@ class PreferencesWindowController: NSWindowController {
                 .environmentObject(feedbackVM)
                 .environmentObject(inputSourceVM)
                 .environmentObject(rulesSelection)
+                .environmentObject(rulesLayout)
         )
         rulesListItem = NSSplitViewItem(contentListWithViewController: rulesListHC)
         rulesListItem.canCollapse = false
@@ -117,10 +121,12 @@ class PreferencesWindowController: NSWindowController {
 
         preferencesSplitViewController.onRulesListWidthChanged = { [weak self] width in
             guard let self, !self.isUpdatingLayout, width > 0 else { return }
-            if abs(self.rulesSelection.rulesListWidth - width) > 0.5 {
-                self.rulesSelection.rulesListWidth = width
+            if abs(self.rulesLayout.rulesListWidth - width) > 0.5 {
+                self.rulesLayout.rulesListWidth = width
+                if self.preferencesSplitViewController.splitView.inLiveResize {
+                    UserDefaults.standard.set(Double(width), forKey: Self.rulesListWidthDefaultsKey)
+                }
             }
-            UserDefaults.standard.set(Double(width), forKey: Self.rulesListWidthDefaultsKey)
         }
 
         configureWindow()
@@ -142,17 +148,30 @@ class PreferencesWindowController: NSWindowController {
         window?.toolbarStyle = .unified
         window?.titlebarSeparatorStyle = .automatic
 
-        window?.minSize = NSSize(width: 840, height: 580)
-        window?.maxSize = NSSize(width: 840, height: CGFloat.greatestFiniteMagnitude)
-        window?.setContentSize(NSSize(width: 840, height: 640))
+        let maxDetailMin = max(
+            RuleSplitMetrics.detailMinWidth(includeBrowserMatchRow: false),
+            RuleSplitMetrics.detailMinWidth(includeBrowserMatchRow: true)
+        )
+        let requiredMinWidth = sidebarWidth + RuleSplitMetrics.rulesListMinWidth + maxDetailMin + 4
+        let windowWidth = max(840, ceil(requiredMinWidth))
+
+        window?.minSize = NSSize(width: windowWidth, height: 580)
+        window?.maxSize = NSSize(width: windowWidth, height: CGFloat.greatestFiniteMagnitude)
+        window?.setContentSize(NSSize(width: windowWidth, height: 640))
         window?.setFrameAutosaveName("PreferencesWindow")
 
         navigationVM.$selection
-            .receive(on: DispatchQueue.main)
             .sink { [weak self] nav in
                 self?.window?.title = nav.displayName
                 self?.window?.subtitle = "Input Source Pro"
                 self?.updateLayout(for: nav)
+            }
+            .store(in: cancelBag)
+
+        rulesSelection.$pendingBrowserPermission
+            .compactMap { $0 }
+            .sink { [weak self] _ in
+                self?.activePopover?.performClose(nil)
             }
             .store(in: cancelBag)
     }
@@ -185,14 +204,21 @@ class PreferencesWindowController: NSWindowController {
 
                 let saved = UserDefaults.standard.double(forKey: Self.rulesListWidthDefaultsKey)
                 let targetWidth = saved > 0 ? CGFloat(saved) : max(listMin, 270)
-                let dividerThickness = splitViewController.splitView.dividerThickness
-                let sidebarEnd = splitViewController.splitView.arrangedSubviews[0].frame.maxX + dividerThickness
-                let totalWidth = splitViewController.splitView.bounds.width
+                let splitView = splitViewController.splitView
+                let dividerThickness = splitView.dividerThickness
+                let sidebarEnd = splitView.arrangedSubviews[0].frame.width + dividerThickness
+                let totalWidth = splitView.bounds.width
                 let maxMiddle = max(listMin, totalWidth - sidebarEnd - detailMin - dividerThickness)
                 let finalMiddleWidth = min(max(targetWidth, listMin), maxMiddle)
 
-                splitViewController.splitView.setPosition(sidebarEnd + finalMiddleWidth, ofDividerAt: 1)
-                rulesSelection.rulesListWidth = finalMiddleWidth
+                let dividerPosition: CGFloat
+                if splitView.userInterfaceLayoutDirection == .rightToLeft {
+                    dividerPosition = totalWidth - sidebarEnd - finalMiddleWidth
+                } else {
+                    dividerPosition = sidebarEnd + finalMiddleWidth
+                }
+                splitView.setPosition(dividerPosition, ofDividerAt: 1)
+                rulesLayout.rulesListWidth = finalMiddleWidth
 
                 updateToolbarItems(for: nav)
             } else {
@@ -259,6 +285,7 @@ class PreferencesWindowController: NSWindowController {
 
 extension PreferencesWindowController: NSWindowDelegate {
     func windowWillClose(_: Notification) {
+        activePopover?.performClose(nil)
         NSApp.setActivationPolicy(.accessory)
     }
 }

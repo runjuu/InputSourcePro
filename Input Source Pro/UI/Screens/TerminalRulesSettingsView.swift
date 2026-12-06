@@ -3,6 +3,7 @@ import SwiftUI
 struct TerminalRulesListColumn: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
     @EnvironmentObject var rulesSelection: RulesSelectionState
+    @EnvironmentObject var rulesLayout: RulesLayoutState
 
     var body: some View {
         let activeColumns = RuleActiveIconColumns(
@@ -12,7 +13,7 @@ struct TerminalRulesListColumn: View {
             functionKeyMode: preferencesVM.terminalRules.contains { $0.functionKeyMode != nil },
             forcedKeyboard: preferencesVM.terminalRules.contains { $0.forcedKeyboard != nil }
         )
-        let alignIcons = activeColumns.shouldAlign(inListWidth: rulesSelection.rulesListWidth)
+        let alignIcons = activeColumns.shouldAlign(inListWidth: rulesLayout.rulesListWidth)
 
         VStack(alignment: .leading, spacing: 0) {
             List(preferencesVM.terminalRules, selection: $rulesSelection.selectedTerminalRuleIds) { rule in
@@ -68,6 +69,7 @@ struct TerminalRulesListColumn: View {
 
 struct TerminalRulesSettingsView: View {
     @StateObject private var rulesSelection = RulesSelectionState()
+    @StateObject private var rulesLayout = RulesLayoutState()
 
     var body: some View {
         HStack(spacing: 0) {
@@ -77,17 +79,27 @@ struct TerminalRulesSettingsView: View {
             TerminalRuleDetailPane(selectedRuleIds: $rulesSelection.selectedTerminalRuleIds)
         }
         .environmentObject(rulesSelection)
+        .environmentObject(rulesLayout)
     }
 }
 
 struct TerminalTogglesPopoverView: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
 
+    private var installedTerminals: [Terminal] {
+        Terminal.allCases.filter(\.isInstalled)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Terminal.allCases.filter(\.isInstalled), id: \.rawValue) { terminal in
-                Toggle(isOn: isEnableFor(terminal)) {
-                    Text(terminal.displayName)
+            if installedTerminals.isEmpty {
+                Text("None".i18n())
+                    .foregroundColor(.secondary)
+            } else {
+                ForEach(installedTerminals, id: \.rawValue) { terminal in
+                    Toggle(isOn: isEnableFor(terminal)) {
+                        Text(terminal.displayName)
+                    }
                 }
             }
         }
@@ -149,7 +161,6 @@ struct TerminalRuleDetailPane: View {
     @State private var restoreStrategyItem: PickerItem? = nil
     @State private var hideIndicatorState = NSToggleViewState.off
     @State private var forceEnglishPunctuationState = NSToggleViewState.off
-    @State private var isSyncing = false
 
     private var selectedRules: [TerminalRule] {
         preferencesVM.terminalRules.filter { selectedRuleIds.contains($0.id) }
@@ -224,7 +235,7 @@ struct TerminalRuleDetailPane: View {
                     TextField("Process Name".i18n(), text: $program)
                         .textFieldStyle(.roundedBorder)
                         .onChange(of: program) { _ in
-                            if !isSyncing { saveProgramName() }
+                            saveProgramName()
                         }
                 }
                 .disabled(singleRule == nil)
@@ -350,9 +361,6 @@ struct TerminalRuleDetailPane: View {
     }
 
     private func syncFromSelection() {
-        isSyncing = true
-        defer { isSyncing = false }
-
         program = singleRule?.program ?? ""
 
         if isKeyboardMixed {
@@ -403,6 +411,7 @@ struct TerminalRuleDetailPane: View {
     private func saveProgramName() {
         guard var rule = singleRule else { return }
         let trimmed = program.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed != rule.program else { return }
 
         rule.program = trimmed
         preferencesVM.saveTerminalRule(rule)
@@ -411,10 +420,12 @@ struct TerminalRuleDetailPane: View {
     private func handleSelectKeyboard(_ index: Int) {
         let selection = inputSourceItems[index]
         inputSourceItem = selection
-        for var rule in selectedRules {
-            rule.inputSourceId = selection == PickerItem.empty ? nil : selection.id
-            preferencesVM.saveTerminalRule(rule)
+        let updated = selectedRules.map { rule -> TerminalRule in
+            var copy = rule
+            copy.inputSourceId = selection == PickerItem.empty ? nil : selection.id
+            return copy
         }
+        preferencesVM.saveTerminalRules(updated)
     }
 
     private func handleSelectFunctionKeyMode(_ index: Int) {
@@ -433,10 +444,12 @@ struct TerminalRuleDetailPane: View {
             mode = nil
         }
 
-        for var rule in selectedRules {
-            rule.functionKeyMode = mode
-            preferencesVM.saveTerminalRule(rule)
+        let updated = selectedRules.map { rule -> TerminalRule in
+            var copy = rule
+            copy.functionKeyMode = mode
+            return copy
         }
+        preferencesVM.saveTerminalRules(updated)
     }
 
     private func handleSelectRestoreStrategy(_ index: Int) {
@@ -453,26 +466,32 @@ struct TerminalRuleDetailPane: View {
             strategy = nil
         }
 
-        for var rule in selectedRules {
-            rule.keyboardRestoreStrategy = strategy
-            preferencesVM.saveTerminalRule(rule)
+        let updated = selectedRules.map { rule -> TerminalRule in
+            var copy = rule
+            copy.keyboardRestoreStrategy = strategy
+            return copy
         }
+        preferencesVM.saveTerminalRules(updated)
     }
 
     private func handleToggleHideIndicator() -> NSControl.StateValue {
         switch hideIndicatorState {
         case .on:
-            for var rule in selectedRules {
-                rule.hideIndicator = false
-                preferencesVM.saveTerminalRule(rule)
+            let updated = selectedRules.map { rule -> TerminalRule in
+                var copy = rule
+                copy.hideIndicator = false
+                return copy
             }
+            preferencesVM.saveTerminalRules(updated)
             hideIndicatorState = .off
             return .off
         case .off, .mixed:
-            for var rule in selectedRules {
-                rule.hideIndicator = true
-                preferencesVM.saveTerminalRule(rule)
+            let updated = selectedRules.map { rule -> TerminalRule in
+                var copy = rule
+                copy.hideIndicator = true
+                return copy
             }
+            preferencesVM.saveTerminalRules(updated)
             hideIndicatorState = .on
             return .on
         }
@@ -481,36 +500,27 @@ struct TerminalRuleDetailPane: View {
     private func handleToggleForceEnglishPunctuation() -> NSControl.StateValue {
         switch forceEnglishPunctuationState {
         case .on:
-            for var rule in selectedRules {
-                rule.forceEnglishPunctuation = false
-                preferencesVM.saveTerminalRule(rule)
+            let updated = selectedRules.map { rule -> TerminalRule in
+                var copy = rule
+                copy.forceEnglishPunctuation = false
+                return copy
             }
+            preferencesVM.saveTerminalRules(updated)
             forceEnglishPunctuationState = .off
             return .off
         case .off, .mixed:
-            for var rule in selectedRules {
-                rule.forceEnglishPunctuation = true
-                preferencesVM.saveTerminalRule(rule)
+            let updated = selectedRules.map { rule -> TerminalRule in
+                var copy = rule
+                copy.forceEnglishPunctuation = true
+                return copy
             }
+            preferencesVM.saveTerminalRules(updated)
             forceEnglishPunctuationState = .on
 
             if !PermissionsVM.checkInputMonitoring(prompt: false) {
                 PermissionsVM.checkInputMonitoring(prompt: true)
             }
             return .on
-        }
-    }
-
-    private func restoreStrategyName(strategy: KeyboardRestoreStrategy) -> String {
-        strategy.name + restoreStrategyTips(strategy: strategy)
-    }
-
-    private func restoreStrategyTips(strategy: KeyboardRestoreStrategy) -> String {
-        switch strategy {
-        case .RestorePreviouslyUsedOne:
-            return preferencesVM.preferences.isRestorePreviouslyUsedInputSource ? " (\("Default".i18n()))" : ""
-        case .UseDefaultKeyboardInstead:
-            return !preferencesVM.preferences.isRestorePreviouslyUsedInputSource ? " (\("Default".i18n()))" : ""
         }
     }
 }

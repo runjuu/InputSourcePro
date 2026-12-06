@@ -53,23 +53,17 @@ struct PreferencesDetailView: View {
     @EnvironmentObject var navigationVM: NavigationVM
     @EnvironmentObject var preferencesVM: PreferencesVM
 
-    @State private var asyncSelection: NavigationVM.Nav = .general
-
     var body: some View {
-        asyncSelection.getView()
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .environment(\.managedObjectContext, preferencesVM.container.viewContext)
-            .onChange(of: navigationVM.selection) { newValue in
-                if !isRulesTab(newValue) {
-                    asyncSelection = newValue
-                }
+        Group {
+            if !isRulesTab(navigationVM.selection) {
+                navigationVM.selection.getView()
+            } else {
+                EmptyView()
             }
-            .onAppear {
-                if !isRulesTab(navigationVM.selection) {
-                    asyncSelection = navigationVM.selection
-                }
-            }
-            .modifier(FeedbackModal())
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .environment(\.managedObjectContext, preferencesVM.container.viewContext)
+        .modifier(FeedbackModal())
     }
 
     private func isRulesTab(_ nav: NavigationVM.Nav) -> Bool {
@@ -105,6 +99,15 @@ struct RulesDetailColumnView: View {
     @EnvironmentObject var rulesSelection: RulesSelectionState
 
     var body: some View {
+        let isShowBrowserPermissionRequest = Binding(
+            get: { rulesSelection.pendingBrowserPermission != nil },
+            set: { isPresented in
+                if !isPresented {
+                    rulesSelection.pendingBrowserPermission = nil
+                }
+            }
+        )
+
         Group {
             switch navigationVM.selection {
             case .appRules:
@@ -119,6 +122,16 @@ struct RulesDetailColumnView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .environment(\.managedObjectContext, preferencesVM.container.viewContext)
+        .sheet(isPresented: isShowBrowserPermissionRequest) {
+            BrowserPermissionRequestView(
+                isPresented: isShowBrowserPermissionRequest,
+                onSuccess: {
+                    guard let browser = rulesSelection.pendingBrowserPermission else { return }
+                    BrowserTogglesPopoverView.setBrowser(browser, enabled: true, in: preferencesVM)
+                    rulesSelection.pendingBrowserPermission = nil
+                }
+            )
+        }
         .modifier(FeedbackModal())
     }
 }

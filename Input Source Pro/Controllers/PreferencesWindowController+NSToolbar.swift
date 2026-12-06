@@ -145,6 +145,7 @@ extension PreferencesWindowController: NSToolbarDelegate {
             content: BrowserTogglesPopoverView()
                 .environmentObject(preferencesVM)
                 .environmentObject(permissionsVM)
+                .environmentObject(rulesSelection)
         )
     }
 
@@ -178,11 +179,13 @@ extension PreferencesWindowController: NSToolbarDelegate {
         activePopover?.performClose(nil)
 
         let hostingController = NSHostingController(rootView: content)
+        let popover = NSPopover()
         if #available(macOS 13.0, *) {
             hostingController.sizingOptions = .preferredContentSize
+        } else {
+            popover.contentSize = hostingController.view.fittingSize
         }
 
-        let popover = NSPopover()
         popover.animates = true
         popover.behavior = .transient
         popover.delegate = self

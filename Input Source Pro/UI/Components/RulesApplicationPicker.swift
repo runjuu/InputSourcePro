@@ -36,8 +36,8 @@ struct ApplicationPicker: View {
             .hideRuleListScrollBackground()
         }
         .onAppear {
-            if let app = appCustomizations.first {
-                selectedApp.update(with: app)
+            if selectedApp.isEmpty, let app = appCustomizations.first {
+                selectedApp = [app]
             }
         }
     }

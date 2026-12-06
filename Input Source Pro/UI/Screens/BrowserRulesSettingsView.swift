@@ -8,6 +8,7 @@ struct BrowserRulesListColumn: View {
 
     @EnvironmentObject var preferencesVM: PreferencesVM
     @EnvironmentObject var rulesSelection: RulesSelectionState
+    @EnvironmentObject var rulesLayout: RulesLayoutState
 
     var body: some View {
         let activeColumns = RuleActiveIconColumns(
@@ -17,7 +18,7 @@ struct BrowserRulesListColumn: View {
             functionKeyMode: browserRules.contains { $0.functionKeyMode != nil },
             forcedKeyboard: browserRules.contains { $0.forcedKeyboard != nil }
         )
-        let alignIcons = activeColumns.shouldAlign(inListWidth: rulesSelection.rulesListWidth)
+        let alignIcons = activeColumns.shouldAlign(inListWidth: rulesLayout.rulesListWidth)
 
         VStack(alignment: .leading, spacing: 0) {
             List(browserRules, id: \.self, selection: $rulesSelection.selectedBrowserRules) { rule in
@@ -78,6 +79,7 @@ struct BrowserRulesListColumn: View {
 
 struct BrowserRulesSettingsView: View {
     @StateObject private var rulesSelection = RulesSelectionState()
+    @StateObject private var rulesLayout = RulesLayoutState()
 
     var body: some View {
         HStack(spacing: 0) {
@@ -87,6 +89,7 @@ struct BrowserRulesSettingsView: View {
             BrowserRuleDetailPane(selectedRules: $rulesSelection.selectedBrowserRules)
         }
         .environmentObject(rulesSelection)
+        .environmentObject(rulesLayout)
     }
 }
 
@@ -135,24 +138,23 @@ struct BrowserAddressBarPopoverView: View {
 }
 
 struct BrowserTogglesPopoverView: View {
-    @State var permissionRequest: Browser? = nil
-
     @EnvironmentObject var preferencesVM: PreferencesVM
     @EnvironmentObject var permissionsVM: PermissionsVM
+    @EnvironmentObject var rulesSelection: RulesSelectionState
+
+    private var installedBrowsers: [Browser] {
+        Browser.allCases
+            .sorted { $0.rawValue < $1.rawValue }
+            .filter { NSApplication.isBrowserInstalled($0.rawValue) }
+    }
 
     var body: some View {
-        let isShowPermissionRequest = Binding(
-            get: { permissionRequest != nil },
-            set: {
-                if $0 == false {
-                    permissionRequest = nil
-                }
-            }
-        )
-
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Browser.allCases.sorted { $0.rawValue < $1.rawValue }, id: \.rawValue) { browser in
-                if NSApplication.isBrowserInstalled(browser.rawValue) {
+            if installedBrowsers.isEmpty {
+                Text("None".i18n())
+                    .foregroundColor(.secondary)
+            } else {
+                ForEach(installedBrowsers, id: \.rawValue) { browser in
                     Toggle(isOn: isEnableFor(browser)) {
                         Text(browser.displayName)
                     }
@@ -161,12 +163,6 @@ struct BrowserTogglesPopoverView: View {
         }
         .padding(14)
         .frame(minWidth: 200, alignment: .leading)
-        .sheet(isPresented: isShowPermissionRequest) {
-            BrowserPermissionRequestView(
-                isPresented: isShowPermissionRequest,
-                onSuccess: permissionRequestSuccess
-            )
-        }
     }
 
     func isEnableFor(_ browser: Browser) -> Binding<Bool> {
@@ -179,23 +175,16 @@ struct BrowserTogglesPopoverView: View {
     func enableFor(_ browser: Browser, enable: Bool) {
         if enable {
             if permissionsVM.isAccessibilityEnabled {
-                toggle(browser: browser, isEnable: true)
+                Self.setBrowser(browser, enabled: true, in: preferencesVM)
             } else {
-                permissionRequest = browser
+                rulesSelection.pendingBrowserPermission = browser
             }
         } else {
-            toggle(browser: browser, isEnable: false)
+            Self.setBrowser(browser, enabled: false, in: preferencesVM)
         }
     }
 
-    func permissionRequestSuccess() {
-        guard let browser = permissionRequest
-        else { return }
-
-        toggle(browser: browser, isEnable: true)
-    }
-
-    func toggle(browser: Browser, isEnable: Bool) {
+    static func setBrowser(_ browser: Browser, enabled isEnable: Bool, in preferencesVM: PreferencesVM) {
         preferencesVM.update {
             if isEnable {
                 $0.isEnhancedModeEnabled = true
@@ -262,7 +251,6 @@ struct BrowserRuleDetailPane: View {
     @State private var restoreStrategyItem: PickerItem? = nil
     @State private var hideIndicatorState = NSToggleViewState.off
     @State private var forceEnglishPunctuationState = NSToggleViewState.off
-    @State private var isSyncing = false
 
     private var singleRule: BrowserRule? {
         selectedRules.count == 1 ? selectedRules.first : nil
@@ -381,7 +369,7 @@ struct BrowserRuleDetailPane: View {
                         TextField(ruleType.placeholder, text: $value)
                             .textFieldStyle(.roundedBorder)
                             .onChange(of: value) { _ in
-                                if !isSyncing { saveMatchFields() }
+                                saveMatchFields()
                             }
 
                         if let url = sampleURL, !value.isEmpty {
@@ -396,7 +384,7 @@ struct BrowserRuleDetailPane: View {
                     TextField("Sample URL".i18n(), text: $sampleValue)
                         .textFieldStyle(.roundedBorder)
                         .onChange(of: sampleValue) { _ in
-                            if !isSyncing { saveMatchFields() }
+                            saveMatchFields()
                         }
                 }
                 .disabled(singleRule == nil)
@@ -522,9 +510,6 @@ struct BrowserRuleDetailPane: View {
     }
 
     private func syncFromSelection() {
-        isSyncing = true
-        defer { isSyncing = false }
-
         if let rule = singleRule {
             value = rule.value ?? ""
             sampleValue = rule.sample ?? ""
@@ -582,6 +567,10 @@ struct BrowserRuleDetailPane: View {
 
     private func saveMatchFields() {
         guard let rule = singleRule else { return }
+        guard rule.type != ruleType
+            || (rule.value ?? "") != value
+            || (rule.sample ?? "") != sampleValue
+        else { return }
         preferencesVM.updateBrowserRule(
             rule,
             type: ruleType,
@@ -708,19 +697,6 @@ struct BrowserRuleDetailPane: View {
                 PermissionsVM.checkInputMonitoring(prompt: true)
             }
             return .on
-        }
-    }
-
-    private func restoreStrategyName(strategy: KeyboardRestoreStrategy) -> String {
-        strategy.name + restoreStrategyTips(strategy: strategy)
-    }
-
-    private func restoreStrategyTips(strategy: KeyboardRestoreStrategy) -> String {
-        switch strategy {
-        case .RestorePreviouslyUsedOne:
-            return preferencesVM.preferences.isRestorePreviouslyUsedInputSource ? " (\("Default".i18n()))" : ""
-        case .UseDefaultKeyboardInstead:
-            return !preferencesVM.preferences.isRestorePreviouslyUsedInputSource ? " (\("Default".i18n()))" : ""
         }
     }
 }

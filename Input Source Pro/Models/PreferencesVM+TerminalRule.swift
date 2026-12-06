@@ -7,12 +7,19 @@ extension PreferencesVM {
 
     /// Adds `rule`, or replaces the stored rule with the same id.
     func saveTerminalRule(_ rule: TerminalRule) {
+        saveTerminalRules([rule])
+    }
+
+    func saveTerminalRules(_ updatedRules: [TerminalRule]) {
+        guard !updatedRules.isEmpty else { return }
         var rules = terminalRules
 
-        if let index = rules.firstIndex(where: { $0.id == rule.id }) {
-            rules[index] = rule
-        } else {
-            rules.append(rule)
+        for rule in updatedRules {
+            if let index = rules.firstIndex(where: { $0.id == rule.id }) {
+                rules[index] = rule
+            } else {
+                rules.append(rule)
+            }
         }
 
         setTerminalRules(rules)

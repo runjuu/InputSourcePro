@@ -78,105 +78,6 @@ struct RuleSettingIcon: View {
     }
 }
 
-enum RuleMenuIcon {
-    static func image(forRestoreStrategyId id: String?) -> NSImage? {
-        switch id {
-        case KeyboardRestoreStrategy.UseDefaultKeyboardInstead.rawValue:
-            return templateSymbol(KeyboardRestoreStrategy.UseDefaultKeyboardInstead.systemImageName)
-        case KeyboardRestoreStrategy.RestorePreviouslyUsedOne.rawValue:
-            return templateSymbol(KeyboardRestoreStrategy.RestorePreviouslyUsedOne.systemImageName)
-        default:
-            return nil
-        }
-    }
-
-    static func image(forFunctionKeyModeId id: String?) -> NSImage? {
-        switch id {
-        case FKeyMode.functionKeys.rawValue:
-            return customTemplateSymbol(RuleSettingIconStyle.customFnCircleSymbolName) ?? circledSymbolImage("fn")
-        case FKeyMode.mediaKeys.rawValue:
-            return templateSymbol("play.circle.fill")
-        default:
-            return nil
-        }
-    }
-
-    private static func customTemplateSymbol(_ name: String, size: CGFloat = 14) -> NSImage? {
-        let config = NSImage.SymbolConfiguration(pointSize: size - 1, weight: .medium)
-        guard let baseImage = NSImage(named: name) else { return nil }
-        let symbol = baseImage.withSymbolConfiguration(config) ?? baseImage
-
-        let canvasSize = NSSize(width: size, height: size)
-        let image = NSImage(size: canvasSize, flipped: false) { bounds in
-            let symbolSize = symbol.size
-            let drawRect = NSRect(
-                x: (bounds.width - symbolSize.width) / 2,
-                y: (bounds.height - symbolSize.height) / 2,
-                width: symbolSize.width,
-                height: symbolSize.height
-            )
-            symbol.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
-            return true
-        }
-        image.isTemplate = true
-        return image
-    }
-
-    private static func templateSymbol(_ name: String, size: CGFloat = 14) -> NSImage? {
-        let config = NSImage.SymbolConfiguration(pointSize: size - 1, weight: .medium)
-        guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(config)
-        else { return nil }
-
-        let canvasSize = NSSize(width: size, height: size)
-        let image = NSImage(size: canvasSize, flipped: false) { bounds in
-            let symbolSize = symbol.size
-            let drawRect = NSRect(
-                x: (bounds.width - symbolSize.width) / 2,
-                y: (bounds.height - symbolSize.height) / 2,
-                width: symbolSize.width,
-                height: symbolSize.height
-            )
-            symbol.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
-            return true
-        }
-        image.isTemplate = true
-        return image
-    }
-
-    private static func circledSymbolImage(_ name: String, size: CGFloat = 14) -> NSImage? {
-        let config = NSImage.SymbolConfiguration(pointSize: 8.2, weight: .semibold)
-        guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(config)
-        else { return nil }
-
-        let canvasSize = NSSize(width: size, height: size)
-        let image = NSImage(size: canvasSize, flipped: false) { bounds in
-            guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            context.saveGState()
-            context.beginTransparencyLayer(auxiliaryInfo: nil)
-
-            context.setFillColor(NSColor.black.cgColor)
-            context.fillEllipse(in: bounds.insetBy(dx: 0.25, dy: 0.25))
-
-            let symbolSize = symbol.size
-            let drawRect = NSRect(
-                x: (bounds.width - symbolSize.width) / 2,
-                y: (bounds.height - symbolSize.height) / 2,
-                width: symbolSize.width,
-                height: symbolSize.height
-            )
-            symbol.draw(in: drawRect, from: .zero, operation: .destinationOut, fraction: 1.0)
-
-            context.endTransparencyLayer()
-            context.restoreGState()
-            return true
-        }
-        image.isTemplate = true
-        return image
-    }
-}
-
 struct RuleActiveIconColumns: Equatable {
     var hideIndicator: Bool = false
     var forceEnglishPunctuation: Bool = false
@@ -201,15 +102,16 @@ struct RuleActiveIconColumns: Equatable {
 }
 
 @MainActor
+final class RulesLayoutState: ObservableObject {
+    @Published var rulesListWidth: CGFloat = 270
+}
+
+@MainActor
 final class RulesSelectionState: ObservableObject {
     @Published var selectedApps = Set<AppRule>()
     @Published var selectedBrowserRules = Set<BrowserRule>()
     @Published var selectedTerminalRuleIds = Set<UUID>()
-    @Published var rulesListWidth: CGFloat = 270
-
-    func shouldAlignIcons(for activeColumns: RuleActiveIconColumns, minContentWidth: CGFloat = 170) -> Bool {
-        activeColumns.shouldAlign(inListWidth: rulesListWidth, minContentWidth: minContentWidth)
-    }
+    @Published var pendingBrowserPermission: Browser? = nil
 }
 
 struct RuleIconSlot<Content: View>: View {
@@ -229,23 +131,29 @@ struct RuleIconSlot<Content: View>: View {
     }
 }
 
+@MainActor
 enum RuleSplitMetrics {
-    static var rulesListMinWidth: CGFloat {
-        max(appRulesLeftMinWidth, browserRulesLeftMinWidth, terminalRulesLeftMinWidth)
-    }
+    static let rulesListMinWidth: CGFloat = max(appRulesLeftMinWidth, browserRulesLeftMinWidth, terminalRulesLeftMinWidth)
 
-    static var browserRulesLeftMinWidth: CGFloat {
+    static let browserRulesLeftMinWidth: CGFloat = {
         let badgeFont = NSFont.systemFont(ofSize: 10, weight: .medium)
         let maxBadgeWidth = BrowserRuleType.allCases
             .map { ceil(($0.name as NSString).size(withAttributes: [.font: badgeFont]).width) + 10 }
             .max() ?? 90
         // Checkbox (18) + spacing (8) + badge + spacing (8) + 2 compact icons (44) + row insets (36)
         return min(max(maxBadgeWidth + 18 + 8 + 8 + 44 + 36, 220), 280)
-    }
+    }()
 
     static let terminalRulesLeftMinWidth: CGFloat = 200
 
+    private static let cachedDetailMinWidth: CGFloat = computeDetailMinWidth(includeBrowserMatchRow: false)
+    private static let cachedBrowserDetailMinWidth: CGFloat = computeDetailMinWidth(includeBrowserMatchRow: true)
+
     static func detailMinWidth(includeBrowserMatchRow: Bool = false) -> CGFloat {
+        includeBrowserMatchRow ? cachedBrowserDetailMinWidth : cachedDetailMinWidth
+    }
+
+    private static func computeDetailMinWidth(includeBrowserMatchRow: Bool) -> CGFloat {
         let regularFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
         let mediumFont = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
         let badgeFont = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -295,13 +203,13 @@ enum RuleSplitMetrics {
         return min(max(maxContentWidth + 36, 190), 400)
     }
 
-    static var appRulesLeftMinWidth: CGFloat {
+    static let appRulesLeftMinWidth: CGFloat = {
         let samplePopUp = NSPopUpButton(frame: .zero, pullsDown: true)
         samplePopUp.addItem(withTitle: "Add Running Apps".i18n())
         let popUpWidth = ceil(samplePopUp.fittingSize.width)
         // Two icon buttons (~36pt each on macOS 26) + HStack spacing (10) + outer padding (20) + safety (4)
         return min(max(popUpWidth + 72 + 10 + 20 + 4, 220), 360)
-    }
+    }()
 }
 
 extension View {

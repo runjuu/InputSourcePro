@@ -207,13 +207,18 @@ struct ApplicationDetail: View {
         }
         .disabled(selectedApp.isEmpty)
         .scrollBounceBehaviorBasedOnSize()
+        .onAppear(perform: syncFromSelection)
         .onChange(of: selectedApp) { _ in
-            updateForceKeyboardId()
-            updateRestoreStrategyItem()
-            updateHideIndicatorState()
-            updateForceEnglishPunctuationState()
-            updateFunctionKeyModeItem()
+            syncFromSelection()
         }
+    }
+
+    private func syncFromSelection() {
+        updateForceKeyboardId()
+        updateRestoreStrategyItem()
+        updateHideIndicatorState()
+        updateForceEnglishPunctuationState()
+        updateFunctionKeyModeItem()
     }
 
     func updateForceKeyboardId() {
@@ -362,18 +367,5 @@ struct ApplicationDetail: View {
 
     func functionKeyItem(for mode: FKeyMode) -> PickerItem {
         functionKeyOptionItems.first(where: { $0.id == mode.rawValue }) ?? functionKeyDefaultItem
-    }
-
-    func restoreStrategyName(strategy: KeyboardRestoreStrategy) -> String {
-        strategy.name + restoreStrategyTips(strategy: strategy)
-    }
-
-    func restoreStrategyTips(strategy: KeyboardRestoreStrategy) -> String {
-        switch strategy {
-        case .RestorePreviouslyUsedOne:
-            return preferencesVM.preferences.isRestorePreviouslyUsedInputSource ? " (\("Default".i18n()))" : ""
-        case .UseDefaultKeyboardInstead:
-            return !preferencesVM.preferences.isRestorePreviouslyUsedInputSource ? " (\("Default".i18n()))" : ""
-        }
     }
 }
