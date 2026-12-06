@@ -680,6 +680,58 @@ final class TerminalProbeTests: XCTestCase {
         XCTAssertNil(TerminalProbe.tty(ofPane: 0, in: "not json"))
     }
 
+    func testRexParsesClientSessionFocusedBlockAndProcessPID() {
+        XCTAssertEqual(
+            TerminalProbe.rexSessionID(fromAppleEventID: "A4D68E7A-8A6E-4C39-9D9D-CFFEA559A42C/session:01a2"),
+            "session:01a2"
+        )
+        XCTAssertEqual(TerminalProbe.rexSessionID(fromAppleEventID: "session:01a2"), "session:01a2")
+
+        let clients = """
+        {
+          "clients": [
+            {"info": {"kind": "app"}, "principal": {"pid": 28326}, "connection_state": "connected", "session_ids": ["session:01a2"]},
+            {"info": {"kind": "app"}, "principal": {"pid": 26773}, "connection_state": "lost", "session_ids": ["session:01a2"]},
+            {"info": {"kind": "cli"}, "principal": {"pid": 27130}, "connection_state": "connected"}
+          ]
+        }
+        """
+        XCTAssertEqual(TerminalProbe.rexSessionID(fromClients: clients, pid: 28326), "session:01a2")
+        XCTAssertNil(TerminalProbe.rexSessionID(fromClients: clients, pid: 26773))
+        XCTAssertNil(TerminalProbe.rexSessionID(fromClients: clients, pid: 27130))
+
+        let inspect = """
+        {
+          "active_window_id": "window:2",
+          "windows": [
+            {
+              "window_id": "window:1",
+              "focused_block_id": "block:1",
+              "layers": [{"blocks": [{"block_id": "block:1", "host_id": "host-1", "flavor": "com.superlogical.terminal.shell"}]}]
+            },
+            {
+              "window_id": "window:2",
+              "focused_block_id": "block:2",
+              "layers": [{"blocks": [{"block_id": "block:2", "host_id": "host-1", "flavor": "com.superlogical.terminal.shell"}]}]
+            }
+          ]
+        }
+        """
+        let block = TerminalProbe.rexFocusedBlock(inSessionInspect: inspect)
+        XCTAssertEqual(block, TerminalProbe.RexBlock(blockId: "block:2", hostId: "host-1", flavor: "com.superlogical.terminal.shell"))
+        XCTAssertTrue(block?.isTerminal == true)
+
+        XCTAssertEqual(TerminalProbe.rexLocalHostID(fromWhoami: #"{"host_id":"host-1"}"#), "host-1")
+        XCTAssertEqual(
+            TerminalProbe.rexProcessPID(fromBlockCall: #"{"child":{"pid":100},"foreground":{"pid":200}}"#),
+            200
+        )
+        XCTAssertEqual(
+            TerminalProbe.rexProcessPID(fromBlockCall: #"{"child":{"pid":100},"foreground":null}"#),
+            100
+        )
+    }
+
     func testAlacrittyWindowTitleSelectsARuleContextWithoutAuthorizingItsTTY() {
         let shell = (tty: "/dev/isp-test-shell", program: TerminalProgram?.none)
         let claude = (tty: "/dev/isp-test-claude", program: Optional(TerminalProgram(key: "claude", name: "2.1.318")))

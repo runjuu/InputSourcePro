@@ -31,6 +31,8 @@ struct TerminalTrail: Equatable {
     var ttys: [TTY] = []
     /// The default tmux server answered.
     var tmux = false
+    /// The Rex server was reached for the frontmost Rex window.
+    var rex = false
     /// Sockets used by the herdr TUI clients on this trail.
     var herdrSockets: [String] = []
     /// Herdr's SSH catalogs on the trail and whether each allowed a local pane lookup.
@@ -101,6 +103,7 @@ extension TerminalTrail.TTY {
 final class TerminalWatcher {
     enum Connection: Hashable {
         case tmux
+        case rex
         case herdr(socket: String)
     }
 
@@ -299,6 +302,7 @@ final class TerminalWatcher {
 
         activeConnections = Set(trail.herdrSockets.map(Connection.herdr))
         if trail.tmux { activeConnections.insert(.tmux) }
+        if trail.rex { activeConnections.insert(.rex) }
         for connection in activeConnections {
             closing[connection] = nil
             open(connection)
@@ -492,13 +496,14 @@ extension TerminalWatcher.Connection {
     var src: String {
         switch self {
         case .tmux: return "tmux-ctl"
+        case .rex: return "rex-events"
         case .herdr: return "herdr-sock"
         }
     }
 
     var detail: String {
         switch self {
-        case .tmux: return ""
+        case .tmux, .rex: return ""
         case let .herdr(socket): return "socket=\(socket)"
         }
     }
@@ -541,6 +546,31 @@ extension TerminalWatcher {
             return herdrSubscriptions.contains(event.replacingOccurrences(of: "_", with: ".")) ? .changed : nil
         }
 
+        static func rex(_ line: Substring) -> Line? {
+            struct Message: Decodable {
+                struct Payload: Decodable {
+                    struct Inner: Decodable { let type: String? }
+                    let event: Inner?
+                }
+                let type: String?
+                let payload: Payload?
+            }
+            guard let message = try? JSONDecoder().decode(Message.self, from: Data(line.utf8)),
+                  let type = message.type else { return nil }
+            if type == "session_event" {
+                guard let inner = message.payload?.event?.type,
+                      !rexIgnoredEvents.contains(inner) else { return nil }
+                return .changed
+            }
+            return rexIgnoredEvents.contains(type) ? nil : .changed
+        }
+
+        private static let rexIgnoredEvents: Set<String> = [
+            "client_joined", "client_left", "client_updated",
+            "client_connected", "client_disconnected",
+            "block_event", "tailscale_status_changed",
+        ]
+
         /// Takes the complete lines out of `buffer`; true when any of them is a
         /// change, so a burst read together counts once. Sets `isReady` on a handshake line.
         static func scan(_ buffer: inout [UInt8], isReady: inout Bool, parse: (Substring) -> Line?) -> Bool {
@@ -580,6 +610,11 @@ extension TerminalWatcher.Environment {
                     guard isListening(path) else { return nil }
                     return attach(timeout: handshakeTimeout, parse: TerminalWatcher.Line.tmux, send: send) {
                         spawnTmuxControlClient(socket: tmuxSocket)
+                    }
+                case .rex:
+                    guard isListening(TerminalProbe.rexServerSocket) else { return nil }
+                    return attach(timeout: handshakeTimeout, readyOnStart: true, parse: TerminalWatcher.Line.rex, send: send) {
+                        spawnRexEvents()
                     }
                 case let .herdr(socket):
                     guard isListening(socket) else { return nil }
@@ -656,6 +691,7 @@ extension TerminalWatcher.Environment {
     /// cancelled; a connection opened after that is closed at once.
     static func attach(
         timeout: TimeInterval,
+        readyOnStart: Bool = false,
         parse: @escaping (Substring) -> TerminalWatcher.Line?,
         send: @escaping (TerminalWatcher.ConnectionEvent) -> Void,
         open: @escaping () -> (fd: Int32, onClose: () -> Void)?
@@ -667,7 +703,7 @@ extension TerminalWatcher.Environment {
         queue.async {
             guard !flag.isCancelled else { return }
             guard let opened = open() else { return deliver(.dropped) }
-            let reading = stream(fd: opened.fd, timeout: timeout, parse: parse, send: deliver, onClose: opened.onClose)
+            let reading = stream(fd: opened.fd, timeout: timeout, readyOnStart: readyOnStart, parse: parse, send: deliver, onClose: opened.onClose)
             flag.onCancel { reading.cancel() }
         }
         return AnyCancellable(flag)
@@ -704,6 +740,31 @@ extension TerminalWatcher.Environment {
         // waiting on a server that doesn't answer never reads its stdin, so it is ended too.
         return (fd, {
             try? input.fileHandleForWriting.close()
+            if process.isRunning { process.terminate() }
+        })
+    }
+
+    static func spawnRexEvents() -> (fd: Int32, onClose: () -> Void)? {
+        guard let rex = TerminalProbe.rexExecutable() else { return nil }
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = URL(fileURLWithPath: rex)
+        process.arguments = ["--autostart=false", "events", "--json"]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+        } catch {
+            return nil
+        }
+        let fd = fcntl(output.fileHandleForReading.fileDescriptor, F_DUPFD_CLOEXEC, 0)
+        try? output.fileHandleForReading.close()
+        guard fd >= 0 else {
+            if process.isRunning { process.terminate() }
+            return nil
+        }
+        return (fd, {
             if process.isRunning { process.terminate() }
         })
     }
@@ -794,6 +855,7 @@ extension TerminalWatcher.Environment {
     static func stream(
         fd: Int32,
         timeout: TimeInterval,
+        readyOnStart: Bool = false,
         parse: @escaping (Substring) -> TerminalWatcher.Line?,
         send: @escaping (TerminalWatcher.ConnectionEvent) -> Void,
         onClose: @escaping () -> Void
@@ -802,7 +864,7 @@ extension TerminalWatcher.Environment {
         // Touched only on `queue`, where the handlers run serially.
         var buffer: [UInt8] = []
         var chunk = [UInt8](repeating: 0, count: 4096)
-        var isReady = false
+        var isReady = readyOnStart
 
         source.setEventHandler {
             let count = Darwin.read(fd, &chunk, chunk.count)
@@ -822,10 +884,14 @@ extension TerminalWatcher.Environment {
             onClose()
         }
         source.resume()
-        queue.asyncAfter(deadline: .now() + timeout) {
-            guard !isReady, !source.isCancelled else { return }
-            source.cancel()
-            send(.dropped)
+        if readyOnStart {
+            send(.ready)
+        } else {
+            queue.asyncAfter(deadline: .now() + timeout) {
+                guard !isReady, !source.isCancelled else { return }
+                source.cancel()
+                send(.dropped)
+            }
         }
         return AnyCancellable { source.cancel() }
     }

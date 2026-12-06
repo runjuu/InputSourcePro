@@ -867,6 +867,39 @@ final class TerminalWatcherTests: XCTestCase {
         stream.cancel()
     }
 
+    func testRexLineParsesEventsAndStreamStartsReadyWithoutHandshake() {
+        XCTAssertEqual(TerminalWatcher.Line.rex(#"{"type":"session_created"}"#), .changed)
+        XCTAssertEqual(TerminalWatcher.Line.rex(#"{"type":"session_event","payload":{"event":{"type":"block_focused"}}}"#), .changed)
+        XCTAssertNil(TerminalWatcher.Line.rex(#"{"type":"session_event","payload":{"event":{"type":"client_connected"}}}"#))
+        XCTAssertNil(TerminalWatcher.Line.rex(#"{"type":"session_event","payload":{"event":{"type":"client_disconnected"}}}"#))
+        XCTAssertNil(TerminalWatcher.Line.rex(#"{"type":"client_joined"}"#))
+        XCTAssertNil(TerminalWatcher.Line.rex(#"{"type":"client_left"}"#))
+        XCTAssertNil(TerminalWatcher.Line.rex(#"{"type":"block_event"}"#))
+        XCTAssertNil(TerminalWatcher.Line.rex(#"{"id":"1"}"#))
+        XCTAssertNil(TerminalWatcher.Line.rex("not json"))
+
+        var fds: [Int32] = [0, 0]
+        XCTAssertEqual(pipe(&fds), 0)
+        var events: [TerminalWatcher.ConnectionEvent] = []
+        let closed = expectation(description: "closed")
+        let lock = NSLock()
+        let stream = TerminalWatcher.Environment.stream(
+            fd: fds[0], timeout: 5, readyOnStart: true, parse: TerminalWatcher.Line.rex,
+            send: { event in
+                lock.withLock { events.append(event) }
+                if case .closed = event { closed.fulfill() }
+            },
+            onClose: {}
+        )
+
+        let line = Array("{\"type\":\"block_focused\"}\n".utf8)
+        XCTAssertEqual(write(fds[1], line, line.count), line.count)
+        close(fds[1])
+        wait(for: [closed], timeout: 5)
+        XCTAssertEqual(lock.withLock { events }, [.ready, .changed, .closed(wasReady: true)])
+        stream.cancel()
+    }
+
     /// Opening runs off the caller's thread: `attach` returns while `open` is
     /// still held, and `open` only goes on once the caller lets it.
     func testAttachReturnsBeforeItOpens() {

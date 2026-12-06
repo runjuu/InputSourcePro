@@ -41,6 +41,8 @@ enum TerminalProbe {
             tty = weztermExecutable(pid: pid).flatMap { weztermTTY(pid: pid, executable: $0) }
         case .alacritty:
             return alacrittyReading(ofPID: pid)
+        case .rex:
+            return rexReading(ofPID: pid)
         }
         return terminal.focusedProgram(onTTY: tty, pid: pid)
     }
@@ -156,6 +158,163 @@ enum TerminalProbe {
             values.append(contentsOf: strings)
         }
         return values
+    }
+
+    // MARK: - Rex
+
+    struct RexBlock: Equatable {
+        let blockId: String
+        let hostId: String?
+        let flavor: String?
+
+        var isTerminal: Bool {
+            flavor?.hasPrefix("com.superlogical.terminal") == true
+        }
+    }
+
+    static var rexServerSocket: String {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.path
+            ?? (NSHomeDirectory() + "/Library/Application Support")
+        return appSupport + "/rex/server.sock"
+    }
+
+    /// The `rex` CLI: the one bundled inside Rex.app, else one in standard PATH locations.
+    static func rexExecutable(pid: pid_t? = nil) -> String? {
+        let appURL = pid.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleURL }
+            ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: Terminal.rex.rawValue)
+        let bundled = appURL?.appendingPathComponent("Contents/Helpers/Rex Server.rex/Contents/MacOS/rex").path
+        return bundled.flatMap { FileManager.default.isExecutableFile(atPath: $0) ? $0 : nil }
+            ?? TerminalProcess.executable(named: "rex")
+    }
+
+    /// Strips any `<host-id>/` prefix from a Rex AppleScript session `uniqueID`.
+    static func rexSessionID(fromAppleEventID value: String) -> String {
+        if let slash = value.firstIndex(of: "/") {
+            return String(value[value.index(after: slash)...])
+        }
+        return value
+    }
+
+    /// The single connected app client's session when Apple Events are unavailable.
+    static func rexSessionID(fromClients output: String, pid: pid_t) -> String? {
+        struct ClientsResponse: Decodable {
+            struct Client: Decodable {
+                struct Info: Decodable { let kind: String? }
+                struct Principal: Decodable { let pid: pid_t? }
+                let info: Info?
+                let principal: Principal?
+                let connectionState: String?
+                let sessionIds: [String]?
+            }
+            let clients: [Client]
+        }
+        guard let decoded = try? snakeCaseDecoder.decode(ClientsResponse.self, from: Data(output.utf8)) else { return nil }
+        let matches = decoded.clients.filter {
+            $0.principal?.pid == pid && $0.connectionState == "connected" && $0.info?.kind == "app"
+        }
+        guard matches.count == 1, let sessions = matches[0].sessionIds, sessions.count == 1 else { return nil }
+        return sessions[0]
+    }
+
+    /// The focused block of the active window in `rex session inspect --json`.
+    static func rexFocusedBlock(inSessionInspect output: String) -> RexBlock? {
+        struct SessionInspect: Decodable {
+            struct Window: Decodable {
+                struct Layer: Decodable {
+                    struct Block: Decodable {
+                        let blockId: String
+                        let hostId: String?
+                        let flavor: String?
+                    }
+                    let blocks: [Block]
+                }
+                let windowId: String
+                let focusedBlockId: String?
+                let layers: [Layer]
+            }
+            let activeWindowId: String?
+            let windows: [Window]
+        }
+        guard let session = try? snakeCaseDecoder.decode(SessionInspect.self, from: Data(output.utf8)),
+              let activeWindowID = session.activeWindowId,
+              let window = session.windows.first(where: { $0.windowId == activeWindowID }),
+              let focusedBlockID = window.focusedBlockId,
+              let block = window.layers.lazy.flatMap(\.blocks).first(where: { $0.blockId == focusedBlockID })
+        else { return nil }
+        return RexBlock(blockId: block.blockId, hostId: block.hostId, flavor: block.flavor)
+    }
+
+    /// Local server `host_id` from `rex whoami --json`.
+    static func rexLocalHostID(fromWhoami output: String) -> String? {
+        struct Whoami: Decodable { let hostId: String? }
+        return (try? snakeCaseDecoder.decode(Whoami.self, from: Data(output.utf8)))?.hostId
+    }
+
+    /// Foreground (or child) process pid from `rex block call process`.
+    static func rexProcessPID(fromBlockCall output: String) -> pid_t? {
+        struct BlockProcess: Decodable {
+            struct Proc: Decodable { let pid: pid_t }
+            let foreground: Proc?
+            let child: Proc?
+        }
+        guard let decoded = try? snakeCaseDecoder.decode(BlockProcess.self, from: Data(output.utf8)) else { return nil }
+        return decoded.foreground?.pid ?? decoded.child?.pid
+    }
+
+    private static func rexReading(ofPID pid: pid_t) -> TerminalReading {
+        guard let executable = rexExecutable(pid: pid) else {
+            return Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
+        }
+        let cli = { (arguments: [String]) in
+            TerminalProcess.output(of: executable, arguments: ["--autostart=false"] + arguments)
+        }
+
+        let sessionID: String?
+        var isRemote = false
+        if let rawID = ask(.rex, pid: pid, property("ID  ", of: property("RxCS")))?.stringValue {
+            sessionID = rexSessionID(fromAppleEventID: rawID)
+            isRemote = ask(.rex, pid: pid, property("RxRm", of: property("RxCS")))?.booleanValue ?? false
+        } else {
+            sessionID = cli(["client", "ls", "--json"]).flatMap { rexSessionID(fromClients: $0, pid: pid) }
+        }
+
+        func unavailableReading(pane: String?) -> TerminalReading {
+            _ = Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
+            var reading = TerminalReading(program: nil, pane: pane, paneControlUnavailable: true)
+            reading.trail.rex = true
+            return reading
+        }
+
+        guard let sessionID else {
+            var reading = Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
+            reading.trail.rex = true
+            return reading
+        }
+        if isRemote {
+            return unavailableReading(pane: sessionID)
+        }
+
+        guard let block = cli(["session", "inspect", sessionID, "--json"]).flatMap(rexFocusedBlock(inSessionInspect:)) else {
+            var reading = Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
+            reading.trail.rex = true
+            return reading
+        }
+        guard block.isTerminal else {
+            return unavailableReading(pane: block.blockId)
+        }
+        if let blockHostID = block.hostId,
+           let localHostID = cli(["whoami", "--json"]).flatMap(rexLocalHostID(fromWhoami:)),
+           blockHostID != localHostID
+        {
+            return unavailableReading(pane: block.blockId)
+        }
+
+        let processPID = cli(["block", "call", "-b", block.blockId, "-s", sessionID, "process"])
+            .flatMap(rexProcessPID(fromBlockCall:))
+        let tty = processPID.flatMap { $0 > 0 ? TerminalProcess.ttyPath(ofPID: $0) : nil }
+        var reading = Terminal.rex.focusedProgram(onTTY: tty, pane: block.blockId, pid: pid)
+        reading.trail.rex = true
+        return reading
     }
 
     // MARK: - WezTerm

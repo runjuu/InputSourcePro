@@ -5,6 +5,7 @@ import Darwin
 /// Terminals whose foreground program can drive Terminal Rules.
 enum Terminal: String, CaseIterable {
     case herdr = "dev.herdr.app"
+    case rex = "com.superlogical.rex"
     case ghostty = "com.mitchellh.ghostty"
     case iterm = "com.googlecode.iterm2"
     case terminalApp = "com.apple.Terminal"
@@ -20,6 +21,8 @@ enum Terminal: String, CaseIterable {
         switch self {
         case .herdr:
             return "Herdr"
+        case .rex:
+            return "Rex"
         case .ghostty:
             return "Ghostty"
         case .iterm:
@@ -51,6 +54,11 @@ extension Terminal {
     var isPanelFocused: Bool { Self.focusedPanels.contains(self) }
     /// The tty a refresh reads again, nil when none is remembered. Call on `TerminalProcess.queue`.
     var focusedTTY: String? { Self.focusedTTYs[self]?.path }
+
+    /// Forgets the cached tty so the next refresh probes the terminal again. Call on `TerminalProcess.queue`.
+    func clearFocusedTTY() {
+        Self.focusedTTYs[self] = nil
+    }
 
     /// Marks whether this terminal's floating panel has focus and forgets the
     /// focused tty, which belonged to the other side. Call on `TerminalProcess.queue`.

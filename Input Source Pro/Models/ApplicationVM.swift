@@ -754,6 +754,7 @@ extension ApplicationVM {
         // After a pane switch the last caret sample is the other pane's; the helper's resample
         // usually lands before the lookup resolves. A job starting or ending leaves the pane as it is.
         if paneMayHaveChanged {
+            TerminalProcess.queue.async { Terminal.rex.clearFocusedTTY() }
             terminalFocusDidChange()
             CaretPalette.shared.markSampleStale()
         }
