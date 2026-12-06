@@ -60,11 +60,6 @@ extension Color {
 }
 
 struct SettingsRowDivider: View {
-    private var displayIntValue: Int {
-        let safeValue = value.isFinite ? value : range.lowerBound
-        return Int(safeValue.rounded())
-    }
-
     var body: some View {
         if #available(macOS 26.0, *) {
             Rectangle()
@@ -85,11 +80,6 @@ struct SettingsToggleRow<Accessory: View>: View {
     var disabled: Bool = false
     var accessibilityLabelText: String? = nil
     @ViewBuilder let accessory: () -> Accessory
-
-    private var displayIntValue: Int {
-        let safeValue = value.isFinite ? value : range.lowerBound
-        return Int(safeValue.rounded())
-    }
 
     var body: some View {
         if #available(macOS 26.0, *) {
@@ -149,11 +139,6 @@ struct InputSourceIconView: View {
     let inputSource: InputSource
     var height: CGFloat = 16
 
-    private var displayIntValue: Int {
-        let safeValue = value.isFinite ? value : range.lowerBound
-        return Int(safeValue.rounded())
-    }
-
     var body: some View {
         if #available(macOS 26.0, *),
            let label = inputSource.getSystemLabelName()
@@ -205,11 +190,6 @@ struct TickedSlider: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let ticks: [SliderTickPoint]
-
-    private var displayIntValue: Int {
-        let safeValue = value.isFinite ? value : range.lowerBound
-        return Int(safeValue.rounded())
-    }
 
     var body: some View {
         if #available(macOS 26.0, *) {
@@ -358,11 +338,6 @@ struct SliderTickLabels: View {
 
     private var thumbInset: CGFloat {
         10
-    }
-
-    private var displayIntValue: Int {
-        let safeValue = value.isFinite ? value : range.lowerBound
-        return Int(safeValue.rounded())
     }
 
     var body: some View {
