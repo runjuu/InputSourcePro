@@ -229,6 +229,27 @@ final class QueryWebAreaServiceTests: XCTestCase {
         XCTAssertEqual(visited, 2048)
     }
 
+    func testBudgetExhaustionDoesNotReturnNonMatchingSidebarFallback() throws {
+        let window = element(nil, role: "AXWindow")
+        let sidebar = element("https://sidebar.example/")
+        let target = element(pageURL.absoluteString)
+        var groupIndex = 0
+
+        let service = QueryWebAreaService(windowElement: window) { node in
+            if node === window {
+                let padding = (0 ..< 2050).map { _ in self.element(nil, role: "AXGroup") }
+                // Last-child-first DFS pops `sidebar` first, then visits 2050 padding groups,
+                // exhausting the 2048-node budget before reaching `target`.
+                return [target] + padding + [sidebar]
+            }
+            groupIndex += 1
+            return []
+        }
+
+        XCTAssertNil(try service.perform(documentURL: pageURL))
+        XCTAssertEqual(groupIndex, 2046)
+    }
+
     private enum ReadFailure: Error {
         case unavailable
     }

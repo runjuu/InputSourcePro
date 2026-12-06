@@ -54,15 +54,27 @@ class QueryWebAreaService {
         var ancestor = focusedElement
         for _ in 0..<128 {
             guard let element = ancestor else { break }
-            if let webArea = webAreas.first(where: { CFEqual($0.rawElement, element.element) }) {
-                focusedURL = webArea.url
+            if element.domClassList().contains("SidebarHost") {
+                focusedURL = nil
                 break
+            }
+            if focusedURL == nil {
+                if let webArea = webAreas.first(where: { CFEqual($0.rawElement, element.element) }) {
+                    focusedURL = webArea.url
+                } else if (try? element.attribute(.role) as String?) == "AXWebArea" {
+                    focusedURL = try? element.attribute(.url)
+                }
             }
             if CFEqual(element.element, windowElement.rawElement) { break }
             ancestor = try? element.attribute(.parent)
         }
 
-        return (webAreas.compactMap(\.url), focusedURL, addressBarValue)
+        var urls = webAreas.compactMap(\.url)
+        if let focusedURL, !urls.contains(focusedURL) {
+            urls.append(focusedURL)
+        }
+
+        return (urls, focusedURL, addressBarValue)
     }
 
     private func fetchScrollArea(documentURL: URL?) throws -> Element? {
@@ -97,6 +109,10 @@ class QueryWebAreaService {
                 // if another part of the accessibility tree disappears.
                 if fallback == nil { throw error }
             }
+        }
+
+        if visitedCount >= Self.maxVisitedNodes && !stack.isEmpty {
+            return nil
         }
 
         return fallback
