@@ -123,9 +123,7 @@ class PreferencesWindowController: NSWindowController {
             guard let self, !self.isUpdatingLayout, width > 0 else { return }
             if abs(self.rulesLayout.rulesListWidth - width) > 0.5 {
                 self.rulesLayout.rulesListWidth = width
-                if self.preferencesSplitViewController.splitView.inLiveResize {
-                    UserDefaults.standard.set(Double(width), forKey: Self.rulesListWidthDefaultsKey)
-                }
+                UserDefaults.standard.set(Double(width), forKey: Self.rulesListWidthDefaultsKey)
             }
         }
 
@@ -148,11 +146,7 @@ class PreferencesWindowController: NSWindowController {
         window?.toolbarStyle = .unified
         window?.titlebarSeparatorStyle = .automatic
 
-        let maxDetailMin = max(
-            RuleSplitMetrics.detailMinWidth(includeBrowserMatchRow: false),
-            RuleSplitMetrics.detailMinWidth(includeBrowserMatchRow: true)
-        )
-        let requiredMinWidth = sidebarWidth + RuleSplitMetrics.rulesListMinWidth + maxDetailMin + 4
+        let requiredMinWidth = sidebarWidth + RuleSplitMetrics.rulesListMinWidth + Self.unifiedRulesDetailMinWidth + 4
         let windowWidth = max(840, ceil(requiredMinWidth))
 
         window?.minSize = NSSize(width: windowWidth, height: 580)
@@ -161,6 +155,7 @@ class PreferencesWindowController: NSWindowController {
         window?.setFrameAutosaveName("PreferencesWindow")
 
         navigationVM.$selection
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] nav in
                 self?.window?.title = nav.displayName
                 self?.window?.subtitle = "Input Source Pro"
@@ -190,35 +185,36 @@ class PreferencesWindowController: NSWindowController {
 
             if isRulesTab {
                 let listMin = RuleSplitMetrics.rulesListMinWidth
-                let detailMin = RuleSplitMetrics.detailMinWidth(includeBrowserMatchRow: nav == .browserRules)
+                let detailMin = Self.unifiedRulesDetailMinWidth
                 rulesListItem.minimumThickness = listMin
                 rulesDetailItem.minimumThickness = detailMin
 
-                if splitViewController.splitViewItems.count == 2 {
+                let wasTwoColumn = splitViewController.splitViewItems.count == 2
+                if wasTwoColumn {
                     splitViewController.removeSplitViewItem(detailItem)
                     splitViewController.addSplitViewItem(rulesListItem)
                     splitViewController.addSplitViewItem(rulesDetailItem)
+
+                    splitViewController.splitView.layoutSubtreeIfNeeded()
+
+                    let saved = UserDefaults.standard.double(forKey: Self.rulesListWidthDefaultsKey)
+                    let targetWidth = saved > 0 ? CGFloat(saved) : max(listMin, 270)
+                    let splitView = splitViewController.splitView
+                    let dividerThickness = splitView.dividerThickness
+                    let sidebarEnd = splitView.arrangedSubviews[0].frame.width + dividerThickness
+                    let totalWidth = splitView.bounds.width
+                    let maxMiddle = max(listMin, totalWidth - sidebarEnd - detailMin - dividerThickness)
+                    let finalMiddleWidth = min(max(targetWidth, listMin), maxMiddle)
+
+                    let dividerPosition: CGFloat
+                    if splitView.userInterfaceLayoutDirection == .rightToLeft {
+                        dividerPosition = totalWidth - sidebarEnd - finalMiddleWidth
+                    } else {
+                        dividerPosition = sidebarEnd + finalMiddleWidth
+                    }
+                    splitView.setPosition(dividerPosition, ofDividerAt: 1)
+                    rulesLayout.rulesListWidth = finalMiddleWidth
                 }
-
-                splitViewController.splitView.layoutSubtreeIfNeeded()
-
-                let saved = UserDefaults.standard.double(forKey: Self.rulesListWidthDefaultsKey)
-                let targetWidth = saved > 0 ? CGFloat(saved) : max(listMin, 270)
-                let splitView = splitViewController.splitView
-                let dividerThickness = splitView.dividerThickness
-                let sidebarEnd = splitView.arrangedSubviews[0].frame.width + dividerThickness
-                let totalWidth = splitView.bounds.width
-                let maxMiddle = max(listMin, totalWidth - sidebarEnd - detailMin - dividerThickness)
-                let finalMiddleWidth = min(max(targetWidth, listMin), maxMiddle)
-
-                let dividerPosition: CGFloat
-                if splitView.userInterfaceLayoutDirection == .rightToLeft {
-                    dividerPosition = totalWidth - sidebarEnd - finalMiddleWidth
-                } else {
-                    dividerPosition = sidebarEnd + finalMiddleWidth
-                }
-                splitView.setPosition(dividerPosition, ofDividerAt: 1)
-                rulesLayout.rulesListWidth = finalMiddleWidth
 
                 updateToolbarItems(for: nav)
             } else {
@@ -256,6 +252,11 @@ class PreferencesWindowController: NSWindowController {
             toolbar.insertItem(withItemIdentifier: id, at: toolbar.items.count)
         }
     }
+
+    private static let unifiedRulesDetailMinWidth: CGFloat = max(
+        RuleSplitMetrics.detailMinWidth(includeBrowserMatchRow: false),
+        RuleSplitMetrics.detailMinWidth(includeBrowserMatchRow: true)
+    )
 
     private static func preferredSidebarWidth(versionText: String) -> CGFloat {
         let itemFont = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .medium)

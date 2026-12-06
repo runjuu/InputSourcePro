@@ -32,23 +32,11 @@ struct BrowserRulesListColumn: View {
             .hideRuleListScrollBackground()
             .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 
-            HStack(spacing: 5) {
-                Button(action: addRule) {
-                    SwiftUI.Image(systemName: "plus")
-                        .frame(width: 14, height: 14)
-                }
-                .fixedSize()
-
-                Button(action: removeRules) {
-                    SwiftUI.Image(systemName: "minus")
-                        .frame(width: 14, height: 14)
-                }
-                .fixedSize()
-                .disabled(rulesSelection.selectedBrowserRules.isEmpty)
-
-                Spacer(minLength: 0)
-            }
-            .padding(10)
+            RuleListBottomBar(
+                onAdd: addRule,
+                onRemove: removeRules,
+                isRemoveDisabled: rulesSelection.selectedBrowserRules.isEmpty
+            )
         }
         .onAppear {
             if rulesSelection.selectedBrowserRules.isEmpty, let firstRule = browserRules.first {

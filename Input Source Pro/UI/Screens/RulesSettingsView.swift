@@ -13,26 +13,14 @@ struct AppRulesListColumn: View {
             )
             .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 
-            HStack(spacing: 5) {
-                Button(action: selectApp) {
-                    SwiftUI.Image(systemName: "plus")
-                        .frame(width: 14, height: 14)
-                }
-                .fixedSize()
-
-                Button(action: removeApp) {
-                    SwiftUI.Image(systemName: "minus")
-                        .frame(width: 14, height: 14)
-                }
-                .fixedSize()
-                .disabled(rulesSelection.selectedApps.isEmpty)
-
+            RuleListBottomBar(
+                onAdd: selectApp,
+                onRemove: removeApp,
+                isRemoveDisabled: rulesSelection.selectedApps.isEmpty
+            ) {
                 RunningApplicationsPicker(onSelect: selectRunningApp)
                     .fixedSize()
-
-                Spacer(minLength: 0)
             }
-            .padding(10)
         }
     }
 

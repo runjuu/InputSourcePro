@@ -204,12 +204,86 @@ enum RuleSplitMetrics {
     }
 
     static let appRulesLeftMinWidth: CGFloat = {
+        let sampleBar = RuleListBottomBar(
+            onAdd: {},
+            onRemove: {},
+            isRemoveDisabled: false
+        ) {
+            SamplePullDownPopUp(title: "Add Running Apps".i18n())
+                .fixedSize()
+        }
+        let measured = ceil(NSHostingView(rootView: sampleBar).fittingSize.width)
+        return min(max(measured + 8, 220), 380)
+    }()
+
+    static let bottomBarHeight: CGFloat = {
         let samplePopUp = NSPopUpButton(frame: .zero, pullsDown: true)
         samplePopUp.addItem(withTitle: "Add Running Apps".i18n())
-        let popUpWidth = ceil(samplePopUp.fittingSize.width)
-        // Two icon buttons (~36pt each on macOS 26) + HStack spacing (10) + outer padding (20) + safety (4)
-        return min(max(popUpWidth + 72 + 10 + 20 + 4, 220), 360)
+        return max(44, ceil(samplePopUp.fittingSize.height) + 20)
     }()
+}
+
+private struct SamplePullDownPopUp: NSViewRepresentable {
+    let title: String
+
+    func makeNSView(context _: Context) -> NSPopUpButton {
+        let button = NSPopUpButton(frame: .zero, pullsDown: true)
+        button.setContentHuggingPriority(.required, for: .horizontal)
+        button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        button.setContentHuggingPriority(.required, for: .vertical)
+        button.addItem(withTitle: title)
+        return button
+    }
+
+    func updateNSView(_ nsView: NSPopUpButton, context _: Context) {
+        if nsView.numberOfItems == 0 {
+            nsView.addItem(withTitle: title)
+        } else {
+            nsView.item(at: 0)?.title = title
+        }
+    }
+}
+
+struct RuleListBottomBar<TrailingContent: View>: View {
+    let onAdd: () -> Void
+    let onRemove: () -> Void
+    let isRemoveDisabled: Bool
+    @ViewBuilder let trailingContent: () -> TrailingContent
+
+    init(
+        onAdd: @escaping () -> Void,
+        onRemove: @escaping () -> Void,
+        isRemoveDisabled: Bool,
+        @ViewBuilder trailingContent: @escaping () -> TrailingContent = { EmptyView() }
+    ) {
+        self.onAdd = onAdd
+        self.onRemove = onRemove
+        self.isRemoveDisabled = isRemoveDisabled
+        self.trailingContent = trailingContent
+    }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Button(action: onAdd) {
+                SwiftUI.Image(systemName: "plus")
+                    .frame(width: 14, height: 14)
+            }
+            .fixedSize()
+
+            Button(action: onRemove) {
+                SwiftUI.Image(systemName: "minus")
+                    .frame(width: 14, height: 14)
+            }
+            .fixedSize()
+            .disabled(isRemoveDisabled)
+
+            trailingContent()
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: RuleSplitMetrics.bottomBarHeight)
+    }
 }
 
 extension View {
