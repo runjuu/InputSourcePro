@@ -43,11 +43,12 @@ struct IndicatorViewConfig {
             case .large: return large
             }
         }
-        if customSize <= 24 {
-            let t = (customSize - 18) / (24 - 18)
+        let clampedSize = min(max(customSize, 12), 64)
+        if clampedSize <= 24 {
+            let t = (clampedSize - 18) / (24 - 18)
             return small + (medium - small) * t
         } else {
-            let t = (customSize - 24) / (36 - 24)
+            let t = (clampedSize - 24) / (36 - 24)
             return medium + (large - medium) * t
         }
     }
@@ -452,35 +453,44 @@ struct IndicatorViewConfig {
     /// renders pure clear system Liquid Glass rather than a milky opaque tint.
     @available(macOS 26.0, *)
     private func resolvedGlassTintColor(for color: NSColor?) -> NSColor? {
-        guard let color, color.alphaComponent > 0.01 else { return nil }
-        guard let srgb = color.usingColorSpace(.sRGB) else {
-            return color.withAlphaComponent(min(color.alphaComponent, 0.72))
-        }
+        guard let color else { return nil }
 
-        let defaults: [NSColor]
+        let targetAppearance: NSAppearance
         switch appearanceMode {
         case .light?:
-            defaults = [NSColor(IndicatorColor.background.light).usingColorSpace(.sRGB)].compactMap { $0 }
+            targetAppearance = NSAppearance(named: .aqua) ?? NSAppearance.currentDrawing()
         case .dark?:
-            defaults = [NSColor(IndicatorColor.background.dark).usingColorSpace(.sRGB)].compactMap { $0 }
+            targetAppearance = NSAppearance(named: .darkAqua) ?? NSAppearance.currentDrawing()
         case nil:
-            defaults = [
-                NSColor(IndicatorColor.background.light).usingColorSpace(.sRGB),
-                NSColor(IndicatorColor.background.dark).usingColorSpace(.sRGB),
-            ].compactMap { $0 }
+            targetAppearance = NSApp?.effectiveAppearance ?? NSAppearance.currentDrawing()
         }
 
-        let matchesDefault = defaults.contains { target in
-            abs(srgb.redComponent - target.redComponent) < 0.02
-                && abs(srgb.greenComponent - target.greenComponent) < 0.02
-                && abs(srgb.blueComponent - target.blueComponent) < 0.02
+        var resolvedTint: NSColor?
+        targetAppearance.performAsCurrentDrawingAppearance {
+            guard color.alphaComponent > 0.01 else {
+                resolvedTint = nil
+                return
+            }
+            guard let srgb = color.usingColorSpace(.sRGB) else {
+                resolvedTint = color.withAlphaComponent(min(color.alphaComponent, 0.72))
+                return
+            }
+
+            let isDark = targetAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let defaultColor = NSColor(isDark ? IndicatorColor.background.dark : IndicatorColor.background.light)
+            if let target = defaultColor.usingColorSpace(.sRGB),
+               abs(srgb.redComponent - target.redComponent) < 0.02,
+               abs(srgb.greenComponent - target.greenComponent) < 0.02,
+               abs(srgb.blueComponent - target.blueComponent) < 0.02
+            {
+                resolvedTint = nil
+                return
+            }
+
+            resolvedTint = srgb.withAlphaComponent(min(srgb.alphaComponent, 0.72))
         }
 
-        if matchesDefault {
-            return nil
-        }
-
-        return color.withAlphaComponent(min(color.alphaComponent, 0.72))
+        return resolvedTint
     }
 
     private func getContainerView() -> NSView {
@@ -521,15 +531,18 @@ private final class CutoutGlyphBadgeView: NSView {
     override var isOpaque: Bool { false }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        guard bounds.width > 0, bounds.height > 0,
+              let context = NSGraphicsContext.current?.cgContext
+        else { return }
 
         context.saveGState()
         context.beginTransparencyLayer(auxiliaryInfo: nil)
 
+        let radius = min(max(cornerRadius, 0), min(bounds.width, bounds.height) / 2)
         let path = CGPath(
             roundedRect: bounds,
-            cornerWidth: cornerRadius,
-            cornerHeight: cornerRadius,
+            cornerWidth: radius,
+            cornerHeight: radius,
             transform: nil
         )
         context.addPath(path)

@@ -7,6 +7,8 @@ final class AlwaysOnIndicatorWindowController: FloatWindowController {
     private var cancelBag = CancelBag()
     private(set) var indicatorView: NSView?
 
+    private var glassWindowInset: CGFloat = 0
+
     var position: CGPoint? {
         didSet { updateVisibility() }
     }
@@ -32,21 +34,31 @@ final class AlwaysOnIndicatorWindowController: FloatWindowController {
 
     func update(config: IndicatorViewConfig) {
         IndicatorDiagnostics.record("alwaysOn.content source=\(config.inputSource.persistentIdentifier) capsLock=\(config.showsCapsLock)")
+        window?.appearance = config.appearanceMode.flatMap { NSAppearance(named: $0 == .dark ? .darkAqua : .aqua) }
         guard let view = config.renderAlwaysOn() else { return }
+
+        let inset: CGFloat
+        if #available(macOS 26.0, *), view is NSGlassEffectView {
+            inset = 4
+        } else {
+            inset = 0
+        }
+        glassWindowInset = inset
 
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0
             context.allowsImplicitAnimation = false
             let size = view.fittingSize
+            let totalSize = CGSize(width: size.width + inset * 2, height: size.height + inset * 2)
             let container = NSView()
             container.addSubview(view)
             view.snp.makeConstraints {
-                $0.leading.bottom.equalToSuperview()
+                $0.leading.bottom.equalToSuperview().inset(inset)
                 $0.size.equalTo(size)
             }
             indicatorView = view
             window?.contentView = container
-            window?.setContentSize(size)
+            window?.setContentSize(totalSize)
             updateVisibility()
         }
     }
@@ -68,14 +80,15 @@ final class AlwaysOnIndicatorWindowController: FloatWindowController {
             return
         }
 
-        let size = indicatorView.fittingSize
-        let origin = CGPoint(x: position.x - size.width / 2, y: position.y)
+        let baseSize = indicatorView.fittingSize
+        let size = CGSize(width: baseSize.width + glassWindowInset * 2, height: baseSize.height + glassWindowInset * 2)
+        let origin = CGPoint(x: position.x - size.width / 2, y: position.y - glassWindowInset)
         let layout = PixelAlignedWindowLayout(
             origin: NSScreen.pixelAlignedOrigin(origin, near: position), size: size
         )
         indicatorView.snp.updateConstraints {
-            $0.leading.equalToSuperview().offset(layout.contentOffset.x)
-            $0.bottom.equalToSuperview().offset(-layout.contentOffset.y)
+            $0.leading.equalToSuperview().offset(glassWindowInset + layout.contentOffset.x)
+            $0.bottom.equalToSuperview().offset(-(glassWindowInset + layout.contentOffset.y))
         }
         window.setFrame(layout.frame, display: true)
         window.contentView?.layoutSubtreeIfNeeded()
