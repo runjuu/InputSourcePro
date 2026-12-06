@@ -864,7 +864,7 @@ extension TerminalWatcher.Environment {
         // Touched only on `queue`, where the handlers run serially.
         var buffer: [UInt8] = []
         var chunk = [UInt8](repeating: 0, count: 4096)
-        var isReady = readyOnStart
+        var isReady = false
 
         source.setEventHandler {
             let count = Darwin.read(fd, &chunk, chunk.count)
@@ -876,6 +876,7 @@ extension TerminalWatcher.Environment {
             buffer += chunk[..<count]
             let wasReady = isReady
             let changed = TerminalWatcher.Line.scan(&buffer, isReady: &isReady, parse: parse)
+            if readyOnStart, changed { isReady = true }
             if isReady, !wasReady { send(.ready) }
             if changed { send(.changed) }
         }
@@ -884,11 +885,12 @@ extension TerminalWatcher.Environment {
             onClose()
         }
         source.resume()
-        if readyOnStart {
-            send(.ready)
-        } else {
-            queue.asyncAfter(deadline: .now() + timeout) {
-                guard !isReady, !source.isCancelled else { return }
+        queue.asyncAfter(deadline: .now() + timeout) {
+            guard !isReady, !source.isCancelled else { return }
+            if readyOnStart {
+                isReady = true
+                send(.ready)
+            } else {
                 source.cancel()
                 send(.dropped)
             }
