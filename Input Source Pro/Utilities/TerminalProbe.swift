@@ -46,6 +46,10 @@ enum TerminalProbe {
                 _ = terminal.focusedProgram(onTTY: nil, pid: pid)
                 return TerminalReading(program: nil, pane: nil, paneControlUnavailable: true)
             }
+            if ask(terminal, pid: pid, property("RxRm", of: property("RxCS")))?.booleanValue == true {
+                _ = terminal.focusedProgram(onTTY: nil, pid: pid)
+                return TerminalReading(program: nil, pane: nil, paneControlUnavailable: true)
+            }
             // id of current session
             tty = ask(terminal, pid: pid, property("ID  ", of: property("RxCS")))?.stringValue
                 .flatMap { session in rexExecutable(pid: pid).flatMap { rexTTY(session: session, executable: $0) } }
