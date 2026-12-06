@@ -695,6 +695,33 @@ final class TerminalProbeTests: XCTestCase {
         XCTAssertEqual(TerminalProbe.rexPIDs(session: "session:1", executable: cli.path), [12, 11, 10])
     }
 
+    func testRexPIDsFallsBackToChildFiltersInvalidPIDsAndGuardsSessionID() throws {
+        let cli = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let fallbackScript = """
+        #!/bin/sh
+        printf '{"child":{"pid":10},"foreground":null,"ancestors":[{"pid":0},{"pid":-1}]}'
+        """
+        try fallbackScript.write(to: cli, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: cli) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
+
+        XCTAssertEqual(TerminalProbe.rexPIDs(session: "session:1", executable: cli.path), [10])
+
+        let marker = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: marker) }
+        let guardScript = """
+        #!/bin/sh
+        touch "\(marker.path)"
+        printf '{"child":{"pid":10}}'
+        """
+        try guardScript.write(to: cli, atomically: true, encoding: .utf8)
+
+        XCTAssertEqual(TerminalProbe.rexPIDs(session: "", executable: cli.path), [])
+        XCTAssertEqual(TerminalProbe.rexPIDs(session: "/", executable: cli.path), [])
+        XCTAssertEqual(TerminalProbe.rexPIDs(session: "-bad", executable: cli.path), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+    }
+
     func testRexInputsAreToldFromItsPanes() {
         XCTAssertTrue(TerminalProbe.isRexInput(role: .textArea, description: "Command Palette Search"))
         XCTAssertTrue(TerminalProbe.isRexInput(role: .textField, description: nil))

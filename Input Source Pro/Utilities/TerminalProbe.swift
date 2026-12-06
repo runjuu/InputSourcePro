@@ -198,12 +198,14 @@ enum TerminalProbe {
             .lazy.compactMap(TerminalProcess.ttyPath(ofPID:)).first
     }
 
-    /// The focused pane's foreground process, then its ancestors: one run with `sudo` hides its tty, its shell doesn't.
+    /// The focused pane's foreground process, then its ancestors, then its child: one run with `sudo` hides its tty, its shell doesn't.
     static func rexPIDs(session id: String, executable: String) -> [pid_t] {
+        guard !id.isEmpty, id != "/", !id.hasPrefix("-") else { return [] }
         struct Reply: Decodable {
             struct Process: Decodable { let pid: pid_t }
             let foreground: Process?
             let ancestors: [Process]?
+            let child: Process?
         }
         // ISP opened from a Rex terminal inherits REX_BLOCK, which rex would answer for instead of the focused pane.
         let output = TerminalProcess.output(
@@ -211,7 +213,12 @@ enum TerminalProbe {
             overridingEnvironment: ["REX_BLOCK": ""]
         )
         guard let output, let reply = try? JSONDecoder().decode(Reply.self, from: Data(output.utf8)) else { return [] }
-        return ([reply.foreground].compactMap { $0 } + (reply.ancestors ?? [])).map(\.pid)
+        var seen = Set<pid_t>()
+        let candidates = [reply.foreground?.pid] + (reply.ancestors ?? []).map(\.pid) + [reply.child?.pid]
+        return candidates.compactMap { pid in
+            guard let pid, pid > 0, seen.insert(pid).inserted else { return nil }
+            return pid
+        }
     }
 
     // MARK: - WezTerm
