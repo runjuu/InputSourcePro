@@ -24,14 +24,12 @@ extension NSImage {
         let height = imageRef.height
         guard width > 0, height > 0 else { return false }
 
-        let bytesPerRow = width * 4
-        var pixelBuffer = [UInt8](repeating: 0, count: height * bytesPerRow)
         guard let context = CGContext(
-            data: &pixelBuffer,
+            data: nil,
             width: width,
             height: height,
             bitsPerComponent: 8,
-            bytesPerRow: bytesPerRow,
+            bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else {
@@ -40,18 +38,27 @@ extension NSImage {
 
         context.draw(imageRef, in: CGRect(x: 0, y: 0, width: width, height: height))
 
-        for pixelIndex in 0 ..< (width * height) {
-            let offset = pixelIndex * 4
-            let r = pixelBuffer[offset]
-            let g = pixelBuffer[offset + 1]
-            let b = pixelBuffer[offset + 2]
+        return withExtendedLifetime(context) {
+            guard let data = context.data else { return false }
+            let rawData = data.assumingMemoryBound(to: UInt8.self)
+            let bytesPerRow = context.bytesPerRow
 
-            if r != g || g != b {
-                return false
+            for y in 0 ..< height {
+                let rowStart = y * bytesPerRow
+                for x in 0 ..< width {
+                    let offset = rowStart + x * 4
+                    let r = rawData[offset]
+                    let g = rawData[offset + 1]
+                    let b = rawData[offset + 2]
+
+                    if r != g || g != b {
+                        return false
+                    }
+                }
             }
-        }
 
-        return true
+            return true
+        }
     }
 
     func cgImage() -> CGImage? {
