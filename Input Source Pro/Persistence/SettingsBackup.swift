@@ -145,6 +145,8 @@ struct SettingsBackupPreferences: Codable {
     var isShowCapsLockStatus: Bool?
     var indicatorInfo: IndicatorInfo?
     var indicatorSize: IndicatorSize?
+    var indicatorCustomSize: Double?
+    var indicatorOpacity: Double?
     var isAutoAppearanceMode: Bool?
     var appearanceMode: Preferences.AppearanceMode?
     var indicatorBackground: IndicatorColor?
@@ -155,6 +157,7 @@ struct SettingsBackupPreferences: Codable {
     var indicatorPosition: IndicatorPosition?
     var indicatorPositionAlignment: IndicatorPosition.Alignment?
     var indicatorPositionSpacing: IndicatorPosition.Spacing?
+    var indicatorCustomSpacing: Double?
 
     init() {}
 
@@ -210,6 +213,8 @@ struct SettingsBackupPreferences: Codable {
         isShowCapsLockStatus = preferences.isShowCapsLockStatus
         indicatorInfo = preferences.indicatorInfo
         indicatorSize = preferences.indicatorSize
+        indicatorCustomSize = preferences.indicatorCustomSize
+        indicatorOpacity = preferences.indicatorOpacity
         isAutoAppearanceMode = preferences.isAutoAppearanceMode
         appearanceMode = preferences.appearanceMode
         indicatorBackground = preferences.indicatorBackground
@@ -220,6 +225,7 @@ struct SettingsBackupPreferences: Codable {
         indicatorPosition = preferences.indicatorPosition
         indicatorPositionAlignment = preferences.indicatorPositionAlignment
         indicatorPositionSpacing = preferences.indicatorPositionSpacing
+        indicatorCustomSpacing = preferences.indicatorCustomSpacing
     }
 
     func apply(to preferences: inout Preferences) {
@@ -303,7 +309,14 @@ struct SettingsBackupPreferences: Codable {
         if let enabledTerminals { preferences.enabledTerminals = enabledTerminals }
         if let isShowCapsLockStatus { preferences.isShowCapsLockStatus = isShowCapsLockStatus }
         if let indicatorInfo { preferences.indicatorInfo = indicatorInfo }
-        if let indicatorSize { preferences.indicatorSize = indicatorSize }
+        if let indicatorSize {
+            preferences.indicatorSize = indicatorSize
+            if indicatorCustomSize == nil {
+                preferences.indicatorCustomSize = 0
+            }
+        }
+        if let indicatorCustomSize { preferences.indicatorCustomSize = indicatorCustomSize }
+        if let indicatorOpacity { preferences.indicatorOpacity = indicatorOpacity }
         if let isAutoAppearanceMode { preferences.isAutoAppearanceMode = isAutoAppearanceMode }
         if let appearanceMode { preferences.appearanceMode = appearanceMode }
         if let indicatorBackground { preferences.indicatorBackground = indicatorBackground }
@@ -317,7 +330,13 @@ struct SettingsBackupPreferences: Codable {
         }
         if let indicatorPosition { preferences.indicatorPosition = indicatorPosition }
         if let indicatorPositionAlignment { preferences.indicatorPositionAlignment = indicatorPositionAlignment }
-        if let indicatorPositionSpacing { preferences.indicatorPositionSpacing = indicatorPositionSpacing }
+        if let indicatorPositionSpacing {
+            preferences.indicatorPositionSpacing = indicatorPositionSpacing
+            if indicatorCustomSpacing == nil {
+                preferences.indicatorCustomSpacing = -1
+            }
+        }
+        if let indicatorCustomSpacing { preferences.indicatorCustomSpacing = indicatorCustomSpacing }
     }
 }
 
