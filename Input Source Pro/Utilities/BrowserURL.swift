@@ -123,7 +123,7 @@ extension Browser {
             "chrome://new-tab-page/",
             "chrome://vivaldi-webui/",
             "about:newtab", // Firefox
-        ].contains(where: { url.absoluteString.contains($0) }) {
+        ].contains(where: { url.absoluteString.hasPrefix($0) }) {
             return .newtab
         } else {
             return url

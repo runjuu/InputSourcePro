@@ -370,8 +370,17 @@ final class ShortcutTriggerManager {
             return
         }
 
-        // Set up CGEvent tap for keyDown/keyUp monitoring
+        // Set up CGEvent tap for keyDown monitoring
         setupKeyEventTapIfNeeded()
+
+        if let monitor = globalFlagsMonitor {
+            NSEvent.removeMonitor(monitor)
+            globalFlagsMonitor = nil
+        }
+        if let monitor = localFlagsMonitor {
+            NSEvent.removeMonitor(monitor)
+            localFlagsMonitor = nil
+        }
 
         // Monitor for modifier key changes using NSEvent (flagsChanged works without Input Monitoring)
         globalFlagsMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged]) {
@@ -390,11 +399,11 @@ final class ShortcutTriggerManager {
         guard !isKeyEventTapEnabled else { return }
         guard !currentBindingsByCombo.isEmpty else { return }
 
-        // Create event tap for keyDown, keyUp, mouse button, and scroll events
+        // Create event tap for keyDown, mouse button, and scroll events
         // Mouse events: handle Shift+click for text selection
         // Scroll events: handle Shift+scroll for horizontal scrolling
         let eventMask =
-            (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
+            (1 << CGEventType.keyDown.rawValue)
             | (1 << CGEventType.leftMouseDown.rawValue) | (1 << CGEventType.rightMouseDown.rawValue)
             | (1 << CGEventType.otherMouseDown.rawValue) | (1 << CGEventType.scrollWheel.rawValue)
 
@@ -439,28 +448,41 @@ final class ShortcutTriggerManager {
     }
 
     private func handleKeyEvent(type: CGEventType, event: CGEvent) {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if isKeyEventTapEnabled, let tap = keyEventTap {
+                CGEvent.tapEnable(tap: tap, enable: true)
+            }
+            return
+        }
+
         // Invalidate on keyDown, mouse button down, or scroll events
         // keyDown: when user starts typing a character
         // mouseDown: when user clicks (e.g., Shift+click for text selection)
         // scrollWheel: when user scrolls (e.g., Shift+scroll for horizontal scrolling)
         switch type {
         case .keyDown:
-            let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+            guard let keyCode = UInt16(exactly: event.getIntegerValueField(.keyboardEventKeycode)) else { return }
             let eventTimestamp = ProcessInfo.processInfo.systemUptime
-            // Invalidate all currently pressed modifiers
-            // This is called from the CGEvent callback, which may be on a different thread
-            DispatchQueue.main.async { [weak self] in
+            let update: @MainActor () -> Void = { [weak self] in
                 guard let self = self else { return }
                 self.lastKeyDownTimestamps[keyCode] = eventTimestamp
                 self.invalidateCombosForPressedModifiers()
                 self.modifierTapTimestamps.removeAll()
             }
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { update() }
+            } else {
+                DispatchQueue.main.async { update() }
+            }
         case .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
-            // Invalidate all currently pressed modifiers
-            // This is called from the CGEvent callback, which may be on a different thread
-            DispatchQueue.main.async { [weak self] in
+            let update: @MainActor () -> Void = { [weak self] in
                 self?.invalidateCombosForPressedModifiers()
                 self?.modifierTapTimestamps.removeAll()
+            }
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { update() }
+            } else {
+                DispatchQueue.main.async { update() }
             }
         default:
             break

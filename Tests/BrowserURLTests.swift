@@ -138,4 +138,20 @@ final class BrowserURLTests: XCTestCase {
             addressBarValue: "search.example/search?q=https://example.org"
         ), searchPage)
     }
+
+    func testNormalizedTabURLUsesPrefixMatchForNewTabPages() {
+        XCTAssertEqual(
+            Browser.Firefox.normalizedTabURL(URL(string: "about:newtab")!),
+            .newtab
+        )
+        XCTAssertEqual(
+            Browser.Chrome.normalizedTabURL(URL(string: "chrome://newtab/")!),
+            .newtab
+        )
+
+        let queryURL = URL(string: "https://github.com/search?q=about:newtab")!
+        XCTAssertEqual(Browser.Firefox.normalizedTabURL(queryURL), queryURL)
+        let chromeQueryURL = URL(string: "https://example.com/?next=chrome://newtab/")!
+        XCTAssertEqual(Browser.Chrome.normalizedTabURL(chromeQueryURL), chromeQueryURL)
+    }
 }

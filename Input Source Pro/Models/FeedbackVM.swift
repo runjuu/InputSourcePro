@@ -15,12 +15,15 @@ final class FeedbackVM: ObservableObject {
 
     @Published private(set) var status = Status.hided
 
+    @Published private(set) var lastError: String?
+
     @Published var message = ""
 
     @Published var email = ""
 
     func show() {
         if status == .hided {
+            lastError = nil
             status = .editing
         }
     }
@@ -32,11 +35,12 @@ final class FeedbackVM: ObservableObject {
     }
 
     func sendFeedback() async {
+        lastError = nil
         withAnimation {
             status = .sending
         }
 
-        let _ = await AF
+        let response = await AF
             .request(
                 "https://inputsource.pro/api/feedback",
                 method: .post,
@@ -48,14 +52,24 @@ final class FeedbackVM: ObservableObject {
                 ],
                 encoder: .json
             )
+            .validate(statusCode: 200 ..< 300)
             .serializingDecodable(Alamofire.Empty.self, emptyResponseCodes: [200])
             .response
 
-        message = ""
-        email = ""
+        switch response.result {
+        case .success:
+            message = ""
+            email = ""
 
-        withAnimation {
-            status = .sent
+            withAnimation {
+                status = .sent
+            }
+        case let .failure(error):
+            lastError = error.localizedDescription
+
+            withAnimation {
+                status = .editing
+            }
         }
     }
 }

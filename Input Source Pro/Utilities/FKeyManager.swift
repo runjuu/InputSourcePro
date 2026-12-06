@@ -115,15 +115,16 @@ enum FKeyManager {
             let registry = try self.getIORegistry()
             defer { IOObjectRelease(registry) }
 
-            let entry = IORegistryEntryCreateCFProperty(
+            guard let entry = IORegistryEntryCreateCFProperty(
                 registry,
                 "HIDParameters" as CFString,
                 kCFAllocatorDefault,
                 0
-            )
-            .autorelease()
+            ) else {
+                throw FKeyManagerError.cannotGetParameter
+            }
 
-            guard let dict = entry.takeUnretainedValue() as? NSDictionary,
+            guard let dict = entry.takeRetainedValue() as? NSDictionary,
                   let mode = dict.value(forKey: "HIDFKeyMode") as? Int,
                   let currentMode = FKeyMode(ioKitValue: mode)
             else {
@@ -135,12 +136,28 @@ enum FKeyManager {
     }
 
     private static func getIORegistry() throws -> io_registry_entry_t {
-        var masterPort: mach_port_t = .zero
-        guard IOMasterPort(bootstrap_port, &masterPort) == KERN_SUCCESS else {
-            throw FKeyManagerError.cannotCreateMasterPort
+        let masterPort: mach_port_t
+        if #available(macOS 12.0, *) {
+            masterPort = kIOMainPortDefault
+        } else {
+            var port: mach_port_t = .zero
+            guard IOMasterPort(bootstrap_port, &port) == KERN_SUCCESS else {
+                throw FKeyManagerError.cannotCreateMasterPort
+            }
+            masterPort = port
         }
 
-        return IORegistryEntryFromPath(masterPort, "IOService:/IOResources/IOHIDSystem")
+        defer {
+            if masterPort != MACH_PORT_NULL {
+                mach_port_deallocate(mach_task_self_, masterPort)
+            }
+        }
+
+        let registry = IORegistryEntryFromPath(masterPort, "IOService:/IOResources/IOHIDSystem")
+        guard registry != IO_OBJECT_NULL else {
+            throw FKeyManagerError.cannotOpenService
+        }
+        return registry
     }
 
     private static func getIOHandle() throws -> io_service_t {

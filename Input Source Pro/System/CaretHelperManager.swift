@@ -71,8 +71,9 @@ final class CaretHelperManager: ObservableObject {
             .removeDuplicates { $0 == $1 }
             .sink { [weak self] enhanced, allowed in
                 guard let self = self else { return }
-                self.updateAvailability(enhanced: enhanced, allowed: allowed)
-                Task { await self.restore() }
+                Task {
+                    await self.updateAvailabilityAndRestore(enhanced: enhanced, allowed: allowed)
+                }
             }
             .store(in: &subscriptions)
         NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
@@ -100,11 +101,26 @@ final class CaretHelperManager: ObservableObject {
             stopTracking()
             isActive = false
             Task {
-                guard !canActivate, !isBusy else { return }
-                do { _ = try await run(["stop"]) }
-                catch { self.error = error.localizedDescription }
+                await stopHelperIfInactive()
             }
         }
+    }
+
+    private func updateAvailabilityAndRestore(enhanced: Bool, allowed: Bool) async {
+        enhancedMode = enhanced
+        accessibilityAllowed = allowed
+        if !canActivate {
+            stopTracking()
+            isActive = false
+            await stopHelperIfInactive()
+        }
+        await restore()
+    }
+
+    private func stopHelperIfInactive() async {
+        guard !canActivate, !isBusy else { return }
+        do { _ = try await run(["stop"]) }
+        catch { self.error = error.localizedDescription }
     }
 
     func refresh() async {
@@ -298,23 +314,80 @@ final class CaretHelperManager: ObservableObject {
         process.arguments = arguments
         process.standardOutput = pipe
         process.standardError = errors
-        try process.run()
-        runningProcess = process
-        defer { if runningProcess === process { runningProcess = nil } }
-        return try await Task.detached(priority: .userInitiated) {
-            let output = pipe.fileHandleForReading.readDataToEndOfFile()
-            let diagnostics = errors.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            let message = String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard process.terminationStatus == 0 else {
-                let detail = String(decoding: diagnostics, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-                if process.terminationReason == .uncaughtSignal {
-                    throw Failure("The cursor setup tool stopped unexpectedly (signal \(process.terminationStatus)). Close and reopen the app, then try again.")
+
+        let outputBuffer = PipeDataBuffer()
+        let errorBuffer = PipeDataBuffer()
+        let ioGroup = DispatchGroup()
+
+        ioGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            outputBuffer.setData(pipe.fileHandleForReading.readDataToEndOfFile())
+            ioGroup.leave()
+        }
+
+        ioGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            errorBuffer.setData(errors.fileHandleForReading.readDataToEndOfFile())
+            ioGroup.leave()
+        }
+
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                process.terminationHandler = { [weak self] proc in
+                    ioGroup.notify(queue: DispatchQueue.global(qos: .userInitiated)) {
+                        Task { @MainActor [weak self] in
+                            if self?.runningProcess === proc {
+                                self?.runningProcess = nil
+                            }
+                        }
+                        let output = outputBuffer.getData()
+                        let diagnostics = errorBuffer.getData()
+                        let message = String(decoding: output, as: UTF8.self)
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+                        guard proc.terminationStatus == 0 else {
+                            let detail = String(decoding: diagnostics, as: UTF8.self)
+                                .trimmingCharacters(in: .whitespacesAndNewlines)
+                            if proc.terminationReason == .uncaughtSignal {
+                                continuation.resume(throwing: Failure("The cursor setup tool stopped unexpectedly (signal \(proc.terminationStatus)). Close and reopen the app, then try again."))
+                            } else {
+                                continuation.resume(throwing: Failure(detail.isEmpty ? "The cursor helper could not complete this action. Try again." : detail))
+                            }
+                            return
+                        }
+
+                        continuation.resume(returning: message)
+                    }
                 }
-                throw Failure(detail.isEmpty ? "The cursor helper could not complete this action. Try again." : detail)
+
+                do {
+                    try process.run()
+                    runningProcess = process
+                } catch {
+                    process.terminationHandler = nil
+                    try? pipe.fileHandleForWriting.close()
+                    try? errors.fileHandleForWriting.close()
+                    continuation.resume(throwing: error)
+                }
             }
-            return message
-        }.value
+        } onCancel: {
+            if process.isRunning {
+                process.terminate()
+            }
+        }
+    }
+
+    private final class PipeDataBuffer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var data = Data()
+
+        func setData(_ newData: Data) {
+            lock.withLock { data = newData }
+        }
+
+        func getData() -> Data {
+            lock.withLock { data }
+        }
     }
 
     private struct Failure: LocalizedError {

@@ -347,6 +347,8 @@ extension PreferencesVM {
     func removeShortcutConfig(for group: HotKeyGroup) {
         guard let id = group.id else { return }
 
+        KeyboardShortcuts.setShortcut(nil, for: .init(id))
+
         update { preferences in
             var groupModes = preferences.shortcutModeGroupMapping ?? [:]
             var groupTriggers = preferences.singleModifierTriggerGroupMapping ?? [:]

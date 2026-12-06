@@ -92,6 +92,82 @@ final class AppKindComparisonTests: XCTestCase {
         XCTAssertNil(newTab.getId())
     }
 
+    func testAppKeyboardCacheEvictsNormalAndScopedEntriesOnBundleExit() {
+        let cache = AppKeyboardCache()
+        let currentSource = InputSource.getCurrentInputSource()
+        let normal = AppKind.normal(
+            app: app,
+            info: (focusedElement: nil, isFocusOnInputContainer: true)
+        )
+        let scoped = browser(url: URL(string: "https://example.com")!, addressBarFocused: false)
+
+        cache.save(normal, keyboard: currentSource)
+        cache.save(scoped, keyboard: currentSource)
+        XCTAssertNotNil(cache.retrieve(normal))
+        XCTAssertNotNil(cache.retrieve(scoped))
+
+        cache.remove(byBundleId: app.bundleIdentifier!)
+        XCTAssertNil(cache.retrieve(normal))
+        XCTAssertNil(cache.retrieve(scoped))
+    }
+
+    func testNSImageIsGrayScaleHandlesNon32BitAndPaddedBitmaps() {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        // 24-bit RGB without alpha (3 bytes/pixel) previously over-read heap memory
+        let width = 3
+        let height = 2
+        let bytesPerRow = 12 // padded beyond width * 3
+        var rgbData = [UInt8](repeating: 128, count: height * bytesPerRow)
+        let provider = CGDataProvider(data: Data(rgbData) as CFData)!
+        let cgImage = CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 24,
+            bytesPerRow: bytesPerRow,
+            space: colorSpace,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent
+        )!
+        let grayImage = NSImage(cgImage: cgImage, size: NSSize(width: width, height: height))
+        XCTAssertTrue(grayImage.isGrayScale())
+
+        rgbData[0] = 255
+        rgbData[1] = 0
+        rgbData[2] = 0
+        let colorProvider = CGDataProvider(data: Data(rgbData) as CFData)!
+        let colorCGImage = CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 24,
+            bytesPerRow: bytesPerRow,
+            space: colorSpace,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+            provider: colorProvider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent
+        )!
+        let colorImage = NSImage(cgImage: colorCGImage, size: NSSize(width: width, height: height))
+        XCTAssertFalse(colorImage.isGrayScale())
+    }
+
+    func testUserDefaultFallsBackToDefaultOnTypeMismatch() {
+        let suiteName = "AppKindComparisonTests.UserDefault.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        defaults.set("not-a-bool", forKey: "flag")
+        @UserDefault("flag", userDefaults: defaults)
+        var flag = true
+
+        XCTAssertTrue(flag)
+    }
+
     private func browser(url: URL?, addressBarFocused: Bool) -> AppKind {
         return .browser(
             app: app,

@@ -20,8 +20,11 @@ extension String {
         let stderrPipe = Pipe()
 
         if requireSudo {
+            let escaped = self
+                .replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "\"", with: "\\\"")
             let appleScript = """
-            do shell script "\(self.replacingOccurrences(of: "\"", with: "\\\""))" with administrator privileges
+            do shell script "\(escaped)" with administrator privileges
             """
             process.launchPath = "/usr/bin/osascript"
             process.arguments = ["-e", appleScript]
@@ -33,15 +36,31 @@ extension String {
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
 
-        process.terminationHandler = { proc in
-            let outputData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-            let errorData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-            
-            let output = String(data: outputData, encoding: .utf8) ?? ""
-            let errorOutput = String(data: errorData, encoding: .utf8) ?? ""
-            let exitCode = proc.terminationStatus
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var outputData = Data()
+        var errorData = Data()
 
-            DispatchQueue.main.async {
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let data = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+            lock.withLock { outputData = data }
+            group.leave()
+        }
+
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let data = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+            lock.withLock { errorData = data }
+            group.leave()
+        }
+
+        process.terminationHandler = { proc in
+            group.notify(queue: .main) {
+                let (out, err) = lock.withLock { (outputData, errorData) }
+                let output = String(data: out, encoding: .utf8) ?? ""
+                let errorOutput = String(data: err, encoding: .utf8) ?? ""
+                let exitCode = proc.terminationStatus
                 completion(output, errorOutput, exitCode)
             }
         }
@@ -49,6 +68,8 @@ extension String {
         do {
             try process.run()
         } catch {
+            try? stdoutPipe.fileHandleForWriting.close()
+            try? stderrPipe.fileHandleForWriting.close()
             DispatchQueue.main.async {
                 completion("", "Process failed to start: \(error)", -1)
             }

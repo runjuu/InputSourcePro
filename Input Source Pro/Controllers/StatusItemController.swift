@@ -178,21 +178,26 @@ class StatusItemController {
         preferencesVM.$preferences
             .map(\.isShowIconInMenuBar)
             .removeDuplicates()
-            .map { isShow -> AnyPublisher<Void, Never> in
+            .map { [weak self] isShow -> AnyPublisher<Void, Never> in
                 if isShow {
-                    return AnyPublisher.create { [unowned self] _ in
-                        statusItem = NSStatusBar.system.statusItem(
+                    return AnyPublisher.create { [weak self] _ in
+                        guard let self = self else { return AnyCancellable {} }
+                        let item = NSStatusBar.system.statusItem(
                             withLength: NSStatusItem.squareLength
                         )
+                        self.statusItem = item
 
-                        statusItem?.button?.image = NSImage(named: "MenuBarIcon")
-                        statusItem?.button?.image?.size = NSSize(width: 16, height: 16)
-                        statusItem?.button?.image?.isTemplate = true
-                        statusItem?.button?.target = self
-                        statusItem?.button?.action = #selector(self.displayMenu)
+                        item.button?.image = NSImage(named: "MenuBarIcon")
+                        item.button?.image?.size = NSSize(width: 16, height: 16)
+                        item.button?.image?.isTemplate = true
+                        item.button?.target = self
+                        item.button?.action = #selector(self.displayMenu)
 
-                        return AnyCancellable { [unowned self] in
-                            self.statusItem = nil
+                        return AnyCancellable { [weak self] in
+                            NSStatusBar.system.removeStatusItem(item)
+                            if self?.statusItem === item {
+                                self?.statusItem = nil
+                            }
                         }
                     }
                 } else {
