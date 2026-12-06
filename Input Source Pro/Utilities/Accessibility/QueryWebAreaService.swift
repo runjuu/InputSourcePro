@@ -2,6 +2,8 @@ import AXSwift
 import Cocoa
 
 class QueryWebAreaService {
+    private static let maxVisitedNodes = 2048
+
     let windowElement: Element
     private let fetchChildren: (Element) throws -> [Element]?
 
@@ -21,8 +23,10 @@ class QueryWebAreaService {
         var stack = [windowElement]
         var webAreas: [Element] = []
         var addressBarValue: String?
+        var visitedCount = 0
 
-        while let element = stack.popLast() {
+        while let element = stack.popLast(), visitedCount < Self.maxVisitedNodes {
+            visitedCount += 1
             let uiElement = UIElement(element.rawElement)
             let classes = uiElement.domClassList()
             if classes.contains("SidebarHost") {
@@ -37,7 +41,13 @@ class QueryWebAreaService {
             if classes.contains("OmniboxViewViews") {
                 addressBarValue = uiElement.safeString(attribute: .value)
             }
-            stack.append(contentsOf: try fetchChildren(element) ?? [])
+            do {
+                stack.append(contentsOf: try fetchChildren(element) ?? [])
+            } catch {
+                if webAreas.isEmpty && addressBarValue == nil {
+                    throw error
+                }
+            }
         }
 
         var focusedURL: URL?
@@ -58,8 +68,10 @@ class QueryWebAreaService {
     private func fetchScrollArea(documentURL: URL?) throws -> Element? {
         var stack: [Element] = [windowElement]
         var fallback: Element?
+        var visitedCount = 0
 
-        while let element = stack.popLast() {
+        while let element = stack.popLast(), visitedCount < Self.maxVisitedNodes {
+            visitedCount += 1
             if element.role == "AXWebArea" {
                 let url = element.url
                 // Chrome keeps this hidden footer in the window after an NTP closes.

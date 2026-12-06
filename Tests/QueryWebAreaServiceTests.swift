@@ -208,6 +208,27 @@ final class QueryWebAreaServiceTests: XCTestCase {
         XCTAssertFalse(didReadContent)
     }
 
+    func testWhaleContentPreservesCollectedURLsOnTransientChildFailureAndBoundsTraversal() throws {
+        let window = element(nil, role: "AXWindow")
+        let unavailable = element(nil, role: "AXGroup")
+        let page = element(pageURL.absoluteString)
+        let service = QueryWebAreaService(windowElement: window) { node in
+            if node === window { return [unavailable, page] }
+            throw ReadFailure.unavailable
+        }
+
+        let result = try service.whaleContent(focusedElement: nil)
+        XCTAssertEqual(result.urls, [pageURL])
+
+        var visited = 0
+        let cyclicService = QueryWebAreaService(windowElement: window) { _ in
+            visited += 1
+            return [self.element(nil, role: "AXGroup")]
+        }
+        _ = try cyclicService.perform(documentURL: pageURL)
+        XCTAssertEqual(visited, 2048)
+    }
+
     private enum ReadFailure: Error {
         case unavailable
     }
