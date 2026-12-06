@@ -52,6 +52,7 @@ final class FeedbackVM: ObservableObject {
                 ],
                 encoder: .json
             )
+            .validate(statusCode: 200 ..< 300)
             .serializingDecodable(Alamofire.Empty.self, emptyResponseCodes: [200])
             .response
 

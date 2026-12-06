@@ -178,7 +178,7 @@ class StatusItemController {
         preferencesVM.$preferences
             .map(\.isShowIconInMenuBar)
             .removeDuplicates()
-            .map { isShow -> AnyPublisher<Void, Never> in
+            .map { [weak self] isShow -> AnyPublisher<Void, Never> in
                 if isShow {
                     return AnyPublisher.create { [weak self] _ in
                         guard let self = self else { return AnyCancellable {} }
