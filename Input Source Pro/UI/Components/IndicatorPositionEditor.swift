@@ -80,6 +80,7 @@ struct IndicatorPositionEditor: View {
                 }
             }
             .opacity(position == .nearMouse ? 0 : 1)
+            .allowsHitTesting(position != .nearMouse)
         }
         .background(
             IndicatorAlignmentView(

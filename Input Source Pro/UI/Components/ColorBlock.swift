@@ -154,6 +154,7 @@ struct SystemColorSchemeRow: View {
 
     private var defaultSwatchButton: some View {
         Button(action: {
+            NSColorPanel.shared.close()
             background = defaultBackground
             foreground = defaultForeground
         }) {
@@ -178,6 +179,8 @@ struct SystemColorSchemeRow: View {
         }
         .buttonStyle(.plain)
         .help("Default".i18n())
+        .accessibilityLabel("Default".i18n())
+        .accessibilityAddTraits(isDefaultSelected ? .isSelected : [])
         .overlay(alignment: .top) {
             selectedCaption("Default".i18n(), isSelected: isDefaultSelected)
         }
@@ -187,6 +190,7 @@ struct SystemColorSchemeRow: View {
         let isSelected = matchedPreset?.id == preset.id
 
         return Button(action: {
+            NSColorPanel.shared.close()
             background = preset.color
             foreground = preset.foreground
         }) {
@@ -205,6 +209,8 @@ struct SystemColorSchemeRow: View {
         }
         .buttonStyle(.plain)
         .help(preset.name)
+        .accessibilityLabel(preset.name)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .overlay(alignment: .top) {
             selectedCaption(preset.name, isSelected: isSelected)
         }
@@ -232,7 +238,9 @@ struct SystemColorSchemeRow: View {
         }
         .buttonStyle(.plain)
         .help("Custom".i18n())
-        .overlay(alignment: .top) {
+        .accessibilityLabel("Custom".i18n())
+        .accessibilityAddTraits(isCustomSelected ? .isSelected : [])
+        .overlay(alignment: .topTrailing) {
             selectedCaption("Custom".i18n(), isSelected: isCustomSelected)
         }
         .popover(isPresented: $showCustomPicker, arrowEdge: .bottom) {
@@ -266,5 +274,8 @@ struct SystemColorSchemeCustomPickerContent: View {
         }
         .padding(14)
         .frame(width: 180)
+        .onDisappear {
+            NSColorPanel.shared.close()
+        }
     }
 }

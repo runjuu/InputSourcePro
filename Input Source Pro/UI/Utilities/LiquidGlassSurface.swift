@@ -60,6 +60,11 @@ extension Color {
 }
 
 struct SettingsRowDivider: View {
+    private var displayIntValue: Int {
+        let safeValue = value.isFinite ? value : range.lowerBound
+        return Int(safeValue.rounded())
+    }
+
     var body: some View {
         if #available(macOS 26.0, *) {
             Rectangle()
@@ -80,6 +85,11 @@ struct SettingsToggleRow<Accessory: View>: View {
     var disabled: Bool = false
     var accessibilityLabelText: String? = nil
     @ViewBuilder let accessory: () -> Accessory
+
+    private var displayIntValue: Int {
+        let safeValue = value.isFinite ? value : range.lowerBound
+        return Int(safeValue.rounded())
+    }
 
     var body: some View {
         if #available(macOS 26.0, *) {
@@ -112,18 +122,11 @@ struct SettingsToggleRow<Accessory: View>: View {
 
     @ViewBuilder
     private var toggleControl: some View {
-        if let accessibilityLabelText {
-            Toggle("", isOn: $isOn)
-                .toggleStyle(.switch)
-                .labelsHidden()
-                .disabled(disabled)
-                .accessibilityLabel(accessibilityLabelText)
-        } else {
-            Toggle("", isOn: $isOn)
-                .toggleStyle(.switch)
-                .labelsHidden()
-                .disabled(disabled)
-        }
+        Toggle("", isOn: $isOn)
+            .toggleStyle(.switch)
+            .labelsHidden()
+            .disabled(disabled)
+            .accessibilityLabel(accessibilityLabelText ?? title)
     }
 }
 
@@ -145,6 +148,11 @@ extension SettingsToggleRow where Accessory == EmptyView {
 struct InputSourceIconView: View {
     let inputSource: InputSource
     var height: CGFloat = 16
+
+    private var displayIntValue: Int {
+        let safeValue = value.isFinite ? value : range.lowerBound
+        return Int(safeValue.rounded())
+    }
 
     var body: some View {
         if #available(macOS 26.0, *),
@@ -198,6 +206,11 @@ struct TickedSlider: View {
     let range: ClosedRange<Double>
     let ticks: [SliderTickPoint]
 
+    private var displayIntValue: Int {
+        let safeValue = value.isFinite ? value : range.lowerBound
+        return Int(safeValue.rounded())
+    }
+
     var body: some View {
         if #available(macOS 26.0, *) {
             VStack(spacing: 2) {
@@ -249,6 +262,11 @@ struct EditableSliderValueBadge: View {
     @State private var draftText = ""
     @FocusState private var isFocused: Bool
 
+    private var displayIntValue: Int {
+        let safeValue = value.isFinite ? value : range.lowerBound
+        return Int(safeValue.rounded())
+    }
+
     var body: some View {
         Group {
             if isEditing {
@@ -281,7 +299,7 @@ struct EditableSliderValueBadge: View {
                 )
             } else {
                 Button(action: beginEdit) {
-                    Text("\(Int(value.rounded()))\(unit)")
+                    Text("\(displayIntValue)\(unit)")
                         .font(.callout.monospacedDigit())
                         .foregroundColor(.primary)
                         .padding(.horizontal, 8)
@@ -298,7 +316,7 @@ struct EditableSliderValueBadge: View {
     }
 
     private func beginEdit() {
-        draftText = "\(Int(value.rounded()))"
+        draftText = "\(displayIntValue)"
         isEditing = true
         DispatchQueue.main.async {
             isFocused = true
@@ -308,9 +326,15 @@ struct EditableSliderValueBadge: View {
     private func commitEdit() {
         defer { isEditing = false }
         let cleaned = draftText
-            .replacingOccurrences(of: unit, with: "")
+            .replacingOccurrences(of: unit, with: "", options: .caseInsensitive)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let parsed = Double(cleaned) else { return }
+
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.locale = .current
+
+        let parsed = formatter.number(from: cleaned)?.doubleValue ?? Double(cleaned)
+        guard let parsed, parsed.isFinite else { return }
         let clamped = min(max(parsed, range.lowerBound), range.upperBound)
         onCommit(clamped)
     }
@@ -336,21 +360,42 @@ struct SliderTickLabels: View {
         10
     }
 
+    private var displayIntValue: Int {
+        let safeValue = value.isFinite ? value : range.lowerBound
+        return Int(safeValue.rounded())
+    }
+
     var body: some View {
         GeometryReader { geometry in
             let usableWidth = max(0, geometry.size.width - thumbInset * 2)
 
-            ZStack(alignment: .topLeading) {
+            ZStack(alignment: .leading) {
                 ForEach(ticks) { tick in
                     let isSelected = abs(tick.fraction - selectedFraction) < 0.02
                     let xCenter = thumbInset + usableWidth * tick.fraction
 
-                    Text(tick.label)
-                        .font(.caption)
-                        .fontWeight(isSelected ? .medium : .regular)
-                        .foregroundColor(isSelected ? .primary : .secondary)
-                        .fixedSize()
-                        .position(x: xCenter, y: geometry.size.height / 2)
+                    if tick.fraction <= 0.01 {
+                        Text(tick.label)
+                            .font(.caption)
+                            .fontWeight(isSelected ? .medium : .regular)
+                            .foregroundColor(isSelected ? .primary : .secondary)
+                            .fixedSize()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else if tick.fraction >= 0.99 {
+                        Text(tick.label)
+                            .font(.caption)
+                            .fontWeight(isSelected ? .medium : .regular)
+                            .foregroundColor(isSelected ? .primary : .secondary)
+                            .fixedSize()
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    } else {
+                        Text(tick.label)
+                            .font(.caption)
+                            .fontWeight(isSelected ? .medium : .regular)
+                            .foregroundColor(isSelected ? .primary : .secondary)
+                            .fixedSize()
+                            .position(x: xCenter, y: geometry.size.height / 2)
+                    }
                 }
             }
         }

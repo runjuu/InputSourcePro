@@ -18,14 +18,12 @@ struct PositionSettingsView: View {
             },
             set: { newValue in
                 let snapped = snappedSliderValue(newValue, snapPoints: [0, 2, 5, 8, 13, 21], threshold: 0.5)
-                withAnimation(.easeInOut(duration: 0.15)) {
-                    preferencesVM.update {
-                        $0.indicatorCustomSpacing = snapped / 100.0
-                        if let matched = IndicatorPosition.Spacing.allCases.min(by: {
-                            abs($0.ratio * 100.0 - snapped) < abs($1.ratio * 100.0 - snapped)
-                        }) {
-                            $0.indicatorPositionSpacing = matched
-                        }
+                preferencesVM.update {
+                    $0.indicatorCustomSpacing = snapped / 100.0
+                    if let matched = IndicatorPosition.Spacing.allCases.min(by: {
+                        abs($0.ratio * 100.0 - snapped) < abs($1.ratio * 100.0 - snapped)
+                    }) {
+                        $0.indicatorPositionSpacing = matched
                     }
                 }
             }
