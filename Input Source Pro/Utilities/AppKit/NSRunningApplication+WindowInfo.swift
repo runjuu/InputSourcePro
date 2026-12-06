@@ -3,7 +3,48 @@ import AXSwift
 import Combine
 import Foundation
 
-private func isValidWindow(windowAlpha: CGFloat, windowBounds: CGRect) -> Bool {
+private struct ScreenGeometrySnapshot {
+    let primaryMaxY: CGFloat?
+    let screenFrames: [CGRect]
+
+    @MainActor
+    static func capture() -> ScreenGeometrySnapshot {
+        ScreenGeometrySnapshot(
+            primaryMaxY: NSScreen.primary?.frame.maxY,
+            screenFrames: NSScreen.screens.map(\.frame)
+        )
+    }
+
+    static func captureSafely() -> ScreenGeometrySnapshot {
+        if Thread.isMainThread {
+            return MainActor.assumeIsolated { capture() }
+        }
+        return DispatchQueue.main.sync {
+            MainActor.assumeIsolated { capture() }
+        }
+    }
+
+    func convertFromQuartz(_ rect: CGRect) -> CGRect? {
+        guard let primaryMaxY else { return nil }
+        var result = rect
+        result.origin.y = primaryMaxY - result.maxY
+        return result
+    }
+
+    func screenFrameInclude(rect: CGRect) -> CGRect? {
+        screenFrames
+            .map { frame in (frame, frame.intersection(rect)) }
+            .filter { _, intersect in !intersect.isNull }
+            .map { frame, intersect in (frame, intersect.size.width * intersect.size.height) }
+            .max { lhs, rhs in lhs.1 < rhs.1 }?.0
+    }
+}
+
+private func isValidWindow(
+    windowAlpha: CGFloat,
+    windowBounds: CGRect,
+    screens: ScreenGeometrySnapshot
+) -> Bool {
     // Ignore transparent windows.
     let transparentThreshold: CGFloat = 0.001
 
@@ -20,8 +61,8 @@ private func isValidWindow(windowAlpha: CGFloat, windowBounds: CGRect) -> Bool {
     }
 
     // Xcode and some app have some invisable window at fullscreen mode
-    if let screen = NSScreen.getScreenInclude(rect: windowBounds),
-       windowBounds.width == screen.frame.width,
+    if let screenFrame = screens.screenFrameInclude(rect: windowBounds),
+       windowBounds.width == screenFrame.width,
        windowBounds.height < 70
     {
         return false
@@ -31,16 +72,22 @@ private func isValidWindow(windowAlpha: CGFloat, windowBounds: CGRect) -> Bool {
 }
 
 extension NSRunningApplication {
+    private static let windowInfoQueue = DispatchQueue(
+        label: "com.inputsourcepro.window-info",
+        qos: .userInteractive
+    )
+
     static func getWindowInfoPublisher(processIdentifier: pid_t) -> AnyPublisher<WindowInfo?, Never> {
         AnyPublisher.create { observer in
-            let thread = Thread(block: {
-                observer.send(getWindowInfo(processIdentifier: processIdentifier))
+            let screens = ScreenGeometrySnapshot.captureSafely()
+            let workItem = DispatchWorkItem {
+                observer.send(getWindowInfo(processIdentifier: processIdentifier, screens: screens))
                 observer.send(completion: .finished)
-            })
+            }
 
-            thread.start()
+            windowInfoQueue.async(execute: workItem)
 
-            return AnyCancellable { thread.cancel() }
+            return AnyCancellable { workItem.cancel() }
         }
         .receive(on: DispatchQueue.main)
         .eraseToAnyPublisher()
@@ -73,7 +120,10 @@ struct WindowInfo {
     }
 }
 
-private func focusedWindowBounds(processIdentifier: pid_t) -> CGRect? {
+private func focusedWindowBounds(
+    processIdentifier: pid_t,
+    screens: ScreenGeometrySnapshot
+) -> CGRect? {
     guard AXIsProcessTrusted(), let application = Application(forProcessID: processIdentifier) else { return nil }
     AXUIElementSetMessagingTimeout(application.element, 0.15)
 
@@ -87,7 +137,7 @@ private func focusedWindowBounds(processIdentifier: pid_t) -> CGRect? {
                   let size: CGSize = try window.attribute(.size)
             else { continue }
 
-            return NSScreen.convertFromQuartz(CGRect(origin: origin, size: size))
+            return screens.convertFromQuartz(CGRect(origin: origin, size: size))
         } catch {
             IndicatorDiagnostics.record("window.AXUnavailable pid=\(processIdentifier) attribute=\(attribute) error=\(error)")
             // A hung application should not incur a second messaging timeout.
@@ -97,11 +147,11 @@ private func focusedWindowBounds(processIdentifier: pid_t) -> CGRect? {
     return nil
 }
 
-private func getWindowInfo(processIdentifier: pid_t) -> WindowInfo? {
+private func getWindowInfo(processIdentifier: pid_t, screens: ScreenGeometrySnapshot) -> WindowInfo? {
     guard let windows = CGWindowListCopyWindowInfo(.optionOnScreenAboveWindow, kCGNullWindowID) as? [[String: Any]]
     else { return nil }
 
-    let focusedBounds = focusedWindowBounds(processIdentifier: processIdentifier)
+    let focusedBounds = focusedWindowBounds(processIdentifier: processIdentifier, screens: screens)
     let candidates: [WindowInfo] = windows.compactMap { window in
         guard let windowOwnerPID = window[kCGWindowOwnerPID as String] as? pid_t,
               windowOwnerPID == processIdentifier,
@@ -109,8 +159,8 @@ private func getWindowInfo(processIdentifier: pid_t) -> WindowInfo? {
               let alpha = window[kCGWindowAlpha as String] as? CGFloat,
               let boundsDictionary = window[kCGWindowBounds as String] as? [String: Any],
               let bounds = CGRect(dictionaryRepresentation: boundsDictionary as CFDictionary),
-              let cocoaBounds = NSScreen.convertFromQuartz(bounds),
-              isValidWindow(windowAlpha: alpha, windowBounds: cocoaBounds)
+              let cocoaBounds = screens.convertFromQuartz(bounds),
+              isValidWindow(windowAlpha: alpha, windowBounds: cocoaBounds, screens: screens)
         else { return nil }
 
         return WindowInfo(bounds: cocoaBounds, layer: layer,

@@ -676,7 +676,8 @@ extension TerminalProcess {
         lock.withLock { exited = true }
         var status: Int32 = 0
         while waitpid(pid, &status, 0) < 0, errno == EINTR {}
-        return status == 0 ? String(decoding: output, as: UTF8.self) : nil
+        let didTimeOut = lock.withLock { timedOut }
+        return (!didTimeOut && status == 0) ? String(decoding: output, as: UTF8.self) : nil
     }
 }
 
