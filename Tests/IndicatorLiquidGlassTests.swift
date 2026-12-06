@@ -81,4 +81,50 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         XCTAssertEqual(view.fittingSize.width, 8, accuracy: 0.5)
         XCTAssertEqual(view.fittingSize.height, 8, accuracy: 0.5)
     }
+
+    func testExtremeCustomSizeClampsWithoutNegativeMetrics() throws {
+        let config = IndicatorViewConfig(
+            inputSource: InputSource.getCurrentInputSource(),
+            kind: .iconAndTitle,
+            size: .medium,
+            bgColor: .black,
+            textColor: .white,
+            customSize: 1.0,
+            opacity: 0.01
+        )
+
+        let view = try XCTUnwrap(config.render())
+        XCTAssertGreaterThan(view.fittingSize.width, 0)
+        XCTAssertGreaterThan(view.fittingSize.height, 0)
+        XCTAssertEqual(view.alphaValue, 0.1, accuracy: 0.001)
+    }
+
+    func testSettingsBackupRoundTripsContinuousIndicatorPreferencesAndResetsLegacyOverrides() {
+        var source = Preferences()
+        source.indicatorSize = .large
+        source.indicatorCustomSize = 31.5
+        source.indicatorOpacity = 0.72
+        source.indicatorPositionSpacing = .l
+        source.indicatorCustomSpacing = 0.16
+
+        let backup = SettingsBackupPreferences(source)
+        XCTAssertEqual(backup.indicatorCustomSize, 31.5)
+        XCTAssertEqual(backup.indicatorOpacity, 0.72)
+        XCTAssertEqual(backup.indicatorCustomSpacing, 0.16)
+
+        var restored = Preferences()
+        backup.apply(to: &restored)
+        XCTAssertEqual(restored.indicatorCustomSize, 31.5)
+        XCTAssertEqual(restored.indicatorOpacity, 0.72)
+        XCTAssertEqual(restored.indicatorCustomSpacing, 0.16)
+
+        var legacyBackup = SettingsBackupPreferences()
+        legacyBackup.indicatorSize = .small
+        legacyBackup.indicatorPositionSpacing = .xs
+        legacyBackup.apply(to: &restored)
+        XCTAssertEqual(restored.indicatorSize, .small)
+        XCTAssertEqual(restored.indicatorCustomSize, 0)
+        XCTAssertEqual(restored.indicatorPositionSpacing, .xs)
+        XCTAssertEqual(restored.indicatorCustomSpacing, -1)
+    }
 }

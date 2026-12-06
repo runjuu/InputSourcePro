@@ -116,9 +116,15 @@ final class IndicatorWindowLayoutTests: XCTestCase {
             controller.update(config: config)
             window.contentView?.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
+            let inset: CGFloat
+            if #available(macOS 26.0, *), capsLock {
+                inset = 4
+            } else {
+                inset = 0
+            }
             XCTAssertEqual(window.frame.midX, 585)
-            XCTAssertEqual(window.frame.minY, 114)
-            XCTAssertEqual(window.frame.width, capsLock ? 22 : 8, accuracy: 1)
+            XCTAssertEqual(window.frame.minY + inset, 114)
+            XCTAssertEqual(window.frame.width, (capsLock ? 22 : 8) + inset * 2, accuracy: 1)
         }
     }
 
