@@ -30,15 +30,7 @@ struct TerminalRuleRow: View {
                     || rule.keyboardRestoreStrategy != nil
                     || rule.functionKeyMode != nil
                 let hasMissingKeyboard = rule.inputSourceId != nil && rule.forcedKeyboard == nil
-
-                if displayProgram.isEmpty || hasMissingKeyboard || !hasAnyAction {
-                    // Process name is empty, keyboard is not installed, or no action is configured.
-                    RuleSettingIcon(
-                        systemName: "exclamationmark.triangle.fill",
-                        color: isSelected ? .primary : Color(red: 1.0, green: 0.84, blue: 0.0)
-                    )
-                    .opacity(isSelected ? 0.92 : 0.85)
-                }
+                let hasWarning = displayProgram.isEmpty || hasMissingKeyboard || !hasAnyAction
 
                 RuleIconSlot(isVisible: rule.hideIndicator, aligned: alignIcons && activeColumns.hideIndicator) {
                     RuleSettingIcon(
@@ -84,12 +76,25 @@ struct TerminalRuleRow: View {
                     }
                 }
 
-                RuleIconSlot(isVisible: rule.forcedKeyboard != nil, aligned: alignIcons && activeColumns.forcedKeyboard, width: 22) {
-                    if let forcedKeyboard = rule.forcedKeyboard {
-                        InputSourceIconView(inputSource: forcedKeyboard, height: imgSize)
-                            .foregroundColor(.primary)
-                            .opacity(isSelected ? 0.92 : 0.85)
-                    }
+                if hasWarning && rule.forcedKeyboard != nil {
+                    RuleWarningIcon()
+                }
+
+                if let forcedKeyboard = rule.forcedKeyboard {
+                    InputSourceIconView(inputSource: forcedKeyboard, height: imgSize)
+                        .foregroundColor(.primary)
+                        .opacity(isSelected ? 0.92 : 0.85)
+                        .frame(width: 22, height: RuleSettingIconStyle.size, alignment: .center)
+                } else if hasWarning {
+                    RuleWarningIcon()
+                        .frame(
+                            width: (alignIcons && activeColumns.forcedKeyboard) ? 22 : RuleSettingIconStyle.size,
+                            height: RuleSettingIconStyle.size,
+                            alignment: .center
+                        )
+                } else if alignIcons && activeColumns.forcedKeyboard {
+                    Color.clear
+                        .frame(width: 22, height: RuleSettingIconStyle.size)
                 }
             }
             .fixedSize()

@@ -8,6 +8,8 @@ enum RuleSettingIconStyle {
     static let punctuationColor: Color = .orange
     static let restoreStrategyColor: Color = .blue
     static let functionKeysColor: Color = .purple
+    static let warningPrimaryColor: Color = Color.black.opacity(0.85)
+    static let warningSecondaryColor: Color = .yellow
     static var imageFont: Font { .system(size: size) }
     static var textFont: Font { .system(size: size, weight: .regular, design: .rounded) }
 }
@@ -75,6 +77,23 @@ struct RuleSettingIcon: View {
             height: RuleSettingIconStyle.size,
             alignment: .center
         )
+    }
+}
+
+struct RuleWarningIcon: View {
+    var body: some View {
+        SwiftUI.Image(systemName: "exclamationmark.triangle.fill")
+            .font(RuleSettingIconStyle.imageFont)
+            .symbolRenderingMode(.palette)
+            .foregroundStyle(
+                RuleSettingIconStyle.warningPrimaryColor,
+                RuleSettingIconStyle.warningSecondaryColor
+            )
+            .frame(
+                width: RuleSettingIconStyle.size,
+                height: RuleSettingIconStyle.size,
+                alignment: .center
+            )
     }
 }
 

@@ -80,13 +80,7 @@ private struct ApplicationPickerRow: View {
             Spacer(minLength: 4)
 
             HStack(spacing: 6) {
-                if preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: app.bundleId) {
-                    RuleSettingIcon(
-                        systemName: "exclamationmark.triangle.fill",
-                        color: isSelected ? .primary : Color(red: 1.0, green: 0.84, blue: 0.0)
-                    )
-                    .opacity(isSelected ? 0.92 : 0.85)
-                }
+                let hasWarning = preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: app.bundleId)
 
                 RuleIconSlot(isVisible: app.hideIndicator, aligned: alignIcons && activeColumns.hideIndicator) {
                     RuleSettingIcon(
@@ -138,12 +132,25 @@ private struct ApplicationPickerRow: View {
                     }
                 }
 
-                RuleIconSlot(isVisible: app.forcedKeyboard != nil, aligned: alignIcons && activeColumns.forcedKeyboard, width: 22) {
-                    if let forcedKeyboard = app.forcedKeyboard {
-                        InputSourceIconView(inputSource: forcedKeyboard, height: keyboardIconSize)
-                            .foregroundColor(.primary)
-                            .opacity(isSelected ? 0.92 : 0.85)
-                    }
+                if hasWarning && app.forcedKeyboard != nil {
+                    RuleWarningIcon()
+                }
+
+                if let forcedKeyboard = app.forcedKeyboard {
+                    InputSourceIconView(inputSource: forcedKeyboard, height: keyboardIconSize)
+                        .foregroundColor(.primary)
+                        .opacity(isSelected ? 0.92 : 0.85)
+                        .frame(width: 22, height: RuleSettingIconStyle.size, alignment: .center)
+                } else if hasWarning {
+                    RuleWarningIcon()
+                        .frame(
+                            width: (alignIcons && activeColumns.forcedKeyboard) ? 22 : RuleSettingIconStyle.size,
+                            height: RuleSettingIconStyle.size,
+                            alignment: .center
+                        )
+                } else if alignIcons && activeColumns.forcedKeyboard {
+                    Color.clear
+                        .frame(width: 22, height: RuleSettingIconStyle.size)
                 }
             }
             .fixedSize()
