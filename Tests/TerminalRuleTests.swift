@@ -732,6 +732,16 @@ final class TerminalProbeTests: XCTestCase {
         )
     }
 
+    func testRexCachedRefreshKeepsEventTrailActive() throws {
+        try TerminalProcess.queue.sync {
+            defer { _ = Terminal.rex.focusedProgram(onTTY: nil, pid: getpid()) }
+            let initial = Terminal.rex.focusedProgram(onTTY: "/dev/null", pane: "block:1", pid: getpid())
+            XCTAssertTrue(initial.trail.rex)
+            let refreshed = try XCTUnwrap(Terminal.rex.refreshedProgram(pid: getpid()))
+            XCTAssertTrue(refreshed.trail.rex)
+        }
+    }
+
     func testAlacrittyWindowTitleSelectsARuleContextWithoutAuthorizingItsTTY() {
         let shell = (tty: "/dev/isp-test-shell", program: TerminalProgram?.none)
         let claude = (tty: "/dev/isp-test-claude", program: Optional(TerminalProgram(key: "claude", name: "2.1.318")))
