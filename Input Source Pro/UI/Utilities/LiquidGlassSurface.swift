@@ -192,44 +192,76 @@ struct TickedSlider: View {
     let ticks: [SliderTickPoint]
     var accessibilityLabelText: String? = nil
 
-    var body: some View {
-        if #available(macOS 26.0, *) {
-            VStack(spacing: 2) {
-                Slider(value: $value, in: range) {
-                    EmptyView()
-                } ticks: {
-                    SliderTickContentForEach(ticks.map(\.value), id: \.self) { tickValue in
-                        SwiftUI.SliderTick(tickValue)
-                    }
-                }
-                .labelsHidden()
-                .accessibilityLabel(accessibilityLabelText ?? "")
+    @State private var isEditing = false
+    @State private var lastSnappedTick: Double? = nil
 
-                SliderTickLabels(
-                    ticks: ticks.map {
-                        LegacySliderTick(
-                            label: $0.label,
-                            fraction: CGFloat(($0.value - range.lowerBound) / max(0.0001, range.upperBound - range.lowerBound))
-                        )
-                    },
-                    selectedFraction: CGFloat((value - range.lowerBound) / max(0.0001, range.upperBound - range.lowerBound))
-                )
+    private func matchedTick(for currentValue: Double) -> Double? {
+        ticks.first(where: { abs($0.value - currentValue) < 0.001 })?.value
+    }
+
+    private func handleEditingChanged(_ editing: Bool) {
+        isEditing = editing
+        lastSnappedTick = editing ? matchedTick(for: value) : nil
+    }
+
+    private func handleValueChange(_ newValue: Double) {
+        guard isEditing else { return }
+        let matched = matchedTick(for: newValue)
+        if matched != lastSnappedTick {
+            if matched != nil {
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .default)
             }
-        } else {
-            VStack(spacing: 4) {
-                Slider(value: $value, in: range)
+            lastSnappedTick = matched
+        }
+    }
+
+    var body: some View {
+        Group {
+            if #available(macOS 26.0, *) {
+                VStack(spacing: 2) {
+                    Slider(
+                        value: $value,
+                        in: range,
+                        label: { EmptyView() },
+                        ticks: {
+                            SliderTickContentForEach(ticks.map(\.value), id: \.self) { tickValue in
+                                SwiftUI.SliderTick(tickValue)
+                            }
+                        },
+                        onEditingChanged: handleEditingChanged
+                    )
+                    .labelsHidden()
                     .accessibilityLabel(accessibilityLabelText ?? "")
 
-                SliderTickLabels(
-                    ticks: ticks.map {
-                        LegacySliderTick(
-                            label: $0.label,
-                            fraction: CGFloat(($0.value - range.lowerBound) / max(0.0001, range.upperBound - range.lowerBound))
-                        )
-                    },
-                    selectedFraction: CGFloat((value - range.lowerBound) / max(0.0001, range.upperBound - range.lowerBound))
-                )
+                    SliderTickLabels(
+                        ticks: ticks.map {
+                            LegacySliderTick(
+                                label: $0.label,
+                                fraction: CGFloat(($0.value - range.lowerBound) / max(0.0001, range.upperBound - range.lowerBound))
+                            )
+                        },
+                        selectedFraction: CGFloat((value - range.lowerBound) / max(0.0001, range.upperBound - range.lowerBound))
+                    )
+                }
+            } else {
+                VStack(spacing: 4) {
+                    Slider(value: $value, in: range, onEditingChanged: handleEditingChanged)
+                        .accessibilityLabel(accessibilityLabelText ?? "")
+
+                    SliderTickLabels(
+                        ticks: ticks.map {
+                            LegacySliderTick(
+                                label: $0.label,
+                                fraction: CGFloat(($0.value - range.lowerBound) / max(0.0001, range.upperBound - range.lowerBound))
+                            )
+                        },
+                        selectedFraction: CGFloat((value - range.lowerBound) / max(0.0001, range.upperBound - range.lowerBound))
+                    )
+                }
             }
+        }
+        .onChange(of: value) { newValue in
+            handleValueChange(newValue)
         }
     }
 }
