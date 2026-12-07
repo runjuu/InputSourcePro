@@ -39,10 +39,10 @@ struct BrowserPermissionRequestView: View {
                             .frame(width: 16, height: 16)
                             .foregroundColor(.green)
 
-                        Button("Authorized", action: openAccessibilityPreferences)
+                        Button("Authorized".i18n(), action: openAccessibilityPreferences)
                             .disabled(true)
                     } else {
-                        Button("Open Accessibility Preferences", action: openAccessibilityPreferences)
+                        Button("Open Accessibility Settings".i18n(), action: openAccessibilityPreferences)
                             .keyboardShortcut(.defaultAction)
                     }
                 }
@@ -58,11 +58,13 @@ struct BrowserPermissionRequestView: View {
                         .font(.system(size: 11, weight: .bold))
                 }
                 .buttonStyle(QuestionButtonStyle())
+                .accessibilityLabel("Help".i18n())
+                .help("Help".i18n())
                 .disabled(isDisableTips)
 
                 Spacer()
 
-                Button("Close", action: close)
+                Button("Close".i18n(), action: close)
                     .keyboardShortcut(.cancelAction)
             }
         }

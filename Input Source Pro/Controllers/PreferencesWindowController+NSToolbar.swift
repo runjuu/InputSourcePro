@@ -60,13 +60,15 @@ extension PreferencesWindowController: NSToolbarDelegate {
         if itemIdentifier == NSToolbarItem.Identifier.toolbarShareButtonItem {
             let shareItem = NSSharingServicePickerToolbarItem(itemIdentifier: itemIdentifier)
 
-            shareItem.toolTip = "Share"
+            shareItem.label = "Share".i18n()
+            shareItem.paletteLabel = "Share".i18n()
+            shareItem.toolTip = "Share".i18n()
             shareItem.delegate = self
 
             if #available(macOS 11.0, *) {
                 shareItem.menuFormRepresentation?.image = NSImage(
                     systemSymbolName: "square.and.arrow.up",
-                    accessibilityDescription: nil
+                    accessibilityDescription: "Share".i18n()
                 )
             }
 
@@ -75,12 +77,15 @@ extension PreferencesWindowController: NSToolbarDelegate {
 
         if itemIdentifier == .browserAddressBarKeyboard {
             let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+            let title = "Default Keyboard for Address Bar".i18n()
             item.isBordered = true
+            item.label = title
+            item.paletteLabel = title
             item.image = NSImage(
                 systemSymbolName: "keyboard",
-                accessibilityDescription: "Default Keyboard for Address Bar".i18n()
+                accessibilityDescription: title
             )
-            item.toolTip = "Default Keyboard for Address Bar".i18n()
+            item.toolTip = title
             item.target = self
             item.action = #selector(toggleBrowserAddressBarPopover(_:))
             return item
@@ -88,12 +93,15 @@ extension PreferencesWindowController: NSToolbarDelegate {
 
         if itemIdentifier == .browserToggles {
             let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+            let title = "Supported Browsers".i18n()
             item.isBordered = true
+            item.label = title
+            item.paletteLabel = title
             item.image = NSImage(
                 systemSymbolName: "safari",
-                accessibilityDescription: "Browser Rules".i18n()
+                accessibilityDescription: title
             )
-            item.toolTip = "Browser Rules".i18n()
+            item.toolTip = title
             item.target = self
             item.action = #selector(toggleBrowserTogglesPopover(_:))
             return item
@@ -101,12 +109,15 @@ extension PreferencesWindowController: NSToolbarDelegate {
 
         if itemIdentifier == .terminalToggles {
             let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+            let title = "Supported Terminals".i18n()
             item.isBordered = true
+            item.label = title
+            item.paletteLabel = title
             item.image = NSImage(
                 systemSymbolName: "terminal",
-                accessibilityDescription: "Terminal Rules".i18n()
+                accessibilityDescription: title
             )
-            item.toolTip = "Terminal Rules".i18n()
+            item.toolTip = title
             item.target = self
             item.action = #selector(toggleTerminalTogglesPopover(_:))
             return item
@@ -114,12 +125,15 @@ extension PreferencesWindowController: NSToolbarDelegate {
 
         if itemIdentifier == .terminalControlHelp {
             let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+            let title = "Terminal Control Help".i18n()
             item.isBordered = true
+            item.label = title
+            item.paletteLabel = title
             item.image = NSImage(
                 systemSymbolName: "questionmark.circle",
-                accessibilityDescription: "Terminal Rules".i18n()
+                accessibilityDescription: title
             )
-            item.toolTip = "Terminal Rules".i18n()
+            item.toolTip = title
             item.target = self
             item.action = #selector(toggleTerminalHelpPopover(_:))
             return item

@@ -39,10 +39,17 @@ struct AppRulesListColumn: View {
             panel.directoryURL = URL(fileURLWithPath: applicationPath, isDirectory: true)
         }
 
-        if panel.runModal() == .OK {
+        let handleSelection: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .OK else { return }
             rulesSelection.selectedApps = Set(panel.urls.map {
                 preferencesVM.addAppCustomization($0, bundleId: $0.bundleId())
             })
+        }
+
+        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+            panel.beginSheetModal(for: window, completionHandler: handleSelection)
+        } else {
+            handleSelection(panel.runModal())
         }
     }
 

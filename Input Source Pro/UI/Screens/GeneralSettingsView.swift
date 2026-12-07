@@ -308,7 +308,7 @@ struct GeneralSettingsView: View {
                 SettingsSection(title: "Settings Backup") {
                     Button(action: exportSettings) {
                         HStack {
-                            Text("Export Settings".i18n() + "...")
+                            Text("Export Settings".i18n() + "…")
 
                             Spacer()
                         }
@@ -318,7 +318,7 @@ struct GeneralSettingsView: View {
 
                     Button(action: importSettings) {
                         HStack {
-                            Text("Import Settings".i18n() + "...")
+                            Text("Import Settings".i18n() + "…")
 
                             Spacer()
                         }
@@ -371,28 +371,34 @@ struct GeneralSettingsView: View {
         panel.nameFieldStringValue = "Input Source Pro Settings"
         panel.allowedContentTypes = [.json]
 
-        guard panel.runModal() == .OK,
-              var url = panel.url
-        else { return }
+        let handleSelection: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .OK, var url = panel.url else { return }
 
-        if url.pathExtension.isEmpty {
-            url.appendPathExtension("json")
+            if url.pathExtension.isEmpty {
+                url.appendPathExtension("json")
+            }
+
+            do {
+                let data = try preferencesVM.exportSettingsBackupData()
+                try data.write(to: url, options: .atomic)
+                showSettingsBackupAlert(
+                    title: "Settings Exported".i18n(),
+                    message: "Settings Exported Message".i18n(),
+                    style: .informational
+                )
+            } catch {
+                showSettingsBackupAlert(
+                    title: "Export Settings Failed".i18n(),
+                    message: error.localizedDescription,
+                    style: .critical
+                )
+            }
         }
 
-        do {
-            let data = try preferencesVM.exportSettingsBackupData()
-            try data.write(to: url, options: .atomic)
-            showSettingsBackupAlert(
-                title: "Settings Exported".i18n(),
-                message: "Settings Exported Message".i18n(),
-                style: .informational
-            )
-        } catch {
-            showSettingsBackupAlert(
-                title: "Export Settings Failed".i18n(),
-                message: error.localizedDescription,
-                style: .critical
-            )
+        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+            panel.beginSheetModal(for: window, completionHandler: handleSelection)
+        } else {
+            handleSelection(panel.runModal())
         }
     }
 
@@ -403,39 +409,67 @@ struct GeneralSettingsView: View {
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.json]
 
-        guard panel.runModal() == .OK,
-              let url = panel.url
-        else { return }
+        let handleSelection: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .OK, let url = panel.url else { return }
 
-        do {
-            let backup = try preferencesVM.readSettingsBackup(from: url)
+            do {
+                let backup = try preferencesVM.readSettingsBackup(from: url)
 
-            guard confirmSettingsImport() else { return }
+                confirmSettingsImport { confirmed in
+                    guard confirmed else { return }
 
-            try preferencesVM.importSettingsBackup(backup)
-            indicatorVM.refreshShortcut()
-            showSettingsBackupAlert(
-                title: "Settings Imported".i18n(),
-                message: "Settings Imported Message".i18n(),
-                style: .informational
-            )
-        } catch {
-            showSettingsBackupAlert(
-                title: "Import Settings Failed".i18n(),
-                message: error.localizedDescription,
-                style: .critical
-            )
+                    do {
+                        try preferencesVM.importSettingsBackup(backup)
+                        indicatorVM.refreshShortcut()
+                        showSettingsBackupAlert(
+                            title: "Settings Imported".i18n(),
+                            message: "Settings Imported Message".i18n(),
+                            style: .informational
+                        )
+                    } catch {
+                        showSettingsBackupAlert(
+                            title: "Import Settings Failed".i18n(),
+                            message: error.localizedDescription,
+                            style: .critical
+                        )
+                    }
+                }
+            } catch {
+                showSettingsBackupAlert(
+                    title: "Import Settings Failed".i18n(),
+                    message: error.localizedDescription,
+                    style: .critical
+                )
+            }
+        }
+
+        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+            panel.beginSheetModal(for: window, completionHandler: handleSelection)
+        } else {
+            handleSelection(panel.runModal())
         }
     }
 
-    func confirmSettingsImport() -> Bool {
+    func confirmSettingsImport(completion: @escaping (Bool) -> Void) {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Replace Current Settings?".i18n()
         alert.informativeText = "Import Settings Confirmation Message".i18n()
-        alert.addButton(withTitle: "Import Settings".i18n())
-        alert.addButton(withTitle: "Cancel".i18n())
-        return alert.runModal() == .alertFirstButtonReturn
+        let importButton = alert.addButton(withTitle: "Import Settings".i18n())
+        if #available(macOS 11.0, *) {
+            importButton.hasDestructiveAction = true
+        }
+        importButton.keyEquivalent = ""
+        let cancelButton = alert.addButton(withTitle: "Cancel".i18n())
+        cancelButton.keyEquivalent = "\u{1b}"
+
+        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+            alert.beginSheetModal(for: window) { response in
+                completion(response == .alertFirstButtonReturn)
+            }
+        } else {
+            completion(alert.runModal() == .alertFirstButtonReturn)
+        }
     }
 
     func showSettingsBackupAlert(title: String, message: String, style: NSAlert.Style) {
@@ -443,8 +477,13 @@ struct GeneralSettingsView: View {
         alert.alertStyle = style
         alert.messageText = title
         alert.informativeText = message
-        alert.addButton(withTitle: "OK")
-        alert.runModal()
+        alert.addButton(withTitle: "OK".i18n())
+
+        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+            alert.beginSheetModal(for: window)
+        } else {
+            alert.runModal()
+        }
     }
 }
 
@@ -467,16 +506,8 @@ private struct ScriptableSettingsImportGuideView: View {
             commandBox
 
             HStack {
-                HStack(spacing: 6) {
-                    Toggle("", isOn: $silent)
-                        .toggleStyle(.checkbox)
-                        .labelsHidden()
-                        .allowsHitTesting(false)
-
-                    Text("Scriptable Import Silent".i18n())
-                }
-                .contentShape(Rectangle())
-                .onTapGesture { silent.toggle() }
+                Toggle("Scriptable Import Silent".i18n(), isOn: $silent)
+                    .toggleStyle(.checkbox)
 
                 Spacer()
 

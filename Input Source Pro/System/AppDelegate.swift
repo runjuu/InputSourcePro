@@ -304,7 +304,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         alert.alertStyle = style
         alert.messageText = title
         alert.informativeText = message
-        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "OK".i18n())
         alert.runModal()
     }
 }

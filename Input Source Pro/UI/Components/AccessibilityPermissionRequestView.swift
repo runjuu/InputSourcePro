@@ -19,17 +19,19 @@ struct AccessibilityPermissionRequestView: View {
                         .font(.system(size: 11, weight: .bold))
                 }
                 .buttonStyle(QuestionButtonStyle())
+                .accessibilityLabel("Help".i18n())
+                .help("Help".i18n())
                 .disabled(isDisableTips)
 
                 Spacer()
 
-                Button("Open Accessibility Preferences") {
+                Button("Cancel".i18n(), action: cancel)
+                    .keyboardShortcut(.cancelAction)
+
+                Button("Open Accessibility Settings".i18n()) {
                     NSWorkspace.shared.openAccessibilityPreferences()
                 }
                 .keyboardShortcut(.defaultAction)
-
-                Button("Cancel", action: cancel)
-                    .keyboardShortcut(.cancelAction)
             }
             .padding(.top)
         }
