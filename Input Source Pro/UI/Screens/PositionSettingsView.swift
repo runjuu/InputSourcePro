@@ -65,17 +65,9 @@ struct PositionSettingsView: View {
             VStack(spacing: 18) {
                 SettingsSection(title: "Position") {
                     VStack(spacing: 0) {
-                        if #available(macOS 26.0, *) {
-                            IndicatorPositionEditor()
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                .padding(.horizontal)
-                                .padding(.top)
-                        } else {
-                            IndicatorPositionEditor()
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
-                                .padding(.horizontal)
-                                .padding(.top)
-                        }
+                        IndicatorPositionEditor()
+                            .padding(.horizontal)
+                            .padding(.top)
 
                         Picker("Position", selection: positionBinding) {
                             ForEach(IndicatorPosition.allCases) { item in

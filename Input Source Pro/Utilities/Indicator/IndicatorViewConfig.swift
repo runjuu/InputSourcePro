@@ -424,12 +424,15 @@ struct IndicatorViewConfig {
     private func makeIndicatorContainer(cornerRadius: CGFloat, content: NSView, insets: NSEdgeInsets) -> NSView {
         if #available(macOS 26.0, *) {
             let glassView = NSGlassEffectView()
-            glassView.style = .regular
+            glassView.style = .clear
             glassView.cornerRadius = cornerRadius
             glassView.tintColor = resolvedGlassTintColor(for: bgColor)
-            glassView.alphaValue = resolvedAlpha
+            // Keep NSGlassEffectView opaque at the view-layer level so optical refraction
+            // never alpha-composites a second unrefracted background layer through it.
+            glassView.alphaValue = 1.0
 
             let contentContainer = NSView()
+            contentContainer.alphaValue = resolvedAlpha
             contentContainer.addSubview(content)
             content.snp.makeConstraints { make in
                 make.edges.equalToSuperview().inset(insets)
@@ -487,7 +490,7 @@ struct IndicatorViewConfig {
                 return
             }
 
-            resolvedTint = srgb.withAlphaComponent(min(srgb.alphaComponent, 0.72))
+            resolvedTint = srgb.withAlphaComponent(min(srgb.alphaComponent, 0.72) * resolvedAlpha)
         }
 
         return resolvedTint

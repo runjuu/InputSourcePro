@@ -25,6 +25,7 @@ class FloatWindow: NSPanel {
 
         level = .screenSaver
 
+        isFloatingPanel = true
         hasShadow = false
         isOpaque = false
         backgroundColor = .clear

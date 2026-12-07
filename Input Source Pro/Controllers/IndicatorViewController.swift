@@ -25,10 +25,10 @@ class IndicatorViewController: NSViewController {
 
     private(set) var config: IndicatorViewConfig? = nil {
         didSet {
-            nextAlwaysOnView = config?.renderAlwaysOn()
+            nextAlwaysOnView = (layout == .floatingWindow) ? config?.renderAlwaysOn() : nil
             nextNormalView = config?.render()
 
-            if normalView == nil || alwaysOnView == nil {
+            if normalView == nil || (layout == .floatingWindow && alwaysOnView == nil) {
                 refresh()
             }
         }
@@ -164,8 +164,20 @@ class IndicatorViewController: NSViewController {
         let showsAlwaysOn = displayMode == .alwaysOn && config?.badge == nil
         let targetAlpha = CGFloat(min(max(config?.opacity ?? 1.0, 0.1), 1.0))
         IndicatorDiagnostics.record("view.mode requested=\(displayMode) compact=\(showsAlwaysOn)")
-        normalView?.alphaValue = showsAlwaysOn ? 0 : targetAlpha
-        alwaysOnView?.alphaValue = showsAlwaysOn ? targetAlpha : 0
+
+        if #available(macOS 26.0, *), let glassNormal = normalView as? NSGlassEffectView {
+            glassNormal.alphaValue = showsAlwaysOn ? 0 : 1
+            glassNormal.isHidden = showsAlwaysOn
+        } else {
+            normalView?.alphaValue = showsAlwaysOn ? 0 : targetAlpha
+        }
+
+        if #available(macOS 26.0, *), let glassAlwaysOn = alwaysOnView as? NSGlassEffectView {
+            glassAlwaysOn.alphaValue = showsAlwaysOn ? 1 : 0
+            glassAlwaysOn.isHidden = !showsAlwaysOn
+        } else {
+            alwaysOnView?.alphaValue = showsAlwaysOn ? targetAlpha : 0
+        }
     }
 
     override func viewDidLayout() {

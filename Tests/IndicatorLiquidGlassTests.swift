@@ -96,7 +96,12 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         let view = try XCTUnwrap(config.render())
         XCTAssertGreaterThan(view.fittingSize.width, 0)
         XCTAssertGreaterThan(view.fittingSize.height, 0)
-        XCTAssertEqual(view.alphaValue, 0.1, accuracy: 0.001)
+        if #available(macOS 26.0, *), let glassView = view as? NSGlassEffectView {
+            XCTAssertEqual(glassView.alphaValue, 1.0, accuracy: 0.001)
+            XCTAssertEqual(try XCTUnwrap(glassView.contentView).alphaValue, 0.1, accuracy: 0.001)
+        } else {
+            XCTAssertEqual(view.alphaValue, 0.1, accuracy: 0.001)
+        }
     }
 
     func testSettingsBackupRoundTripsContinuousIndicatorPreferencesAndResetsLegacyOverrides() {

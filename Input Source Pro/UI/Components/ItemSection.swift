@@ -40,8 +40,10 @@ struct ItemSectionStyle: ViewModifier {
     func body(content: Content) -> some View {
         if #available(macOS 26.0, *) {
             content
-                .background(FakeDesktopBackground())
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(
+                    FakeDesktopBackground()
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                )
                 .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -50,8 +52,10 @@ struct ItemSectionStyle: ViewModifier {
                 )
         } else {
             content
-                .background(FakeDesktopBackground())
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .background(
+                    FakeDesktopBackground()
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                )
                 .contentShape(RoundedRectangle(cornerRadius: 6))
                 .overlay(
                     RoundedRectangle(cornerRadius: 6)

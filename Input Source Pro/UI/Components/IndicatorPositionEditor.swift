@@ -110,17 +110,38 @@ struct IndicatorPositionEditor: View {
             windowIndicator()
         )
         .background(
-            FakeDesktopBackground()
+            previewBackground
         )
     }
 
     @ViewBuilder
+    private var previewBackground: some View {
+        if #available(macOS 26.0, *) {
+            FakeDesktopBackground()
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        } else {
+            FakeDesktopBackground()
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+        }
+    }
+
+    @ViewBuilder
     func windowIndicator() -> some View {
-        MockWindowView(dimTrafficLights: position == .windowCorner)
-            .padding(windowPadding)
-            .frame(height: height)
-            .opacity(position == .windowCorner ? 1 : 0)
-            .offset(x: 0, y: position == .windowCorner ? 0 : height)
+        if #available(macOS 26.0, *) {
+            MockWindowView(dimTrafficLights: position == .windowCorner)
+                .padding(windowPadding)
+                .frame(height: height)
+                .opacity(position == .windowCorner ? 1 : 0)
+                .offset(x: 0, y: position == .windowCorner ? 0 : height)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        } else {
+            MockWindowView(dimTrafficLights: position == .windowCorner)
+                .padding(windowPadding)
+                .frame(height: height)
+                .opacity(position == .windowCorner ? 1 : 0)
+                .offset(x: 0, y: position == .windowCorner ? 0 : height)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+        }
     }
 
     func offset(alignment: IndicatorPosition.Alignment) -> (x: Double, y: Double) {
