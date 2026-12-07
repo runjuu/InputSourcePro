@@ -112,16 +112,26 @@ struct AppearanceSettingsView: View {
             .max() ?? 0
         let indicatorPickerWidth = max(140, ceil(indicatorPickerTitleWidth) + 44)
 
+        let appearanceModeBinding = Binding(
+            get: {
+                preferencesVM.preferences.appearanceMode ?? .dark
+            },
+            set: { newValue in
+                preferencesVM.update {
+                    $0.appearanceMode = newValue
+                }
+            }
+        )
+
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Picker("", selection: $preferencesVM.preferences.appearanceMode) {
-                    Text("In Light Mode".i18n()).tag(Optional(Preferences.AppearanceMode.light))
-                    Text("In Dark Mode".i18n()).tag(Optional(Preferences.AppearanceMode.dark))
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .flexibleButtonSizing()
-                .frame(maxWidth: .infinity)
+                LiquidGlassSegmentedPicker(
+                    options: [
+                        LiquidGlassSegmentedOption(value: Preferences.AppearanceMode.light, title: "In Light Mode".i18n()),
+                        LiquidGlassSegmentedOption(value: Preferences.AppearanceMode.dark, title: "In Dark Mode".i18n()),
+                    ],
+                    selection: appearanceModeBinding
+                )
 
                 ItemSection {
                     IndicatorView()

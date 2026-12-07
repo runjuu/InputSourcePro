@@ -407,3 +407,73 @@ struct SliderTickLabels: View {
         .frame(height: 14)
     }
 }
+
+struct LiquidGlassSegmentedOption<Value: Hashable>: Identifiable {
+    let value: Value
+    let title: String
+
+    var id: Value { value }
+}
+
+struct LiquidGlassSegmentedPicker<Value: Hashable>: View {
+    let options: [LiquidGlassSegmentedOption<Value>]
+    @Binding var selection: Value
+
+    @Namespace private var thumbNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if #available(macOS 26.0, *) {
+            HStack(spacing: 2) {
+                ForEach(options) { option in
+                    let isSelected = selection == option.value
+                    Button {
+                        guard selection != option.value else { return }
+                        if reduceMotion {
+                            selection = option.value
+                        } else {
+                            withAnimation(.snappy(duration: 0.24, extraBounce: 0.04)) {
+                                selection = option.value
+                            }
+                        }
+                    } label: {
+                        Text(option.title)
+                            .font(.subheadline.weight(isSelected ? .medium : .regular))
+                            .foregroundStyle(isSelected ? .primary : .secondary)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 5)
+                            .padding(.horizontal, 10)
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .background {
+                        if isSelected {
+                            Capsule()
+                                .fill(Color.primary.opacity(0.08))
+                                .glassEffect(.regular, in: Capsule())
+                                .matchedGeometryEffect(id: "thumb", in: thumbNamespace)
+                        }
+                    }
+                }
+            }
+            .padding(3)
+            .background(Color.primary.opacity(0.055), in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(Color.settingsCardBorder, lineWidth: 0.5)
+            )
+            .frame(maxWidth: .infinity)
+        } else {
+            Picker("", selection: $selection) {
+                ForEach(options) { option in
+                    Text(option.title).tag(option.value)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .flexibleButtonSizing()
+            .frame(maxWidth: .infinity)
+        }
+    }
+}

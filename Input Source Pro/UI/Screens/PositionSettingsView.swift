@@ -69,13 +69,12 @@ struct PositionSettingsView: View {
                             .padding(.horizontal)
                             .padding(.top)
 
-                        Picker("Position", selection: positionBinding) {
-                            ForEach(IndicatorPosition.allCases) { item in
-                                Text(item.name).tag(item)
-                            }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.segmented)
+                        LiquidGlassSegmentedPicker(
+                            options: IndicatorPosition.allCases.map {
+                                LiquidGlassSegmentedOption(value: $0, title: $0.name)
+                            },
+                            selection: positionBinding
+                        )
                         .padding()
 
                         if preferencesVM.preferences.indicatorPosition == .nearMouse {
