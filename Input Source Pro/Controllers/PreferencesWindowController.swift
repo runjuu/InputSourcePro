@@ -260,7 +260,7 @@ class PreferencesWindowController: NSWindowController {
     func updateToolbarItems(for nav: NavigationVM.Nav) {
         guard let toolbar = window?.toolbar else { return }
 
-        let searchId: NSToolbarItem.Identifier = isRulesSearchActive ? .rulesSearch : .rulesSearchButton
+        let searchId: NSToolbarItem.Identifier = (Self.supportsNativeCompactSearch || isRulesSearchActive) ? .rulesSearch : .rulesSearchButton
         let desiredIds: [NSToolbarItem.Identifier]
         switch nav {
         case .appRules:

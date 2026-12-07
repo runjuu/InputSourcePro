@@ -80,6 +80,9 @@ extension PreferencesWindowController: NSToolbarDelegate {
             searchItem.resignsFirstResponderWithCancel = true
             searchItem.preferredWidthForSearchField = preferredRulesSearchWidth(for: navigationVM.selection)
             searchItem.searchField.delegate = self
+            if Self.supportsNativeCompactSearch {
+                configureNativeCompactSearch(searchItem)
+            }
             rulesSearchToolbarItem = searchItem
             syncRulesSearchField(for: navigationVM.selection)
             return searchItem
@@ -256,8 +259,58 @@ extension PreferencesWindowController: NSPopoverDelegate {
 }
 
 extension PreferencesWindowController: NSSearchFieldDelegate {
+    private static let setPrefersCompactSearchSelector = NSSelectorFromString("setPrefersCompactRepresentation:")
+    private static let setAllowsButtonSearchSelector = NSSelectorFromString("setAllowsButtonRepresentation:")
+    private static let setSearchExpandedAnimatedSelector = NSSelectorFromString("_setExpanded:animated:")
+
+    static var supportsNativeCompactSearch: Bool {
+        let cls: AnyClass = NSSearchToolbarItem.self
+        return cls.instancesRespond(to: setPrefersCompactSearchSelector)
+            && cls.instancesRespond(to: setAllowsButtonSearchSelector)
+            && cls.instancesRespond(to: setSearchExpandedAnimatedSelector)
+    }
+
+    private func configureNativeCompactSearch(_ searchItem: NSSearchToolbarItem) {
+        typealias SetBoolFn = @convention(c) (AnyObject, Selector, ObjCBool) -> Void
+
+        if searchItem.responds(to: Self.setAllowsButtonSearchSelector),
+           let imp = class_getMethodImplementation(type(of: searchItem), Self.setAllowsButtonSearchSelector)
+        {
+            let fn = unsafeBitCast(imp, to: SetBoolFn.self)
+            fn(searchItem, Self.setAllowsButtonSearchSelector, ObjCBool(true))
+        }
+
+        if searchItem.responds(to: Self.setPrefersCompactSearchSelector),
+           let imp = class_getMethodImplementation(type(of: searchItem), Self.setPrefersCompactSearchSelector)
+        {
+            let fn = unsafeBitCast(imp, to: SetBoolFn.self)
+            fn(searchItem, Self.setPrefersCompactSearchSelector, ObjCBool(true))
+        }
+    }
+
+    private func setNativeSearchExpanded(_ expanded: Bool, animated: Bool) {
+        guard let searchItem = rulesSearchToolbarItem,
+              searchItem.responds(to: Self.setSearchExpandedAnimatedSelector),
+              let imp = class_getMethodImplementation(type(of: searchItem), Self.setSearchExpandedAnimatedSelector)
+        else { return }
+
+        typealias SetExpandedFn = @convention(c) (AnyObject, Selector, ObjCBool, ObjCBool) -> Void
+        let fn = unsafeBitCast(imp, to: SetExpandedFn.self)
+        fn(searchItem, Self.setSearchExpandedAnimatedSelector, ObjCBool(expanded), ObjCBool(animated))
+    }
+
     @objc func focusRulesSearch(_: Any?) {
         guard isRulesTab(navigationVM.selection) else { return }
+        if Self.supportsNativeCompactSearch {
+            isRulesSearchActive = true
+            updateRulesSearchPreferredWidth()
+            setNativeSearchExpanded(true, animated: true)
+            DispatchQueue.main.async { [weak self] in
+                self?.rulesSearchToolbarItem?.beginSearchInteraction()
+            }
+            return
+        }
+
         if !isRulesSearchActive {
             isRulesSearchActive = true
             updateToolbarItems(for: navigationVM.selection)
@@ -271,6 +324,12 @@ extension PreferencesWindowController: NSSearchFieldDelegate {
     func collapseRulesSearchIfNeeded() {
         guard isRulesSearchActive else { return }
         isRulesSearchActive = false
+        if Self.supportsNativeCompactSearch {
+            rulesSearchToolbarItem?.endSearchInteraction()
+            setNativeSearchExpanded(false, animated: true)
+            return
+        }
+
         rulesSearchToolbarItem = nil
         updateToolbarItems(for: navigationVM.selection)
     }
@@ -295,7 +354,7 @@ extension PreferencesWindowController: NSSearchFieldDelegate {
 
         if nav == .appRules {
             if detailWidth > 0 {
-                return max(200, floor(detailWidth - 24))
+                return max(200, ceil(detailWidth))
             }
             return 200
         }
@@ -360,6 +419,15 @@ extension PreferencesWindowController: NSSearchFieldDelegate {
         if searchField.stringValue != query {
             searchField.stringValue = query
         }
+    }
+
+    func controlTextDidBeginEditing(_ notification: Notification) {
+        guard let searchField = notification.object as? NSSearchField,
+              searchField === rulesSearchToolbarItem?.searchField
+        else { return }
+
+        isRulesSearchActive = true
+        updateRulesSearchPreferredWidth()
     }
 
     func controlTextDidChange(_ notification: Notification) {
