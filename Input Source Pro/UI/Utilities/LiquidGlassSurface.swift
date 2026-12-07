@@ -456,7 +456,6 @@ struct LiquidGlassSegmentedPicker<Value: Hashable>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
     @State private var hoveredValue: Value? = nil
-    @FocusState private var isFocused: Bool
 
     private func select(_ value: Value) {
         guard selection != value else { return }
@@ -532,15 +531,9 @@ struct LiquidGlassSegmentedPicker<Value: Hashable>: View {
                 Capsule()
                     .strokeBorder(Color.settingsCardBorder, lineWidth: 0.5)
             )
-            .overlay(
-                Capsule()
-                    .strokeBorder(isFocused ? Color.accentColor.opacity(0.8) : Color.clear, lineWidth: 2)
-                    .padding(-2)
-            )
             .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hoveredValue)
-            .focusable()
-            .focusEffectDisabled()
-            .focused($isFocused)
+            .contentShape(.focusEffect, Capsule())
+            .focusable(interactions: .activate)
             .onKeyPress(.leftArrow) {
                 moveSelection(by: layoutDirection == .rightToLeft ? 1 : -1)
                 return .handled
