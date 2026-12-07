@@ -320,3 +320,4 @@
 "Select a rule from the list or click + to add a new one." = "從列表中選擇一條規則，或點擊左下角「+」新增規則。";
 "No App Selected" = "未選擇應用程式";
 "Select an app from the list or click + to add one." = "從列表中選擇一個應用程式，或點擊左下角「+」新增應用程式。";
+"%@ Selected" = "已選擇 %@ 項";

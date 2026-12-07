@@ -313,3 +313,4 @@
 "Select a rule from the list or click + to add a new one." = "リストからルールを選択するか、「+」をクリックして新しいルールを追加します。";
 "No App Selected" = "アプリが選択されていません";
 "Select an app from the list or click + to add one." = "リストからアプリを選択するか、「+」をクリックして追加します。";
+"%@ Selected" = "%@ 件選択中";
