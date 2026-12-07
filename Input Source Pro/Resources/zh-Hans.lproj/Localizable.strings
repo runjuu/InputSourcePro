@@ -383,3 +383,9 @@
 "Invalid URL" = "无效的 URL";
 "Validate" = "验证";
 "Friendly Name" = "显示名称";
+"Glass Style" = "玻璃风格";
+"Regular" = "标准";
+"Always Active Glass" = "失焦保持玻璃折射与高光";
+"Experimental" = "实验性";
+"Always Active Glass Description" = "由于悬浮指示器不会获取窗口焦点，macOS 默认会以非活跃状态渲染其液态玻璃效果。开启此实验性选项后，指示器在非焦点状态下也能保持活跃的边缘折射、高光与着色效果。\n\n关闭后指示器将使用标准的非活跃玻璃效果：Regular 风格的着色与边缘折射不会生效，Clear 风格也会呈现出更明显的磨砂感。";
+"Liquid Glass" = "液态玻璃";

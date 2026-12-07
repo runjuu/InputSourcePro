@@ -10,6 +10,7 @@ extension IndicatorWindowController {
         let preferences = preferencesVM.preferences
         let explicitAppearanceMode: Preferences.AppearanceMode? = preferences.isAutoAppearanceMode ? nil : preferences.appearanceMode
         window?.appearance = explicitAppearanceMode.flatMap { NSAppearance(named: $0 == .dark ? .darkAqua : .aqua) }
+        (window as? FloatWindow)?.forcesActiveGlassAppearance = preferences.isIndicatorAlwaysActiveGlass
         IndicatorDiagnostics.record("indicator.content event=\(event.diagnosticDescription) source=\(inputSource.persistentIdentifier) kind=\(preferences.indicatorKind) capsLock=\(indicatorVM.isCapsLockOn) showCapsLock=\(preferences.isShowCapsLockStatus) active=\(isActive)")
 
         if let badge = Self.statusBadge(for: event) {
@@ -23,8 +24,10 @@ extension IndicatorWindowController {
                 appearanceMode: explicitAppearanceMode,
                 customSize: CGFloat(preferences.effectiveIndicatorSizeHeight),
                 opacity: preferences.indicatorOpacity,
+                glassStyle: preferences.indicatorGlassStyle ?? .clear,
                 glassTint: preferences.indicatorGlassTint,
-                glassCornerRoundness: preferences.effectiveIndicatorGlassCornerRoundness
+                glassCornerRoundness: preferences.effectiveIndicatorGlassCornerRoundness,
+                alwaysActiveGlass: preferences.isIndicatorAlwaysActiveGlass
             ))
 
             return
@@ -40,8 +43,10 @@ extension IndicatorWindowController {
             appearanceMode: explicitAppearanceMode,
             customSize: CGFloat(preferences.effectiveIndicatorSizeHeight),
             opacity: preferences.indicatorOpacity,
+            glassStyle: preferences.indicatorGlassStyle ?? .clear,
             glassTint: preferences.indicatorGlassTint,
-            glassCornerRoundness: preferences.effectiveIndicatorGlassCornerRoundness
+            glassCornerRoundness: preferences.effectiveIndicatorGlassCornerRoundness,
+            alwaysActiveGlass: preferences.isIndicatorAlwaysActiveGlass
         ))
     }
 

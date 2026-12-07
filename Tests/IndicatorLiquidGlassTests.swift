@@ -230,25 +230,40 @@ final class IndicatorLiquidGlassTests: XCTestCase {
     func testSettingsBackupRoundTripsGlassPreferences() {
         withRestoredPreferences {
             let source = Preferences()
+            source.indicatorGlassStyle = .regular
             source.indicatorGlassTint = 0.65
             source.indicatorGlassCornerRoundness = 0.85
+            source.indicatorIconGlassCornerRoundness = 0.35
+            source.isIndicatorAlwaysActiveGlass = true
 
             let backup = SettingsBackupPreferences(source)
+            XCTAssertEqual(backup.indicatorGlassStyle, .regular)
             XCTAssertEqual(backup.indicatorGlassTint, 0.65)
             XCTAssertEqual(backup.indicatorGlassCornerRoundness, 0.85)
+            XCTAssertEqual(backup.indicatorIconGlassCornerRoundness, 0.35)
+            XCTAssertEqual(backup.isIndicatorAlwaysActiveGlass, true)
 
             var restored = Preferences()
             backup.apply(to: &restored)
+            XCTAssertEqual(restored.indicatorGlassStyle, .regular)
             XCTAssertEqual(restored.indicatorGlassTint, 0.65)
             XCTAssertEqual(restored.indicatorGlassCornerRoundness, 0.85)
+            XCTAssertEqual(restored.indicatorIconGlassCornerRoundness, 0.35)
+            XCTAssertEqual(restored.isIndicatorAlwaysActiveGlass, true)
 
             let legacyBackup = SettingsBackupPreferences()
             var preserved = Preferences()
+            preserved.indicatorGlassStyle = .regular
             preserved.indicatorGlassTint = 0.4
             preserved.indicatorGlassCornerRoundness = 0.2
+            preserved.indicatorIconGlassCornerRoundness = 0.75
+            preserved.isIndicatorAlwaysActiveGlass = true
             legacyBackup.apply(to: &preserved)
+            XCTAssertEqual(preserved.indicatorGlassStyle, .regular)
             XCTAssertEqual(preserved.indicatorGlassTint, 0.4)
             XCTAssertEqual(preserved.indicatorGlassCornerRoundness, 0.2)
+            XCTAssertEqual(preserved.indicatorIconGlassCornerRoundness, 0.75)
+            XCTAssertEqual(preserved.isIndicatorAlwaysActiveGlass, true)
         }
     }
 
@@ -259,19 +274,29 @@ final class IndicatorLiquidGlassTests: XCTestCase {
             defaults.removeObject(forKey: "indicatorSize")
             defaults.removeObject(forKey: "indicatorCustomSize")
             defaults.removeObject(forKey: "indicatorOpacity")
+            defaults.removeObject(forKey: "indicatorGlassStyle")
             defaults.removeObject(forKey: "indicatorGlassTint")
             defaults.removeObject(forKey: "indicatorGlassCornerRoundness")
+            defaults.removeObject(forKey: "indicatorIconGlassCornerRoundness")
+            defaults.removeObject(forKey: "isIndicatorAlwaysActiveGlass")
 
-            var prefs = Preferences()
+            let prefs = Preferences()
             XCTAssertEqual(prefs.effectiveIndicatorSizeHeight, 24, accuracy: 0.001)
             XCTAssertEqual(prefs.indicatorOpacity, 1.0, accuracy: 0.001)
+            XCTAssertEqual(prefs.indicatorGlassStyle, .clear)
             XCTAssertEqual(prefs.indicatorGlassTint, 0.5, accuracy: 0.001)
+            XCTAssertEqual(prefs.isIndicatorAlwaysActiveGlass, false)
             XCTAssertEqual(prefs.effectiveIndicatorGlassCornerRoundness(for: .iconAndTitle), 0.5, accuracy: 0.001)
             XCTAssertEqual(prefs.effectiveIndicatorGlassCornerRoundness(for: .title), 0.5, accuracy: 0.001)
             XCTAssertEqual(prefs.effectiveIndicatorGlassCornerRoundness(for: .icon), 1.0, accuracy: 0.001)
 
             prefs.indicatorGlassCornerRoundness = 0.25
-            XCTAssertEqual(prefs.effectiveIndicatorGlassCornerRoundness(for: .icon), 0.25, accuracy: 0.001)
+            XCTAssertEqual(prefs.effectiveIndicatorGlassCornerRoundness(for: .iconAndTitle), 0.25, accuracy: 0.001)
+            XCTAssertEqual(prefs.effectiveIndicatorGlassCornerRoundness(for: .icon), 1.0, accuracy: 0.001)
+
+            prefs.indicatorIconGlassCornerRoundness = 0.4
+            XCTAssertEqual(prefs.effectiveIndicatorGlassCornerRoundness(for: .icon), 0.4, accuracy: 0.001)
+            XCTAssertEqual(prefs.effectiveIndicatorGlassCornerRoundness(for: .iconAndTitle), 0.25, accuracy: 0.001)
         }
     }
 
@@ -281,8 +306,11 @@ final class IndicatorLiquidGlassTests: XCTestCase {
             "indicatorSize",
             "indicatorCustomSize",
             "indicatorOpacity",
+            "indicatorGlassStyle",
             "indicatorGlassTint",
             "indicatorGlassCornerRoundness",
+            "indicatorIconGlassCornerRoundness",
+            "isIndicatorAlwaysActiveGlass",
             "indicatorPositionSpacing",
             "indicatorCustomSpacing",
         ]

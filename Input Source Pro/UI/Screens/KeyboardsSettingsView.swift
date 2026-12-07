@@ -169,8 +169,10 @@ struct KeyboardsSettingsView: View {
                         ),
                         customSize: CGFloat(preferencesVM.preferences.effectiveIndicatorSizeHeight),
                         opacity: preferencesVM.preferences.indicatorOpacity,
+                        glassStyle: preferencesVM.preferences.indicatorGlassStyle ?? .clear,
                         glassTint: preferencesVM.preferences.indicatorGlassTint,
-                        glassCornerRoundness: preferencesVM.preferences.effectiveIndicatorGlassCornerRoundness(for: .iconAndTitle)
+                        glassCornerRoundness: preferencesVM.preferences.effectiveIndicatorGlassCornerRoundness(for: .iconAndTitle),
+                        alwaysActiveGlass: preferencesVM.preferences.isIndicatorAlwaysActiveGlass
                     ))
 
                     QuestionMark {

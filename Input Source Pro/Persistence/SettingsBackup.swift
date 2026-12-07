@@ -147,8 +147,11 @@ struct SettingsBackupPreferences: Codable, Equatable {
     var indicatorSize: IndicatorSize?
     var indicatorCustomSize: Double?
     var indicatorOpacity: Double?
+    var indicatorGlassStyle: IndicatorGlassStyle?
     var indicatorGlassTint: Double?
     var indicatorGlassCornerRoundness: Double?
+    var indicatorIconGlassCornerRoundness: Double?
+    var isIndicatorAlwaysActiveGlass: Bool?
     var isAutoAppearanceMode: Bool?
     var appearanceMode: Preferences.AppearanceMode?
     var indicatorBackground: IndicatorColor?
@@ -217,8 +220,11 @@ struct SettingsBackupPreferences: Codable, Equatable {
         indicatorSize = preferences.indicatorSize
         indicatorCustomSize = preferences.indicatorCustomSize
         indicatorOpacity = preferences.indicatorOpacity
+        indicatorGlassStyle = preferences.indicatorGlassStyle
         indicatorGlassTint = preferences.indicatorGlassTint
         indicatorGlassCornerRoundness = preferences.indicatorGlassCornerRoundness
+        indicatorIconGlassCornerRoundness = preferences.indicatorIconGlassCornerRoundness
+        isIndicatorAlwaysActiveGlass = preferences.isIndicatorAlwaysActiveGlass
         isAutoAppearanceMode = preferences.isAutoAppearanceMode
         appearanceMode = preferences.appearanceMode
         indicatorBackground = preferences.indicatorBackground
@@ -321,9 +327,16 @@ struct SettingsBackupPreferences: Codable, Equatable {
         }
         if let indicatorCustomSize { preferences.indicatorCustomSize = indicatorCustomSize }
         if let indicatorOpacity { preferences.indicatorOpacity = indicatorOpacity }
+        if let indicatorGlassStyle { preferences.indicatorGlassStyle = indicatorGlassStyle }
         if let indicatorGlassTint { preferences.indicatorGlassTint = indicatorGlassTint }
         if let indicatorGlassCornerRoundness {
             preferences.indicatorGlassCornerRoundness = indicatorGlassCornerRoundness
+        }
+        if let indicatorIconGlassCornerRoundness {
+            preferences.indicatorIconGlassCornerRoundness = indicatorIconGlassCornerRoundness
+        }
+        if let isIndicatorAlwaysActiveGlass {
+            preferences.isIndicatorAlwaysActiveGlass = isIndicatorAlwaysActiveGlass
         }
         if let isAutoAppearanceMode { preferences.isAutoAppearanceMode = isAutoAppearanceMode }
         if let appearanceMode { preferences.appearanceMode = appearanceMode }
@@ -354,7 +367,10 @@ struct SettingsBackupPreferences: Codable, Equatable {
         preferences.terminalRules = terminalRules
         preferences.indicatorInfo = indicatorInfo
         preferences.indicatorCustomSize = indicatorCustomSize ?? 0
-        preferences.indicatorGlassCornerRoundness = indicatorGlassCornerRoundness ?? -1
+        preferences.indicatorGlassStyle = indicatorGlassStyle ?? .clear
+        preferences.indicatorGlassCornerRoundness = indicatorGlassCornerRoundness ?? 0.5
+        preferences.indicatorIconGlassCornerRoundness = indicatorIconGlassCornerRoundness ?? 1.0
+        preferences.isIndicatorAlwaysActiveGlass = isIndicatorAlwaysActiveGlass ?? false
         preferences.appearanceMode = appearanceMode
         preferences.indicatorBackground = indicatorBackground
         preferences.indicatorForgeground = indicatorForgeground

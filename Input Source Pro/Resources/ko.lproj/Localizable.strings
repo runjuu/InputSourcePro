@@ -376,3 +376,9 @@
 "Invalid URL" = "유효하지 않은 URL";
 "Validate" = "검증";
 "Friendly Name" = "표시 이름";
+"Glass Style" = "유리 스타일";
+"Regular" = "일반";
+"Always Active Glass" = "비활성 시에도 유리 효과 유지";
+"Experimental" = "실험적";
+"Always Active Glass Description" = "플로팅 인디케이터는 창 포커스를 받지 않으므로 macOS는 기본적으로 Liquid Glass를 비활성 상태로 렌더링합니다. 이 실험적 옵션을 활성화하면 비활성 상태에서도 활성 굴절, 하이라이트 및 색조가 유지됩니다.\n\n비활성화하면 표준 비활성 유리 효과가 적용되어 Regular 스타일의 색상과 가장자리 굴절이 적용되지 않으며 Clear 스타일도 더 흐리게 표시됩니다.";
+"Liquid Glass" = "Liquid Glass";

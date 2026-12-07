@@ -83,13 +83,34 @@ struct AppearanceSettingsView: View {
             set: { newValue in
                 let snapped = snappedSliderValue(newValue, snapPoints: [0, 50, 100], threshold: 3.0)
                 preferencesVM.update {
-                    $0.indicatorGlassCornerRoundness = snapped / 100.0
+                    if $0.indicatorKind == .icon {
+                        $0.indicatorIconGlassCornerRoundness = snapped / 100.0
+                    } else {
+                        $0.indicatorGlassCornerRoundness = snapped / 100.0
+                    }
                 }
             }
         )
 
         let currentGlassTintPercent = preferencesVM.preferences.indicatorGlassTint * 100.0
         let currentGlassRoundnessPercent = preferencesVM.preferences.effectiveIndicatorGlassCornerRoundness * 100.0
+
+        let glassStyleBinding = Binding(
+            get: {
+                preferencesVM.preferences.indicatorGlassStyle ?? .clear
+            },
+            set: { newValue in
+                preferencesVM.update {
+                    $0.indicatorGlassStyle = newValue
+                }
+            }
+        )
+
+        let indicatorPickerFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let indicatorPickerTitleWidth = (IndicatorInfo.allCases.map(\.name) + IndicatorGlassStyle.allCases.map(\.name))
+            .map { ($0 as NSString).size(withAttributes: [.font: indicatorPickerFont]).width }
+            .max() ?? 0
+        let indicatorPickerWidth = max(140, ceil(indicatorPickerTitleWidth) + 44)
 
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -116,13 +137,16 @@ struct AppearanceSettingsView: View {
 
                             Spacer(minLength: 12)
 
-                            Picker("Content".i18n(), selection: infoBinding) {
-                                ForEach(IndicatorInfo.allCases) { item in
-                                    Text(item.name).tag(item)
+                            PopUpButtonPicker<IndicatorInfo>(
+                                items: IndicatorInfo.allCases,
+                                width: indicatorPickerWidth,
+                                isItemSelected: { $0 == (preferencesVM.preferences.indicatorInfo ?? .iconAndTitle) },
+                                getTitle: { $0.name },
+                                getToolTip: { _ in nil },
+                                onSelect: { index in
+                                    infoBinding.wrappedValue = IndicatorInfo.allCases[index]
                                 }
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
+                            )
                             .fixedSize()
                         }
                         .padding(.horizontal, 14)
@@ -237,10 +261,40 @@ struct AppearanceSettingsView: View {
                                         minWidth: 54
                                     ) { newValue in
                                         preferencesVM.update {
-                                            $0.indicatorGlassCornerRoundness = newValue / 100.0
+                                            if $0.indicatorKind == .icon {
+                                                $0.indicatorIconGlassCornerRoundness = newValue / 100.0
+                                            } else {
+                                                $0.indicatorGlassCornerRoundness = newValue / 100.0
+                                            }
                                         }
                                     }
                                 }
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                        }
+                    }
+                }
+
+                if #available(macOS 26.0, *) {
+                    SettingsSection(title: "Liquid Glass") {
+                        VStack(spacing: 0) {
+                            HStack(spacing: 12) {
+                                Text("Glass Style".i18n())
+
+                                Spacer(minLength: 12)
+
+                                PopUpButtonPicker<IndicatorGlassStyle>(
+                                    items: IndicatorGlassStyle.allCases,
+                                    width: indicatorPickerWidth,
+                                    isItemSelected: { $0 == (preferencesVM.preferences.indicatorGlassStyle ?? .clear) },
+                                    getTitle: { $0.name },
+                                    getToolTip: { _ in nil },
+                                    onSelect: { index in
+                                        glassStyleBinding.wrappedValue = IndicatorGlassStyle.allCases[index]
+                                    }
+                                )
+                                .fixedSize()
                             }
                             .padding(.horizontal, 14)
                             .padding(.vertical, 10)
@@ -280,6 +334,15 @@ struct AppearanceSettingsView: View {
                             }
                             .padding(.horizontal, 14)
                             .padding(.vertical, 10)
+
+                            SettingsRowDivider()
+
+                            SettingsToggleRow(
+                                title: "Always Active Glass".i18n(),
+                                isOn: $preferencesVM.preferences.isIndicatorAlwaysActiveGlass
+                            ) {
+                                ExperimentalBadge(description: "Always Active Glass Description".i18n())
+                            }
                         }
                     }
                 }
@@ -358,6 +421,9 @@ struct AppearanceSettingsView: View {
         }
         .settingsScrollBackground()
         .onAppear(perform: updatePreviewModeOnAppear)
+        .onChange(of: colorScheme) { _ in
+            updatePreviewModeOnAppear()
+        }
         .onDisappear {
             NSColorPanel.shared.close()
         }

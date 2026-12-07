@@ -7,6 +7,32 @@ enum IndicatorKind {
     case alwaysOn
 }
 
+enum IndicatorGlassStyle: String, CaseIterable, Codable, Equatable, Identifiable {
+    case clear
+    case regular
+
+    var id: Self { self }
+
+    var name: String {
+        switch self {
+        case .clear:
+            return "Clear".i18n()
+        case .regular:
+            return "Regular".i18n()
+        }
+    }
+
+    @available(macOS 26.0, *)
+    var nsStyle: NSGlassEffectView.Style {
+        switch self {
+        case .clear:
+            return .clear
+        case .regular:
+            return .regular
+        }
+    }
+}
+
 @MainActor
 struct IndicatorViewConfig {
     /// A generic icon + title badge that isn't backed by an `InputSource`
@@ -30,8 +56,10 @@ struct IndicatorViewConfig {
     var appearanceMode: Preferences.AppearanceMode? = nil
     var customSize: CGFloat? = nil
     var opacity: Double = 1.0
+    var glassStyle: IndicatorGlassStyle = .clear
     var glassTint: Double = 0.5
     var glassCornerRoundness: Double = 0.5
+    var alwaysActiveGlass: Bool = false
 
     private var resolvedAlpha: CGFloat {
         CGFloat(min(max(opacity, 0.1), 1.0))
@@ -458,9 +486,12 @@ struct IndicatorViewConfig {
     private func makeIndicatorContainer(cornerRadius: CGFloat, content: NSView, insets: NSEdgeInsets) -> NSView {
         if #available(macOS 26.0, *) {
             let glassView = NSGlassEffectView()
-            glassView.style = .clear
+            glassView.style = glassStyle.nsStyle
             glassView.cornerRadius = cornerRadius
             glassView.tintColor = resolvedGlassTintColor(for: bgColor)
+            if glassView.responds(to: NSSelectorFromString("set_subduedState:")) {
+                glassView.setValue(alwaysActiveGlass ? 0 : 1, forKey: "_subduedState")
+            }
             // Keep NSGlassEffectView opaque at the view-layer level so optical refraction
             // never alpha-composites a second unrefracted background layer through it.
             glassView.alphaValue = 1.0

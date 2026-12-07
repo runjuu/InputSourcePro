@@ -20,8 +20,10 @@ struct CustomizedIndicatorView: View {
                 appearanceMode: preferencesVM.preferences.appearanceMode,
                 customSize: CGFloat(preferencesVM.preferences.effectiveIndicatorSizeHeight),
                 opacity: preferencesVM.preferences.indicatorOpacity,
+                glassStyle: preferencesVM.preferences.indicatorGlassStyle ?? .clear,
                 glassTint: preferencesVM.preferences.indicatorGlassTint,
-                glassCornerRoundness: preferencesVM.preferences.effectiveIndicatorGlassCornerRoundness
+                glassCornerRoundness: preferencesVM.preferences.effectiveIndicatorGlassCornerRoundness,
+                alwaysActiveGlass: preferencesVM.preferences.isIndicatorAlwaysActiveGlass
             ))
             .fixedSize()
         }

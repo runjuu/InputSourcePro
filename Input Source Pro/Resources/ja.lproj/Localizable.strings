@@ -376,3 +376,9 @@
 "Invalid URL" = "無効な URL";
 "Validate" = "検証";
 "Friendly Name" = "表示名";
+"Glass Style" = "ガラススタイル";
+"Regular" = "レギュラー";
+"Always Active Glass" = "非フォーカス時もガラス効果を維持";
+"Experimental" = "実験的";
+"Always Active Glass Description" = "フローティングインジケーターはウィンドウフォーカスを受け取らないため、macOS はデフォルトで Liquid Glass を非アクティブ状態で描画します。この実験的オプションを有効にすると、非フォーカス時でもアクティブな屈折、ハイライト、ティントが維持されます。\n\n無効にすると標準の非アクティブガラスになり、Regular スタイルの色味やエッジ屈折は適用されず、Clear スタイルもより曇った見た目になります。";
+"Liquid Glass" = "Liquid Glass";

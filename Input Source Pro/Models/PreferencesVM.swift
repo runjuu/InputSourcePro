@@ -546,8 +546,11 @@ struct Preferences {
         static let indicatorSize = "indicatorSize"
         static let indicatorCustomSize = "indicatorCustomSize"
         static let indicatorOpacity = "indicatorOpacity"
+        static let indicatorGlassStyle = "indicatorGlassStyle"
         static let indicatorGlassTint = "indicatorGlassTint"
         static let indicatorGlassCornerRoundness = "indicatorGlassCornerRoundness"
+        static let indicatorIconGlassCornerRoundness = "indicatorIconGlassCornerRoundness"
+        static let isIndicatorAlwaysActiveGlass = "isIndicatorAlwaysActiveGlass"
         static let isShowCapsLockStatus = "isShowCapsLockStatus"
         static let indicatorInfo = "indicatorInfo"
     }
@@ -754,11 +757,20 @@ struct Preferences {
     @UserDefault(Preferences.Key.indicatorOpacity)
     var indicatorOpacity: Double = 1.0
 
+    @CodableUserDefault(Preferences.Key.indicatorGlassStyle)
+    var indicatorGlassStyle = IndicatorGlassStyle.clear
+
     @UserDefault(Preferences.Key.indicatorGlassTint)
     var indicatorGlassTint: Double = 0.5
 
     @UserDefault(Preferences.Key.indicatorGlassCornerRoundness)
-    var indicatorGlassCornerRoundness: Double = -1
+    var indicatorGlassCornerRoundness: Double = 0.5
+
+    @UserDefault(Preferences.Key.indicatorIconGlassCornerRoundness)
+    var indicatorIconGlassCornerRoundness: Double = 1.0
+
+    @UserDefault(Preferences.Key.isIndicatorAlwaysActiveGlass)
+    var isIndicatorAlwaysActiveGlass = false
 
     @UserDefault(Preferences.Key.isAutoAppearanceMode)
     var isAutoAppearanceMode = true
@@ -802,10 +814,10 @@ struct Preferences {
     }
 
     func effectiveIndicatorGlassCornerRoundness(for kind: IndicatorKind) -> Double {
-        if indicatorGlassCornerRoundness >= 0 {
-            return indicatorGlassCornerRoundness
+        if kind == .icon {
+            return indicatorIconGlassCornerRoundness >= 0 ? indicatorIconGlassCornerRoundness : 1.0
         }
-        return kind == .icon ? 1.0 : 0.5
+        return indicatorGlassCornerRoundness >= 0 ? indicatorGlassCornerRoundness : 0.5
     }
 
     var effectiveIndicatorGlassCornerRoundness: Double {

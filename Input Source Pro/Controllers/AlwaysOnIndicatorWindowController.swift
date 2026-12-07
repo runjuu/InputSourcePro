@@ -35,6 +35,7 @@ final class AlwaysOnIndicatorWindowController: FloatWindowController {
     func update(config: IndicatorViewConfig) {
         IndicatorDiagnostics.record("alwaysOn.content source=\(config.inputSource.persistentIdentifier) capsLock=\(config.showsCapsLock)")
         window?.appearance = config.appearanceMode.flatMap { NSAppearance(named: $0 == .dark ? .darkAqua : .aqua) }
+        (window as? FloatWindow)?.forcesActiveGlassAppearance = config.alwaysActiveGlass
         guard let view = config.renderAlwaysOn() else { return }
 
         let inset: CGFloat

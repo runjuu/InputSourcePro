@@ -383,3 +383,9 @@
 "Invalid URL" = "Invalid URL";
 "Validate" = "Validate";
 "Friendly Name" = "Friendly Name";
+"Glass Style" = "Glass Style";
+"Regular" = "Regular";
+"Always Active Glass" = "Always Active Glass";
+"Experimental" = "Experimental";
+"Always Active Glass Description" = "Because the floating indicator does not receive window focus, macOS renders its Liquid Glass in an inactive state by default. Enabling this experimental option preserves active refraction, highlights, and tinting.\n\nWhen disabled, the indicator uses standard inactive glass: Regular style tinting and edge refraction are disabled, and Clear style appears more frosted.";
+"Liquid Glass" = "Liquid Glass";
