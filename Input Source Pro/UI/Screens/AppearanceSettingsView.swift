@@ -78,7 +78,7 @@ struct AppearanceSettingsView: View {
 
         let glassRoundnessSliderBinding = Binding(
             get: {
-                preferencesVM.preferences.indicatorGlassCornerRoundness * 100.0
+                preferencesVM.preferences.effectiveIndicatorGlassCornerRoundness * 100.0
             },
             set: { newValue in
                 let snapped = snappedSliderValue(newValue, snapPoints: [0, 50, 100], threshold: 3.0)
@@ -89,7 +89,7 @@ struct AppearanceSettingsView: View {
         )
 
         let currentGlassTintPercent = preferencesVM.preferences.indicatorGlassTint * 100.0
-        let currentGlassRoundnessPercent = preferencesVM.preferences.indicatorGlassCornerRoundness * 100.0
+        let currentGlassRoundnessPercent = preferencesVM.preferences.effectiveIndicatorGlassCornerRoundness * 100.0
 
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {

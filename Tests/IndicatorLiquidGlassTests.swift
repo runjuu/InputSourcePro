@@ -252,6 +252,29 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         }
     }
 
+    func testDefaultIndicatorMetricsAndIconOnlyCapsuleRoundness() {
+        withRestoredPreferences {
+            let defaults = UserDefaults.standard
+            defaults.removeObject(forKey: "indicatorInfo")
+            defaults.removeObject(forKey: "indicatorSize")
+            defaults.removeObject(forKey: "indicatorCustomSize")
+            defaults.removeObject(forKey: "indicatorOpacity")
+            defaults.removeObject(forKey: "indicatorGlassTint")
+            defaults.removeObject(forKey: "indicatorGlassCornerRoundness")
+
+            var prefs = Preferences()
+            XCTAssertEqual(prefs.effectiveIndicatorSizeHeight, 24, accuracy: 0.001)
+            XCTAssertEqual(prefs.indicatorOpacity, 1.0, accuracy: 0.001)
+            XCTAssertEqual(prefs.indicatorGlassTint, 0.5, accuracy: 0.001)
+            XCTAssertEqual(prefs.effectiveIndicatorGlassCornerRoundness(for: .iconAndTitle), 0.5, accuracy: 0.001)
+            XCTAssertEqual(prefs.effectiveIndicatorGlassCornerRoundness(for: .title), 0.5, accuracy: 0.001)
+            XCTAssertEqual(prefs.effectiveIndicatorGlassCornerRoundness(for: .icon), 1.0, accuracy: 0.001)
+
+            prefs.indicatorGlassCornerRoundness = 0.25
+            XCTAssertEqual(prefs.effectiveIndicatorGlassCornerRoundness(for: .icon), 0.25, accuracy: 0.001)
+        }
+    }
+
     private func withRestoredPreferences(_ body: () -> Void) {
         let keys = [
             "indicatorInfo",

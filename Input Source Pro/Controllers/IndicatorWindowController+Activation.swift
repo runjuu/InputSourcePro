@@ -198,7 +198,7 @@ extension IndicatorWindowController {
                 customSize: CGFloat(preferences.effectiveIndicatorSizeHeight),
                 opacity: preferences.indicatorOpacity,
                 glassTint: preferences.indicatorGlassTint,
-                glassCornerRoundness: preferences.indicatorGlassCornerRoundness
+                glassCornerRoundness: preferences.effectiveIndicatorGlassCornerRoundness(for: .alwaysOn)
             )
         }
         .eraseToAnyPublisher()

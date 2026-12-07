@@ -30,7 +30,7 @@ struct IndicatorViewConfig {
     var appearanceMode: Preferences.AppearanceMode? = nil
     var customSize: CGFloat? = nil
     var opacity: Double = 1.0
-    var glassTint: Double = 0.0
+    var glassTint: Double = 0.5
     var glassCornerRoundness: Double = 0.5
 
     private var resolvedAlpha: CGFloat {

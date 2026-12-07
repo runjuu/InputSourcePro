@@ -25,7 +25,7 @@ struct IndicatorView: NSViewControllerRepresentable {
             customSize: CGFloat(preferencesVM.preferences.effectiveIndicatorSizeHeight),
             opacity: preferencesVM.preferences.indicatorOpacity,
             glassTint: preferencesVM.preferences.indicatorGlassTint,
-            glassCornerRoundness: preferencesVM.preferences.indicatorGlassCornerRoundness
+            glassCornerRoundness: preferencesVM.preferences.effectiveIndicatorGlassCornerRoundness
         ))
 
         indicatorViewController.refresh()

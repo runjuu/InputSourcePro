@@ -24,7 +24,7 @@ extension IndicatorWindowController {
                 customSize: CGFloat(preferences.effectiveIndicatorSizeHeight),
                 opacity: preferences.indicatorOpacity,
                 glassTint: preferences.indicatorGlassTint,
-                glassCornerRoundness: preferences.indicatorGlassCornerRoundness
+                glassCornerRoundness: preferences.effectiveIndicatorGlassCornerRoundness
             ))
 
             return
@@ -41,7 +41,7 @@ extension IndicatorWindowController {
             customSize: CGFloat(preferences.effectiveIndicatorSizeHeight),
             opacity: preferences.indicatorOpacity,
             glassTint: preferences.indicatorGlassTint,
-            glassCornerRoundness: preferences.indicatorGlassCornerRoundness
+            glassCornerRoundness: preferences.effectiveIndicatorGlassCornerRoundness
         ))
     }
 

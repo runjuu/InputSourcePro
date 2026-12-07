@@ -681,10 +681,10 @@ struct Preferences {
     var indicatorOpacity: Double = 1.0
 
     @UserDefault(Preferences.Key.indicatorGlassTint)
-    var indicatorGlassTint: Double = 0.0
+    var indicatorGlassTint: Double = 0.5
 
     @UserDefault(Preferences.Key.indicatorGlassCornerRoundness)
-    var indicatorGlassCornerRoundness: Double = 0.5
+    var indicatorGlassCornerRoundness: Double = -1
 
     @UserDefault(Preferences.Key.isAutoAppearanceMode)
     var isAutoAppearanceMode = true
@@ -725,6 +725,17 @@ struct Preferences {
 
     var effectiveIndicatorSpacingRatio: Double {
         indicatorCustomSpacing >= 0 ? indicatorCustomSpacing : (indicatorPositionSpacing ?? .s).ratio
+    }
+
+    func effectiveIndicatorGlassCornerRoundness(for kind: IndicatorKind) -> Double {
+        if indicatorGlassCornerRoundness >= 0 {
+            return indicatorGlassCornerRoundness
+        }
+        return kind == .icon ? 1.0 : 0.5
+    }
+
+    var effectiveIndicatorGlassCornerRoundness: Double {
+        effectiveIndicatorGlassCornerRoundness(for: indicatorKind)
     }
 }
 
