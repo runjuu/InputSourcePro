@@ -722,7 +722,9 @@ private struct SystemInputSourceIndicatorToggle: View {
 
                     Spacer(minLength: 12)
 
-                    RebootRequiredBadge(isRequired: isRebootRequired)
+                    if isRebootRequired {
+                        RebootRequiredBadge(isRequired: true)
+                    }
 
                     Toggle("", isOn: toggleBinding)
                         .toggleStyle(.switch)
@@ -749,7 +751,9 @@ private struct SystemInputSourceIndicatorToggle: View {
 
                     Spacer()
 
-                    RebootRequiredBadge(isRequired: isRebootRequired)
+                    if isRebootRequired {
+                        RebootRequiredBadge(isRequired: true)
+                    }
                 }
                 .padding()
             }

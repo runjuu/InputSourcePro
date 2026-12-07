@@ -219,7 +219,7 @@
 "Cursor Lag Fix"              = "입력/커서 지연 해결";
 "Cursor Lag Fix Description"  = "macOS 14 Sonoma에는 삽입 지점 아래에 Caps Lock 상태나 입력 소스 변경 등을 표시하는 작은 툴팁을 보여 주는 실험적 텍스트 커서 기능이 도입되었습니다. 일부 Mac에서는 이 기능이 CursorUIViewService 프로세스를 멈추게 하여 입력 및 커서 지연이 발생할 수 있습니다. 이러한 문제가 발생하면 이 옵션을 켜서 실험적 커서를 비활성화하고 클래식 I-beam 커서를 복원해 보십시오.";
 "Hide System Input Source Indicator" = "시스템 기본 입력 소스 전환 표시 숨기기";
-"Hide System Input Source Indicator Description" = "최신 텍스트 커서를 비활성화하지 않고 텍스트 커서 옆에 표시되는 macOS 기본 입력 소스 전환 말풍선만 숨깁니다. 로그아웃하거나 Mac을 재시동한 후 적용됩니다.";
+"Hide System Input Source Indicator Description" = "텍스트 커서 옆에 표시되는 macOS 기본 입력 소스 전환 말풍선을 숨깁니다. 로그아웃하거나 Mac을 재시동한 후 적용됩니다.";
 
 "Shortcut Mode" = "단축키 모드";
 "Shortcut Type" = "단축키 유형";

@@ -219,7 +219,7 @@
 "Cursor Lag Fix" = "修复输入/光标延迟";
 "Cursor Lag Fix Description" = "macOS 14 Sonoma 引入了一项实验性的文本光标功能，会在插入点下方显示小提示（如 Caps Lock 状态、输入法切换等）。在部分 Mac 上，该功能可能导致 CursorUIViewService 进程冻结，从而出现输入和光标延迟。若遇到此问题，可尝试开启此选项以禁用该实验性光标，并恢复经典 I-beam 光标。";
 "Hide System Input Source Indicator" = "隐藏系统自带输入法切换提示";
-"Hide System Input Source Indicator Description" = "隐藏 macOS 在文本光标旁显示的自带输入法切换气泡，同时保留新版文本光标外观。注销或重启 Mac 后生效。";
+"Hide System Input Source Indicator Description" = "隐藏 macOS 在文本光标旁显示的自带输入法切换气泡。注销或重启 Mac 后生效。";
 
 "Shortcut Mode" = "快捷键模式";
 "Shortcut Type" = "快捷键类型";

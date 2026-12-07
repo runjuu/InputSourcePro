@@ -219,7 +219,7 @@
 "Cursor Lag Fix" = "Fix Typing / Cursor Lag";
 "Cursor Lag Fix Description" = "macOS 14 Sonoma introduces an experimental text-cursor that shows a small tooltip under the insertion point (e.g. Caps Lock, input-source changes). On some Macs this feature can make CursorUIViewService freeze, causing typing and cursor lag. If you ever encounter this issue, you might try turning on this option to disable the experimental cursor and restore the classic I-beam.";
 "Hide System Input Source Indicator" = "Hide System Input Source Indicator";
-"Hide System Input Source Indicator Description" = "Hide macOS's built-in floating input source bubble near the text cursor without disabling the modern text cursor. Takes effect after logging out or restarting your Mac.";
+"Hide System Input Source Indicator Description" = "Hide macOS's built-in floating input source bubble near the text cursor. Takes effect after logging out or restarting your Mac.";
 
 "Shortcut Mode" = "Shortcut Mode";
 "Shortcut Type" = "Shortcut Type";
