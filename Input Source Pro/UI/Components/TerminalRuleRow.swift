@@ -16,6 +16,7 @@ struct TerminalRuleRow: View {
         HStack {
             Toggle("", isOn: isEnabled)
                 .labelsHidden()
+                .accessibilityLabel(displayProgram.isEmpty ? "New Rule".i18n() : displayProgram)
 
             Text(displayProgram.isEmpty ? "New Rule".i18n() : displayProgram)
                 .foregroundColor(displayProgram.isEmpty ? (isSelected ? .primary.opacity(0.7) : .secondary) : .primary)

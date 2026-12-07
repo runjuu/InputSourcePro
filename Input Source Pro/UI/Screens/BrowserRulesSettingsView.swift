@@ -28,8 +28,22 @@ struct BrowserRulesListColumn: View {
                     activeColumns: activeColumns,
                     rule: rule
                 )
+                .contextMenu {
+                    Button(rule.disabled ? "Enable".i18n() : "Disable".i18n()) {
+                        preferencesVM.setBrowserRuleDisabled(rule, !rule.disabled)
+                    }
+                    Divider()
+                    Button("Delete".i18n(), role: .destructive) {
+                        if rulesSelection.selectedBrowserRules.contains(rule) {
+                            removeRules()
+                        } else {
+                            preferencesVM.deleteBrowserRule(rule)
+                        }
+                    }
+                }
             }
             .hideRuleListScrollBackground()
+            .onDeleteCommand(perform: removeRules)
             .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 
             RuleListBottomBar(
@@ -307,8 +321,16 @@ struct BrowserRuleDetailPane: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading) {
+        Group {
+            if selectedRules.isEmpty {
+                RuleDetailEmptyState(
+                    systemImage: "safari",
+                    title: "No Rule Selected".i18n(),
+                    message: "Select a rule from the list or click + to add a new one.".i18n()
+                )
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading) {
                 Text(String(format: "%@ Rule(s) Selected".i18n(), "\(selectedRules.count)"))
                     .font(.subheadline.monospacedDigit())
                     .opacity(0.5)
@@ -475,8 +497,9 @@ struct BrowserRuleDetailPane: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
         }
-        .disabled(selectedRules.isEmpty)
         .scrollBounceBehaviorBasedOnSize()
+            }
+        }
         .onAppear(perform: syncFromSelection)
         .onChange(of: selectedRules) { _ in
             syncFromSelection()

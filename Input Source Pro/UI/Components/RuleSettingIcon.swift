@@ -267,17 +267,23 @@ struct RuleListBottomBar<TrailingContent: View>: View {
     let onAdd: () -> Void
     let onRemove: () -> Void
     let isRemoveDisabled: Bool
+    var addLabel: String = "Add".i18n()
+    var removeLabel: String = "Remove".i18n()
     @ViewBuilder let trailingContent: () -> TrailingContent
 
     init(
         onAdd: @escaping () -> Void,
         onRemove: @escaping () -> Void,
         isRemoveDisabled: Bool,
+        addLabel: String = "Add".i18n(),
+        removeLabel: String = "Remove".i18n(),
         @ViewBuilder trailingContent: @escaping () -> TrailingContent = { EmptyView() }
     ) {
         self.onAdd = onAdd
         self.onRemove = onRemove
         self.isRemoveDisabled = isRemoveDisabled
+        self.addLabel = addLabel
+        self.removeLabel = removeLabel
         self.trailingContent = trailingContent
     }
 
@@ -288,6 +294,8 @@ struct RuleListBottomBar<TrailingContent: View>: View {
                     .frame(width: 14, height: 14)
             }
             .fixedSize()
+            .help(addLabel)
+            .accessibilityLabel(addLabel)
 
             Button(action: onRemove) {
                 SwiftUI.Image(systemName: "minus")
@@ -295,6 +303,8 @@ struct RuleListBottomBar<TrailingContent: View>: View {
             }
             .fixedSize()
             .disabled(isRemoveDisabled)
+            .help(removeLabel)
+            .accessibilityLabel(removeLabel)
 
             trailingContent()
 
@@ -333,6 +343,32 @@ struct InputMonitoringPermissionBanner: View {
                 .stroke(Color.orange.opacity(0.3), lineWidth: 1)
         )
         .padding(.top, 8)
+    }
+}
+
+struct RuleDetailEmptyState: View {
+    let systemImage: String
+    let title: String
+    let message: String
+
+    var body: some View {
+        VStack(spacing: 10) {
+            SwiftUI.Image(systemName: systemImage)
+                .font(.system(size: 30))
+                .foregroundStyle(.tertiary)
+
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(.secondary)
+
+            Text(message)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 260)
+        }
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

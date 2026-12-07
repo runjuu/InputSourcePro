@@ -313,3 +313,10 @@
 "Click to edit value" = "Click to edit value";
 "Delete Switch Group?" = "Delete Switch Group?";
 "Delete Switch Group Message" = "This will remove the switch group and its assigned shortcut.";
+"Remove" = "Remove";
+"Enable" = "Enable";
+"Disable" = "Disable";
+"No Rule Selected" = "No Rule Selected";
+"Select a rule from the list or click + to add a new one." = "Select a rule from the list or click + to add a new one.";
+"No App Selected" = "No App Selected";
+"Select an app from the list or click + to add one." = "Select an app from the list or click + to add one.";

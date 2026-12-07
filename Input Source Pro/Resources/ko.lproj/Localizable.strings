@@ -306,3 +306,10 @@
 "Click to edit value" = "클릭하여 값 입력";
 "Delete Switch Group?" = "전환 그룹을 삭제하시겠습니까?";
 "Delete Switch Group Message" = "이 전환 그룹과 할당된 단축키가 제거됩니다.";
+"Remove" = "제거";
+"Enable" = "활성화";
+"Disable" = "비활성화";
+"No Rule Selected" = "선택된 규칙 없음";
+"Select a rule from the list or click + to add a new one." = "목록에서 규칙을 선택하거나 '+'를 클릭하여 새 규칙을 추가하세요.";
+"No App Selected" = "선택된 앱 없음";
+"Select an app from the list or click + to add one." = "목록에서 앱을 선택하거나 '+'를 클릭하여 추가하세요.";

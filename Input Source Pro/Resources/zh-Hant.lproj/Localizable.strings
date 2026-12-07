@@ -313,3 +313,10 @@
 "Click to edit value" = "點擊輸入數值";
 "Delete Switch Group?" = "刪除切換組？";
 "Delete Switch Group Message" = "這將刪除此切換組及其已設定的快速鍵。";
+"Remove" = "移除";
+"Enable" = "啟用";
+"Disable" = "停用";
+"No Rule Selected" = "未選擇規則";
+"Select a rule from the list or click + to add a new one." = "從列表中選擇一條規則，或點擊左下角「+」新增規則。";
+"No App Selected" = "未選擇應用程式";
+"Select an app from the list or click + to add one." = "從列表中選擇一個應用程式，或點擊左下角「+」新增應用程式。";

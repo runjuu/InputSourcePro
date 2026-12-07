@@ -3,6 +3,7 @@ import SwiftUI
 struct ApplicationPicker: View {
     @Binding var selectedApp: Set<AppRule>
     var listWidth: CGFloat = 270
+    var onDeleteSelected: (() -> Void)? = nil
 
     @EnvironmentObject var preferencesVM: PreferencesVM
 
@@ -30,10 +31,23 @@ struct ApplicationPicker: View {
                     alignIcons: alignIcons,
                     activeColumns: activeColumns,
                     appIconSize: appIconSize,
-                    keyboardIconSize: keyboardIconSize
+                    keyboardIconSize: keyboardIconSize,
+                    onDelete: {
+                        if selectedApp.contains(app) {
+                            for selected in selectedApp {
+                                preferencesVM.removeAppCustomization(selected)
+                            }
+                            selectedApp.removeAll()
+                        } else {
+                            preferencesVM.removeAppCustomization(app)
+                        }
+                    }
                 )
             }
             .hideRuleListScrollBackground()
+            .onDeleteCommand {
+                onDeleteSelected?()
+            }
         }
         .onAppear {
             if selectedApp.isEmpty, let app = appCustomizations.first {
@@ -53,6 +67,7 @@ private struct ApplicationPickerRow: View {
     let activeColumns: RuleActiveIconColumns
     let appIconSize: CGFloat
     let keyboardIconSize: CGFloat
+    let onDelete: () -> Void
 
     var body: some View {
         HStack {
@@ -63,6 +78,7 @@ private struct ApplicationPickerRow: View {
                 }
             ))
             .labelsHidden()
+            .accessibilityLabel(app.displayName)
 
             if let image = app.image {
                 SwiftUI.Image(nsImage: image)
@@ -156,5 +172,12 @@ private struct ApplicationPickerRow: View {
             .fixedSize()
         }
         .help(app.displayName)
+        .contextMenu {
+            Button(app.disabled ? "Enable".i18n() : "Disable".i18n()) {
+                preferencesVM.setDisabled(app, !app.disabled)
+            }
+            Divider()
+            Button("Delete".i18n(), role: .destructive, action: onDelete)
+        }
     }
 }

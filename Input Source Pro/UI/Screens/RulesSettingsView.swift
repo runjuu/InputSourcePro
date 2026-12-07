@@ -9,7 +9,8 @@ struct AppRulesListColumn: View {
         VStack(alignment: .leading, spacing: 0) {
             ApplicationPicker(
                 selectedApp: $rulesSelection.selectedApps,
-                listWidth: rulesLayout.rulesListWidth
+                listWidth: rulesLayout.rulesListWidth,
+                onDeleteSelected: removeApp
             )
             .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 

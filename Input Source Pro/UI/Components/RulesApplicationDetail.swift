@@ -86,8 +86,16 @@ struct ApplicationDetail: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading) {
+        Group {
+            if selectedApp.isEmpty {
+                RuleDetailEmptyState(
+                    systemImage: "square.grid.2x2",
+                    title: "No App Selected".i18n(),
+                    message: "Select an app from the list or click + to add one.".i18n()
+                )
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading) {
                 Text(String(format: "%@ App(s) Selected".i18n(), "\(selectedApp.count)"))
                     .font(.subheadline.monospacedDigit())
                     .opacity(0.5)
@@ -191,8 +199,9 @@ struct ApplicationDetail: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
         }
-        .disabled(selectedApp.isEmpty)
         .scrollBounceBehaviorBasedOnSize()
+            }
+        }
         .onAppear(perform: syncFromSelection)
         .onChange(of: selectedApp) { _ in
             syncFromSelection()

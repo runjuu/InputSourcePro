@@ -23,8 +23,24 @@ struct TerminalRulesListColumn: View {
                     activeColumns: activeColumns,
                     rule: rule
                 )
+                .contextMenu {
+                    Button(rule.disabled ? "Enable".i18n() : "Disable".i18n()) {
+                        var updated = rule
+                        updated.disabled.toggle()
+                        preferencesVM.saveTerminalRule(updated)
+                    }
+                    Divider()
+                    Button("Delete".i18n(), role: .destructive) {
+                        if rulesSelection.selectedTerminalRuleIds.contains(rule.id) {
+                            removeRules()
+                        } else {
+                            preferencesVM.deleteTerminalRules(ids: [rule.id])
+                        }
+                    }
+                }
             }
             .hideRuleListScrollBackground()
+            .onDeleteCommand(perform: removeRules)
             .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 
             RuleListBottomBar(
@@ -209,8 +225,16 @@ struct TerminalRuleDetailPane: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading) {
+        Group {
+            if selectedRules.isEmpty {
+                RuleDetailEmptyState(
+                    systemImage: "terminal",
+                    title: "No Rule Selected".i18n(),
+                    message: "Select a rule from the list or click + to add a new one.".i18n()
+                )
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading) {
                 Text(String(format: "%@ Rule(s) Selected".i18n(), "\(selectedRules.count)"))
                     .font(.subheadline.monospacedDigit())
                     .opacity(0.5)
@@ -326,8 +350,9 @@ struct TerminalRuleDetailPane: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
         }
-        .disabled(selectedRules.isEmpty)
         .scrollBounceBehaviorBasedOnSize()
+            }
+        }
         .onAppear(perform: syncFromSelection)
         .onChange(of: selectedRuleIds) { _ in
             syncFromSelection()

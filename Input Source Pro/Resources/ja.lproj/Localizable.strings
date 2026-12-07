@@ -306,3 +306,10 @@
 "Click to edit value" = "クリックして数値を入力";
 "Delete Switch Group?" = "切り替えグループを削除しますか？";
 "Delete Switch Group Message" = "この切り替えグループと割り当てられたショートカットが削除されます。";
+"Remove" = "削除";
+"Enable" = "有効にする";
+"Disable" = "無効にする";
+"No Rule Selected" = "ルールが選択されていません";
+"Select a rule from the list or click + to add a new one." = "リストからルールを選択するか、「+」をクリックして新しいルールを追加します。";
+"No App Selected" = "アプリが選択されていません";
+"Select an app from the list or click + to add one." = "リストからアプリを選択するか、「+」をクリックして追加します。";

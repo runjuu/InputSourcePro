@@ -11,6 +11,8 @@ struct BrowserRuleRow: View {
     let imgSize: CGFloat = 16
 
     var body: some View {
+        let displayValue = (rule.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+
         HStack(alignment: .top, spacing: 8) {
             Toggle("", isOn: Binding(
                 get: { !rule.disabled },
@@ -19,9 +21,9 @@ struct BrowserRuleRow: View {
                 }
             ))
             .labelsHidden()
+            .accessibilityLabel(displayValue.isEmpty ? "New Rule".i18n() : displayValue)
             .padding(.top, 1)
 
-            let displayValue = (rule.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let hasAnyAction = rule.forcedKeyboard != nil
                 || rule.hideIndicator
                 || rule.forceEnglishPunctuation
