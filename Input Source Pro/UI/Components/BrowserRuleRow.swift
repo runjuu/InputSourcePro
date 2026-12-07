@@ -11,7 +11,8 @@ struct BrowserRuleRow: View {
     let imgSize: CGFloat = 16
 
     var body: some View {
-        let displayValue = (rule.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayTitle = rule.displayTitle
+        let matchValue = (rule.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 
         HStack(alignment: .top, spacing: 8) {
             Toggle("", isOn: Binding(
@@ -21,7 +22,7 @@ struct BrowserRuleRow: View {
                 }
             ))
             .labelsHidden()
-            .accessibilityLabel(displayValue.isEmpty ? "New Rule".i18n() : displayValue)
+            .accessibilityLabel(displayTitle.isEmpty ? "New Rule".i18n() : displayTitle)
             .padding(.top, 1)
 
             let hasAnyAction = rule.forcedKeyboard != nil
@@ -31,8 +32,8 @@ struct BrowserRuleRow: View {
                 || rule.functionKeyMode != nil
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(displayValue.isEmpty ? "New Rule".i18n() : displayValue)
-                    .foregroundColor(displayValue.isEmpty ? (isSelected ? .primary.opacity(0.7) : .secondary) : .primary)
+                Text(displayTitle.isEmpty ? "New Rule".i18n() : displayTitle)
+                    .foregroundColor(displayTitle.isEmpty ? (isSelected ? .primary.opacity(0.7) : .secondary) : .primary)
                     .lineLimit(1)
 
                 Text(rule.type.name)
@@ -49,7 +50,7 @@ struct BrowserRuleRow: View {
             .layoutPriority(1)
 
             HStack(spacing: 6) {
-                let hasWarning = displayValue.isEmpty || !hasAnyAction
+                let hasWarning = matchValue.isEmpty || !hasAnyAction
 
                 RuleIconSlot(isVisible: rule.hideIndicator == true, aligned: alignIcons && activeColumns.hideIndicator) {
                     RuleSettingIcon(

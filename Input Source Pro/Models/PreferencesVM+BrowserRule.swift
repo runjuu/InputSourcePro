@@ -90,6 +90,14 @@ extension PreferencesVM {
         }
     }
 
+    func setBrowserRuleFriendlyName(_ rule: BrowserRule, _ friendlyName: String) {
+        if saveContext({
+            rule.friendlyName = friendlyName
+        }) {
+            notifyRuntimeRulesChanged()
+        }
+    }
+
     private func getBrowserRules() -> [BrowserRule] {
         let request = NSFetchRequest<BrowserRule>(entityName: "BrowserRule")
 

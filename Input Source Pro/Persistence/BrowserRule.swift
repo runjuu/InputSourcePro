@@ -57,6 +57,17 @@ extension BrowserRule {
             || keyboardRestoreStrategy != nil
     }
 
+    var trimmedFriendlyName: String {
+        (friendlyName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var displayTitle: String {
+        if type == .urlRegex, !trimmedFriendlyName.isEmpty {
+            return trimmedFriendlyName
+        }
+        return (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     func validate(url: URL) -> Bool {
         return Self.validate(type: type, url: url, value: value)
     }

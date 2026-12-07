@@ -18,6 +18,7 @@
         <attribute name="createdAt" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
         <attribute name="disabled" optional="YES" attributeType="Boolean" usesScalarValueType="YES"/>
         <attribute name="forceEnglishPunctuation" optional="YES" attributeType="Boolean" usesScalarValueType="YES"/>
+        <attribute name="friendlyName" optional="YES" attributeType="String"/>
         <attribute name="functionKeyModeRaw" optional="YES" attributeType="String"/>
         <attribute name="hideIndicator" optional="YES" attributeType="Boolean" usesScalarValueType="YES"/>
         <attribute name="inputSourceId" optional="YES" attributeType="String"/>

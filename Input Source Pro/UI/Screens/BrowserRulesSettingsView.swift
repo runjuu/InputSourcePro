@@ -27,7 +27,7 @@ struct BrowserRulesListColumn: View {
         let filteredRules = browserRules.filter {
             RuleSearchFilter.matches(
                 query: rulesSelection.browserSearchQuery,
-                fields: [$0.value, $0.type.name, $0.sample, $0.forcedKeyboard?.name]
+                fields: [$0.friendlyName, $0.value, $0.type.name, $0.sample, $0.forcedKeyboard?.name]
             )
         }
         let activeColumns = RuleActiveIconColumns(
@@ -324,6 +324,7 @@ struct BrowserRuleDetailPane: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
 
     @State private var value: String = ""
+    @State private var friendlyName: String = ""
     @State private var sampleValue: String = ""
     @State private var ruleType: BrowserRuleType = .domainSuffix
     @State private var inputSourceItem: PickerItem? = PickerItem.empty
@@ -512,6 +513,14 @@ struct BrowserRuleDetailPane: View {
                         )
                         .fixedSize()
                     }
+
+                    if ruleType == .urlRegex {
+                        TextField("Friendly Name".i18n(), text: $friendlyName)
+                            .textFieldStyle(.roundedBorder)
+                            .onChange(of: friendlyName) { _ in
+                                saveFriendlyName()
+                            }
+                    }
                 }
                 .disabled(singleRule == nil)
 
@@ -628,10 +637,12 @@ struct BrowserRuleDetailPane: View {
     private func syncFromSelection() {
         if let rule = singleRule {
             value = rule.value ?? ""
+            friendlyName = rule.friendlyName ?? ""
             sampleValue = rule.sample ?? ""
             ruleType = rule.type
         } else {
             value = ""
+            friendlyName = ""
             sampleValue = ""
             ruleType = .domainSuffix
         }
@@ -696,6 +707,12 @@ struct BrowserRuleDetailPane: View {
             hideIndicator: rule.hideIndicator,
             keyboardRestoreStrategy: rule.keyboardRestoreStrategy
         )
+    }
+
+    private func saveFriendlyName() {
+        guard let rule = singleRule else { return }
+        guard (rule.friendlyName ?? "") != friendlyName else { return }
+        preferencesVM.setBrowserRuleFriendlyName(rule, friendlyName)
     }
 
     private func handleSelectKeyboard(_ index: Int) {

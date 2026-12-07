@@ -477,6 +477,7 @@ struct SettingsBackupBrowserRule: Codable {
     let createdAt: Date?
     let disabled: Bool?
     let forceEnglishPunctuation: Bool?
+    let friendlyName: String?
     let functionKeyModeRaw: String?
     let hideIndicator: Bool?
     let inputSourceId: String?
@@ -489,6 +490,7 @@ struct SettingsBackupBrowserRule: Codable {
         createdAt = rule.createdAt
         disabled = rule.disabled
         forceEnglishPunctuation = rule.forceEnglishPunctuation
+        friendlyName = rule.friendlyName
         functionKeyModeRaw = rule.functionKeyModeRaw
         hideIndicator = rule.hideIndicator
         inputSourceId = rule.inputSourceId
