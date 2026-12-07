@@ -133,6 +133,9 @@ class PreferencesWindowController: NSWindowController {
             if abs(self.rulesLayout.rulesListWidth - width) > 0.5 {
                 self.rulesLayout.rulesListWidth = width
                 UserDefaults.standard.set(Double(width), forKey: Self.rulesListWidthDefaultsKey)
+                if self.isRulesSearchActive {
+                    self.updateRulesSearchPreferredWidth()
+                }
             }
         }
 

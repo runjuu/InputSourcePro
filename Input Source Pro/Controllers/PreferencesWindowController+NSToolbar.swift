@@ -78,7 +78,7 @@ extension PreferencesWindowController: NSToolbarDelegate {
         if itemIdentifier == .rulesSearch {
             let searchItem = NSSearchToolbarItem(itemIdentifier: itemIdentifier)
             searchItem.resignsFirstResponderWithCancel = true
-            searchItem.preferredWidthForSearchField = 200
+            searchItem.preferredWidthForSearchField = preferredRulesSearchWidth(for: navigationVM.selection)
             searchItem.searchField.delegate = self
             rulesSearchToolbarItem = searchItem
             syncRulesSearchField(for: navigationVM.selection)
@@ -263,6 +263,7 @@ extension PreferencesWindowController: NSSearchFieldDelegate {
             updateToolbarItems(for: navigationVM.selection)
         }
         DispatchQueue.main.async { [weak self] in
+            self?.updateRulesSearchPreferredWidth()
             self?.rulesSearchToolbarItem?.beginSearchInteraction()
         }
     }
@@ -272,6 +273,42 @@ extension PreferencesWindowController: NSSearchFieldDelegate {
         isRulesSearchActive = false
         rulesSearchToolbarItem = nil
         updateToolbarItems(for: navigationVM.selection)
+    }
+
+    private var isRulesSearchFieldFocused: Bool {
+        guard let searchField = rulesSearchToolbarItem?.searchField,
+              let firstResponder = window?.firstResponder
+        else { return false }
+
+        if firstResponder === searchField {
+            return true
+        }
+        if let editor = searchField.currentEditor(), firstResponder === editor {
+            return true
+        }
+        return false
+    }
+
+    func preferredRulesSearchWidth(for nav: NavigationVM.Nav) -> CGFloat {
+        let arranged = splitViewController.splitView.arrangedSubviews
+        let detailWidth: CGFloat = arranged.count == 3 ? arranged[2].frame.width : 0
+
+        if nav == .appRules {
+            if detailWidth > 0 {
+                return max(200, floor(detailWidth - 24))
+            }
+            return 200
+        }
+
+        if detailWidth > 0 {
+            return min(200, max(140, floor(detailWidth - 132)))
+        }
+        return 200
+    }
+
+    func updateRulesSearchPreferredWidth() {
+        guard let searchItem = rulesSearchToolbarItem else { return }
+        searchItem.preferredWidthForSearchField = preferredRulesSearchWidth(for: navigationVM.selection)
     }
 
     func updateRulesSearchButtonAppearance(for nav: NavigationVM.Nav) {
@@ -355,16 +392,23 @@ extension PreferencesWindowController: NSSearchFieldDelegate {
         else { return }
 
         DispatchQueue.main.async { [weak self] in
-            self?.collapseRulesSearchIfNeeded()
+            guard let self, !self.isRulesSearchFieldFocused else { return }
+            self.collapseRulesSearchIfNeeded()
         }
     }
 
-    func searchFieldDidEndSearching(_ sender: NSSearchField) {
-        guard sender === rulesSearchToolbarItem?.searchField else { return }
+    func control(_ control: NSControl, textView _: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        guard let searchField = rulesSearchToolbarItem?.searchField,
+              control === searchField,
+              commandSelector == #selector(NSResponder.cancelOperation(_:)),
+              searchField.stringValue.isEmpty
+        else { return false }
 
+        window?.makeFirstResponder(nil)
         DispatchQueue.main.async { [weak self] in
             self?.collapseRulesSearchIfNeeded()
         }
+        return true
     }
 
     private func isRulesTab(_ nav: NavigationVM.Nav) -> Bool {
