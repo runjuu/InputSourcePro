@@ -418,43 +418,80 @@ struct LiquidGlassSegmentedOption<Value: Hashable>: Identifiable {
 struct LiquidGlassSegmentedPicker<Value: Hashable>: View {
     let options: [LiquidGlassSegmentedOption<Value>]
     @Binding var selection: Value
+    var accessibilityLabel: String? = nil
 
     @Namespace private var thumbNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
+    @State private var hoveredValue: Value? = nil
+    @FocusState private var isFocused: Bool
+
+    private func select(_ value: Value) {
+        guard selection != value else { return }
+        if reduceMotion {
+            selection = value
+        } else {
+            withAnimation(.snappy(duration: 0.24, extraBounce: 0.04)) {
+                selection = value
+            }
+        }
+    }
+
+    private func moveSelection(by delta: Int) {
+        guard !options.isEmpty else { return }
+        let currentIndex = options.firstIndex(where: { $0.value == selection }) ?? 0
+        let nextIndex = min(max(currentIndex + delta, 0), options.count - 1)
+        select(options[nextIndex].value)
+    }
+
+    @available(macOS 26.0, *)
+    @ViewBuilder
+    private func segmentView(for option: LiquidGlassSegmentedOption<Value>) -> some View {
+        let isSelected = selection == option.value
+        let isHovered = hoveredValue == option.value
+
+        Text(option.title)
+            .font(.subheadline.weight(isSelected ? .medium : .regular))
+            .foregroundStyle(isSelected ? Color.primary : (isHovered ? Color.primary.opacity(0.85) : Color.secondary))
+            .lineLimit(1)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 5)
+            .padding(.horizontal, 10)
+            .contentShape(Capsule())
+            .background {
+                segmentBackground(isSelected: isSelected, isHovered: isHovered)
+            }
+            .onHover { isHovering in
+                if isHovering {
+                    hoveredValue = option.value
+                } else if hoveredValue == option.value {
+                    hoveredValue = nil
+                }
+            }
+            .onTapGesture {
+                select(option.value)
+            }
+    }
+
+    @available(macOS 26.0, *)
+    @ViewBuilder
+    private func segmentBackground(isSelected: Bool, isHovered: Bool) -> some View {
+        if isSelected {
+            Capsule()
+                .fill(Color.primary.opacity(0.08))
+                .glassEffect(.regular, in: Capsule())
+                .matchedGeometryEffect(id: "thumb", in: thumbNamespace)
+        } else if isHovered {
+            Capsule()
+                .fill(Color.primary.opacity(0.06))
+        }
+    }
 
     var body: some View {
         if #available(macOS 26.0, *) {
             HStack(spacing: 2) {
                 ForEach(options) { option in
-                    let isSelected = selection == option.value
-                    Button {
-                        guard selection != option.value else { return }
-                        if reduceMotion {
-                            selection = option.value
-                        } else {
-                            withAnimation(.snappy(duration: 0.24, extraBounce: 0.04)) {
-                                selection = option.value
-                            }
-                        }
-                    } label: {
-                        Text(option.title)
-                            .font(.subheadline.weight(isSelected ? .medium : .regular))
-                            .foregroundStyle(isSelected ? .primary : .secondary)
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 5)
-                            .padding(.horizontal, 10)
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .background {
-                        if isSelected {
-                            Capsule()
-                                .fill(Color.primary.opacity(0.08))
-                                .glassEffect(.regular, in: Capsule())
-                                .matchedGeometryEffect(id: "thumb", in: thumbNamespace)
-                        }
-                    }
+                    segmentView(for: option)
                 }
             }
             .padding(3)
@@ -463,9 +500,49 @@ struct LiquidGlassSegmentedPicker<Value: Hashable>: View {
                 Capsule()
                     .strokeBorder(Color.settingsCardBorder, lineWidth: 0.5)
             )
+            .overlay(
+                Capsule()
+                    .strokeBorder(isFocused ? Color.accentColor.opacity(0.8) : Color.clear, lineWidth: 2)
+                    .padding(-2)
+            )
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hoveredValue)
+            .focusable()
+            .focusEffectDisabled()
+            .focused($isFocused)
+            .onKeyPress(.leftArrow) {
+                moveSelection(by: layoutDirection == .rightToLeft ? 1 : -1)
+                return .handled
+            }
+            .onKeyPress(.rightArrow) {
+                moveSelection(by: layoutDirection == .rightToLeft ? -1 : 1)
+                return .handled
+            }
+            .onKeyPress(.home) {
+                if let first = options.first {
+                    select(first.value)
+                }
+                return .handled
+            }
+            .onKeyPress(.end) {
+                if let last = options.last {
+                    select(last.value)
+                }
+                return .handled
+            }
+            .accessibilityRepresentation {
+                Picker(
+                    accessibilityLabel ?? "",
+                    selection: Binding(get: { selection }, set: { select($0) })
+                ) {
+                    ForEach(options) { option in
+                        Text(option.title).tag(option.value)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
             .frame(maxWidth: .infinity)
         } else {
-            Picker("", selection: $selection) {
+            Picker(accessibilityLabel ?? "", selection: $selection) {
                 ForEach(options) { option in
                     Text(option.title).tag(option.value)
                 }

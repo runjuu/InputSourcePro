@@ -73,7 +73,8 @@ struct PositionSettingsView: View {
                             options: IndicatorPosition.allCases.map {
                                 LiquidGlassSegmentedOption(value: $0, title: $0.name)
                             },
-                            selection: positionBinding
+                            selection: positionBinding,
+                            accessibilityLabel: "Position".i18n()
                         )
                         .padding()
 

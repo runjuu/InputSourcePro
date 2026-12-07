@@ -130,7 +130,8 @@ struct AppearanceSettingsView: View {
                         LiquidGlassSegmentedOption(value: Preferences.AppearanceMode.light, title: "In Light Mode".i18n()),
                         LiquidGlassSegmentedOption(value: Preferences.AppearanceMode.dark, title: "In Dark Mode".i18n()),
                     ],
-                    selection: appearanceModeBinding
+                    selection: appearanceModeBinding,
+                    accessibilityLabel: "Appearance".i18n()
                 )
 
                 ItemSection {
