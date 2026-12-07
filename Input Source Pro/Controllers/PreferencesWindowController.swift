@@ -263,9 +263,9 @@ class PreferencesWindowController: NSWindowController {
         case .appRules:
             desiredIds = [.rulesListTrackingSeparator, .flexibleSpace, searchId]
         case .browserRules:
-            desiredIds = [.rulesListTrackingSeparator, .flexibleSpace, searchId, .browserAddressBarKeyboard, .browserToggles]
+            desiredIds = [.rulesListTrackingSeparator, .flexibleSpace, searchId, .space, .browserAddressBarKeyboard, .browserToggles]
         case .terminalRules:
-            desiredIds = [.rulesListTrackingSeparator, .flexibleSpace, searchId, .terminalToggles, .terminalControlHelp]
+            desiredIds = [.rulesListTrackingSeparator, .flexibleSpace, searchId, .space, .terminalToggles, .terminalControlHelp]
         default:
             desiredIds = []
         }

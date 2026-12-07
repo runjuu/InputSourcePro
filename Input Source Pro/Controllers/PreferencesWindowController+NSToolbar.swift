@@ -33,6 +33,7 @@ extension PreferencesWindowController: NSToolbarDelegate {
     func toolbarAllowedItemIdentifiers(_: NSToolbar) -> [NSToolbarItem.Identifier] {
         var ids: [NSToolbarItem.Identifier] = [
             .flexibleSpace,
+            .space,
             .rulesSearch,
             .rulesSearchButton,
             .browserAddressBarKeyboard,
