@@ -28,7 +28,11 @@ final class PreferencesVM: ObservableObject {
     static let managedObjectModel = NSPersistentContainer(name: "Main").managedObjectModel
 
     @Published
-    var preferences = Preferences()
+    var preferences = Preferences() {
+        didSet {
+            recordPreferencesUndoIfNeeded()
+        }
+    }
 
     @Published
     var keyboardConfigs: [KeyboardConfig] = []
@@ -64,6 +68,12 @@ final class PreferencesVM: ObservableObject {
     var terminalControl = TerminalControlTracker<InputSource>()
 
     let runtimeRuleChangeNotifier = RuntimeRuleChangeNotifier()
+    let undoManager = UndoManager()
+    let undoRedoChanges = PassthroughSubject<Void, Never>()
+
+    private var lastPreferencesSnapshot = SettingsBackupPreferences()
+    private var isApplyingUndoRedo = false
+    private var lastPreferencesUndoTimestamp: TimeInterval = 0
 
     var runtimeRuleChanges: AnyPublisher<Void, Never> {
         runtimeRuleChangeNotifier.changes
@@ -92,8 +102,25 @@ final class PreferencesVM: ObservableObject {
         self.permissionsVM = permissionsVM
         self.container = container
         mainStorage = MainStorage(container: container)
+        lastPreferencesSnapshot = SettingsBackupPreferences(preferences)
+        container.viewContext.undoManager = undoManager
         terminalControl.setEnabledTerminals(preferences.enabledTerminals.compactMap(Terminal.init(rawValue:)))
         watchKeyboardConfigsChange()
+
+        Publishers.Merge(
+            NotificationCenter.default.publisher(for: .NSUndoManagerDidUndoChange, object: undoManager),
+            NotificationCenter.default.publisher(for: .NSUndoManagerDidRedoChange, object: undoManager)
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _ in
+            guard let self else { return }
+            if self.container.viewContext.hasChanges {
+                self.saveContext()
+            }
+            self.notifyRuntimeRulesChanged()
+            self.undoRedoChanges.send(())
+        }
+        .store(in: cancelBag)
     }
 
     convenience init(permissionsVM: PermissionsVM) {
@@ -110,9 +137,12 @@ final class PreferencesVM: ObservableObject {
             if let error = error {
                 print("Core Data 'Main' failed to load: \(error.localizedDescription)")
             } else {
+                self.undoManager.disableUndoRegistration()
                 self.migrateHotKeyGroupsIfNeed()
                 self.migrateKeyboardConfigIdentifiersIfNeed()
                 self.mainStorage.refresh()
+                self.undoManager.enableUndoRegistration()
+                self.resetUndoHistory()
             }
         }
 
@@ -122,6 +152,7 @@ final class PreferencesVM: ObservableObject {
             .sink { LaunchAtLogin.isEnabled = $0 }
             .store(in: cancelBag)
 
+        undoManager.disableUndoRegistration()
         if preferences.prevInstalledBuildVersion == 0 {
             for filterApp in filterApps(NSWorkspace.shared.runningApplications) {
                 addAppCustomization(filterApp)
@@ -131,6 +162,8 @@ final class PreferencesVM: ObservableObject {
         cleanRemovedAppCustomizationIfNeed()
         migratePreferncesIfNeed()
         migrateShortcutPreferencesIfNeed()
+        undoManager.enableUndoRegistration()
+        resetUndoHistory()
     }
 
     func update(_ change: (inout Preferences) -> Void) {
@@ -140,6 +173,47 @@ final class PreferencesVM: ObservableObject {
 
         terminalControl.setEnabledTerminals(draft.enabledTerminals.compactMap(Terminal.init(rawValue:)))
         preferences = draft
+    }
+
+    func resetUndoHistory() {
+        undoManager.removeAllActions()
+        lastPreferencesSnapshot = SettingsBackupPreferences(preferences)
+        lastPreferencesUndoTimestamp = 0
+    }
+
+    private func recordPreferencesUndoIfNeeded() {
+        guard !isApplyingUndoRedo else { return }
+        let newSnapshot = SettingsBackupPreferences(preferences)
+        guard newSnapshot != lastPreferencesSnapshot else { return }
+
+        let oldSnapshot = lastPreferencesSnapshot
+        lastPreferencesSnapshot = newSnapshot
+
+        let now = Date().timeIntervalSinceReferenceDate
+        if now - lastPreferencesUndoTimestamp >= 0.35 || !undoManager.canUndo {
+            registerPreferencesUndo(restoring: oldSnapshot)
+        }
+        lastPreferencesUndoTimestamp = now
+    }
+
+    private func registerPreferencesUndo(restoring targetSnapshot: SettingsBackupPreferences) {
+        undoManager.registerUndo(withTarget: self) { vm in
+            let currentSnapshot = vm.lastPreferencesSnapshot
+            vm.applyPreferencesSnapshotFromUndo(targetSnapshot)
+            vm.registerPreferencesUndo(restoring: currentSnapshot)
+        }
+    }
+
+    private func applyPreferencesSnapshotFromUndo(_ snapshot: SettingsBackupPreferences) {
+        isApplyingUndoRedo = true
+        defer { isApplyingUndoRedo = false }
+
+        var draft = preferences
+        snapshot.restoreSnapshot(to: &draft)
+        terminalControl.setEnabledTerminals(draft.enabledTerminals.compactMap(Terminal.init(rawValue:)))
+        preferences = draft
+        lastPreferencesSnapshot = snapshot
+        lastPreferencesUndoTimestamp = 0
     }
 
     func notifyRuntimeRulesChanged() {

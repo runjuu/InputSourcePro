@@ -588,6 +588,9 @@ struct BrowserRuleDetailPane: View {
         .onChange(of: selectedRules) { _ in
             syncFromSelection()
         }
+        .onReceive(preferencesVM.undoRedoChanges) { _ in
+            syncFromSelection()
+        }
     }
 
     private func syncFromSelection() {

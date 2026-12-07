@@ -209,6 +209,9 @@ struct ApplicationDetail: View {
         .onChange(of: selectedApp) { _ in
             syncFromSelection()
         }
+        .onReceive(preferencesVM.undoRedoChanges) { _ in
+            syncFromSelection()
+        }
     }
 
     private func syncFromSelection() {

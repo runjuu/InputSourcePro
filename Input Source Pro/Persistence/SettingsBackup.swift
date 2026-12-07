@@ -93,7 +93,7 @@ struct SettingsBackupApp: Codable {
     )
 }
 
-struct SettingsBackupPreferences: Codable {
+struct SettingsBackupPreferences: Codable, Equatable {
     var isLaunchAtLogin: Bool?
     var isShowIconInMenuBar: Bool?
     var isEnhancedModeEnabled: Bool?
@@ -346,6 +346,23 @@ struct SettingsBackupPreferences: Codable {
         }
         if let indicatorCustomSpacing { preferences.indicatorCustomSpacing = indicatorCustomSpacing }
     }
+
+    func restoreSnapshot(to preferences: inout Preferences) {
+        apply(to: &preferences)
+        preferences.systemWideDefaultKeyboardId = systemWideDefaultKeyboardId ?? ""
+        preferences.browserAddressDefaultKeyboardId = browserAddressDefaultKeyboardId ?? ""
+        preferences.terminalRules = terminalRules
+        preferences.indicatorInfo = indicatorInfo
+        preferences.indicatorCustomSize = indicatorCustomSize ?? 0
+        preferences.indicatorGlassCornerRoundness = indicatorGlassCornerRoundness ?? -1
+        preferences.appearanceMode = appearanceMode
+        preferences.indicatorBackground = indicatorBackground
+        preferences.indicatorForgeground = indicatorForgeground
+        preferences.indicatorPosition = indicatorPosition
+        preferences.indicatorPositionAlignment = indicatorPositionAlignment
+        preferences.indicatorPositionSpacing = indicatorPositionSpacing
+        preferences.indicatorCustomSpacing = indicatorCustomSpacing ?? -1
+    }
 }
 
 struct SettingsBackupAppRule: Codable {
@@ -577,6 +594,12 @@ extension PreferencesVM {
 
     func importSettingsBackup(_ backup: SettingsBackup) throws {
         try backup.validate()
+
+        undoManager.disableUndoRegistration()
+        defer {
+            undoManager.enableUndoRegistration()
+            resetUndoHistory()
+        }
 
         let shortcutNamesToReset = currentSettingsBackupShortcutNames()
             .union(backup.settingsBackupShortcutNames)

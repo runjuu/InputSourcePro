@@ -290,6 +290,10 @@ class PreferencesWindowController: NSWindowController {
 }
 
 extension PreferencesWindowController: NSWindowDelegate {
+    func windowWillReturnUndoManager(_: NSWindow) -> UndoManager? {
+        preferencesVM.undoManager
+    }
+
     func windowWillClose(_: Notification) {
         activePopover?.performClose(nil)
         NSApp.setActivationPolicy(.accessory)

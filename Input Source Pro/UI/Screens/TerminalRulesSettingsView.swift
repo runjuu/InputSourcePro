@@ -437,6 +437,9 @@ struct TerminalRuleDetailPane: View {
         .onChange(of: selectedRuleIds) { _ in
             syncFromSelection()
         }
+        .onReceive(preferencesVM.undoRedoChanges) { _ in
+            syncFromSelection()
+        }
     }
 
     private func syncFromSelection() {
