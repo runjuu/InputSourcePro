@@ -21,8 +21,10 @@ struct AdditionalCursorSupportView: View {
                         .disabled(helper.isBusy)
                 }
                 if !helper.status.isReady {
-                    Button("Set up…".i18n()) { showSetup = true }
-                        .disabled(helper.isBusy || !helper.canActivate)
+                    Button((helper.error != nil ? "Review setup…" : "Set up…").i18n()) {
+                        showSetup = true
+                    }
+                    .disabled(helper.isBusy || !helper.canActivate)
                 }
             }
             if let operation = helper.operation {
@@ -32,21 +34,13 @@ struct AdditionalCursorSupportView: View {
                 }
                 .accessibilityElement(children: .combine)
             } else if let error = helper.error {
-                Label(error, systemImage: "exclamationmark.circle")
-                    .font(.callout)
-                    .foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Review setup…".i18n()) { showSetup = true }
-                    .disabled(!helper.canActivate)
+                warningBanner(error)
             } else if helper.status.installed && !helper.status.enabled {
-                Label("Permission required. Choose Set up to enable Cursor Helper.".i18n(), systemImage: "exclamationmark.circle")
-                    .font(.callout)
-                    .foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                warningBanner("Permission required. Choose Set up to enable Cursor Helper.".i18n())
             }
         }
-        .padding(.horizontal)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
         .task { await helper.refresh() }
         .sheet(isPresented: $showSetup) {
             CaretHelperSheet()
@@ -59,6 +53,27 @@ struct AdditionalCursorSupportView: View {
         } message: {
             Text("This turns off additional cursor support and removes the helper from this Mac. Standard cursor tracking will remain available.".i18n())
         }
+    }
+
+    private func warningBanner(_ message: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            SwiftUI.Image(systemName: "exclamationmark.triangle.fill")
+                .font(.callout)
+                .foregroundColor(.orange)
+            Text(message)
+                .font(.callout)
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.08))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(Color.orange.opacity(0.22), lineWidth: 0.5)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
