@@ -371,8 +371,13 @@ struct GeneralSettingsView: View {
         panel.nameFieldStringValue = "Input Source Pro Settings"
         panel.allowedContentTypes = [.json]
 
+        let hostWindow = NSApp.keyWindow ?? NSApp.mainWindow
+
         let handleSelection: (NSApplication.ModalResponse) -> Void = { response in
-            guard response == .OK, var url = panel.url else { return }
+            let selectedURL = panel.url
+            panel.orderOut(nil)
+
+            guard response == .OK, var url = selectedURL else { return }
 
             if url.pathExtension.isEmpty {
                 url.appendPathExtension("json")
@@ -384,19 +389,21 @@ struct GeneralSettingsView: View {
                 showSettingsBackupAlert(
                     title: "Settings Exported".i18n(),
                     message: "Settings Exported Message".i18n(),
-                    style: .informational
+                    style: .informational,
+                    in: hostWindow
                 )
             } catch {
                 showSettingsBackupAlert(
                     title: "Export Settings Failed".i18n(),
                     message: error.localizedDescription,
-                    style: .critical
+                    style: .critical,
+                    in: hostWindow
                 )
             }
         }
 
-        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
-            panel.beginSheetModal(for: window, completionHandler: handleSelection)
+        if let hostWindow {
+            panel.beginSheetModal(for: hostWindow, completionHandler: handleSelection)
         } else {
             handleSelection(panel.runModal())
         }
@@ -409,13 +416,18 @@ struct GeneralSettingsView: View {
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.json]
 
+        let hostWindow = NSApp.keyWindow ?? NSApp.mainWindow
+
         let handleSelection: (NSApplication.ModalResponse) -> Void = { response in
-            guard response == .OK, let url = panel.url else { return }
+            let selectedURL = panel.url
+            panel.orderOut(nil)
+
+            guard response == .OK, let url = selectedURL else { return }
 
             do {
                 let backup = try preferencesVM.readSettingsBackup(from: url)
 
-                confirmSettingsImport { confirmed in
+                confirmSettingsImport(in: hostWindow) { confirmed in
                     guard confirmed else { return }
 
                     do {
@@ -424,13 +436,15 @@ struct GeneralSettingsView: View {
                         showSettingsBackupAlert(
                             title: "Settings Imported".i18n(),
                             message: "Settings Imported Message".i18n(),
-                            style: .informational
+                            style: .informational,
+                            in: hostWindow
                         )
                     } catch {
                         showSettingsBackupAlert(
                             title: "Import Settings Failed".i18n(),
                             message: error.localizedDescription,
-                            style: .critical
+                            style: .critical,
+                            in: hostWindow
                         )
                     }
                 }
@@ -438,19 +452,20 @@ struct GeneralSettingsView: View {
                 showSettingsBackupAlert(
                     title: "Import Settings Failed".i18n(),
                     message: error.localizedDescription,
-                    style: .critical
+                    style: .critical,
+                    in: hostWindow
                 )
             }
         }
 
-        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
-            panel.beginSheetModal(for: window, completionHandler: handleSelection)
+        if let hostWindow {
+            panel.beginSheetModal(for: hostWindow, completionHandler: handleSelection)
         } else {
             handleSelection(panel.runModal())
         }
     }
 
-    func confirmSettingsImport(completion: @escaping (Bool) -> Void) {
+    func confirmSettingsImport(in hostWindow: NSWindow? = nil, completion: @escaping (Bool) -> Void) {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Replace Current Settings?".i18n()
@@ -463,26 +478,78 @@ struct GeneralSettingsView: View {
         let cancelButton = alert.addButton(withTitle: "Cancel".i18n())
         cancelButton.keyEquivalent = "\u{1b}"
 
-        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
-            alert.beginSheetModal(for: window) { response in
-                completion(response == .alertFirstButtonReturn)
-            }
-        } else {
-            completion(alert.runModal() == .alertFirstButtonReturn)
+        presentAlertSheet(alert, on: hostWindow) { response in
+            completion(response == .alertFirstButtonReturn)
         }
     }
 
-    func showSettingsBackupAlert(title: String, message: String, style: NSAlert.Style) {
+    func showSettingsBackupAlert(title: String, message: String, style: NSAlert.Style, in hostWindow: NSWindow? = nil) {
         let alert = NSAlert()
         alert.alertStyle = style
         alert.messageText = title
         alert.informativeText = message
         alert.addButton(withTitle: "OK".i18n())
 
-        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
-            alert.beginSheetModal(for: window)
-        } else {
-            alert.runModal()
+        presentAlertSheet(alert, on: hostWindow)
+    }
+
+    private func presentAlertSheet(
+        _ alert: NSAlert,
+        on hostWindow: NSWindow?,
+        completion: ((NSApplication.ModalResponse) -> Void)? = nil
+    ) {
+        let targetWindow = hostWindow ?? NSApp.keyWindow ?? NSApp.mainWindow
+        guard let window = targetWindow else {
+            let response = alert.runModal()
+            completion?(response)
+            return
+        }
+
+        let showOnHost: (NSWindow) -> Void = { host in
+            alert.beginSheetModal(for: host) { response in
+                alert.window.orderOut(nil)
+                DispatchQueue.main.async {
+                    completion?(response)
+                }
+            }
+        }
+
+        DispatchQueue.main.async {
+            if window.attachedSheet == nil {
+                showOnHost(window)
+                return
+            }
+
+            var didPresent = false
+            var observer: NSObjectProtocol?
+
+            let finishPresentation = {
+                guard !didPresent else { return }
+                didPresent = true
+                if let observer {
+                    NotificationCenter.default.removeObserver(observer)
+                }
+                if window.attachedSheet == nil {
+                    showOnHost(window)
+                } else {
+                    let response = alert.runModal()
+                    completion?(response)
+                }
+            }
+
+            observer = NotificationCenter.default.addObserver(
+                forName: NSWindow.didEndSheetNotification,
+                object: window,
+                queue: .main
+            ) { _ in
+                if window.attachedSheet == nil {
+                    finishPresentation()
+                }
+            }
+
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                finishPresentation()
+            }
         }
     }
 }
