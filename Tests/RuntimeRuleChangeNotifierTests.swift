@@ -36,4 +36,25 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         XCTAssertEqual(notifier.version, 2)
         XCTAssertEqual(emissionCount, 2)
     }
+
+    func testRuleActiveIconColumnsAccountsForWarningAndKeyboardSlots() {
+        let warningOnly = RuleActiveIconColumns(hideIndicator: true, warningOnly: true)
+        XCTAssertEqual(warningOnly.trailingSlotWidth, RuleSettingIconStyle.size)
+        XCTAssertEqual(warningOnly.alignedColumnsWidth, RuleSettingIconStyle.size * 2 + 6)
+        XCTAssertTrue(warningOnly.shouldAlign(inListWidth: 220))
+
+        let withKeyboardAndWarning = RuleActiveIconColumns(
+            hideIndicator: true,
+            warningBeforeKeyboard: true,
+            forcedKeyboard: true,
+            warningOnly: true
+        )
+        XCTAssertEqual(withKeyboardAndWarning.trailingSlotWidth, 22)
+        XCTAssertEqual(
+            withKeyboardAndWarning.alignedColumnsWidth,
+            RuleSettingIconStyle.size * 2 + 22 + 12
+        )
+        XCTAssertFalse(withKeyboardAndWarning.shouldAlign(inListWidth: 220))
+        XCTAssertTrue(withKeyboardAndWarning.shouldAlign(inListWidth: 260))
+    }
 }

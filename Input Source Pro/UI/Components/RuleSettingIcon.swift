@@ -102,7 +102,15 @@ struct RuleActiveIconColumns: Equatable {
     var forceEnglishPunctuation: Bool = false
     var restoreStrategy: Bool = false
     var functionKeyMode: Bool = false
+    var warningBeforeKeyboard: Bool = false
     var forcedKeyboard: Bool = false
+    var warningOnly: Bool = false
+
+    var trailingSlotWidth: CGFloat {
+        if forcedKeyboard { return 22 }
+        if warningOnly { return RuleSettingIconStyle.size }
+        return 0
+    }
 
     var alignedColumnsWidth: CGFloat {
         var widths: [CGFloat] = []
@@ -110,7 +118,8 @@ struct RuleActiveIconColumns: Equatable {
         if forceEnglishPunctuation { widths.append(RuleSettingIconStyle.size) }
         if restoreStrategy { widths.append(RuleSettingIconStyle.size) }
         if functionKeyMode { widths.append(RuleSettingIconStyle.size) }
-        if forcedKeyboard { widths.append(22) }
+        if warningBeforeKeyboard { widths.append(RuleSettingIconStyle.size) }
+        if trailingSlotWidth > 0 { widths.append(trailingSlotWidth) }
         guard !widths.isEmpty else { return 0 }
         return widths.reduce(0, +) + CGFloat(widths.count - 1) * 6
     }

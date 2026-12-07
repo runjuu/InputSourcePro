@@ -5,13 +5,26 @@ struct TerminalRulesListColumn: View {
     @EnvironmentObject var rulesSelection: RulesSelectionState
     @EnvironmentObject var rulesLayout: RulesLayoutState
 
+    private func ruleHasWarning(_ rule: TerminalRule) -> Bool {
+        let displayProgram = rule.program.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasAnyAction = rule.forcedKeyboard != nil
+            || rule.hideIndicator
+            || rule.forceEnglishPunctuation
+            || rule.keyboardRestoreStrategy != nil
+            || rule.functionKeyMode != nil
+        let hasMissingKeyboard = rule.inputSourceId != nil && rule.forcedKeyboard == nil
+        return displayProgram.isEmpty || hasMissingKeyboard || !hasAnyAction
+    }
+
     var body: some View {
         let activeColumns = RuleActiveIconColumns(
             hideIndicator: preferencesVM.terminalRules.contains { $0.hideIndicator },
             forceEnglishPunctuation: preferencesVM.terminalRules.contains { $0.forceEnglishPunctuation },
             restoreStrategy: preferencesVM.terminalRules.contains { $0.keyboardRestoreStrategy != nil },
             functionKeyMode: preferencesVM.terminalRules.contains { $0.functionKeyMode != nil },
-            forcedKeyboard: preferencesVM.terminalRules.contains { $0.forcedKeyboard != nil }
+            warningBeforeKeyboard: preferencesVM.terminalRules.contains { ruleHasWarning($0) && $0.forcedKeyboard != nil },
+            forcedKeyboard: preferencesVM.terminalRules.contains { $0.forcedKeyboard != nil },
+            warningOnly: preferencesVM.terminalRules.contains { ruleHasWarning($0) && $0.forcedKeyboard == nil }
         )
         let alignIcons = activeColumns.shouldAlign(inListWidth: rulesLayout.rulesListWidth)
 

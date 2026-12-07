@@ -9,14 +9,28 @@ struct BrowserRulesListColumn: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
     @EnvironmentObject var rulesSelection: RulesSelectionState
     @EnvironmentObject var rulesLayout: RulesLayoutState
+    @State private var ruleChangeVersion = 0
+
+    private func ruleHasWarning(_ rule: BrowserRule) -> Bool {
+        let displayValue = (rule.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasAnyAction = rule.forcedKeyboard != nil
+            || rule.hideIndicator
+            || rule.forceEnglishPunctuation
+            || rule.keyboardRestoreStrategy != nil
+            || rule.functionKeyMode != nil
+        return displayValue.isEmpty || !hasAnyAction
+    }
 
     var body: some View {
+        let _ = ruleChangeVersion
         let activeColumns = RuleActiveIconColumns(
             hideIndicator: browserRules.contains { $0.hideIndicator },
             forceEnglishPunctuation: browserRules.contains { $0.forceEnglishPunctuation },
             restoreStrategy: browserRules.contains { $0.keyboardRestoreStrategy != nil },
             functionKeyMode: browserRules.contains { $0.functionKeyMode != nil },
-            forcedKeyboard: browserRules.contains { $0.forcedKeyboard != nil }
+            warningBeforeKeyboard: browserRules.contains { ruleHasWarning($0) && $0.forcedKeyboard != nil },
+            forcedKeyboard: browserRules.contains { $0.forcedKeyboard != nil },
+            warningOnly: browserRules.contains { ruleHasWarning($0) && $0.forcedKeyboard == nil }
         )
         let alignIcons = activeColumns.shouldAlign(inListWidth: rulesLayout.rulesListWidth)
 
@@ -56,6 +70,9 @@ struct BrowserRulesListColumn: View {
             if rulesSelection.selectedBrowserRules.isEmpty, let firstRule = browserRules.first {
                 rulesSelection.selectedBrowserRules = [firstRule]
             }
+        }
+        .onReceive(preferencesVM.runtimeRuleChanges) {
+            ruleChangeVersion &+= 1
         }
     }
 

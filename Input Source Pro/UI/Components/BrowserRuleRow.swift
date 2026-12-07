@@ -95,7 +95,10 @@ struct BrowserRuleRow: View {
                     }
                 }
 
-                if hasWarning && rule.forcedKeyboard != nil {
+                RuleIconSlot(
+                    isVisible: hasWarning && rule.forcedKeyboard != nil,
+                    aligned: alignIcons && activeColumns.warningBeforeKeyboard
+                ) {
                     RuleWarningIcon()
                 }
 
@@ -107,13 +110,13 @@ struct BrowserRuleRow: View {
                 } else if hasWarning {
                     RuleWarningIcon()
                         .frame(
-                            width: (alignIcons && activeColumns.forcedKeyboard) ? 22 : RuleSettingIconStyle.size,
+                            width: alignIcons ? activeColumns.trailingSlotWidth : RuleSettingIconStyle.size,
                             height: RuleSettingIconStyle.size,
                             alignment: .center
                         )
-                } else if alignIcons && activeColumns.forcedKeyboard {
+                } else if alignIcons && activeColumns.trailingSlotWidth > 0 {
                     Color.clear
-                        .frame(width: 22, height: RuleSettingIconStyle.size)
+                        .frame(width: activeColumns.trailingSlotWidth, height: RuleSettingIconStyle.size)
                 }
             }
             .fixedSize()

@@ -10,16 +10,25 @@ struct ApplicationPicker: View {
     @FetchRequest(sortDescriptors: [NSSortDescriptor(key: "bundleName", ascending: true)])
     var appCustomizations: FetchedResults<AppRule>
 
+    @State private var ruleChangeVersion = 0
+
     let appIconSize: CGFloat = 18
     let keyboardIconSize: CGFloat = 16
 
     var body: some View {
+        let _ = ruleChangeVersion
         let activeColumns = RuleActiveIconColumns(
             hideIndicator: appCustomizations.contains { $0.hideIndicator },
             forceEnglishPunctuation: appCustomizations.contains { $0.forceEnglishPunctuation },
             restoreStrategy: appCustomizations.contains { $0.doNotRestoreKeyboard || $0.doRestoreKeyboard },
             functionKeyMode: appCustomizations.contains { $0.functionKeyMode != nil },
-            forcedKeyboard: appCustomizations.contains { $0.forcedKeyboard != nil }
+            warningBeforeKeyboard: appCustomizations.contains {
+                preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: $0.bundleId) && $0.forcedKeyboard != nil
+            },
+            forcedKeyboard: appCustomizations.contains { $0.forcedKeyboard != nil },
+            warningOnly: appCustomizations.contains {
+                preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: $0.bundleId) && $0.forcedKeyboard == nil
+            }
         )
         let alignIcons = activeColumns.shouldAlign(inListWidth: listWidth)
 
@@ -53,6 +62,9 @@ struct ApplicationPicker: View {
             if selectedApp.isEmpty, let app = appCustomizations.first {
                 selectedApp = [app]
             }
+        }
+        .onReceive(preferencesVM.runtimeRuleChanges) {
+            ruleChangeVersion &+= 1
         }
     }
 }
@@ -148,7 +160,10 @@ private struct ApplicationPickerRow: View {
                     }
                 }
 
-                if hasWarning && app.forcedKeyboard != nil {
+                RuleIconSlot(
+                    isVisible: hasWarning && app.forcedKeyboard != nil,
+                    aligned: alignIcons && activeColumns.warningBeforeKeyboard
+                ) {
                     RuleWarningIcon()
                 }
 
@@ -160,13 +175,13 @@ private struct ApplicationPickerRow: View {
                 } else if hasWarning {
                     RuleWarningIcon()
                         .frame(
-                            width: (alignIcons && activeColumns.forcedKeyboard) ? 22 : RuleSettingIconStyle.size,
+                            width: alignIcons ? activeColumns.trailingSlotWidth : RuleSettingIconStyle.size,
                             height: RuleSettingIconStyle.size,
                             alignment: .center
                         )
-                } else if alignIcons && activeColumns.forcedKeyboard {
+                } else if alignIcons && activeColumns.trailingSlotWidth > 0 {
                     Color.clear
-                        .frame(width: 22, height: RuleSettingIconStyle.size)
+                        .frame(width: activeColumns.trailingSlotWidth, height: RuleSettingIconStyle.size)
                 }
             }
             .fixedSize()
