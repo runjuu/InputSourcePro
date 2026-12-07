@@ -243,6 +243,7 @@ struct EditableSliderValueBadge: View {
 
     @State private var isEditing = false
     @State private var isHovered = false
+    @State private var isCursorPushed = false
     @State private var draftText = ""
     @FocusState private var isFocused: Bool
 
@@ -298,15 +299,33 @@ struct EditableSliderValueBadge: View {
                         .noAnimation()
                 }
                 .buttonStyle(.plain)
-                .onHover { isHovered = $0 }
+                .onHover { hovered in
+                    isHovered = hovered
+                    updateCursor(pushed: hovered)
+                }
                 .help("Click to edit value".i18n())
                 .accessibilityHint("Click to edit value".i18n())
             }
         }
         .frame(width: max(minWidth, 58))
+        .onDisappear {
+            updateCursor(pushed: false)
+        }
+    }
+
+    private func updateCursor(pushed: Bool) {
+        guard pushed != isCursorPushed else { return }
+        if pushed {
+            NSCursor.iBeam.push()
+        } else {
+            NSCursor.pop()
+        }
+        isCursorPushed = pushed
     }
 
     private func beginEdit() {
+        updateCursor(pushed: false)
+        isHovered = false
         draftText = "\(displayIntValue)"
         isEditing = true
         DispatchQueue.main.async {

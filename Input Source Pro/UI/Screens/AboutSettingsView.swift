@@ -48,9 +48,9 @@ struct AboutSettingsView: View {
                 SettingsSection(title: "Privacy") {
                     HStack {
                         Text("Privacy Content".i18n())
+                            .foregroundStyle(.secondary)
                             .multilineTextAlignment(.leading)
                             .padding()
-                            .opacity(0.8)
 
                         Spacer(minLength: 0)
                     }
@@ -197,13 +197,10 @@ private struct RefinePromotionCard: View {
 
                 SwiftUI.Image(systemName: "arrow.up.forward.square")
                     .font(.system(size: 12))
-                    .foregroundColor(.secondary.opacity(0.6))
+                    .foregroundStyle(.tertiary)
             }
-            .padding(.vertical, 8)
-            .padding(.horizontal)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SectionButtonStyle())
         .task(id: iconURL) {
             await loadIcon()
         }
