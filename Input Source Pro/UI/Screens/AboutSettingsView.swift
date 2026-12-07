@@ -96,36 +96,49 @@ private struct AboutLinkRow: View {
     let onOpen: () -> Void
 
     @State private var didCopy = false
-    @State private var isHovered = false
+    @State private var isCopyHovered = false
+
+    private var copyButtonTrailingPadding: CGFloat {
+        if #available(macOS 26.0, *) {
+            return 14
+        } else {
+            return 16
+        }
+    }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Button(action: onOpen) {
-                HStack {
-                    Text(title)
-                        .foregroundColor(.primary)
+        Button(action: onOpen) {
+            HStack(spacing: 8) {
+                Text(title)
+                    .foregroundColor(.primary)
 
-                    Spacer()
+                Spacer()
 
-                    Text(valueText)
-                }
+                Text(valueText)
+
+                Color.clear
+                    .frame(width: 24, height: 22)
             }
-            .buttonStyle(SectionButtonStyle())
-
+        }
+        .buttonStyle(SectionButtonStyle())
+        .overlay(alignment: .trailing) {
             Button(action: copy) {
                 SwiftUI.Image(systemName: didCopy ? "checkmark" : "doc.on.doc")
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(didCopy ? .green : .secondary)
-                    .frame(width: 22, height: 22)
+                    .foregroundColor(didCopy ? .green : (isCopyHovered ? .primary : .secondary))
+                    .frame(width: 24, height: 22)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(isCopyHovered ? Color.primary.opacity(0.08) : Color.clear)
+                    )
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .opacity(isHovered || didCopy ? 1 : 0.45)
+            .onHover { isCopyHovered = $0 }
             .help("Copy".i18n())
             .accessibilityLabel("Copy".i18n() + " " + title)
-            .padding(.trailing, 10)
+            .padding(.trailing, copyButtonTrailingPadding)
         }
-        .onHover { isHovered = $0 }
         .contextMenu {
             Button("Copy".i18n(), action: copy)
         }
