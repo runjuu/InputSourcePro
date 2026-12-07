@@ -29,6 +29,7 @@ struct CursorLagFixView: View {
                         .toggleStyle(.switch)
                         .controlSize(.small)
                         .labelsHidden()
+                        .accessibilityLabel("Cursor Lag Fix".i18n())
                 }
             } else {
                 HStack {
@@ -36,6 +37,7 @@ struct CursorLagFixView: View {
                         .disabled(isRunningCommand)
                         .toggleStyle(.switch)
                         .labelsHidden()
+                        .accessibilityLabel("Cursor Lag Fix".i18n())
                     
                     Text("Cursor Lag Fix".i18n())
                         .font(.headline)
@@ -54,6 +56,10 @@ struct CursorLagFixView: View {
         .onAppear(perform: checkCursorSetting)
     }
     
+    static func shouldRequireReboot(exitCode: Int32) -> Bool {
+        exitCode == 0
+    }
+
     func toggleRedesignedTextCursor(disable: Bool) {
         guard !isRunningCommand else { return }
         
@@ -63,9 +69,11 @@ struct CursorLagFixView: View {
         
         command.runCommand(
             requireSudo: true,
-            completion: { _, _, _ in
+            completion: { _, _, exitCode in
                 isRunningCommand = false
-                isRebootRequired = true
+                if Self.shouldRequireReboot(exitCode: exitCode) {
+                    isRebootRequired = true
+                }
                 checkCursorSetting()
             }
         )

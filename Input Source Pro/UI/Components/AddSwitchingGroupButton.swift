@@ -21,34 +21,24 @@ struct AddSwitchingGroupButton: View {
                     .multilineTextAlignment(.leading)
                     .frame(width: 500)
 
-                VStack(alignment: .leading) {
+                VStack(alignment: .leading, spacing: 8) {
                     ForEach(InputSource.sources, id: \.persistentIdentifier) { inputSource in
-                        VStack(alignment: .leading) {
-                            HStack(spacing: 6) {
-                                if selections.contains(inputSource.persistentIdentifier) {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundColor(Color.accentColor)
-                                        .font(.system(size: 16))
+                        Toggle(isOn: Binding(
+                            get: { selections.contains(inputSource.persistentIdentifier) },
+                            set: { isSelected in
+                                if isSelected {
+                                    selections.insert(inputSource.persistentIdentifier)
                                 } else {
-                                    Image(systemName: "circle")
-                                        .foregroundColor(.gray)
-                                        .font(.system(size: 16))
+                                    selections.remove(inputSource.persistentIdentifier)
                                 }
-
+                            }
+                        )) {
+                            HStack(spacing: 8) {
+                                InputSourceIconView(inputSource: inputSource, height: 14)
                                 Text(inputSource.name)
                             }
-                            .frame(height: 12)
-
-                            Divider()
                         }
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            if selections.contains(inputSource.persistentIdentifier) {
-                                selections.remove(inputSource.persistentIdentifier)
-                            } else {
-                                selections.insert(inputSource.persistentIdentifier)
-                            }
-                        }
+                        .toggleStyle(.checkbox)
                     }
                 }
                 .padding(.vertical)

@@ -239,6 +239,7 @@ struct EditableSliderValueBadge: View {
     let onCommit: (Double) -> Void
 
     @State private var isEditing = false
+    @State private var isHovered = false
     @State private var draftText = ""
     @FocusState private var isFocused: Bool
 
@@ -285,11 +286,18 @@ struct EditableSliderValueBadge: View {
                         .padding(.horizontal, 8)
                         .frame(minWidth: minWidth)
                         .frame(height: 25)
-                        .background(Color.primary.opacity(0.06))
+                        .background(Color.primary.opacity(isHovered ? 0.11 : 0.06))
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .stroke(Color.primary.opacity(isHovered ? 0.18 : 0), lineWidth: 1)
+                        )
                         .noAnimation()
                 }
                 .buttonStyle(.plain)
+                .onHover { isHovered = $0 }
+                .help("Click to edit value".i18n())
+                .accessibilityHint("Click to edit value".i18n())
             }
         }
         .frame(width: max(minWidth, 58))

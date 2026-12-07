@@ -305,6 +305,37 @@ struct RuleListBottomBar<TrailingContent: View>: View {
     }
 }
 
+struct InputMonitoringPermissionBanner: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 8) {
+                SwiftUI.Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundColor(.orange)
+
+                Text("This feature requires input monitoring permission to work".i18n())
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack {
+                Spacer()
+                Button("Open Permission Settings".i18n()) {
+                    NSWorkspace.shared.openInputMonitoringPreferences()
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.1))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(Color.orange.opacity(0.3), lineWidth: 1)
+        )
+        .padding(.top, 8)
+    }
+}
+
 extension View {
     @ViewBuilder
     func hideRuleListScrollBackground() -> some View {

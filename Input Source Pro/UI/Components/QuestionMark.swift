@@ -15,6 +15,8 @@ struct QuestionMark<Content: View>: View {
                 .font(.system(size: 11, weight: .bold))
         }
         .buttonStyle(QuestionButtonStyle())
+        .accessibilityLabel("Help".i18n())
+        .help("Help".i18n())
         .popover(isPresented: $isPresented, arrowEdge: .top) {
             content
         }

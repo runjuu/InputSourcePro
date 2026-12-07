@@ -9,6 +9,8 @@ struct KeyboardsSettingsView: View {
     @EnvironmentObject var indicatorVM: IndicatorVM
     @EnvironmentObject var permissionsVM: PermissionsVM
 
+    @State private var groupPendingDeletion: HotKeyGroup? = nil
+
     let imgSize: CGFloat = 16
     let shortcutControlColumns: [GridItem] = [
         GridItem(.fixed(120), spacing: 8, alignment: .trailing),
@@ -65,6 +67,28 @@ struct KeyboardsSettingsView: View {
             .padding()
         }
         .settingsScrollBackground()
+        .alert(
+            "Delete Switch Group?".i18n(),
+            isPresented: Binding(
+                get: { groupPendingDeletion != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        groupPendingDeletion = nil
+                    }
+                }
+            ),
+            presenting: groupPendingDeletion
+        ) { group in
+            Button("Cancel".i18n(), role: .cancel) {
+                groupPendingDeletion = nil
+            }
+            Button("Delete".i18n(), role: .destructive) {
+                deleteGroup(group: group)
+                groupPendingDeletion = nil
+            }
+        } message: { _ in
+            Text("Delete Switch Group Message".i18n())
+        }
     }
     
     @ViewBuilder
@@ -245,8 +269,8 @@ struct KeyboardsSettingsView: View {
                 HStack {
                     Spacer()
                     
-                    Button("Delete".i18n()) {
-                        deleteGroup(group: group)
+                    Button("Delete".i18n(), role: .destructive) {
+                        groupPendingDeletion = group
                     }
                 }
                 .padding(.horizontal)

@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 struct PickerItem: Equatable, Identifiable {
-    static let mixed = PickerItem(id: "mixed", title: "Mixed", toolTip: nil)
+    static var mixed: PickerItem { PickerItem(id: "mixed", title: "Mixed".i18n(), toolTip: nil) }
     static var empty: PickerItem { PickerItem(id: "", title: "None".i18n(), toolTip: nil) }
 
     let id: String
@@ -50,6 +50,7 @@ struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
     func makeNSView(context: Self.Context) -> NSPopUpButton {
         let popUpButton = NSPopUpButton(frame: .zero, pullsDown: false)
         popUpButton.autoenablesItems = false
+        popUpButton.isEnabled = context.environment.isEnabled
         popUpButton.target = context.coordinator
         popUpButton.action = #selector(Coordinator.selectItem(_:))
 
@@ -76,6 +77,7 @@ struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
     func updateNSView(_ popUpButton: NSPopUpButton, context: Self.Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
+        popUpButton.isEnabled = context.environment.isEnabled
 
         if coordinator.lastWidth != width {
             coordinator.lastWidth = width

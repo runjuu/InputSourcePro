@@ -302,3 +302,7 @@
 "Terminal Control Help" = "راهنمای کنترل ترمینال";
 "Share" = "اشتراک‌گذاری";
 "OK" = "تأیید";
+"Mixed" = "ترکیبی";
+"Click to edit value" = "برای ویرایش مقدار کلیک کنید";
+"Delete Switch Group?" = "گروه تغییر حذف شود؟";
+"Delete Switch Group Message" = "این کار گروه تغییر و میانبر اختصاص‌یافته آن را حذف می‌کند.";

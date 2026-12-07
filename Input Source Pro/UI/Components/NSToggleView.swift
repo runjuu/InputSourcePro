@@ -31,6 +31,7 @@ struct NSToggleView: NSViewRepresentable {
         button.title = label
         button.allowsMixedState = true
         button.setButtonType(.switch)
+        button.isEnabled = context.environment.isEnabled
         button.target = context.coordinator
         button.action = #selector(Coordinator.onClick(_:))
 
@@ -41,6 +42,7 @@ struct NSToggleView: NSViewRepresentable {
         context.coordinator.parent = self
         button.title = label
         button.state = state.controlState
+        button.isEnabled = context.environment.isEnabled
     }
 }
 

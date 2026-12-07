@@ -302,3 +302,7 @@
 "Terminal Control Help" = "터미널 제어 도움말";
 "Share" = "공유";
 "OK" = "확인";
+"Mixed" = "혼합";
+"Click to edit value" = "클릭하여 값 입력";
+"Delete Switch Group?" = "전환 그룹을 삭제하시겠습니까?";
+"Delete Switch Group Message" = "이 전환 그룹과 할당된 단축키가 제거됩니다.";

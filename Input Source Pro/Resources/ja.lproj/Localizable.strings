@@ -302,3 +302,7 @@
 "Terminal Control Help" = "ターミナル制御ヘルプ";
 "Share" = "共有";
 "OK" = "OK";
+"Mixed" = "混在";
+"Click to edit value" = "クリックして数値を入力";
+"Delete Switch Group?" = "切り替えグループを削除しますか？";
+"Delete Switch Group Message" = "この切り替えグループと割り当てられたショートカットが削除されます。";

@@ -180,7 +180,6 @@ struct PositionSettingsView: View {
                                 content: {
                                     SwiftUI.Image(systemName: "questionmark")
                                         .font(.system(size: 11, weight: .bold))
-                                        .padding(6)
                                 },
                                 popover: { _ in
                                     Text("alwaysOnIndicatorTips".i18n())

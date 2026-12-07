@@ -309,3 +309,7 @@
 "Terminal Control Help" = "终端程序控制帮助";
 "Share" = "共享";
 "OK" = "好";
+"Mixed" = "混合";
+"Click to edit value" = "点击输入数值";
+"Delete Switch Group?" = "删除切换组？";
+"Delete Switch Group Message" = "这将删除此切换组及其已配置的快捷键。";

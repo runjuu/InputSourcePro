@@ -22,6 +22,8 @@ struct QuestionButton<Content: View, Popover: View>: View {
                 .font(.body.bold())
         }
         .buttonStyle(QuestionButtonStyle())
+        .accessibilityLabel("Help".i18n())
+        .help("Help".i18n())
         .popover(isPresented: $displayTips, arrowEdge: .top) {
             VStack(spacing: 0) {
                 popover(colorScheme)

@@ -317,21 +317,7 @@ struct TerminalRuleDetailPane: View {
                     .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
 
                     if selectedRules.contains(where: \.forceEnglishPunctuation) && !PermissionsVM.checkInputMonitoring(prompt: false) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("This feature requires input monitoring permission to work".i18n())
-
-                            HStack {
-                                Spacer()
-                                Button("Open Permission Settings".i18n()) {
-                                    NSWorkspace.shared.openInputMonitoringPreferences()
-                                }
-                            }
-                        }
-                        .padding(8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(NSColor.background1.color)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .padding(.top)
+                        InputMonitoringPermissionBanner()
                     }
                 }
 

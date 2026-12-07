@@ -264,6 +264,12 @@ final class AppLaunchBehaviorTests: XCTestCase {
         XCTAssertTrue(PreferencesWindowController.hasSavedWindowFrame(in: defaults))
     }
 
+    func testCursorLagFixRequiresRebootOnlyOnSuccess() {
+        XCTAssertTrue(CursorLagFixView.shouldRequireReboot(exitCode: 0))
+        XCTAssertFalse(CursorLagFixView.shouldRequireReboot(exitCode: 1))
+        XCTAssertFalse(CursorLagFixView.shouldRequireReboot(exitCode: -128))
+    }
+
     private var importURL: URL {
         URL(string: "inputsourcepro://import?path=/tmp/settings.json&silent=true")!
     }

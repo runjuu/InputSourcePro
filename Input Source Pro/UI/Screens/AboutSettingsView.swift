@@ -12,65 +12,29 @@ struct AboutSettingsView: View {
                     PromotionBadge()
                 }
 
-                SettingsSection(
-                    title: "Find Us",
-                    tips: Text("Right click each section to copy link").font(.subheadline).opacity(0.5)
-                ) {
-                    Button(action: { URL.website.open() }) {
-                        HStack {
-                            Text("Website".i18n())
-                                .foregroundColor(Color.primary)
-
-                            Spacer()
-
-                            Text(URL.website.absoluteString)
-                        }
-                    }
-                    .buttonStyle(SectionButtonStyle())
-                    .contextMenu {
-                        Button("Copy") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(URL.website.absoluteString, forType: .string)
-                        }
-                    }
+                SettingsSection(title: "Find Us") {
+                    AboutLinkRow(
+                        title: "Website".i18n(),
+                        valueText: URL.website.absoluteString,
+                        copyValue: URL.website.absoluteString,
+                        onOpen: { URL.website.open() }
+                    )
                     SettingsRowDivider()
 
-                    Button(action: { URL.twitter.open() }) {
-                        HStack {
-                            Text("Twitter")
-                                .foregroundColor(Color.primary)
-
-                            Spacer()
-
-                            Text("@runjuuu")
-                        }
-                    }
-                    .buttonStyle(SectionButtonStyle())
-                    .contextMenu {
-                        Button("Copy") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(URL.twitter.absoluteString, forType: .string)
-                        }
-                    }
+                    AboutLinkRow(
+                        title: "Twitter",
+                        valueText: "@runjuuu",
+                        copyValue: URL.twitter.absoluteString,
+                        onOpen: { URL.twitter.open() }
+                    )
                     SettingsRowDivider()
 
-                    Button(action: { URL.email.open() }) {
-                        HStack {
-                            Text("Email")
-                                .foregroundColor(Color.primary)
-
-                            Spacer()
-
-                            Text(URL.emailString)
-                        }
-                    }
-                    .buttonStyle(SectionButtonStyle())
-                    .contextMenu {
-                        Button("Copy") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(URL.emailString, forType: .string)
-                        }
-                    }
+                    AboutLinkRow(
+                        title: "Email",
+                        valueText: URL.emailString,
+                        copyValue: URL.emailString,
+                        onOpen: { URL.email.open() }
+                    )
                 }
 
                 SettingsSection(title: "") {
@@ -122,6 +86,59 @@ struct AboutSettingsView: View {
         }
         .padding(.vertical, 6)
         .padding(.horizontal, 4)
+    }
+}
+
+private struct AboutLinkRow: View {
+    let title: String
+    let valueText: String
+    let copyValue: String
+    let onOpen: () -> Void
+
+    @State private var didCopy = false
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(action: onOpen) {
+                HStack {
+                    Text(title)
+                        .foregroundColor(.primary)
+
+                    Spacer()
+
+                    Text(valueText)
+                }
+            }
+            .buttonStyle(SectionButtonStyle())
+
+            Button(action: copy) {
+                SwiftUI.Image(systemName: didCopy ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(didCopy ? .green : .secondary)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .opacity(isHovered || didCopy ? 1 : 0.45)
+            .help("Copy".i18n())
+            .accessibilityLabel("Copy".i18n() + " " + title)
+            .padding(.trailing, 10)
+        }
+        .onHover { isHovered = $0 }
+        .contextMenu {
+            Button("Copy".i18n(), action: copy)
+        }
+    }
+
+    private func copy() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(copyValue, forType: .string)
+        didCopy = true
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            didCopy = false
+        }
     }
 }
 

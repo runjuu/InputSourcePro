@@ -309,3 +309,7 @@
 "Terminal Control Help" = "終端機程式控制說明";
 "Share" = "分享";
 "OK" = "好";
+"Mixed" = "混合";
+"Click to edit value" = "點擊輸入數值";
+"Delete Switch Group?" = "刪除切換組？";
+"Delete Switch Group Message" = "這將刪除此切換組及其已設定的快速鍵。";

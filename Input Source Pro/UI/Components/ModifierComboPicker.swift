@@ -66,7 +66,7 @@ struct ModifierComboPicker: View {
             HStack(spacing: 6) {
                 Text(selectionLabel)
                 Spacer()
-                Image(systemName: "chevron.down")
+                Image(systemName: "chevron.up.chevron.down")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
@@ -112,6 +112,7 @@ struct ModifierComboPicker: View {
                         selection = normalized.isEmpty ? nil : ModifierCombo(keys: normalized)
                         isPresented = false
                     }
+                    .keyboardShortcut(.defaultAction)
                 }
             }
             .padding()

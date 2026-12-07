@@ -309,3 +309,7 @@
 "Terminal Control Help" = "Terminal Control Help";
 "Share" = "Share";
 "OK" = "OK";
+"Mixed" = "Mixed";
+"Click to edit value" = "Click to edit value";
+"Delete Switch Group?" = "Delete Switch Group?";
+"Delete Switch Group Message" = "This will remove the switch group and its assigned shortcut.";
