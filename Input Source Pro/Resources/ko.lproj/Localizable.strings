@@ -314,7 +314,6 @@
 "No App Selected" = "선택된 앱 없음";
 "Select an app from the list or click + to add one." = "목록에서 앱을 선택하거나 '+'를 클릭하여 추가하세요.";
 "%@ Selected" = "%@개 선택됨";
-"Liquid Glass" = "Liquid Glass";
 "Clear" = "투명";
 "Glass Tint" = "유리 색조";
 "Tinted" = "틴트";
@@ -340,3 +339,6 @@
 "Delete Multiple Apps Message" = "선택한 모든 앱 규칙이 제거되며 되돌릴 수 없습니다.";
 "Delete Multiple Rules Message" = "선택한 모든 규칙이 제거되며 되돌릴 수 없습니다.";
 "Balanced" = "보통";
+"Content" = "표시 내용";
+"Size" = "크기";
+"Opacity" = "불투명도";

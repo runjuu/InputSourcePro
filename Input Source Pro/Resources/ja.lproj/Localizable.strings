@@ -314,7 +314,6 @@
 "No App Selected" = "アプリが選択されていません";
 "Select an app from the list or click + to add one." = "リストからアプリを選択するか、「+」をクリックして追加します。";
 "%@ Selected" = "%@ 件選択中";
-"Liquid Glass" = "Liquid Glass";
 "Clear" = "クリア";
 "Glass Tint" = "ガラスの色合い";
 "Tinted" = "ティント";
@@ -340,3 +339,6 @@
 "Delete Multiple Apps Message" = "選択したすべてのアプリルールが削除され、元に戻すことはできません。";
 "Delete Multiple Rules Message" = "選択したすべてのルールが削除され、元に戻すことはできません。";
 "Balanced" = "標準";
+"Content" = "表示内容";
+"Size" = "サイズ";
+"Opacity" = "不透明度";

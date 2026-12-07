@@ -112,11 +112,11 @@ struct AppearanceSettingsView: View {
                 SettingsSection(title: "Indicator") {
                     VStack(spacing: 0) {
                         HStack(spacing: 12) {
-                            Text("Indicator Info".i18n())
+                            Text("Content".i18n())
 
                             Spacer(minLength: 12)
 
-                            Picker("Indicator Info", selection: infoBinding) {
+                            Picker("Content".i18n(), selection: infoBinding) {
                                 ForEach(IndicatorInfo.allCases) { item in
                                     Text(item.name).tag(item)
                                 }
@@ -131,7 +131,7 @@ struct AppearanceSettingsView: View {
                         SettingsRowDivider()
 
                         HStack(alignment: .top, spacing: 12) {
-                            Text("Indicator Size".i18n())
+                            Text("Size".i18n())
                                 .padding(.top, 3)
 
                             Spacer(minLength: 12)
@@ -145,7 +145,7 @@ struct AppearanceSettingsView: View {
                                         SliderTickPoint(value: 24, label: "M"),
                                         SliderTickPoint(value: 36, label: "L"),
                                     ],
-                                    accessibilityLabelText: "Indicator Size".i18n()
+                                    accessibilityLabelText: "Size".i18n()
                                 )
                                 .frame(width: 190)
 
@@ -174,7 +174,7 @@ struct AppearanceSettingsView: View {
                         SettingsRowDivider()
 
                         HStack(alignment: .top, spacing: 12) {
-                            Text("Indicator Opacity".i18n())
+                            Text("Opacity".i18n())
                                 .padding(.top, 3)
 
                             Spacer(minLength: 12)
@@ -189,7 +189,7 @@ struct AppearanceSettingsView: View {
                                         SliderTickPoint(value: 0.75, label: "75%"),
                                         SliderTickPoint(value: 1.00, label: "100%"),
                                     ],
-                                    accessibilityLabelText: "Indicator Opacity".i18n()
+                                    accessibilityLabelText: "Opacity".i18n()
                                 )
                                 .frame(width: 190)
 
@@ -244,45 +244,43 @@ struct AppearanceSettingsView: View {
                             }
                             .padding(.horizontal, 14)
                             .padding(.vertical, 10)
-                        }
-                    }
-                }
 
-                if #available(macOS 26.0, *) {
-                    SettingsSection(title: "Liquid Glass") {
-                        HStack(alignment: .top, spacing: 12) {
-                            Text("Glass Tint".i18n())
-                                .padding(.top, 3)
+                            SettingsRowDivider()
 
-                            Spacer(minLength: 12)
+                            HStack(alignment: .top, spacing: 12) {
+                                Text("Glass Tint".i18n())
+                                    .padding(.top, 3)
 
-                            HStack(alignment: .top, spacing: 10) {
-                                TickedSlider(
-                                    value: glassTintSliderBinding,
-                                    range: 0 ... 100,
-                                    ticks: [
-                                        SliderTickPoint(value: 0, label: "Clear".i18n()),
-                                        SliderTickPoint(value: 50, label: "Balanced".i18n()),
-                                        SliderTickPoint(value: 100, label: "Tinted".i18n()),
-                                    ],
-                                    accessibilityLabelText: "Glass Tint".i18n()
-                                )
-                                .frame(width: 190)
+                                Spacer(minLength: 12)
 
-                                EditableSliderValueBadge(
-                                    value: currentGlassTintPercent,
-                                    range: 0 ... 100,
-                                    unit: "%",
-                                    minWidth: 54
-                                ) { newValue in
-                                    preferencesVM.update {
-                                        $0.indicatorGlassTint = newValue / 100.0
+                                HStack(alignment: .top, spacing: 10) {
+                                    TickedSlider(
+                                        value: glassTintSliderBinding,
+                                        range: 0 ... 100,
+                                        ticks: [
+                                            SliderTickPoint(value: 0, label: "Clear".i18n()),
+                                            SliderTickPoint(value: 50, label: "Balanced".i18n()),
+                                            SliderTickPoint(value: 100, label: "Tinted".i18n()),
+                                        ],
+                                        accessibilityLabelText: "Glass Tint".i18n()
+                                    )
+                                    .frame(width: 190)
+
+                                    EditableSliderValueBadge(
+                                        value: currentGlassTintPercent,
+                                        range: 0 ... 100,
+                                        unit: "%",
+                                        minWidth: 54
+                                    ) { newValue in
+                                        preferencesVM.update {
+                                            $0.indicatorGlassTint = newValue / 100.0
+                                        }
                                     }
                                 }
                             }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
                     }
                 }
 

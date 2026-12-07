@@ -321,7 +321,6 @@
 "No App Selected" = "未選擇應用程式";
 "Select an app from the list or click + to add one." = "從列表中選擇一個應用程式，或點擊左下角「+」新增應用程式。";
 "%@ Selected" = "已選擇 %@ 項";
-"Liquid Glass" = "液態玻璃";
 "Clear" = "清透";
 "Glass Tint" = "玻璃色調";
 "Tinted" = "著色";
@@ -347,3 +346,6 @@
 "Delete Multiple Apps Message" = "此操作將移除所有選取的應用程式規則，且無法復原。";
 "Delete Multiple Rules Message" = "此操作將移除所有選取的規則，且無法復原。";
 "Balanced" = "適中";
+"Content" = "顯示內容";
+"Size" = "大小";
+"Opacity" = "不透明度";

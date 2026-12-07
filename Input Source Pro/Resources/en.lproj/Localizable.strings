@@ -321,7 +321,6 @@
 "No App Selected" = "No App Selected";
 "Select an app from the list or click + to add one." = "Select an app from the list or click + to add one.";
 "%@ Selected" = "%@ selected";
-"Liquid Glass" = "Liquid Glass";
 "Clear" = "Clear";
 "Glass Tint" = "Glass Tint";
 "Tinted" = "Tinted";
@@ -347,3 +346,6 @@
 "Delete Multiple Apps Message" = "This will remove all selected app rules and cannot be undone.";
 "Delete Multiple Rules Message" = "This will remove all selected rules and cannot be undone.";
 "Balanced" = "Balanced";
+"Content" = "Content";
+"Size" = "Size";
+"Opacity" = "Opacity";

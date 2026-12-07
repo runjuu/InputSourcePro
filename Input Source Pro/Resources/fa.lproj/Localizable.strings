@@ -314,7 +314,6 @@
 "No App Selected" = "برنامه‌ای انتخاب نشده است";
 "Select an app from the list or click + to add one." = "یک برنامه از فهرست انتخاب کنید یا برای افزودن روی + کلیک کنید.";
 "%@ Selected" = "%@ مورد انتخاب شده";
-"Liquid Glass" = "شیشه مایع";
 "Clear" = "شفاف";
 "Glass Tint" = "ته‌رنگ شیشه";
 "Tinted" = "رنگی";
@@ -340,3 +339,6 @@
 "Delete Multiple Apps Message" = "این کار همه قوانین برنامه انتخاب‌شده را حذف می‌کند و قابل بازگشت نیست.";
 "Delete Multiple Rules Message" = "این کار همه قوانین انتخاب‌شده را حذف می‌کند و قابل بازگشت نیست.";
 "Balanced" = "متعادل";
+"Content" = "محتوا";
+"Size" = "اندازه";
+"Opacity" = "شفافیت";
