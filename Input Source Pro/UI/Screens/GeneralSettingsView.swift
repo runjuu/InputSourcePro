@@ -191,6 +191,11 @@ struct GeneralSettingsView: View {
                             title: "Display Icon in Menu Bar".i18n(),
                             isOn: $preferencesVM.preferences.isShowIconInMenuBar
                         )
+
+                        if #available(macOS 14.0, *) {
+                            SettingsRowDivider()
+                            SystemInputSourceIndicatorToggle()
+                        }
                     }
 
                     SettingsSection(title: "") {
@@ -642,6 +647,115 @@ private struct ScriptableSettingsImportGuideView: View {
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             didCopy = false
+        }
+    }
+}
+
+enum SystemInputSourceIndicatorPreference {
+    static let preferenceKey: CFString = "TSMLanguageIndicatorEnabled" as CFString
+
+    static func isHidden(rawValue: Any?) -> Bool {
+        if let boolValue = rawValue as? Bool {
+            return !boolValue
+        }
+        if let numberValue = rawValue as? NSNumber {
+            return numberValue.intValue == 0
+        }
+        if let stringValue = rawValue as? String {
+            let normalized = stringValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return normalized == "0" || normalized == "false" || normalized == "no"
+        }
+        return false
+    }
+
+    static func isSystemIndicatorHidden() -> Bool {
+        let value = CFPreferencesCopyValue(
+            preferenceKey,
+            kCFPreferencesAnyApplication,
+            kCFPreferencesCurrentUser,
+            kCFPreferencesAnyHost
+        )
+        return isHidden(rawValue: value)
+    }
+
+    static func setSystemIndicatorHidden(_ hidden: Bool) {
+        CFPreferencesSetValue(
+            preferenceKey,
+            hidden ? kCFBooleanFalse : nil,
+            kCFPreferencesAnyApplication,
+            kCFPreferencesCurrentUser,
+            kCFPreferencesAnyHost
+        )
+        CFPreferencesSynchronize(
+            kCFPreferencesAnyApplication,
+            kCFPreferencesCurrentUser,
+            kCFPreferencesAnyHost
+        )
+    }
+}
+
+private struct SystemInputSourceIndicatorToggle: View {
+    @State private var isHidden = false
+    @State private var isRebootRequired = false
+
+    var body: some View {
+        let toggleBinding = Binding(
+            get: { isHidden },
+            set: { newValue in
+                isHidden = newValue
+                SystemInputSourceIndicatorPreference.setSystemIndicatorHidden(newValue)
+                isRebootRequired = true
+            }
+        )
+
+        Group {
+            if #available(macOS 26.0, *) {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Hide System Input Source Indicator".i18n())
+
+                        Text("Hide System Input Source Indicator Description".i18n())
+                            .font(.callout)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 12)
+
+                    RebootRequiredBadge(isRequired: isRebootRequired)
+
+                    Toggle("", isOn: toggleBinding)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .labelsHidden()
+                        .accessibilityLabel("Hide System Input Source Indicator".i18n())
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+            } else {
+                HStack(alignment: .firstTextBaseline) {
+                    Toggle("", isOn: toggleBinding)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .accessibilityLabel("Hide System Input Source Indicator".i18n())
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Hide System Input Source Indicator".i18n())
+
+                        Text("Hide System Input Source Indicator Description".i18n())
+                            .font(.system(size: 12))
+                            .opacity(0.8)
+                    }
+
+                    Spacer()
+
+                    RebootRequiredBadge(isRequired: isRebootRequired)
+                }
+                .padding()
+            }
+        }
+        .onAppear {
+            isHidden = SystemInputSourceIndicatorPreference.isSystemIndicatorHidden()
         }
     }
 }

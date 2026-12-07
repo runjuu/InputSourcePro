@@ -493,6 +493,19 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         return UInt8(round(color.alphaComponent * 255))
     }
 
+    func testSystemInputSourceIndicatorPreferenceParsing() {
+        XCTAssertFalse(SystemInputSourceIndicatorPreference.isHidden(rawValue: nil))
+        XCTAssertFalse(SystemInputSourceIndicatorPreference.isHidden(rawValue: true))
+        XCTAssertTrue(SystemInputSourceIndicatorPreference.isHidden(rawValue: false))
+        XCTAssertTrue(SystemInputSourceIndicatorPreference.isHidden(rawValue: NSNumber(value: 0)))
+        XCTAssertFalse(SystemInputSourceIndicatorPreference.isHidden(rawValue: NSNumber(value: 1)))
+        XCTAssertTrue(SystemInputSourceIndicatorPreference.isHidden(rawValue: "0"))
+        XCTAssertFalse(SystemInputSourceIndicatorPreference.isHidden(rawValue: "1"))
+        XCTAssertTrue(SystemInputSourceIndicatorPreference.isHidden(rawValue: "false"))
+        XCTAssertTrue(SystemInputSourceIndicatorPreference.isHidden(rawValue: "NO"))
+        XCTAssertFalse(SystemInputSourceIndicatorPreference.isHidden(rawValue: "true"))
+    }
+
     private func withRestoredPreferences(_ body: () -> Void) {
         let keys = [
             "indicatorInfo",

@@ -218,6 +218,8 @@
 "System Reboot Required" = "重新啟動 Mac 後變更即會生效";
 "Cursor Lag Fix" = "修復輸入／游標延遲";
 "Cursor Lag Fix Description" = "macOS 14 Sonoma 引入了一項實驗性的文字游標功能，會在插入點下方顯示小提示（例如 Caps Lock 狀態、輸入法切換）。在部分 Mac 上，該功能可能導致 CursorUIViewService 行程凍結，進而造成輸入與游標延遲。若遇到此問題，可嘗試開啟此選項以停用實驗性游標並恢復經典 I-beam 游標。";
+"Hide System Input Source Indicator" = "隱藏系統內建輸入法切換提示";
+"Hide System Input Source Indicator Description" = "隱藏 macOS 在文字游標旁顯示的內建輸入法切換氣泡，同時保留新版文字游標外觀。登出或重新啟動 Mac 後生效。";
 
 "Shortcut Mode" = "快捷鍵模式";
 "Shortcut Type" = "快捷鍵類型";
