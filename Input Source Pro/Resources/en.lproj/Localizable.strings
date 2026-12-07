@@ -216,7 +216,7 @@
 "Add a switch group to allow switching between multiple input sources using the same hotkey. Select at least two input sources." = "Add a switch group to allow switching between multiple input sources using the same hotkey. Select at least two input sources.";
 
 "System Reboot Required" = "Changes will apply after restarting your Mac";
-"Cursor Lag Fix" = "Fix Typing/Cursor Lag";
+"Cursor Lag Fix" = "Fix Typing / Cursor Lag";
 "Cursor Lag Fix Description" = "macOS 14 Sonoma introduces an experimental text-cursor that shows a small tooltip under the insertion point (e.g. Caps Lock, input-source changes). On some Macs this feature can make CursorUIViewService freeze, causing typing and cursor lag. If you ever encounter this issue, you might try turning on this option to disable the experimental cursor and restore the classic I-beam.";
 
 "Shortcut Mode" = "Shortcut Mode";
@@ -277,7 +277,7 @@
 "Display the input source when Caps Lock changes, with a symbol while it is on." = "Display the input source when Caps Lock changes, with a symbol while it is on.";
 "Caps Lock On" = "Caps Lock On";
 
-"Receive beta updates" = "Receive beta updates";
+"Receive beta updates" = "Receive Beta Updates";
 "Stable updates resume when a newer stable build is available." = "Stable updates resume when a newer stable build is available.";
 
 "Enable your terminal, then send one command per line to control the input source in your pane." = "Enable your terminal, then send one command per line to control the input source in your pane.";
@@ -349,7 +349,7 @@
 "Content" = "Content";
 "Size" = "Size";
 "Opacity" = "Opacity";
-"Additional cursor support" = "Additional cursor support";
+"Additional cursor support" = "Additional Cursor Support";
 "Help the indicator follow the text cursor in more apps." = "Help the indicator follow the text cursor in more apps.";
 "Uninstall…" = "Uninstall…";
 "Set up…" = "Set up…";

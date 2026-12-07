@@ -18,7 +18,6 @@ struct CursorLagFixView: View {
             if #available(macOS 26.0, *) {
                 HStack(spacing: 12) {
                     Text("Cursor Lag Fix".i18n())
-                        .font(.headline)
 
                     Spacer()
 
@@ -40,7 +39,6 @@ struct CursorLagFixView: View {
                         .accessibilityLabel("Cursor Lag Fix".i18n())
                     
                     Text("Cursor Lag Fix".i18n())
-                        .font(.headline)
                     
                     Spacer()
                     

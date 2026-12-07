@@ -22,7 +22,6 @@ struct TroubleshootingSettingsView: View {
                         if #available(macOS 26.0, *) {
                             HStack(spacing: 12) {
                                 Text("Enabled CJKV Fix".i18n())
-                                    .font(.headline)
 
                                 Spacer()
 
@@ -44,7 +43,6 @@ struct TroubleshootingSettingsView: View {
                                     .accessibilityLabel("Enabled CJKV Fix".i18n())
 
                                 Text("Enabled CJKV Fix".i18n())
-                                    .font(.headline)
 
                                 Spacer()
 
