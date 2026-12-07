@@ -49,21 +49,44 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         }
 
         let inputSource = InputSource.getCurrentInputSource()
-        let config = IndicatorViewConfig(
+        let compactConfig = IndicatorViewConfig(
             inputSource: inputSource,
             kind: .icon,
             size: .medium,
             bgColor: .systemBlue,
-            textColor: .white
+            textColor: .white,
+            glassCornerRoundness: 0.0
+        )
+        let defaultConfig = IndicatorViewConfig(
+            inputSource: inputSource,
+            kind: .icon,
+            size: .medium,
+            bgColor: .systemBlue,
+            textColor: .white,
+            glassCornerRoundness: 0.5
+        )
+        let capsuleConfig = IndicatorViewConfig(
+            inputSource: inputSource,
+            kind: .icon,
+            size: .medium,
+            bgColor: .systemBlue,
+            textColor: .white,
+            glassCornerRoundness: 1.0
         )
 
-        let view = try XCTUnwrap(config.render())
-        let glassView = try XCTUnwrap(view as? NSGlassEffectView)
+        let compactGlass = try XCTUnwrap(compactConfig.render() as? NSGlassEffectView)
+        let defaultGlass = try XCTUnwrap(defaultConfig.render() as? NSGlassEffectView)
+        let capsuleGlass = try XCTUnwrap(capsuleConfig.render() as? NSGlassEffectView)
+
+        XCTAssertLessThan(compactGlass.cornerRadius, defaultGlass.cornerRadius)
+        XCTAssertLessThan(defaultGlass.cornerRadius, capsuleGlass.cornerRadius)
         if inputSource.getSystemLabelName() != nil {
-            XCTAssertEqual(glassView.cornerRadius, 12, accuracy: 0.01)
-            XCTAssertEqual(glassView.fittingSize.height, 24, accuracy: 0.5)
+            XCTAssertEqual(compactGlass.cornerRadius, 5.5, accuracy: 0.01)
+            XCTAssertEqual(defaultGlass.cornerRadius, 8.5, accuracy: 0.01)
+            XCTAssertEqual(capsuleGlass.cornerRadius, 12.0, accuracy: 0.01)
+            XCTAssertEqual(capsuleGlass.fittingSize.height, 24, accuracy: 0.5)
         } else {
-            XCTAssertGreaterThan(glassView.fittingSize.width, 0)
+            XCTAssertGreaterThan(capsuleGlass.fittingSize.width, 0)
         }
     }
 

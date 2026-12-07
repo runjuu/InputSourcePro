@@ -386,8 +386,8 @@ struct IndicatorViewConfig {
 
         return makeIndicatorContainer(
             cornerRadius: resolvedGlassCornerRadius(
-                compact: scaledMetric(small: 5, medium: 6.5, large: 9.5),
-                standard: pillHeight / 2,
+                compact: scaledMetric(small: 4, medium: 5.5, large: 8),
+                standard: scaledMetric(small: 6.5, medium: 8.5, large: 12.5),
                 capsule: pillHeight / 2
             ),
             content: wrapper,
