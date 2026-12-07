@@ -4,6 +4,7 @@ import SwiftUI
 extension NSToolbarItem.Identifier {
     static let rulesListTrackingSeparator = NSToolbarItem.Identifier("RulesListTrackingSeparator")
     static let rulesSearch = NSToolbarItem.Identifier("RulesSearch")
+    static let rulesSearchButton = NSToolbarItem.Identifier("RulesSearchButton")
     static let browserAddressBarKeyboard = NSToolbarItem.Identifier("BrowserAddressBarKeyboard")
     static let browserToggles = NSToolbarItem.Identifier("BrowserToggles")
     static let terminalToggles = NSToolbarItem.Identifier("TerminalToggles")
@@ -33,6 +34,7 @@ extension PreferencesWindowController: NSToolbarDelegate {
         var ids: [NSToolbarItem.Identifier] = [
             .flexibleSpace,
             .rulesSearch,
+            .rulesSearchButton,
             .browserAddressBarKeyboard,
             .browserToggles,
             .terminalToggles,
@@ -59,10 +61,23 @@ extension PreferencesWindowController: NSToolbarDelegate {
             )
         }
 
+        if itemIdentifier == .rulesSearchButton {
+            let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+            let title = "Find".i18n()
+            item.isBordered = true
+            item.label = title
+            item.paletteLabel = title
+            item.target = self
+            item.action = #selector(focusRulesSearch(_:))
+            rulesSearchButtonItem = item
+            updateRulesSearchButtonAppearance(for: navigationVM.selection)
+            return item
+        }
+
         if itemIdentifier == .rulesSearch {
             let searchItem = NSSearchToolbarItem(itemIdentifier: itemIdentifier)
             searchItem.resignsFirstResponderWithCancel = true
-            searchItem.preferredWidthForSearchField = 180
+            searchItem.preferredWidthForSearchField = 200
             searchItem.searchField.delegate = self
             rulesSearchToolbarItem = searchItem
             syncRulesSearchField(for: navigationVM.selection)
@@ -242,7 +257,48 @@ extension PreferencesWindowController: NSPopoverDelegate {
 extension PreferencesWindowController: NSSearchFieldDelegate {
     @objc func focusRulesSearch(_: Any?) {
         guard isRulesTab(navigationVM.selection) else { return }
-        rulesSearchToolbarItem?.beginSearchInteraction()
+        if !isRulesSearchActive {
+            isRulesSearchActive = true
+            updateToolbarItems(for: navigationVM.selection)
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.rulesSearchToolbarItem?.beginSearchInteraction()
+        }
+    }
+
+    func collapseRulesSearchIfNeeded() {
+        guard isRulesSearchActive else { return }
+        isRulesSearchActive = false
+        rulesSearchToolbarItem = nil
+        updateToolbarItems(for: navigationVM.selection)
+    }
+
+    func updateRulesSearchButtonAppearance(for nav: NavigationVM.Nav) {
+        guard let item = rulesSearchButtonItem else { return }
+        let placeholder: String
+        let query: String
+        switch nav {
+        case .appRules:
+            placeholder = "Search Apps".i18n()
+            query = rulesSelection.appSearchQuery
+        case .browserRules:
+            placeholder = "Search Rules".i18n()
+            query = rulesSelection.browserSearchQuery
+        case .terminalRules:
+            placeholder = "Search Rules".i18n()
+            query = rulesSelection.terminalSearchQuery
+        default:
+            return
+        }
+
+        let hasActiveQuery = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        item.toolTip = placeholder
+        let baseImage = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: placeholder)
+        if hasActiveQuery {
+            item.image = baseImage?.withSymbolConfiguration(.init(paletteColors: [.controlAccentColor]))
+        } else {
+            item.image = baseImage
+        }
     }
 
     func syncRulesSearchField(for nav: NavigationVM.Nav) {
@@ -292,6 +348,24 @@ extension PreferencesWindowController: NSSearchFieldDelegate {
         }
     }
 
+    func controlTextDidEndEditing(_ notification: Notification) {
+        guard let searchField = notification.object as? NSSearchField,
+              searchField === rulesSearchToolbarItem?.searchField
+        else { return }
+
+        DispatchQueue.main.async { [weak self] in
+            self?.collapseRulesSearchIfNeeded()
+        }
+    }
+
+    func searchFieldDidEndSearching(_ sender: NSSearchField) {
+        guard sender === rulesSearchToolbarItem?.searchField else { return }
+
+        DispatchQueue.main.async { [weak self] in
+            self?.collapseRulesSearchIfNeeded()
+        }
+    }
+
     private func isRulesTab(_ nav: NavigationVM.Nav) -> Bool {
         nav == .appRules || nav == .browserRules || nav == .terminalRules
     }
@@ -311,6 +385,7 @@ extension PreferencesWindowController: NSToolbarItemValidation {
         switch item.itemIdentifier {
         case .toolbarShareButtonItem,
              .rulesSearch,
+             .rulesSearchButton,
              .browserAddressBarKeyboard,
              .browserToggles,
              .terminalToggles,

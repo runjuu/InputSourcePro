@@ -41,6 +41,8 @@ class PreferencesWindowController: NSWindowController {
     var activePopover: NSPopover?
     var activePopoverIdentifier: NSToolbarItem.Identifier?
     var rulesSearchToolbarItem: NSSearchToolbarItem?
+    var rulesSearchButtonItem: NSToolbarItem?
+    var isRulesSearchActive = false
 
     private var isUpdatingLayout = false
     private var cancelBag = CancelBag()
@@ -180,6 +182,7 @@ class PreferencesWindowController: NSWindowController {
         .sink { [weak self] in
             guard let self else { return }
             self.syncRulesSearchField(for: self.navigationVM.selection)
+            self.updateRulesSearchButtonAppearance(for: self.navigationVM.selection)
         }
         .store(in: cancelBag)
 
@@ -193,6 +196,8 @@ class PreferencesWindowController: NSWindowController {
 
     private func updateLayout(for nav: NavigationVM.Nav) {
         activePopover?.performClose(nil)
+        isRulesSearchActive = false
+        rulesSearchToolbarItem = nil
 
         let isRulesTab = (nav == .appRules || nav == .browserRules || nav == .terminalRules)
 
@@ -249,17 +254,18 @@ class PreferencesWindowController: NSWindowController {
         }
     }
 
-    private func updateToolbarItems(for nav: NavigationVM.Nav) {
+    func updateToolbarItems(for nav: NavigationVM.Nav) {
         guard let toolbar = window?.toolbar else { return }
 
+        let searchId: NSToolbarItem.Identifier = isRulesSearchActive ? .rulesSearch : .rulesSearchButton
         let desiredIds: [NSToolbarItem.Identifier]
         switch nav {
         case .appRules:
-            desiredIds = [.rulesListTrackingSeparator, .flexibleSpace, .rulesSearch]
+            desiredIds = [.rulesListTrackingSeparator, .flexibleSpace, searchId]
         case .browserRules:
-            desiredIds = [.rulesListTrackingSeparator, .flexibleSpace, .rulesSearch, .browserAddressBarKeyboard, .browserToggles]
+            desiredIds = [.rulesListTrackingSeparator, .flexibleSpace, searchId, .browserAddressBarKeyboard, .browserToggles]
         case .terminalRules:
-            desiredIds = [.rulesListTrackingSeparator, .flexibleSpace, .rulesSearch, .terminalToggles, .terminalControlHelp]
+            desiredIds = [.rulesListTrackingSeparator, .flexibleSpace, searchId, .terminalToggles, .terminalControlHelp]
         default:
             desiredIds = []
         }
