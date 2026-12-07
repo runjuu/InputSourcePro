@@ -38,7 +38,7 @@ class FloatWindow: NSPanel {
         styleMask.insert(.nonactivatingPanel)
 
         collectionBehavior = [
-            .moveToActiveSpace,
+            .canJoinAllSpaces,
             .fullScreenAuxiliary,
             .stationary,
             .ignoresCycle,

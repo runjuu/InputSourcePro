@@ -25,7 +25,7 @@ class FloatWindowController: NSWindowController, NSWindowDelegate {
 extension FloatWindowController {
     func active() {
         IndicatorDiagnostics.record("window.orderFront owner=\(type(of: self)) frame=\(String(describing: window?.frame))")
-        window?.orderFront(nil)
+        window?.orderFrontRegardless()
     }
 
     func deactive() {

@@ -64,9 +64,8 @@ final class AlwaysOnIndicatorWindowController: FloatWindowController {
     }
 
     func reorderOnActiveSpace() {
-        guard window?.isVisible == true else { return }
+        guard position != nil, !isDefaultIndicatorVisible else { return }
 
-        deactive()
         active()
     }
 

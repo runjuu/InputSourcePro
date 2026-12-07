@@ -35,6 +35,7 @@ class IndicatorWindowController: FloatWindowController {
                 window?.displayIfNeeded()
                 active()
             } else {
+                stopMouseFollowSmoothing(resetPosition: true)
                 if reduceMotion {
                     indicatorVC.view.alphaValue = 0
                 } else {
@@ -45,6 +46,10 @@ class IndicatorWindowController: FloatWindowController {
             }
         }
     }
+
+    var mouseSmoother = AlwaysNearMouse.MouseFollowSmoother()
+    var mouseFollowTimer: Foundation.Timer?
+    var lastMouseSmoothTimestamp: CFTimeInterval = 0
 
     func updateDefaultIndicatorSuppression(alwaysOnPosition: CGPoint?) {
         visibility.update(
@@ -109,6 +114,15 @@ class IndicatorWindowController: FloatWindowController {
 
         watchAlwaysNearMouse()
         watchAlwaysOnIndicator()
+
+        NSWorkspace.shared.notificationCenter
+            .publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, self.isActive else { return }
+                self.active()
+            }
+            .store(in: cancelBag)
     }
 
     @available(*, unavailable)

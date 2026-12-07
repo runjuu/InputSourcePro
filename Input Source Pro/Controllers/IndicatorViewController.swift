@@ -113,6 +113,17 @@ class IndicatorViewController: NSViewController {
         applyDisplayMode()
     }
 
+    /// Moves the indicator window origin without triggering full layout when
+    /// no view replacement or display-mode transition is pending.
+    func moveOrigin(to point: CGPoint) {
+        guard let window = view.window else { return }
+        if nextNormalView != nil || nextAlwaysOnView != nil || displayMode != .normal {
+            refresh(at: point, displayMode: .normal)
+            return
+        }
+        window.setFrameOrigin(CGPoint(x: point.x - glassWindowInset, y: point.y - glassWindowInset))
+    }
+
     /// Keep the displayed content unchanged while an asynchronous position query
     /// runs, then commit its replacement and frame in the same AppKit transaction.
     func refresh(at point: CGPoint, displayMode: DisplayMode = .normal) {
