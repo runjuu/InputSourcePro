@@ -49,8 +49,8 @@ struct CursorLagFixView: View {
             }
             
             Text(.init("Cursor Lag Fix Description".i18n()))
-                .font(.system(size: 12))
-                .opacity(0.8)
+                .font(.callout)
+                .foregroundStyle(.secondary)
         }
         .padding()
         .onAppear(perform: checkCursorSetting)

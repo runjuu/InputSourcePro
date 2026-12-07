@@ -190,6 +190,7 @@ struct TickedSlider: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let ticks: [SliderTickPoint]
+    var accessibilityLabelText: String? = nil
 
     var body: some View {
         if #available(macOS 26.0, *) {
@@ -202,6 +203,7 @@ struct TickedSlider: View {
                     }
                 }
                 .labelsHidden()
+                .accessibilityLabel(accessibilityLabelText ?? "")
 
                 SliderTickLabels(
                     ticks: ticks.map {
@@ -216,6 +218,7 @@ struct TickedSlider: View {
         } else {
             VStack(spacing: 4) {
                 Slider(value: $value, in: range)
+                    .accessibilityLabel(accessibilityLabelText ?? "")
 
                 SliderTickLabels(
                     ticks: ticks.map {

@@ -3,6 +3,7 @@ import SwiftUI
 struct EnhancedModeRequiredBadge: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
     @EnvironmentObject var permissionsVM: PermissionsVM
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var isShowAccessibilityRequest = false
 
@@ -16,7 +17,7 @@ struct EnhancedModeRequiredBadge: View {
         .disabled(preferencesVM.preferences.isEnhancedModeEnabled)
         .accessibilityHidden(preferencesVM.preferences.isEnhancedModeEnabled)
         .opacity(preferencesVM.preferences.isEnhancedModeEnabled ? 0 : 1)
-        .animation(.easeInOut, value: preferencesVM.preferences.isEnhancedModeEnabled)
+        .animation(reduceMotion ? nil : .easeInOut, value: preferencesVM.preferences.isEnhancedModeEnabled)
         .sheet(isPresented: $isShowAccessibilityRequest) {
             AccessibilityPermissionRequestView(isPresented: $isShowAccessibilityRequest)
         }

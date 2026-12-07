@@ -2,6 +2,7 @@ import SwiftUI
 
 struct GhostButton<Icon: View>: ButtonStyle {
     @State var isHover = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let icon: Icon
 
@@ -19,10 +20,14 @@ struct GhostButton<Icon: View>: ButtonStyle {
         .opacity(isHover ? 1 : 0.6)
         .background(Color.gray.opacity(configuration.isPressed ? 0.6 : isHover ? 0.3 : 0))
         .clipShape(Capsule())
-        .animation(.easeOut(duration: 0.2), value: configuration.isPressed)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: configuration.isPressed)
         .onHover { hover in
-            withAnimation {
+            if reduceMotion {
                 isHover = hover
+            } else {
+                withAnimation {
+                    isHover = hover
+                }
             }
         }
     }

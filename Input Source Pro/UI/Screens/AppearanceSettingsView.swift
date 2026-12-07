@@ -6,6 +6,7 @@ struct AppearanceSettingsView: View {
     @EnvironmentObject var navigationVM: NavigationVM
 
     @Environment(\.colorScheme) var colorScheme: ColorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var width = CGFloat.zero
     @State private var expandedInputSourceID: String? = nil
@@ -16,10 +17,15 @@ struct AppearanceSettingsView: View {
                 preferencesVM.preferences.indicatorInfo ?? .iconAndTitle
             },
             set: { newValue in
-                withAnimation(.easeInOut(duration: 0.3)) {
+                let apply = {
                     preferencesVM.update {
                         $0.indicatorInfo = newValue
                     }
+                }
+                if reduceMotion {
+                    apply()
+                } else {
+                    withAnimation(.easeInOut(duration: 0.3), apply)
                 }
             }
         )
@@ -111,7 +117,8 @@ struct AppearanceSettingsView: View {
                                         SliderTickPoint(value: 18, label: "S"),
                                         SliderTickPoint(value: 24, label: "M"),
                                         SliderTickPoint(value: 36, label: "L"),
-                                    ]
+                                    ],
+                                    accessibilityLabelText: "Indicator Size".i18n()
                                 )
                                 .frame(width: 190)
 
@@ -154,7 +161,8 @@ struct AppearanceSettingsView: View {
                                         SliderTickPoint(value: 0.50, label: "50%"),
                                         SliderTickPoint(value: 0.75, label: "75%"),
                                         SliderTickPoint(value: 1.00, label: "100%"),
-                                    ]
+                                    ],
+                                    accessibilityLabelText: "Indicator Opacity".i18n()
                                 )
                                 .frame(width: 190)
 
@@ -200,8 +208,13 @@ struct AppearanceSettingsView: View {
 
                             VStack(spacing: 0) {
                                 Button(action: {
-                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                    let toggle = {
                                         expandedInputSourceID = isExpanded ? nil : inputSource.persistentIdentifier
+                                    }
+                                    if reduceMotion {
+                                        toggle()
+                                    } else {
+                                        withAnimation(.easeInOut(duration: 0.2), toggle)
                                     }
                                 }) {
                                     HStack(spacing: 12) {

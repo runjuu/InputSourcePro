@@ -3,6 +3,7 @@ import VisualEffects
 
 struct IndicatorPositionEditor: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 3)
 
@@ -57,27 +58,40 @@ struct IndicatorPositionEditor: View {
     var body: some View {
         LazyVGrid(columns: columns, spacing: 0) {
             ForEach(items, id: \.self) { (alignment: IndicatorPosition.Alignment) in
-                IndicatorAlignmentItem(
-                    alignment: alignment,
-                    position: position,
-                    isSelected: selectedAlignment == alignment,
-                    content: {
-                        let offset = offset(alignment: alignment)
-
-                        alignment.indicator(cornerRadius: concentricCornerRadius)
-                            .rotationEffect(alignment.rotate)
-                            .offset(x: offset.x, y: offset.y)
-                            .foregroundColor(Color.primary)
-                    }
-                )
-                .frame(height: height / 3)
-                .onTapGesture {
-                    withAnimation {
+                Button(action: {
+                    let updateAlignment = {
                         preferencesVM.update {
                             $0.indicatorPositionAlignment = alignment
                         }
                     }
+                    if reduceMotion {
+                        updateAlignment()
+                    } else {
+                        withAnimation {
+                            updateAlignment()
+                        }
+                    }
+                }) {
+                    IndicatorAlignmentItem(
+                        alignment: alignment,
+                        position: position,
+                        isSelected: selectedAlignment == alignment,
+                        content: {
+                            let offset = offset(alignment: alignment)
+
+                            alignment.indicator(cornerRadius: concentricCornerRadius)
+                                .rotationEffect(alignment.rotate)
+                                .offset(x: offset.x, y: offset.y)
+                                .foregroundColor(Color.primary)
+                        }
+                    )
+                    .frame(height: height / 3)
                 }
+                .buttonStyle(.plain)
+                .help(alignment.name)
+                .accessibilityLabel(alignment.name)
+                .accessibilityAddTraits(selectedAlignment == alignment ? .isSelected : [])
+                .accessibilityHidden(position == .nearMouse)
             }
             .opacity(position == .nearMouse ? 0 : 1)
             .allowsHitTesting(position != .nearMouse)
@@ -143,6 +157,7 @@ struct IndicatorAlignmentItem<Content: View>: View {
     let content: Content
 
     @State var isHovered: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(alignment: IndicatorPosition.Alignment, position: IndicatorPosition, isSelected: Bool, @ViewBuilder content: () -> Content) {
         self.alignment = alignment
@@ -159,8 +174,8 @@ struct IndicatorAlignmentItem<Content: View>: View {
         .contentShape(Rectangle())
         .opacity(isSelected ? 0 : 1)
         .opacity(isHovered ? 0.9 : 0.3)
-        .animation(.default, value: isSelected)
-        .animation(.default, value: isHovered)
+        .animation(reduceMotion ? nil : .default, value: isSelected)
+        .animation(reduceMotion ? nil : .default, value: isHovered)
         .onHover(perform: { isHovered = $0 })
     }
 }

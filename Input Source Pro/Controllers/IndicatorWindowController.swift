@@ -24,13 +24,22 @@ class IndicatorWindowController: FloatWindowController {
             let oldValue = visibility.isActive
             visibility.setActive(newValue)
             IndicatorDiagnostics.record("indicator.active old=\(oldValue) requested=\(newValue) new=\(isActive) suppressed=\(visibility.isSuppressed) frame=\(String(describing: window?.frame))")
+            let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             if isActive {
                 alwaysOnIndicator.isDefaultIndicatorVisible = true
-                indicatorVC.view.animator().alphaValue = 1
+                if reduceMotion {
+                    indicatorVC.view.alphaValue = 1
+                } else {
+                    indicatorVC.view.animator().alphaValue = 1
+                }
                 window?.displayIfNeeded()
                 active()
             } else {
-                indicatorVC.view.animator().alphaValue = 0
+                if reduceMotion {
+                    indicatorVC.view.alphaValue = 0
+                } else {
+                    indicatorVC.view.animator().alphaValue = 0
+                }
                 deactive()
                 alwaysOnIndicator.isDefaultIndicatorVisible = false
             }

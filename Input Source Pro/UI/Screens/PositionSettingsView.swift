@@ -6,6 +6,7 @@ struct PositionSettingsView: View {
     @EnvironmentObject var navigationVM: NavigationVM
 
     @Environment(\.colorScheme) var colorScheme: ColorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State var displayIndicatorNearCursorTips = false
     @State var displayAlwaysOnIndicatorTips = false
@@ -36,10 +37,15 @@ struct PositionSettingsView: View {
                 preferencesVM.preferences.indicatorPosition ?? .nearMouse
             },
             set: { newValue in
-                withAnimation(.easeInOut(duration: 0.3)) {
+                let apply = {
                     preferencesVM.update {
                         $0.indicatorPosition = newValue
                     }
+                }
+                if reduceMotion {
+                    apply()
+                } else {
+                    withAnimation(.easeInOut(duration: 0.3), apply)
                 }
             }
         )
@@ -115,7 +121,8 @@ struct PositionSettingsView: View {
                                         range: 0 ... 21,
                                         ticks: IndicatorPosition.Spacing.allCases.map {
                                             SliderTickPoint(value: $0.ratio * 100.0, label: $0.name)
-                                        }
+                                        },
+                                        accessibilityLabelText: "Spacing".i18n()
                                     )
 
                                     EditableSliderValueBadge(
@@ -124,7 +131,7 @@ struct PositionSettingsView: View {
                                         unit: "%",
                                         minWidth: 50
                                     ) { newValue in
-                                        withAnimation(.easeInOut(duration: 0.15)) {
+                                        let apply = {
                                             preferencesVM.update {
                                                 $0.indicatorCustomSpacing = newValue / 100.0
                                                 if let matched = IndicatorPosition.Spacing.allCases.min(by: {
@@ -133,6 +140,11 @@ struct PositionSettingsView: View {
                                                     $0.indicatorPositionSpacing = matched
                                                 }
                                             }
+                                        }
+                                        if reduceMotion {
+                                            apply()
+                                        } else {
+                                            withAnimation(.easeInOut(duration: 0.15), apply)
                                         }
                                     }
                                 }
@@ -164,7 +176,7 @@ struct PositionSettingsView: View {
 
                                     Text("Enhanced Mode Required Tips".i18n())
                                         .font(.footnote)
-                                        .opacity(0.6)
+                                        .foregroundStyle(.secondary)
                                         .padding(.vertical, 10)
                                 }
                             )

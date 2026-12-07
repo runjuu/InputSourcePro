@@ -98,7 +98,7 @@ struct ApplicationDetail: View {
                     VStack(alignment: .leading) {
                 Text(String(format: "%@ App(s) Selected".i18n(), "\(selectedApp.count)"))
                     .font(.subheadline.monospacedDigit())
-                    .opacity(0.5)
+                    .foregroundStyle(.secondary)
                     .padding(.bottom, 5)
 
                 VStack(alignment: .leading) {

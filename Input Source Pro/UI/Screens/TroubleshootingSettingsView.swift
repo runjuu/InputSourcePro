@@ -33,6 +33,7 @@ struct TroubleshootingSettingsView: View {
                                     .toggleStyle(.switch)
                                     .controlSize(.small)
                                     .labelsHidden()
+                                    .accessibilityLabel("Enabled CJKV Fix".i18n())
                             }
                         } else {
                             HStack {
@@ -40,6 +41,7 @@ struct TroubleshootingSettingsView: View {
                                     .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
                                     .toggleStyle(.switch)
                                     .labelsHidden()
+                                    .accessibilityLabel("Enabled CJKV Fix".i18n())
 
                                 Text("Enabled CJKV Fix".i18n())
                                     .font(.headline)
@@ -51,8 +53,8 @@ struct TroubleshootingSettingsView: View {
                         }
 
                         Text(.init("Enabled CJKV Fix Description".i18n()))
-                            .font(.system(size: 12))
-                            .opacity(0.8)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
 
                         VStack(alignment: .leading, spacing: 6) {
                             Picker("", selection: cJKVFixStrategyBinding) {

@@ -333,7 +333,7 @@ struct BrowserRuleDetailPane: View {
                     VStack(alignment: .leading) {
                 Text(String(format: "%@ Rule(s) Selected".i18n(), "\(selectedRules.count)"))
                     .font(.subheadline.monospacedDigit())
-                    .opacity(0.5)
+                    .foregroundStyle(.secondary)
                     .padding(.bottom, 5)
 
                 VStack(alignment: .leading, spacing: 8) {
