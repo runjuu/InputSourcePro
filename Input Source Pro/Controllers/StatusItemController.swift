@@ -100,7 +100,7 @@ class StatusItemController {
 
     var settingsMenu: NSMenuItem? {
         NSMenuItem(
-            title: "Preferences".i18n() + "...",
+            title: "Preferences".i18n() + "…",
             target: self,
             action: #selector(openPreferences),
             keyEquivalent: ","
@@ -118,7 +118,7 @@ class StatusItemController {
 
     var checkUpdatesMenu: NSMenuItem? {
         NSMenuItem(
-            title: "Check for Updates".i18n() + "...",
+            title: "Check for Updates".i18n() + "…",
             target: self,
             action: #selector(checkForUpdates),
             keyEquivalent: ""
@@ -127,9 +127,15 @@ class StatusItemController {
 
     var menu: NSMenu {
         let menu = NSMenu()
+        let headerItem: NSMenuItem
+        if #available(macOS 14.0, *) {
+            headerItem = NSMenuItem.sectionHeader(title: "Input Source Pro".i18n())
+        } else {
+            headerItem = NSMenuItem(title: "Input Source Pro".i18n(), action: nil, keyEquivalent: "")
+        }
 
         let items = [
-            NSMenuItem(title: "Input Source Pro".i18n(), action: nil, keyEquivalent: ""),
+            headerItem,
             addBrowserRuleMenu ?? addRuleMenu,
             NSMenuItem.separator(),
             changelogMenu,
@@ -188,6 +194,8 @@ class StatusItemController {
                         statusItem?.button?.image = NSImage(named: "MenuBarIcon")
                         statusItem?.button?.image?.size = NSSize(width: 16, height: 16)
                         statusItem?.button?.image?.isTemplate = true
+                        statusItem?.button?.image?.accessibilityDescription = "Input Source Pro".i18n()
+                        statusItem?.button?.toolTip = "Input Source Pro".i18n()
                         statusItem?.button?.target = self
                         statusItem?.button?.action = #selector(self.displayMenu)
 
@@ -218,10 +226,12 @@ class StatusItemController {
             DispatchQueue.main.async {
                 if !self.hasPreferencesShown {
                     self.hasPreferencesShown = true
-                    // Resolve SwiftUI's initial window size before centering it.
-                    window.updateConstraintsIfNeeded()
-                    window.layoutIfNeeded()
-                    window.center()
+                    if !PreferencesWindowController.hasSavedWindowFrame() {
+                        // Resolve SwiftUI's initial window size before centering it.
+                        window.updateConstraintsIfNeeded()
+                        window.layoutIfNeeded()
+                        window.center()
+                    }
                 }
                 
                 window.makeKeyAndOrderFront(nil)

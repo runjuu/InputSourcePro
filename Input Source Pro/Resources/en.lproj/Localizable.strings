@@ -286,3 +286,21 @@
 "Switch back to the remembered input source" = "Switch back to the remembered input source";
 "Hand the pane back to the rules" = "Hand the pane back to the rules";
 "<pid> is a process running in that pane; <id> is an input source ID such as com.apple.keylayout.ABC. For program control in Alacritty, use one window per Alacritty process. Panes inside Zellij are not supported." = "<pid> is a process running in that pane; <id> is an input source ID such as com.apple.keylayout.ABC. For program control in Alacritty, use one window per Alacritty process. Panes inside Zellij are not supported.";
+
+// Main Menu
+"About %@" = "About %@";
+"Hide %@" = "Hide %@";
+"Hide Others" = "Hide Others";
+"Show All" = "Show All";
+"Quit %@" = "Quit %@";
+"File" = "File";
+"Undo" = "Undo";
+"Redo" = "Redo";
+"Cut" = "Cut";
+"Paste" = "Paste";
+"Select All" = "Select All";
+"Window" = "Window";
+"Minimize" = "Minimize";
+"Zoom" = "Zoom";
+"Bring All to Front" = "Bring All to Front";
+"Help" = "Help";

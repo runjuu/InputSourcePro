@@ -279,3 +279,21 @@
 
 "Receive beta updates" = "ベータ版のアップデートを受け取る";
 "Stable updates resume when a newer stable build is available." = "より新しい安定版のビルドが公開されると、安定版の更新が再開されます。";
+
+// Main Menu
+"About %@" = "%@ について";
+"Hide %@" = "%@ を隠す";
+"Hide Others" = "ほかを隠す";
+"Show All" = "すべてを表示";
+"Quit %@" = "%@ を終了";
+"File" = "ファイル";
+"Undo" = "取り消す";
+"Redo" = "やり直す";
+"Cut" = "カット";
+"Paste" = "ペースト";
+"Select All" = "すべてを選択";
+"Window" = "ウインドウ";
+"Minimize" = "しまう";
+"Zoom" = "拡大/縮小";
+"Bring All to Front" = "すべてを手前に移動";
+"Help" = "ヘルプ";

@@ -13,7 +13,12 @@ private final class PreferencesSplitViewController: NSSplitViewController {
 
 @MainActor
 class PreferencesWindowController: NSWindowController {
+    static let frameAutosaveName = "PreferencesWindow"
     private static let rulesListWidthDefaultsKey = "PreferencesRulesListWidth"
+
+    static func hasSavedWindowFrame(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.string(forKey: "NSWindow Frame \(frameAutosaveName)") != nil
+    }
 
     let navigationVM: NavigationVM
     let permissionsVM: PermissionsVM
@@ -152,7 +157,7 @@ class PreferencesWindowController: NSWindowController {
         window?.minSize = NSSize(width: windowWidth, height: 580)
         window?.maxSize = NSSize(width: windowWidth, height: CGFloat.greatestFiniteMagnitude)
         window?.setContentSize(NSSize(width: windowWidth, height: 640))
-        window?.setFrameAutosaveName("PreferencesWindow")
+        window?.setFrameAutosaveName(Self.frameAutosaveName)
 
         navigationVM.$selection
             .receive(on: DispatchQueue.main)

@@ -279,3 +279,21 @@
 
 "Receive beta updates" = "دریافت به‌روزرسانی‌های بتا";
 "Stable updates resume when a newer stable build is available." = "به‌روزرسانی‌های پایدار زمانی از سر گرفته می‌شوند که نسخهٔ پایدار جدیدتری در دسترس باشد.";
+
+// Main Menu
+"About %@" = "درباره %@";
+"Hide %@" = "پنهان کردن %@";
+"Hide Others" = "پنهان کردن بقیه";
+"Show All" = "نمایش همه";
+"Quit %@" = "خروج از %@";
+"File" = "فایل";
+"Undo" = "واگرد";
+"Redo" = "ازنو";
+"Cut" = "برش";
+"Paste" = "چسباندن";
+"Select All" = "انتخاب همه";
+"Window" = "پنجره";
+"Minimize" = "کوچک‌سازی";
+"Zoom" = "بزرگ‌نمایی";
+"Bring All to Front" = "آوردن همه به جلو";
+"Help" = "راهنما";

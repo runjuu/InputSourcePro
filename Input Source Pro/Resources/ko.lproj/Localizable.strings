@@ -279,3 +279,21 @@
 
 "Receive beta updates" = "베타 업데이트 받기";
 "Stable updates resume when a newer stable build is available." = "더 높은 빌드 번호의 안정 버전이 나오면 안정 버전 업데이트가 재개됩니다.";
+
+// Main Menu
+"About %@" = "%@에 관하여";
+"Hide %@" = "%@ 가리기";
+"Hide Others" = "기타 가리기";
+"Show All" = "모두 보기";
+"Quit %@" = "%@ 종료";
+"File" = "파일";
+"Undo" = "실행 취소";
+"Redo" = "실행 복귀";
+"Cut" = "오려두기";
+"Paste" = "붙여넣기";
+"Select All" = "전체 선택";
+"Window" = "윈도우";
+"Minimize" = "최소화";
+"Zoom" = "확대/축소";
+"Bring All to Front" = "모두 앞으로 가져오기";
+"Help" = "도움말";

@@ -161,6 +161,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @MainActor
+    @objc func openChangelogMenu(_: Any?) {
+        statusItemController?.openChangelog()
+    }
+
+    @MainActor
+    @objc func openFeedbackMenu(_: Any?) {
+        statusItemController?.openFeedback()
+    }
+
+    @MainActor
     func updateInstallVersionInfo() {
         preferencesVM.preferences.prevInstalledBuildVersion = preferencesVM.preferences.buildVersion
     }
