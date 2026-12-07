@@ -204,6 +204,9 @@ struct PositionSettingsView: View {
             .padding(.bottom)
         }
         .onAppear(perform: updatePreviewModeOnAppear)
+        .onChange(of: colorScheme) { _ in
+            updatePreviewModeOnAppear()
+        }
         .settingsScrollBackground()
     }
 
