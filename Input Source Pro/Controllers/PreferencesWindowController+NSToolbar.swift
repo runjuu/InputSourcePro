@@ -3,6 +3,7 @@ import SwiftUI
 
 extension NSToolbarItem.Identifier {
     static let rulesListTrackingSeparator = NSToolbarItem.Identifier("RulesListTrackingSeparator")
+    static let rulesSearch = NSToolbarItem.Identifier("RulesSearch")
     static let browserAddressBarKeyboard = NSToolbarItem.Identifier("BrowserAddressBarKeyboard")
     static let browserToggles = NSToolbarItem.Identifier("BrowserToggles")
     static let terminalToggles = NSToolbarItem.Identifier("TerminalToggles")
@@ -31,6 +32,7 @@ extension PreferencesWindowController: NSToolbarDelegate {
     func toolbarAllowedItemIdentifiers(_: NSToolbar) -> [NSToolbarItem.Identifier] {
         var ids: [NSToolbarItem.Identifier] = [
             .flexibleSpace,
+            .rulesSearch,
             .browserAddressBarKeyboard,
             .browserToggles,
             .terminalToggles,
@@ -55,6 +57,16 @@ extension PreferencesWindowController: NSToolbarDelegate {
                 splitView: splitViewController.splitView,
                 dividerIndex: 1
             )
+        }
+
+        if itemIdentifier == .rulesSearch {
+            let searchItem = NSSearchToolbarItem(itemIdentifier: itemIdentifier)
+            searchItem.resignsFirstResponderWithCancel = true
+            searchItem.preferredWidthForSearchField = 180
+            searchItem.searchField.delegate = self
+            rulesSearchToolbarItem = searchItem
+            syncRulesSearchField(for: navigationVM.selection)
+            return searchItem
         }
 
         if itemIdentifier == NSToolbarItem.Identifier.toolbarShareButtonItem {
@@ -227,10 +239,78 @@ extension PreferencesWindowController: NSPopoverDelegate {
     }
 }
 
+extension PreferencesWindowController: NSSearchFieldDelegate {
+    @objc func focusRulesSearch(_: Any?) {
+        guard isRulesTab(navigationVM.selection) else { return }
+        rulesSearchToolbarItem?.beginSearchInteraction()
+    }
+
+    func syncRulesSearchField(for nav: NavigationVM.Nav) {
+        guard let searchField = rulesSearchToolbarItem?.searchField else { return }
+        let placeholder: String
+        let query: String
+        switch nav {
+        case .appRules:
+            placeholder = "Search Apps".i18n()
+            query = rulesSelection.appSearchQuery
+        case .browserRules:
+            placeholder = "Search Rules".i18n()
+            query = rulesSelection.browserSearchQuery
+        case .terminalRules:
+            placeholder = "Search Rules".i18n()
+            query = rulesSelection.terminalSearchQuery
+        default:
+            return
+        }
+        searchField.placeholderString = placeholder
+        if searchField.stringValue != query {
+            searchField.stringValue = query
+        }
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        guard let searchField = notification.object as? NSSearchField,
+              searchField === rulesSearchToolbarItem?.searchField
+        else { return }
+
+        let text = searchField.stringValue
+        switch navigationVM.selection {
+        case .appRules:
+            if rulesSelection.appSearchQuery != text {
+                rulesSelection.appSearchQuery = text
+            }
+        case .browserRules:
+            if rulesSelection.browserSearchQuery != text {
+                rulesSelection.browserSearchQuery = text
+            }
+        case .terminalRules:
+            if rulesSelection.terminalSearchQuery != text {
+                rulesSelection.terminalSearchQuery = text
+            }
+        default:
+            break
+        }
+    }
+
+    private func isRulesTab(_ nav: NavigationVM.Nav) -> Bool {
+        nav == .appRules || nav == .browserRules || nav == .terminalRules
+    }
+}
+
+extension PreferencesWindowController: NSMenuItemValidation {
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(focusRulesSearch(_:)) {
+            return isRulesTab(navigationVM.selection)
+        }
+        return true
+    }
+}
+
 extension PreferencesWindowController: NSToolbarItemValidation {
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
         switch item.itemIdentifier {
         case .toolbarShareButtonItem,
+             .rulesSearch,
              .browserAddressBarKeyboard,
              .browserToggles,
              .terminalToggles,

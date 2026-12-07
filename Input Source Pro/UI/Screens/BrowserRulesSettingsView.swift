@@ -43,10 +43,6 @@ struct BrowserRulesListColumn: View {
 
         VStack(alignment: .leading, spacing: 0) {
             VStack(spacing: 0) {
-                if !browserRules.isEmpty || !rulesSelection.browserSearchQuery.isEmpty {
-                    RuleSearchBar(text: $rulesSelection.browserSearchQuery, placeholder: "Search Rules".i18n())
-                }
-
                 if browserRules.isEmpty {
                     RuleListEmptyState(
                         systemImage: "safari",

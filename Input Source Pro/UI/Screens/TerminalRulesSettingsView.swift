@@ -37,10 +37,6 @@ struct TerminalRulesListColumn: View {
 
         VStack(alignment: .leading, spacing: 0) {
             VStack(spacing: 0) {
-                if !preferencesVM.terminalRules.isEmpty || !rulesSelection.terminalSearchQuery.isEmpty {
-                    RuleSearchBar(text: $rulesSelection.terminalSearchQuery, placeholder: "Search Rules".i18n())
-                }
-
                 if preferencesVM.terminalRules.isEmpty {
                     RuleListEmptyState(
                         systemImage: "terminal",

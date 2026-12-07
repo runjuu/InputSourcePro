@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 private final class PreferencesSplitViewController: NSSplitViewController {
@@ -39,6 +40,7 @@ class PreferencesWindowController: NSWindowController {
 
     var activePopover: NSPopover?
     var activePopoverIdentifier: NSToolbarItem.Identifier?
+    var rulesSearchToolbarItem: NSSearchToolbarItem?
 
     private var isUpdatingLayout = false
     private var cancelBag = CancelBag()
@@ -165,8 +167,21 @@ class PreferencesWindowController: NSWindowController {
                 self?.window?.title = nav.displayName
                 self?.window?.subtitle = "Input Source Pro"
                 self?.updateLayout(for: nav)
+                self?.syncRulesSearchField(for: nav)
             }
             .store(in: cancelBag)
+
+        Publishers.Merge3(
+            rulesSelection.$appSearchQuery.map { _ in () },
+            rulesSelection.$browserSearchQuery.map { _ in () },
+            rulesSelection.$terminalSearchQuery.map { _ in () }
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] in
+            guard let self else { return }
+            self.syncRulesSearchField(for: self.navigationVM.selection)
+        }
+        .store(in: cancelBag)
 
         rulesSelection.$pendingBrowserPermission
             .compactMap { $0 }
@@ -240,11 +255,11 @@ class PreferencesWindowController: NSWindowController {
         let desiredIds: [NSToolbarItem.Identifier]
         switch nav {
         case .appRules:
-            desiredIds = [.rulesListTrackingSeparator]
+            desiredIds = [.rulesListTrackingSeparator, .flexibleSpace, .rulesSearch]
         case .browserRules:
-            desiredIds = [.rulesListTrackingSeparator, .flexibleSpace, .browserAddressBarKeyboard, .browserToggles]
+            desiredIds = [.rulesListTrackingSeparator, .flexibleSpace, .rulesSearch, .browserAddressBarKeyboard, .browserToggles]
         case .terminalRules:
-            desiredIds = [.rulesListTrackingSeparator, .flexibleSpace, .terminalToggles, .terminalControlHelp]
+            desiredIds = [.rulesListTrackingSeparator, .flexibleSpace, .rulesSearch, .terminalToggles, .terminalControlHelp]
         default:
             desiredIds = []
         }

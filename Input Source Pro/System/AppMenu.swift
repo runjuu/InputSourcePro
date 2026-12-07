@@ -60,6 +60,8 @@ class AppMenu: NSMenu {
             NSMenuItem(title: "Delete".i18n(), action: #selector(NSText.delete(_:)), keyEquivalent: ""),
             NSMenuItem.separator(),
             NSMenuItem(title: "Select All".i18n(), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"),
+            NSMenuItem.separator(),
+            NSMenuItem(title: "Find".i18n() + "…", action: #selector(PreferencesWindowController.focusRulesSearch(_:)), keyEquivalent: "f"),
         ]
 
         windowSubmenu.items = [

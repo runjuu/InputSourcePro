@@ -41,10 +41,6 @@ struct ApplicationPicker: View {
         let alignIcons = activeColumns.shouldAlign(inListWidth: listWidth)
 
         VStack(spacing: 0) {
-            if !appCustomizations.isEmpty || !searchQuery.isEmpty {
-                RuleSearchBar(text: $searchQuery, placeholder: "Search Apps".i18n())
-            }
-
             if appCustomizations.isEmpty {
                 RuleListEmptyState(
                     systemImage: "square.grid.2x2",

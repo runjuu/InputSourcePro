@@ -173,57 +173,6 @@ enum RuleDeletionPolicy {
     }
 }
 
-struct RuleSearchBar: View {
-    @Binding var text: String
-    let placeholder: String
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                SwiftUI.Image(systemName: "magnifyingglass")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-
-                TextField(placeholder, text: $text)
-                    .textFieldStyle(.plain)
-                    .font(.callout)
-                    .accessibilityLabel(placeholder)
-
-                if !text.isEmpty {
-                    Button {
-                        text = ""
-                    } label: {
-                        SwiftUI.Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Clear Search".i18n())
-                    .accessibilityLabel("Clear Search".i18n())
-                }
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.primary.opacity(0.06))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-            )
-            .padding(.horizontal, 8)
-            .padding(.vertical, 7)
-            .onExitCommand {
-                if !text.isEmpty {
-                    text = ""
-                }
-            }
-        }
-        .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
-    }
-}
-
 struct RuleListEmptyState: View {
     let systemImage: String
     let title: String
