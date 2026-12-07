@@ -37,15 +37,8 @@ struct PositionSettingsView: View {
                 preferencesVM.preferences.indicatorPosition ?? .nearMouse
             },
             set: { newValue in
-                let apply = {
-                    preferencesVM.update {
-                        $0.indicatorPosition = newValue
-                    }
-                }
-                if reduceMotion {
-                    apply()
-                } else {
-                    withAnimation(.easeInOut(duration: 0.3), apply)
+                preferencesVM.update {
+                    $0.indicatorPosition = newValue
                 }
             }
         )
