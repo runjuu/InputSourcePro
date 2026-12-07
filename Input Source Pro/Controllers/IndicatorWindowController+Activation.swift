@@ -196,7 +196,10 @@ extension IndicatorWindowController {
                 showsCapsLock: preferences.isShowCapsLockStatus && isCapsLockOn,
                 appearanceMode: preferences.isAutoAppearanceMode ? nil : preferences.appearanceMode,
                 customSize: CGFloat(preferences.effectiveIndicatorSizeHeight),
-                opacity: preferences.indicatorOpacity
+                opacity: preferences.indicatorOpacity,
+                glassStyle: preferences.indicatorGlassStyle ?? .clear,
+                glassTint: preferences.indicatorGlassTint,
+                glassCornerRoundness: preferences.indicatorGlassCornerRoundness
             )
         }
         .eraseToAnyPublisher()

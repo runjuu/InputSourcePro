@@ -321,3 +321,12 @@
 "No App Selected" = "未選擇應用程式";
 "Select an app from the list or click + to add one." = "從列表中選擇一個應用程式，或點擊左下角「+」新增應用程式。";
 "%@ Selected" = "已選擇 %@ 項";
+"Liquid Glass" = "液態玻璃";
+"Glass Style" = "玻璃風格";
+"Clear" = "清透";
+"Regular" = "標準";
+"Glass Tint" = "玻璃色調";
+"Tinted" = "著色";
+"Corner Roundness" = "圓角曲率";
+"Compact" = "緊湊";
+"Capsule" = "膠囊";

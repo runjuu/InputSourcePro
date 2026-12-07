@@ -22,7 +22,10 @@ extension IndicatorWindowController {
                 badge: badge,
                 appearanceMode: explicitAppearanceMode,
                 customSize: CGFloat(preferences.effectiveIndicatorSizeHeight),
-                opacity: preferences.indicatorOpacity
+                opacity: preferences.indicatorOpacity,
+                glassStyle: preferences.indicatorGlassStyle ?? .clear,
+                glassTint: preferences.indicatorGlassTint,
+                glassCornerRoundness: preferences.indicatorGlassCornerRoundness
             ))
 
             return
@@ -37,7 +40,10 @@ extension IndicatorWindowController {
             showsCapsLock: preferences.isShowCapsLockStatus && indicatorVM.isCapsLockOn,
             appearanceMode: explicitAppearanceMode,
             customSize: CGFloat(preferences.effectiveIndicatorSizeHeight),
-            opacity: preferences.indicatorOpacity
+            opacity: preferences.indicatorOpacity,
+            glassStyle: preferences.indicatorGlassStyle ?? .clear,
+            glassTint: preferences.indicatorGlassTint,
+            glassCornerRoundness: preferences.indicatorGlassCornerRoundness
         ))
     }
 

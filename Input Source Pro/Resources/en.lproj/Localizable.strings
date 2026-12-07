@@ -321,3 +321,12 @@
 "No App Selected" = "No App Selected";
 "Select an app from the list or click + to add one." = "Select an app from the list or click + to add one.";
 "%@ Selected" = "%@ selected";
+"Liquid Glass" = "Liquid Glass";
+"Glass Style" = "Glass Style";
+"Clear" = "Clear";
+"Regular" = "Regular";
+"Glass Tint" = "Glass Tint";
+"Tinted" = "Tinted";
+"Corner Roundness" = "Corner Roundness";
+"Compact" = "Compact";
+"Capsule" = "Capsule";

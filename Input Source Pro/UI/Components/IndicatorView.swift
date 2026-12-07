@@ -23,7 +23,10 @@ struct IndicatorView: NSViewControllerRepresentable {
             showsCapsLock: preferencesVM.preferences.isShowCapsLockStatus && indicatorVM.isCapsLockOn,
             appearanceMode: mode,
             customSize: CGFloat(preferencesVM.preferences.effectiveIndicatorSizeHeight),
-            opacity: preferencesVM.preferences.indicatorOpacity
+            opacity: preferencesVM.preferences.indicatorOpacity,
+            glassStyle: preferencesVM.preferences.indicatorGlassStyle ?? .clear,
+            glassTint: preferencesVM.preferences.indicatorGlassTint,
+            glassCornerRoundness: preferencesVM.preferences.indicatorGlassCornerRoundness
         ))
 
         indicatorViewController.refresh()

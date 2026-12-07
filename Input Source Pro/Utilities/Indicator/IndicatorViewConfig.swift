@@ -7,6 +7,32 @@ enum IndicatorKind {
     case alwaysOn
 }
 
+enum IndicatorGlassStyle: String, CaseIterable, Codable, Equatable, Identifiable {
+    case clear
+    case regular
+
+    var id: Self { self }
+
+    var name: String {
+        switch self {
+        case .clear:
+            return "Clear".i18n()
+        case .regular:
+            return "Regular".i18n()
+        }
+    }
+
+    @available(macOS 26.0, *)
+    var nsStyle: NSGlassEffectView.Style {
+        switch self {
+        case .clear:
+            return .clear
+        case .regular:
+            return .regular
+        }
+    }
+}
+
 @MainActor
 struct IndicatorViewConfig {
     /// A generic icon + title badge that isn't backed by an `InputSource`
@@ -30,6 +56,9 @@ struct IndicatorViewConfig {
     var appearanceMode: Preferences.AppearanceMode? = nil
     var customSize: CGFloat? = nil
     var opacity: Double = 1.0
+    var glassStyle: IndicatorGlassStyle = .clear
+    var glassTint: Double = 0.0
+    var glassCornerRoundness: Double = 0.5
 
     private var resolvedAlpha: CGFloat {
         CGFloat(min(max(opacity, 0.1), 1.0))
@@ -123,7 +152,9 @@ struct IndicatorViewConfig {
 
         let cornerRadius = labeledPillCornerRadius(
             legacy: scaledMetric(small: 3, medium: 4, large: 6),
-            glass: scaledMetric(small: 8.5, medium: 10.5, large: 14.5)
+            compact: scaledMetric(small: 4, medium: 5.5, large: 8),
+            standard: scaledMetric(small: 8.5, medium: 10.5, large: 14.5),
+            capsule: scaledMetric(small: 12.5, medium: 15.5, large: 22)
         )
         label.font = .systemFont(ofSize: scaledMetric(small: 10, medium: 12.6, large: 20))
         let insets = labeledPillInsets(
@@ -150,7 +181,9 @@ struct IndicatorViewConfig {
 
         let cornerRadius = labeledPillCornerRadius(
             legacy: 4,
-            glass: scaledMetric(small: 6, medium: 8, large: 11)
+            compact: 4,
+            standard: scaledMetric(small: 6, medium: 8, large: 11),
+            capsule: scaledMetric(small: 9, medium: 12, large: 18)
         )
 
         return makeIndicatorContainer(
@@ -168,11 +201,31 @@ struct IndicatorViewConfig {
         }
     }
 
-    private func labeledPillCornerRadius(legacy: CGFloat, glass: CGFloat) -> CGFloat {
+    private func labeledPillCornerRadius(
+        legacy: CGFloat,
+        compact: CGFloat,
+        standard: CGFloat,
+        capsule: CGFloat
+    ) -> CGFloat {
         if #available(macOS 26.0, *) {
-            return glass
+            return resolvedGlassCornerRadius(compact: compact, standard: standard, capsule: capsule)
         } else {
             return legacy
+        }
+    }
+
+    private func resolvedGlassCornerRadius(
+        compact: CGFloat,
+        standard: CGFloat,
+        capsule: CGFloat
+    ) -> CGFloat {
+        let roundness = CGFloat(min(max(glassCornerRoundness, 0.0), 1.0))
+        if roundness <= 0.5 {
+            let t = roundness / 0.5
+            return compact + (standard - compact) * t
+        } else {
+            let t = (roundness - 0.5) / 0.5
+            return standard + (capsule - standard) * t
         }
     }
 
@@ -310,7 +363,11 @@ struct IndicatorViewConfig {
 
     private var leadingIconCornerRadius: CGFloat {
         if #available(macOS 26.0, *) {
-            return scaledMetric(small: 4.5, medium: 5.5, large: 7.5)
+            return resolvedGlassCornerRadius(
+                compact: scaledMetric(small: 3, medium: 3.5, large: 5),
+                standard: scaledMetric(small: 4.5, medium: 5.5, large: 7.5),
+                capsule: scaledMetric(small: 7, medium: 8.5, large: 12)
+            )
         }
         return scaledMetric(small: 2, medium: 3, large: 4)
     }
@@ -355,7 +412,11 @@ struct IndicatorViewConfig {
         }
 
         return makeIndicatorContainer(
-            cornerRadius: pillHeight / 2,
+            cornerRadius: resolvedGlassCornerRadius(
+                compact: scaledMetric(small: 5, medium: 6.5, large: 9.5),
+                standard: pillHeight / 2,
+                capsule: pillHeight / 2
+            ),
             content: wrapper,
             insets: NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
         )
@@ -424,7 +485,7 @@ struct IndicatorViewConfig {
     private func makeIndicatorContainer(cornerRadius: CGFloat, content: NSView, insets: NSEdgeInsets) -> NSView {
         if #available(macOS 26.0, *) {
             let glassView = NSGlassEffectView()
-            glassView.style = .clear
+            glassView.style = glassStyle.nsStyle
             glassView.cornerRadius = cornerRadius
             glassView.tintColor = resolvedGlassTintColor(for: bgColor)
             // Keep NSGlassEffectView opaque at the view-layer level so optical refraction
@@ -452,11 +513,10 @@ struct IndicatorViewConfig {
         return containerView
     }
 
-    /// Returns `nil` for default neutral or transparent backgrounds so `NSGlassEffectView`
-    /// renders pure clear system Liquid Glass rather than a milky opaque tint.
+    /// Resolves the glass tint color based on `glassTint` (0 = Clear, 1 = Tinted).
     @available(macOS 26.0, *)
     private func resolvedGlassTintColor(for color: NSColor?) -> NSColor? {
-        guard let color else { return nil }
+        let tintStrength = CGFloat(min(max(glassTint, 0.0), 1.0))
 
         let targetAppearance: NSAppearance
         switch appearanceMode {
@@ -470,27 +530,44 @@ struct IndicatorViewConfig {
 
         var resolvedTint: NSColor?
         targetAppearance.performAsCurrentDrawingAppearance {
-            guard color.alphaComponent > 0.01 else {
-                resolvedTint = nil
-                return
-            }
-            guard let srgb = color.usingColorSpace(.sRGB) else {
-                resolvedTint = color.withAlphaComponent(min(color.alphaComponent, 0.72))
-                return
-            }
-
             let isDark = targetAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let defaultColor = NSColor(isDark ? IndicatorColor.background.dark : IndicatorColor.background.light)
-            if let target = defaultColor.usingColorSpace(.sRGB),
-               abs(srgb.redComponent - target.redComponent) < 0.02,
-               abs(srgb.greenComponent - target.greenComponent) < 0.02,
-               abs(srgb.blueComponent - target.blueComponent) < 0.02
-            {
-                resolvedTint = nil
+
+            let matchesDefault: Bool
+            let srgbColor: NSColor?
+            if let color, color.alphaComponent > 0.01, let srgb = color.usingColorSpace(.sRGB) {
+                srgbColor = srgb
+                if let target = defaultColor.usingColorSpace(.sRGB) {
+                    matchesDefault = abs(srgb.redComponent - target.redComponent) < 0.02
+                        && abs(srgb.greenComponent - target.greenComponent) < 0.02
+                        && abs(srgb.blueComponent - target.blueComponent) < 0.02
+                } else {
+                    matchesDefault = false
+                }
+            } else {
+                srgbColor = nil
+                matchesDefault = true
+            }
+
+            if matchesDefault {
+                guard tintStrength > 0.005 else {
+                    resolvedTint = nil
+                    return
+                }
+                let neutralTint = defaultColor.usingColorSpace(.sRGB) ?? defaultColor
+                resolvedTint = neutralTint.withAlphaComponent(tintStrength * 0.65 * resolvedAlpha)
                 return
             }
 
-            resolvedTint = srgb.withAlphaComponent(min(srgb.alphaComponent, 0.72) * resolvedAlpha)
+            if let srgbColor {
+                let tintAlpha = (0.18 + tintStrength * 0.60) * min(srgbColor.alphaComponent, 1.0) * resolvedAlpha
+                resolvedTint = srgbColor.withAlphaComponent(tintAlpha)
+            } else if let color {
+                let tintAlpha = (0.18 + tintStrength * 0.60) * min(color.alphaComponent, 1.0) * resolvedAlpha
+                resolvedTint = color.withAlphaComponent(tintAlpha)
+            } else {
+                resolvedTint = nil
+            }
         }
 
         return resolvedTint

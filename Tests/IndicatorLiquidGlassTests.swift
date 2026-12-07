@@ -132,4 +132,103 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         XCTAssertEqual(restored.indicatorPositionSpacing, .xs)
         XCTAssertEqual(restored.indicatorCustomSpacing, -1)
     }
+
+    func testGlassStyleTintAndCornerRoundnessOnMacOS26() throws {
+        guard #available(macOS 26.0, *) else {
+            throw XCTSkip("Liquid Glass requires macOS 26.0 or newer")
+        }
+
+        let inputSource = InputSource.getCurrentInputSource()
+
+        let clearConfig = IndicatorViewConfig(
+            inputSource: inputSource,
+            kind: .title,
+            size: .medium,
+            bgColor: NSColor(IndicatorColor.background.dark),
+            textColor: .white,
+            appearanceMode: .dark,
+            glassStyle: .clear,
+            glassTint: 0.0,
+            glassCornerRoundness: 0.0
+        )
+        let clearGlass = try XCTUnwrap(clearConfig.render() as? NSGlassEffectView)
+        XCTAssertEqual(clearGlass.style, .clear)
+        XCTAssertNil(clearGlass.tintColor)
+
+        let tintedConfig = IndicatorViewConfig(
+            inputSource: inputSource,
+            kind: .title,
+            size: .medium,
+            bgColor: NSColor(IndicatorColor.background.dark),
+            textColor: .white,
+            appearanceMode: .dark,
+            glassStyle: .regular,
+            glassTint: 0.8,
+            glassCornerRoundness: 0.5
+        )
+        let tintedGlass = try XCTUnwrap(tintedConfig.render() as? NSGlassEffectView)
+        XCTAssertEqual(tintedGlass.style, .regular)
+        XCTAssertEqual(try XCTUnwrap(tintedGlass.tintColor).alphaComponent, 0.52, accuracy: 0.01)
+
+        let customLowTint = IndicatorViewConfig(
+            inputSource: inputSource,
+            kind: .title,
+            size: .medium,
+            bgColor: .systemBlue,
+            textColor: .white,
+            glassTint: 0.0
+        )
+        let customHighTint = IndicatorViewConfig(
+            inputSource: inputSource,
+            kind: .title,
+            size: .medium,
+            bgColor: .systemBlue,
+            textColor: .white,
+            glassTint: 1.0
+        )
+        let lowAlpha = try XCTUnwrap((customLowTint.render() as? NSGlassEffectView)?.tintColor).alphaComponent
+        let highAlpha = try XCTUnwrap((customHighTint.render() as? NSGlassEffectView)?.tintColor).alphaComponent
+        XCTAssertLessThan(lowAlpha, highAlpha)
+
+        let capsuleConfig = IndicatorViewConfig(
+            inputSource: inputSource,
+            kind: .title,
+            size: .medium,
+            bgColor: .black,
+            textColor: .white,
+            glassCornerRoundness: 1.0
+        )
+        let capsuleGlass = try XCTUnwrap(capsuleConfig.render() as? NSGlassEffectView)
+        XCTAssertLessThan(clearGlass.cornerRadius, tintedGlass.cornerRadius)
+        XCTAssertLessThan(tintedGlass.cornerRadius, capsuleGlass.cornerRadius)
+        XCTAssertEqual(tintedGlass.cornerRadius, 10.5, accuracy: 0.01)
+    }
+
+    func testSettingsBackupRoundTripsGlassPreferences() {
+        var source = Preferences()
+        source.indicatorGlassStyle = .regular
+        source.indicatorGlassTint = 0.65
+        source.indicatorGlassCornerRoundness = 0.85
+
+        let backup = SettingsBackupPreferences(source)
+        XCTAssertEqual(backup.indicatorGlassStyle, .regular)
+        XCTAssertEqual(backup.indicatorGlassTint, 0.65)
+        XCTAssertEqual(backup.indicatorGlassCornerRoundness, 0.85)
+
+        var restored = Preferences()
+        backup.apply(to: &restored)
+        XCTAssertEqual(restored.indicatorGlassStyle, .regular)
+        XCTAssertEqual(restored.indicatorGlassTint, 0.65)
+        XCTAssertEqual(restored.indicatorGlassCornerRoundness, 0.85)
+
+        let legacyBackup = SettingsBackupPreferences()
+        var preserved = Preferences()
+        preserved.indicatorGlassStyle = .regular
+        preserved.indicatorGlassTint = 0.4
+        preserved.indicatorGlassCornerRoundness = 0.2
+        legacyBackup.apply(to: &preserved)
+        XCTAssertEqual(preserved.indicatorGlassStyle, .regular)
+        XCTAssertEqual(preserved.indicatorGlassTint, 0.4)
+        XCTAssertEqual(preserved.indicatorGlassCornerRoundness, 0.2)
+    }
 }

@@ -64,6 +64,44 @@ struct AppearanceSettingsView: View {
         let currentSizeHeight = preferencesVM.preferences.effectiveIndicatorSizeHeight
         let currentOpacity = preferencesVM.preferences.indicatorOpacity
 
+        let glassStyleBinding = Binding(
+            get: {
+                preferencesVM.preferences.indicatorGlassStyle ?? .clear
+            },
+            set: { newValue in
+                preferencesVM.update {
+                    $0.indicatorGlassStyle = newValue
+                }
+            }
+        )
+
+        let glassTintSliderBinding = Binding(
+            get: {
+                preferencesVM.preferences.indicatorGlassTint * 100.0
+            },
+            set: { newValue in
+                let snapped = snappedSliderValue(newValue, snapPoints: [0, 50, 100], threshold: 3.0)
+                preferencesVM.update {
+                    $0.indicatorGlassTint = snapped / 100.0
+                }
+            }
+        )
+
+        let glassRoundnessSliderBinding = Binding(
+            get: {
+                preferencesVM.preferences.indicatorGlassCornerRoundness * 100.0
+            },
+            set: { newValue in
+                let snapped = snappedSliderValue(newValue, snapPoints: [0, 50, 100], threshold: 3.0)
+                preferencesVM.update {
+                    $0.indicatorGlassCornerRoundness = snapped / 100.0
+                }
+            }
+        )
+
+        let currentGlassTintPercent = preferencesVM.preferences.indicatorGlassTint * 100.0
+        let currentGlassRoundnessPercent = preferencesVM.preferences.indicatorGlassCornerRoundness * 100.0
+
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Picker("", selection: $preferencesVM.preferences.appearanceMode) {
@@ -180,6 +218,101 @@ struct AppearanceSettingsView: View {
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
+                    }
+                }
+
+                if #available(macOS 26.0, *) {
+                    SettingsSection(title: "Liquid Glass") {
+                        VStack(spacing: 0) {
+                            HStack(spacing: 12) {
+                                Text("Glass Style".i18n())
+
+                                Spacer(minLength: 12)
+
+                                Picker("Glass Style", selection: glassStyleBinding) {
+                                    ForEach(IndicatorGlassStyle.allCases) { style in
+                                        Text(style.name).tag(style)
+                                    }
+                                }
+                                .labelsHidden()
+                                .pickerStyle(.segmented)
+                                .fixedSize()
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+
+                            SettingsRowDivider()
+
+                            HStack(alignment: .top, spacing: 12) {
+                                Text("Glass Tint".i18n())
+                                    .padding(.top, 3)
+
+                                Spacer(minLength: 12)
+
+                                HStack(alignment: .top, spacing: 10) {
+                                    TickedSlider(
+                                        value: glassTintSliderBinding,
+                                        range: 0 ... 100,
+                                        ticks: [
+                                            SliderTickPoint(value: 0, label: "Clear".i18n()),
+                                            SliderTickPoint(value: 50, label: "50%"),
+                                            SliderTickPoint(value: 100, label: "Tinted".i18n()),
+                                        ],
+                                        accessibilityLabelText: "Glass Tint".i18n()
+                                    )
+                                    .frame(width: 190)
+
+                                    EditableSliderValueBadge(
+                                        value: currentGlassTintPercent,
+                                        range: 0 ... 100,
+                                        unit: "%",
+                                        minWidth: 54
+                                    ) { newValue in
+                                        preferencesVM.update {
+                                            $0.indicatorGlassTint = newValue / 100.0
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+
+                            SettingsRowDivider()
+
+                            HStack(alignment: .top, spacing: 12) {
+                                Text("Corner Roundness".i18n())
+                                    .padding(.top, 3)
+
+                                Spacer(minLength: 12)
+
+                                HStack(alignment: .top, spacing: 10) {
+                                    TickedSlider(
+                                        value: glassRoundnessSliderBinding,
+                                        range: 0 ... 100,
+                                        ticks: [
+                                            SliderTickPoint(value: 0, label: "Compact".i18n()),
+                                            SliderTickPoint(value: 50, label: "Default".i18n()),
+                                            SliderTickPoint(value: 100, label: "Capsule".i18n()),
+                                        ],
+                                        accessibilityLabelText: "Corner Roundness".i18n()
+                                    )
+                                    .frame(width: 190)
+
+                                    EditableSliderValueBadge(
+                                        value: currentGlassRoundnessPercent,
+                                        range: 0 ... 100,
+                                        unit: "%",
+                                        minWidth: 54
+                                    ) { newValue in
+                                        preferencesVM.update {
+                                            $0.indicatorGlassCornerRoundness = newValue / 100.0
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                        }
                     }
                 }
 
