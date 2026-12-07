@@ -315,9 +315,7 @@
 "Select an app from the list or click + to add one." = "목록에서 앱을 선택하거나 '+'를 클릭하여 추가하세요.";
 "%@ Selected" = "%@개 선택됨";
 "Liquid Glass" = "Liquid Glass";
-"Glass Style" = "유리 스타일";
 "Clear" = "투명";
-"Regular" = "일반";
 "Glass Tint" = "유리 색조";
 "Tinted" = "틴트";
 "Corner Roundness" = "모서리 둥글기";
@@ -341,3 +339,4 @@
 "Delete %@ Rules?" = "%@개의 규칙을 삭제하시겠습니까?";
 "Delete Multiple Apps Message" = "선택한 모든 앱 규칙이 제거되며 되돌릴 수 없습니다.";
 "Delete Multiple Rules Message" = "선택한 모든 규칙이 제거되며 되돌릴 수 없습니다.";
+"Balanced" = "보통";

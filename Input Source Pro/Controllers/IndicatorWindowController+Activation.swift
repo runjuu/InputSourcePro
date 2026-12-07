@@ -197,7 +197,6 @@ extension IndicatorWindowController {
                 appearanceMode: preferences.isAutoAppearanceMode ? nil : preferences.appearanceMode,
                 customSize: CGFloat(preferences.effectiveIndicatorSizeHeight),
                 opacity: preferences.indicatorOpacity,
-                glassStyle: preferences.indicatorGlassStyle ?? .clear,
                 glassTint: preferences.indicatorGlassTint,
                 glassCornerRoundness: preferences.indicatorGlassCornerRoundness
             )

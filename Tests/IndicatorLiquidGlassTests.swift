@@ -133,7 +133,7 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         XCTAssertEqual(restored.indicatorCustomSpacing, -1)
     }
 
-    func testGlassStyleTintAndCornerRoundnessOnMacOS26() throws {
+    func testGlassTintAndCornerRoundnessOnMacOS26() throws {
         guard #available(macOS 26.0, *) else {
             throw XCTSkip("Liquid Glass requires macOS 26.0 or newer")
         }
@@ -147,7 +147,6 @@ final class IndicatorLiquidGlassTests: XCTestCase {
             bgColor: NSColor(IndicatorColor.background.dark),
             textColor: .white,
             appearanceMode: .dark,
-            glassStyle: .clear,
             glassTint: 0.0,
             glassCornerRoundness: 0.0
         )
@@ -162,12 +161,11 @@ final class IndicatorLiquidGlassTests: XCTestCase {
             bgColor: NSColor(IndicatorColor.background.dark),
             textColor: .white,
             appearanceMode: .dark,
-            glassStyle: .regular,
             glassTint: 0.8,
             glassCornerRoundness: 0.5
         )
         let tintedGlass = try XCTUnwrap(tintedConfig.render() as? NSGlassEffectView)
-        XCTAssertEqual(tintedGlass.style, .regular)
+        XCTAssertEqual(tintedGlass.style, .clear)
         XCTAssertEqual(try XCTUnwrap(tintedGlass.tintColor).alphaComponent, 0.52, accuracy: 0.01)
 
         let customLowTint = IndicatorViewConfig(
@@ -205,29 +203,24 @@ final class IndicatorLiquidGlassTests: XCTestCase {
     }
 
     func testSettingsBackupRoundTripsGlassPreferences() {
-        var source = Preferences()
-        source.indicatorGlassStyle = .regular
+        let source = Preferences()
         source.indicatorGlassTint = 0.65
         source.indicatorGlassCornerRoundness = 0.85
 
         let backup = SettingsBackupPreferences(source)
-        XCTAssertEqual(backup.indicatorGlassStyle, .regular)
         XCTAssertEqual(backup.indicatorGlassTint, 0.65)
         XCTAssertEqual(backup.indicatorGlassCornerRoundness, 0.85)
 
         var restored = Preferences()
         backup.apply(to: &restored)
-        XCTAssertEqual(restored.indicatorGlassStyle, .regular)
         XCTAssertEqual(restored.indicatorGlassTint, 0.65)
         XCTAssertEqual(restored.indicatorGlassCornerRoundness, 0.85)
 
         let legacyBackup = SettingsBackupPreferences()
         var preserved = Preferences()
-        preserved.indicatorGlassStyle = .regular
         preserved.indicatorGlassTint = 0.4
         preserved.indicatorGlassCornerRoundness = 0.2
         legacyBackup.apply(to: &preserved)
-        XCTAssertEqual(preserved.indicatorGlassStyle, .regular)
         XCTAssertEqual(preserved.indicatorGlassTint, 0.4)
         XCTAssertEqual(preserved.indicatorGlassCornerRoundness, 0.2)
     }

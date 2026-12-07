@@ -315,9 +315,7 @@
 "Select an app from the list or click + to add one." = "リストからアプリを選択するか、「+」をクリックして追加します。";
 "%@ Selected" = "%@ 件選択中";
 "Liquid Glass" = "Liquid Glass";
-"Glass Style" = "ガラススタイル";
 "Clear" = "クリア";
-"Regular" = "標準";
 "Glass Tint" = "ガラスの色合い";
 "Tinted" = "ティント";
 "Corner Roundness" = "角の丸み";
@@ -341,3 +339,4 @@
 "Delete %@ Rules?" = "%@ 件のルールを削除しますか？";
 "Delete Multiple Apps Message" = "選択したすべてのアプリルールが削除され、元に戻すことはできません。";
 "Delete Multiple Rules Message" = "選択したすべてのルールが削除され、元に戻すことはできません。";
+"Balanced" = "標準";

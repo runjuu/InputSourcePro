@@ -322,9 +322,7 @@
 "Select an app from the list or click + to add one." = "从列表中选择一个应用，或点击左下角「+」添加应用。";
 "%@ Selected" = "已选择 %@ 项";
 "Liquid Glass" = "液态玻璃";
-"Glass Style" = "玻璃风格";
 "Clear" = "清透";
-"Regular" = "标准";
 "Glass Tint" = "玻璃色调";
 "Tinted" = "着色";
 "Corner Roundness" = "圆角曲率";
@@ -348,3 +346,4 @@
 "Delete %@ Rules?" = "删除 %@ 条规则？";
 "Delete Multiple Apps Message" = "此操作将移除所有选中的应用规则，且无法撤销。";
 "Delete Multiple Rules Message" = "此操作将移除所有选中的规则，且无法撤销。";
+"Balanced" = "适中";

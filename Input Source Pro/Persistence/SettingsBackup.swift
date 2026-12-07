@@ -147,7 +147,6 @@ struct SettingsBackupPreferences: Codable {
     var indicatorSize: IndicatorSize?
     var indicatorCustomSize: Double?
     var indicatorOpacity: Double?
-    var indicatorGlassStyle: IndicatorGlassStyle?
     var indicatorGlassTint: Double?
     var indicatorGlassCornerRoundness: Double?
     var isAutoAppearanceMode: Bool?
@@ -218,7 +217,6 @@ struct SettingsBackupPreferences: Codable {
         indicatorSize = preferences.indicatorSize
         indicatorCustomSize = preferences.indicatorCustomSize
         indicatorOpacity = preferences.indicatorOpacity
-        indicatorGlassStyle = preferences.indicatorGlassStyle
         indicatorGlassTint = preferences.indicatorGlassTint
         indicatorGlassCornerRoundness = preferences.indicatorGlassCornerRoundness
         isAutoAppearanceMode = preferences.isAutoAppearanceMode
@@ -323,7 +321,6 @@ struct SettingsBackupPreferences: Codable {
         }
         if let indicatorCustomSize { preferences.indicatorCustomSize = indicatorCustomSize }
         if let indicatorOpacity { preferences.indicatorOpacity = indicatorOpacity }
-        if let indicatorGlassStyle { preferences.indicatorGlassStyle = indicatorGlassStyle }
         if let indicatorGlassTint { preferences.indicatorGlassTint = indicatorGlassTint }
         if let indicatorGlassCornerRoundness {
             preferences.indicatorGlassCornerRoundness = indicatorGlassCornerRoundness

@@ -7,32 +7,6 @@ enum IndicatorKind {
     case alwaysOn
 }
 
-enum IndicatorGlassStyle: String, CaseIterable, Codable, Equatable, Identifiable {
-    case clear
-    case regular
-
-    var id: Self { self }
-
-    var name: String {
-        switch self {
-        case .clear:
-            return "Clear".i18n()
-        case .regular:
-            return "Regular".i18n()
-        }
-    }
-
-    @available(macOS 26.0, *)
-    var nsStyle: NSGlassEffectView.Style {
-        switch self {
-        case .clear:
-            return .clear
-        case .regular:
-            return .regular
-        }
-    }
-}
-
 @MainActor
 struct IndicatorViewConfig {
     /// A generic icon + title badge that isn't backed by an `InputSource`
@@ -56,7 +30,6 @@ struct IndicatorViewConfig {
     var appearanceMode: Preferences.AppearanceMode? = nil
     var customSize: CGFloat? = nil
     var opacity: Double = 1.0
-    var glassStyle: IndicatorGlassStyle = .clear
     var glassTint: Double = 0.0
     var glassCornerRoundness: Double = 0.5
 
@@ -485,7 +458,7 @@ struct IndicatorViewConfig {
     private func makeIndicatorContainer(cornerRadius: CGFloat, content: NSView, insets: NSEdgeInsets) -> NSView {
         if #available(macOS 26.0, *) {
             let glassView = NSGlassEffectView()
-            glassView.style = glassStyle.nsStyle
+            glassView.style = .clear
             glassView.cornerRadius = cornerRadius
             glassView.tintColor = resolvedGlassTintColor(for: bgColor)
             // Keep NSGlassEffectView opaque at the view-layer level so optical refraction
