@@ -128,32 +128,34 @@ final class IndicatorLiquidGlassTests: XCTestCase {
     }
 
     func testSettingsBackupRoundTripsContinuousIndicatorPreferencesAndResetsLegacyOverrides() {
-        var source = Preferences()
-        source.indicatorSize = .large
-        source.indicatorCustomSize = 31.5
-        source.indicatorOpacity = 0.72
-        source.indicatorPositionSpacing = .l
-        source.indicatorCustomSpacing = 0.16
+        withRestoredPreferences {
+            var source = Preferences()
+            source.indicatorSize = .large
+            source.indicatorCustomSize = 31.5
+            source.indicatorOpacity = 0.72
+            source.indicatorPositionSpacing = .l
+            source.indicatorCustomSpacing = 0.16
 
-        let backup = SettingsBackupPreferences(source)
-        XCTAssertEqual(backup.indicatorCustomSize, 31.5)
-        XCTAssertEqual(backup.indicatorOpacity, 0.72)
-        XCTAssertEqual(backup.indicatorCustomSpacing, 0.16)
+            let backup = SettingsBackupPreferences(source)
+            XCTAssertEqual(backup.indicatorCustomSize, 31.5)
+            XCTAssertEqual(backup.indicatorOpacity, 0.72)
+            XCTAssertEqual(backup.indicatorCustomSpacing, 0.16)
 
-        var restored = Preferences()
-        backup.apply(to: &restored)
-        XCTAssertEqual(restored.indicatorCustomSize, 31.5)
-        XCTAssertEqual(restored.indicatorOpacity, 0.72)
-        XCTAssertEqual(restored.indicatorCustomSpacing, 0.16)
+            var restored = Preferences()
+            backup.apply(to: &restored)
+            XCTAssertEqual(restored.indicatorCustomSize, 31.5)
+            XCTAssertEqual(restored.indicatorOpacity, 0.72)
+            XCTAssertEqual(restored.indicatorCustomSpacing, 0.16)
 
-        var legacyBackup = SettingsBackupPreferences()
-        legacyBackup.indicatorSize = .small
-        legacyBackup.indicatorPositionSpacing = .xs
-        legacyBackup.apply(to: &restored)
-        XCTAssertEqual(restored.indicatorSize, .small)
-        XCTAssertEqual(restored.indicatorCustomSize, 0)
-        XCTAssertEqual(restored.indicatorPositionSpacing, .xs)
-        XCTAssertEqual(restored.indicatorCustomSpacing, -1)
+            var legacyBackup = SettingsBackupPreferences()
+            legacyBackup.indicatorSize = .small
+            legacyBackup.indicatorPositionSpacing = .xs
+            legacyBackup.apply(to: &restored)
+            XCTAssertEqual(restored.indicatorSize, .small)
+            XCTAssertEqual(restored.indicatorCustomSize, 0)
+            XCTAssertEqual(restored.indicatorPositionSpacing, .xs)
+            XCTAssertEqual(restored.indicatorCustomSpacing, -1)
+        }
     }
 
     func testGlassTintAndCornerRoundnessOnMacOS26() throws {
@@ -226,25 +228,53 @@ final class IndicatorLiquidGlassTests: XCTestCase {
     }
 
     func testSettingsBackupRoundTripsGlassPreferences() {
-        let source = Preferences()
-        source.indicatorGlassTint = 0.65
-        source.indicatorGlassCornerRoundness = 0.85
+        withRestoredPreferences {
+            let source = Preferences()
+            source.indicatorGlassTint = 0.65
+            source.indicatorGlassCornerRoundness = 0.85
 
-        let backup = SettingsBackupPreferences(source)
-        XCTAssertEqual(backup.indicatorGlassTint, 0.65)
-        XCTAssertEqual(backup.indicatorGlassCornerRoundness, 0.85)
+            let backup = SettingsBackupPreferences(source)
+            XCTAssertEqual(backup.indicatorGlassTint, 0.65)
+            XCTAssertEqual(backup.indicatorGlassCornerRoundness, 0.85)
 
-        var restored = Preferences()
-        backup.apply(to: &restored)
-        XCTAssertEqual(restored.indicatorGlassTint, 0.65)
-        XCTAssertEqual(restored.indicatorGlassCornerRoundness, 0.85)
+            var restored = Preferences()
+            backup.apply(to: &restored)
+            XCTAssertEqual(restored.indicatorGlassTint, 0.65)
+            XCTAssertEqual(restored.indicatorGlassCornerRoundness, 0.85)
 
-        let legacyBackup = SettingsBackupPreferences()
-        var preserved = Preferences()
-        preserved.indicatorGlassTint = 0.4
-        preserved.indicatorGlassCornerRoundness = 0.2
-        legacyBackup.apply(to: &preserved)
-        XCTAssertEqual(preserved.indicatorGlassTint, 0.4)
-        XCTAssertEqual(preserved.indicatorGlassCornerRoundness, 0.2)
+            let legacyBackup = SettingsBackupPreferences()
+            var preserved = Preferences()
+            preserved.indicatorGlassTint = 0.4
+            preserved.indicatorGlassCornerRoundness = 0.2
+            legacyBackup.apply(to: &preserved)
+            XCTAssertEqual(preserved.indicatorGlassTint, 0.4)
+            XCTAssertEqual(preserved.indicatorGlassCornerRoundness, 0.2)
+        }
+    }
+
+    private func withRestoredPreferences(_ body: () -> Void) {
+        let keys = [
+            "indicatorInfo",
+            "indicatorSize",
+            "indicatorCustomSize",
+            "indicatorOpacity",
+            "indicatorGlassTint",
+            "indicatorGlassCornerRoundness",
+            "indicatorPositionSpacing",
+            "indicatorCustomSpacing",
+        ]
+        let defaults = UserDefaults.standard
+        let domain = Bundle.main.bundleIdentifier.flatMap { defaults.persistentDomain(forName: $0) } ?? [:]
+        defer {
+            for key in keys {
+                if let value = domain[key] {
+                    defaults.set(value, forKey: key)
+                } else {
+                    defaults.removeObject(forKey: key)
+                }
+            }
+        }
+
+        body()
     }
 }
