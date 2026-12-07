@@ -158,6 +158,26 @@ struct InputSourceIconView: View {
             }
             .compositingGroup()
             .frame(width: width, height: height)
+        } else if #available(macOS 26.0, *),
+                  let cutoutGlyph = inputSource.extractedBadgeGlyph
+        {
+            let width = round(height * 1.35)
+            let radius = height * 0.32
+
+            ZStack {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(Color.primary)
+
+                SwiftUI.Image(nsImage: cutoutGlyph)
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundColor(.black)
+                    .frame(maxWidth: width * 0.68, maxHeight: height * 0.68)
+                    .blendMode(.destinationOut)
+            }
+            .compositingGroup()
+            .frame(width: width, height: height)
         } else {
             SwiftUI.Image(nsImage: inputSource.icon ?? NSImage())
                 .resizable()

@@ -300,6 +300,199 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         }
     }
 
+    func testExtractBadgeCutoutGlyphSucceedsAndPreservesOrientation() throws {
+        let badge = makeSyntheticBadgeImage(
+            canvasSize: CGSize(width: 24, height: 18),
+            badgeRect: CGRect(x: 2, y: 2, width: 20, height: 14),
+            isTemplate: true,
+            color: .black,
+            cutoutKind: .asymmetricL
+        )
+
+        let extracted = try XCTUnwrap(badge.extractBadgeCutoutGlyph())
+        XCTAssertTrue(extracted.isTemplate)
+        XCTAssertLessThan(extracted.size.width, 20)
+        XCTAssertLessThan(extracted.size.height, 14)
+
+        let rep = try XCTUnwrap(rgbaBitmapRep(for: extracted))
+        // Bottom-left of the L glyph (vertical stem + horizontal base) is opaque,
+        // while top-right of the L glyph is transparent.
+        let w = rep.pixelsWide
+        let h = rep.pixelsHigh
+        let bottomLeftAlpha = alphaAt(rep: rep, x: max(1, w / 6), y: max(1, h - h / 6))
+        let topLeftAlpha = alphaAt(rep: rep, x: max(1, w / 6), y: max(1, h / 6))
+        let topRightAlpha = alphaAt(rep: rep, x: max(1, w - w / 6), y: max(1, h / 6))
+
+        XCTAssertGreaterThan(bottomLeftAlpha, 200)
+        XCTAssertGreaterThan(topLeftAlpha, 200)
+        XCTAssertLessThan(topRightAlpha, 30)
+    }
+
+    func testExtractBadgeCutoutGlyphHandlesEdgeTouchingBadge() throws {
+        let badge = makeSyntheticBadgeImage(
+            canvasSize: CGSize(width: 24, height: 18),
+            badgeRect: CGRect(x: 0, y: 0, width: 24, height: 18),
+            isTemplate: true,
+            color: .black,
+            cutoutKind: .centeredBar
+        )
+
+        let extracted = try XCTUnwrap(badge.extractBadgeCutoutGlyph())
+        XCTAssertTrue(extracted.isTemplate)
+        XCTAssertLessThan(extracted.size.width, 24)
+        XCTAssertLessThan(extracted.size.height, 18)
+
+        let rep = try XCTUnwrap(rgbaBitmapRep(for: extracted))
+        let centerAlpha = alphaAt(rep: rep, x: rep.pixelsWide / 2, y: rep.pixelsHigh / 2)
+        XCTAssertGreaterThan(centerAlpha, 200)
+    }
+
+    func testExtractBadgeCutoutGlyphRejectsNonBadgesAndColoredIcons() {
+        let nonTemplate = makeSyntheticBadgeImage(
+            canvasSize: CGSize(width: 24, height: 18),
+            badgeRect: CGRect(x: 2, y: 2, width: 20, height: 14),
+            isTemplate: false,
+            color: .black,
+            cutoutKind: .centeredBar
+        )
+        XCTAssertNil(nonTemplate.extractBadgeCutoutGlyph())
+
+        let coloredTemplate = makeSyntheticBadgeImage(
+            canvasSize: CGSize(width: 24, height: 18),
+            badgeRect: CGRect(x: 2, y: 2, width: 20, height: 14),
+            isTemplate: true,
+            color: .systemRed,
+            cutoutKind: .centeredBar
+        )
+        XCTAssertNil(coloredTemplate.extractBadgeCutoutGlyph())
+
+        let solidNoCutout = makeSyntheticBadgeImage(
+            canvasSize: CGSize(width: 24, height: 18),
+            badgeRect: CGRect(x: 2, y: 2, width: 20, height: 14),
+            isTemplate: true,
+            color: .black,
+            cutoutKind: .none
+        )
+        XCTAssertNil(solidNoCutout.extractBadgeCutoutGlyph())
+
+        let hollowCircle = NSImage(size: NSSize(width: 24, height: 24), flipped: false) { _ in
+            let outer = NSBezierPath(ovalIn: NSRect(x: 3, y: 3, width: 18, height: 18))
+            NSColor.black.setStroke()
+            outer.lineWidth = 3
+            outer.stroke()
+            return true
+        }
+        hollowCircle.isTemplate = true
+        XCTAssertNil(hollowCircle.extractBadgeCutoutGlyph())
+    }
+
+    func testExtractedGlyphRendersCapsuleAndModernBadgeOnMacOS26() throws {
+        guard #available(macOS 26.0, *) else {
+            throw XCTSkip("Liquid Glass requires macOS 26.0 or newer")
+        }
+
+        let badge = makeSyntheticBadgeImage(
+            canvasSize: CGSize(width: 24, height: 18),
+            badgeRect: CGRect(x: 2, y: 2, width: 20, height: 14),
+            isTemplate: true,
+            color: .black,
+            cutoutKind: .asymmetricL
+        )
+        let cutout = try XCTUnwrap(badge.extractBadgeCutoutGlyph())
+        let inputSource = InputSource.getCurrentInputSource()
+
+        let compactConfig = IndicatorViewConfig(
+            inputSource: inputSource,
+            kind: .icon,
+            size: .medium,
+            bgColor: .systemBlue,
+            textColor: .white,
+            glassCornerRoundness: 0.0
+        )
+        let capsuleConfig = IndicatorViewConfig(
+            inputSource: inputSource,
+            kind: .icon,
+            size: .medium,
+            bgColor: .systemBlue,
+            textColor: .white,
+            glassCornerRoundness: 1.0
+        )
+
+        let compactGlass = try XCTUnwrap(compactConfig.renderCapsuleImagePill(cutout) as? NSGlassEffectView)
+        let capsuleGlass = try XCTUnwrap(capsuleConfig.renderCapsuleImagePill(cutout) as? NSGlassEffectView)
+
+        XCTAssertEqual(compactGlass.cornerRadius, 5.5, accuracy: 0.01)
+        XCTAssertEqual(capsuleGlass.cornerRadius, 12.0, accuracy: 0.01)
+        XCTAssertEqual(capsuleGlass.fittingSize.height, 24, accuracy: 0.5)
+
+        let modernBadge = compactConfig.makeModernIconBadge(glyphImage: cutout)
+        XCTAssertEqual(modernBadge.fittingSize.width, 23, accuracy: 0.5)
+        XCTAssertEqual(modernBadge.fittingSize.height, 17, accuracy: 0.5)
+    }
+
+    private enum SyntheticCutoutKind {
+        case none
+        case centeredBar
+        case asymmetricL
+    }
+
+    private func makeSyntheticBadgeImage(
+        canvasSize: CGSize,
+        badgeRect: CGRect,
+        isTemplate: Bool,
+        color: NSColor,
+        cutoutKind: SyntheticCutoutKind
+    ) -> NSImage {
+        let image = NSImage(size: canvasSize, flipped: false) { _ in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            ctx.saveGState()
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+
+            let path = CGPath(
+                roundedRect: badgeRect,
+                cornerWidth: 3,
+                cornerHeight: 3,
+                transform: nil
+            )
+            ctx.addPath(path)
+            ctx.setFillColor(color.cgColor)
+            ctx.fillPath()
+
+            ctx.setBlendMode(.destinationOut)
+            ctx.setFillColor(NSColor.black.cgColor)
+
+            switch cutoutKind {
+            case .none:
+                break
+            case .centeredBar:
+                let rect = badgeRect.insetBy(dx: badgeRect.width * 0.25, dy: badgeRect.height * 0.28)
+                ctx.fill(rect)
+            case .asymmetricL:
+                let inner = badgeRect.insetBy(dx: badgeRect.width * 0.24, dy: badgeRect.height * 0.22)
+                let stroke = max(2.0, min(inner.width, inner.height) * 0.28)
+                // Vertical stem on left + horizontal base at bottom (non-flipped CG coordinates: y=minY is bottom).
+                ctx.fill(CGRect(x: inner.minX, y: inner.minY, width: stroke, height: inner.height))
+                ctx.fill(CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: stroke))
+            }
+
+            ctx.endTransparencyLayer()
+            ctx.restoreGState()
+            return true
+        }
+        image.isTemplate = isTemplate
+        return image
+    }
+
+    private func rgbaBitmapRep(for image: NSImage) -> NSBitmapImageRep? {
+        guard let cgImage = image.cgImage() else { return nil }
+        return NSBitmapImageRep(cgImage: cgImage)
+    }
+
+    private func alphaAt(rep: NSBitmapImageRep, x: Int, y: Int) -> UInt8 {
+        guard let color = rep.colorAt(x: x, y: y) else { return 0 }
+        return UInt8(round(color.alphaComponent * 255))
+    }
+
     private func withRestoredPreferences(_ body: () -> Void) {
         let keys = [
             "indicatorInfo",

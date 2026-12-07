@@ -198,6 +198,55 @@ extension InputSource {
             image.isTemplate = true
             menuIconCache[cacheKey] = image
             return image
+        } else if #available(macOS 26.0, *),
+                  let cutoutGlyph = source.extractedBadgeGlyph
+        {
+            let cacheKey = "v26-glyph|\(id)|\(Int(round(height * 10)))"
+            if let cached = menuIconCache[cacheKey] {
+                return cached
+            }
+            let size = NSSize(width: round(height * 1.35), height: height)
+            let image = NSImage(size: size, flipped: false) { bounds in
+                guard let context = NSGraphicsContext.current?.cgContext else { return false }
+                context.saveGState()
+                context.beginTransparencyLayer(auxiliaryInfo: nil)
+
+                let path = CGPath(
+                    roundedRect: bounds,
+                    cornerWidth: height * 0.32,
+                    cornerHeight: height * 0.32,
+                    transform: nil
+                )
+                context.addPath(path)
+                context.setFillColor(NSColor.black.cgColor)
+                context.fillPath()
+
+                let maxWidth = bounds.width * 0.68
+                let maxHeight = bounds.height * 0.68
+                let glyphSize = cutoutGlyph.size
+                let targetSize: NSSize
+                if glyphSize.width > 0, glyphSize.height > 0 {
+                    let scale = min(maxWidth / glyphSize.width, maxHeight / glyphSize.height)
+                    targetSize = NSSize(width: glyphSize.width * scale, height: glyphSize.height * scale)
+                } else {
+                    let side = min(maxWidth, maxHeight)
+                    targetSize = NSSize(width: side, height: side)
+                }
+                let targetRect = NSRect(
+                    x: (bounds.width - targetSize.width) / 2,
+                    y: (bounds.height - targetSize.height) / 2,
+                    width: targetSize.width,
+                    height: targetSize.height
+                )
+                cutoutGlyph.draw(in: targetRect, from: .zero, operation: .destinationOut, fraction: 1.0)
+
+                context.endTransparencyLayer()
+                context.restoreGState()
+                return true
+            }
+            image.isTemplate = true
+            menuIconCache[cacheKey] = image
+            return image
         }
 
         guard let icon = source.icon else { return nil }

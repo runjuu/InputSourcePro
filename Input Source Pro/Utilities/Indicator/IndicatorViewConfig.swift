@@ -298,13 +298,19 @@ struct IndicatorViewConfig {
     }
 
     private func renderWithLabel() -> NSView? {
-        if #available(macOS 26.0, *),
-           let labelName = inputSource.getSystemLabelName()
-        {
-            return renderLabeledPill(
-                leading: makeModernIconBadge(labelName),
-                label: NSTextField(labelWithString: inputSource.name)
-            )
+        if #available(macOS 26.0, *) {
+            if let labelName = inputSource.getSystemLabelName() {
+                return renderLabeledPill(
+                    leading: makeModernIconBadge(labelName),
+                    label: NSTextField(labelWithString: inputSource.name)
+                )
+            }
+            if let cutoutGlyph = inputSource.extractedBadgeGlyph {
+                return renderLabeledPill(
+                    leading: makeModernIconBadge(glyphImage: cutoutGlyph),
+                    label: NSTextField(labelWithString: inputSource.name)
+                )
+            }
         }
 
         guard let imageView = getImageView(inputSource)
@@ -317,10 +323,13 @@ struct IndicatorViewConfig {
     }
 
     private func renderWithoutLabel() -> NSView? {
-        if #available(macOS 26.0, *),
-           let labelName = inputSource.getSystemLabelName()
-        {
-            return renderCapsuleGlyphPill(labelName)
+        if #available(macOS 26.0, *) {
+            if let labelName = inputSource.getSystemLabelName() {
+                return renderCapsuleGlyphPill(labelName)
+            }
+            if let cutoutGlyph = inputSource.extractedBadgeGlyph {
+                return renderCapsuleImagePill(cutoutGlyph)
+            }
         }
 
         guard let imageView = getImageView(inputSource)
@@ -349,8 +358,15 @@ struct IndicatorViewConfig {
         imageView.snp.makeConstraints { make in
             let size = imageView.image?.size ?? .zero
             let ratio = size.width > 0 ? size.height / size.width : 1
-            let width = leadingIconWidth
-            let height = ratio * width
+            let width: CGFloat
+            let height: CGFloat
+            if ratio > 1 {
+                height = leadingIconWidth
+                width = leadingIconWidth / ratio
+            } else {
+                width = leadingIconWidth
+                height = ratio * width
+            }
 
             make.size.equalTo(CGSize(width: width, height: height))
         }
@@ -377,9 +393,6 @@ struct IndicatorViewConfig {
     /// Liquid Glass capsule without an inner icon box or extra border.
     @available(macOS 26.0, *)
     private func renderCapsuleGlyphPill(_ labelName: String) -> NSView {
-        let pillHeight = scaledMetric(small: 18, medium: 24, large: 36)
-        let minWidth = scaledMetric(small: 24, medium: 32, large: 48)
-        let horizontalInset = scaledMetric(small: 6, medium: 8, large: 12)
         let fontSize = labelName.count > 1
             ? scaledMetric(small: 9.5, medium: 11.5, large: 17)
             : scaledMetric(small: 11, medium: 14, large: 21)
@@ -389,14 +402,39 @@ struct IndicatorViewConfig {
         labelView.textColor = textColor
         labelView.alignment = .center
 
+        return renderCapsulePill(glyphView: labelView)
+    }
+
+    @available(macOS 26.0, *)
+    func renderCapsuleImagePill(_ glyphImage: NSImage) -> NSView {
+        let maxHeight = scaledMetric(small: 10.5, medium: 13.5, large: 20)
+        let maxWidth = scaledMetric(small: 15, medium: 20, large: 30)
+        let fittedSize = Self.aspectFitSize(glyphImage.size, maxSize: CGSize(width: maxWidth, height: maxHeight))
+
+        let imageView = NSImageView(image: glyphImage)
+        imageView.imageScaling = .scaleProportionallyUpOrDown
+        imageView.contentTintColor = textColor
+        imageView.snp.makeConstraints { make in
+            make.size.equalTo(fittedSize)
+        }
+
+        return renderCapsulePill(glyphView: imageView)
+    }
+
+    @available(macOS 26.0, *)
+    private func renderCapsulePill(glyphView: NSView) -> NSView {
+        let pillHeight = scaledMetric(small: 18, medium: 24, large: 36)
+        let minWidth = scaledMetric(small: 24, medium: 32, large: 48)
+        let horizontalInset = scaledMetric(small: 6, medium: 8, large: 12)
+
         let content: NSView
         if showsCapsLock {
-            let stackView = NSStackView(views: withCapsLockPrefix([labelView]))
+            let stackView = NSStackView(views: withCapsLockPrefix([glyphView]))
             stackView.spacing = contentSpacing
             stackView.alignment = .centerY
             content = stackView
         } else {
-            content = labelView
+            content = glyphView
         }
 
         let wrapper = NSView()
@@ -427,10 +465,7 @@ struct IndicatorViewConfig {
     /// system input-source switcher glyph badge and concentric with outer glass radius.
     @available(macOS 26.0, *)
     private func makeModernIconBadge(_ labelName: String) -> NSView {
-        let badgeSize = CGSize(
-            width: scaledMetric(small: 19, medium: 23, large: 32),
-            height: scaledMetric(small: 14, medium: 17, large: 24)
-        )
+        let badgeSize = modernIconBadgeSize
         let fontSize = labelName.count > 1
             ? scaledMetric(small: 8.5, medium: 10, large: 14)
             : scaledMetric(small: 10, medium: 12, large: 17)
@@ -447,6 +482,38 @@ struct IndicatorViewConfig {
         }
 
         return badgeView
+    }
+
+    @available(macOS 26.0, *)
+    func makeModernIconBadge(glyphImage: NSImage) -> NSView {
+        let badgeSize = modernIconBadgeSize
+        let badgeView = CutoutGlyphBadgeView(
+            image: glyphImage,
+            fillColor: textColor ?? .labelColor,
+            cornerRadius: leadingIconCornerRadius
+        )
+
+        badgeView.snp.makeConstraints { make in
+            make.size.equalTo(badgeSize)
+        }
+
+        return badgeView
+    }
+
+    private var modernIconBadgeSize: CGSize {
+        CGSize(
+            width: scaledMetric(small: 19, medium: 23, large: 32),
+            height: scaledMetric(small: 14, medium: 17, large: 24)
+        )
+    }
+
+    private static func aspectFitSize(_ size: CGSize, maxSize: CGSize) -> CGSize {
+        guard size.width > 0, size.height > 0 else {
+            let side = min(maxSize.width, maxSize.height)
+            return CGSize(width: side, height: side)
+        }
+        let scale = min(maxSize.width / size.width, maxSize.height / size.height)
+        return CGSize(width: size.width * scale, height: size.height * scale)
     }
 
     private func getTextImageView(_ inputSource: InputSource) -> NSView? {
@@ -593,14 +660,25 @@ struct IndicatorViewConfig {
 /// Draws a squircle icon badge and punches out its centered glyph using
 /// `.destinationOut` so the character stays truly transparent over Liquid Glass.
 private final class CutoutGlyphBadgeView: NSView {
-    private let text: String
-    private let font: NSFont
+    private enum Content {
+        case text(String, NSFont)
+        case image(NSImage)
+    }
+
+    private let content: Content
     private let fillColor: NSColor
     private let cornerRadius: CGFloat
 
     init(text: String, font: NSFont, fillColor: NSColor, cornerRadius: CGFloat) {
-        self.text = text
-        self.font = font
+        self.content = .text(text, font)
+        self.fillColor = fillColor
+        self.cornerRadius = cornerRadius
+        super.init(frame: .zero)
+        wantsLayer = true
+    }
+
+    init(image: NSImage, fillColor: NSColor, cornerRadius: CGFloat) {
+        self.content = .image(image)
         self.fillColor = fillColor
         self.cornerRadius = cornerRadius
         super.init(frame: .zero)
@@ -635,17 +713,39 @@ private final class CutoutGlyphBadgeView: NSView {
 
         context.setBlendMode(.destinationOut)
 
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: NSColor.black,
-        ]
-        let attrString = NSAttributedString(string: text, attributes: attributes)
-        let textSize = attrString.size()
-        let drawOrigin = CGPoint(
-            x: (bounds.width - textSize.width) / 2,
-            y: (bounds.height - textSize.height) / 2
-        )
-        attrString.draw(at: drawOrigin)
+        switch content {
+        case let .text(text, font):
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: NSColor.black,
+            ]
+            let attrString = NSAttributedString(string: text, attributes: attributes)
+            let textSize = attrString.size()
+            let drawOrigin = CGPoint(
+                x: (bounds.width - textSize.width) / 2,
+                y: (bounds.height - textSize.height) / 2
+            )
+            attrString.draw(at: drawOrigin)
+        case let .image(image):
+            let maxWidth = bounds.width * 0.68
+            let maxHeight = bounds.height * 0.68
+            let imgSize = image.size
+            let targetSize: CGSize
+            if imgSize.width > 0, imgSize.height > 0 {
+                let scale = min(maxWidth / imgSize.width, maxHeight / imgSize.height)
+                targetSize = CGSize(width: imgSize.width * scale, height: imgSize.height * scale)
+            } else {
+                let side = min(maxWidth, maxHeight)
+                targetSize = CGSize(width: side, height: side)
+            }
+            let targetRect = CGRect(
+                x: (bounds.width - targetSize.width) / 2,
+                y: (bounds.height - targetSize.height) / 2,
+                width: targetSize.width,
+                height: targetSize.height
+            )
+            image.draw(in: targetRect, from: .zero, operation: .destinationOut, fraction: 1.0)
+        }
 
         context.endTransparencyLayer()
         context.restoreGState()
