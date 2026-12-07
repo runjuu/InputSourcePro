@@ -66,4 +66,11 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         XCTAssertFalse(RuleSearchFilter.matches(query: "chrome", fields: ["Safari", "com.apple.Safari"]))
         XCTAssertFalse(RuleSearchFilter.matches(query: "safari", fields: [nil, ""]))
     }
+
+    func testRuleDeletionPolicyRequiresConfirmationOnlyForMultipleItems() {
+        XCTAssertFalse(RuleDeletionPolicy.requiresConfirmation(count: 0))
+        XCTAssertFalse(RuleDeletionPolicy.requiresConfirmation(count: 1))
+        XCTAssertTrue(RuleDeletionPolicy.requiresConfirmation(count: 2))
+        XCTAssertTrue(RuleDeletionPolicy.requiresConfirmation(count: 10))
+    }
 }

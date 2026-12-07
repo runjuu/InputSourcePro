@@ -344,3 +344,7 @@
 "Add a terminal rule to switch input sources by process." = "Add a terminal rule to switch input sources by process.";
 "No Matching Rules" = "No Matching Rules";
 "No items match \"%@\"." = "No items match \"%@\".";
+"Delete %@ Apps?" = "Delete %@ Apps?";
+"Delete %@ Rules?" = "Delete %@ Rules?";
+"Delete Multiple Apps Message" = "This will remove all selected app rules and cannot be undone.";
+"Delete Multiple Rules Message" = "This will remove all selected rules and cannot be undone.";

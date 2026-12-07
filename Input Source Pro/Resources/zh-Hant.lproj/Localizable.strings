@@ -344,3 +344,7 @@
 "Add a terminal rule to switch input sources by process." = "新增終端機規則以依程序切換輸入法。";
 "No Matching Rules" = "無符合項目";
 "No items match \"%@\"." = "沒有符合「%@」的項目。";
+"Delete %@ Apps?" = "刪除 %@ 個應用程式規則？";
+"Delete %@ Rules?" = "刪除 %@ 條規則？";
+"Delete Multiple Apps Message" = "此操作將移除所有選取的應用程式規則，且無法復原。";
+"Delete Multiple Rules Message" = "此操作將移除所有選取的規則，且無法復原。";

@@ -344,3 +344,7 @@
 "Add a terminal rule to switch input sources by process." = "添加终端规则以按进程切换输入法。";
 "No Matching Rules" = "无匹配结果";
 "No items match \"%@\"." = "没有匹配“%@”的项目。";
+"Delete %@ Apps?" = "删除 %@ 个应用规则？";
+"Delete %@ Rules?" = "删除 %@ 条规则？";
+"Delete Multiple Apps Message" = "此操作将移除所有选中的应用规则，且无法撤销。";
+"Delete Multiple Rules Message" = "此操作将移除所有选中的规则，且无法撤销。";

@@ -337,3 +337,7 @@
 "Add a terminal rule to switch input sources by process." = "プロセスごとに入力ソースを切り替えるルールを追加します。";
 "No Matching Rules" = "一致する項目がありません";
 "No items match \"%@\"." = "“%@” に一致する項目がありません。";
+"Delete %@ Apps?" = "%@ 個のアプリルールを削除しますか？";
+"Delete %@ Rules?" = "%@ 件のルールを削除しますか？";
+"Delete Multiple Apps Message" = "選択したすべてのアプリルールが削除され、元に戻すことはできません。";
+"Delete Multiple Rules Message" = "選択したすべてのルールが削除され、元に戻すことはできません。";

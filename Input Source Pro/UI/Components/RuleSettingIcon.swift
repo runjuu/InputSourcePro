@@ -167,6 +167,12 @@ enum RuleSearchFilter {
     }
 }
 
+enum RuleDeletionPolicy {
+    static func requiresConfirmation(count: Int) -> Bool {
+        count > 1
+    }
+}
+
 struct RuleSearchBar: View {
     @Binding var text: String
     let placeholder: String

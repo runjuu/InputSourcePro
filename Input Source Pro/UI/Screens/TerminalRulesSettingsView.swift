@@ -4,6 +4,7 @@ struct TerminalRulesListColumn: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
     @EnvironmentObject var rulesSelection: RulesSelectionState
     @EnvironmentObject var rulesLayout: RulesLayoutState
+    @State private var showBulkDeleteConfirmation = false
 
     private func ruleHasWarning(_ rule: TerminalRule) -> Bool {
         let displayProgram = rule.program.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -73,7 +74,7 @@ struct TerminalRulesListColumn: View {
                             Divider()
                             Button("Delete".i18n(), role: .destructive) {
                                 if rulesSelection.selectedTerminalRuleIds.contains(rule.id) {
-                                    removeRules()
+                                    requestRemoveRules()
                                 } else {
                                     preferencesVM.deleteTerminalRules(ids: [rule.id])
                                 }
@@ -81,16 +82,27 @@ struct TerminalRulesListColumn: View {
                         }
                     }
                     .hideRuleListScrollBackground()
-                    .onDeleteCommand(perform: removeRules)
+                    .onDeleteCommand(perform: requestRemoveRules)
                 }
             }
             .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 
             RuleListBottomBar(
                 onAdd: addRule,
-                onRemove: removeRules,
+                onRemove: requestRemoveRules,
                 isRemoveDisabled: rulesSelection.selectedTerminalRuleIds.isEmpty
             )
+        }
+        .alert(
+            String(format: "Delete %@ Rules?".i18n(), "\(rulesSelection.selectedTerminalRuleIds.count)"),
+            isPresented: $showBulkDeleteConfirmation
+        ) {
+            Button("Cancel".i18n(), role: .cancel) {}
+            Button("Delete".i18n(), role: .destructive) {
+                removeRulesNow()
+            }
+        } message: {
+            Text("Delete Multiple Rules Message".i18n())
         }
         .onAppear {
             if rulesSelection.selectedTerminalRuleIds.isEmpty, let firstRule = filteredRules.first {
@@ -120,7 +132,17 @@ struct TerminalRulesListColumn: View {
         Self.addNewRule(preferencesVM: preferencesVM, rulesSelection: rulesSelection)
     }
 
-    func removeRules() {
+    func requestRemoveRules() {
+        let count = rulesSelection.selectedTerminalRuleIds.count
+        guard count > 0 else { return }
+        if RuleDeletionPolicy.requiresConfirmation(count: count) {
+            showBulkDeleteConfirmation = true
+        } else {
+            removeRulesNow()
+        }
+    }
+
+    func removeRulesNow() {
         preferencesVM.deleteTerminalRules(ids: rulesSelection.selectedTerminalRuleIds)
         rulesSelection.selectedTerminalRuleIds.removeAll()
     }

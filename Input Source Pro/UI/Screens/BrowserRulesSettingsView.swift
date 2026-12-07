@@ -10,6 +10,7 @@ struct BrowserRulesListColumn: View {
     @EnvironmentObject var rulesSelection: RulesSelectionState
     @EnvironmentObject var rulesLayout: RulesLayoutState
     @State private var ruleChangeVersion = 0
+    @State private var showBulkDeleteConfirmation = false
 
     private func ruleHasWarning(_ rule: BrowserRule) -> Bool {
         let displayValue = (rule.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -77,7 +78,7 @@ struct BrowserRulesListColumn: View {
                             Divider()
                             Button("Delete".i18n(), role: .destructive) {
                                 if rulesSelection.selectedBrowserRules.contains(rule) {
-                                    removeRules()
+                                    requestRemoveRules()
                                 } else {
                                     preferencesVM.deleteBrowserRule(rule)
                                 }
@@ -85,16 +86,27 @@ struct BrowserRulesListColumn: View {
                         }
                     }
                     .hideRuleListScrollBackground()
-                    .onDeleteCommand(perform: removeRules)
+                    .onDeleteCommand(perform: requestRemoveRules)
                 }
             }
             .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 
             RuleListBottomBar(
                 onAdd: addRule,
-                onRemove: removeRules,
+                onRemove: requestRemoveRules,
                 isRemoveDisabled: rulesSelection.selectedBrowserRules.isEmpty
             )
+        }
+        .alert(
+            String(format: "Delete %@ Rules?".i18n(), "\(rulesSelection.selectedBrowserRules.count)"),
+            isPresented: $showBulkDeleteConfirmation
+        ) {
+            Button("Cancel".i18n(), role: .cancel) {}
+            Button("Delete".i18n(), role: .destructive) {
+                removeRulesNow()
+            }
+        } message: {
+            Text("Delete Multiple Rules Message".i18n())
         }
         .onAppear {
             if rulesSelection.selectedBrowserRules.isEmpty, let firstRule = filteredRules.first {
@@ -130,7 +142,17 @@ struct BrowserRulesListColumn: View {
         Self.addNewRule(preferencesVM: preferencesVM, rulesSelection: rulesSelection)
     }
 
-    func removeRules() {
+    func requestRemoveRules() {
+        let count = rulesSelection.selectedBrowserRules.count
+        guard count > 0 else { return }
+        if RuleDeletionPolicy.requiresConfirmation(count: count) {
+            showBulkDeleteConfirmation = true
+        } else {
+            removeRulesNow()
+        }
+    }
+
+    func removeRulesNow() {
         for selectedRule in rulesSelection.selectedBrowserRules {
             preferencesVM.deleteBrowserRule(selectedRule)
         }

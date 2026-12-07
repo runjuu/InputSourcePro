@@ -4,6 +4,7 @@ struct AppRulesListColumn: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
     @EnvironmentObject var rulesSelection: RulesSelectionState
     @EnvironmentObject var rulesLayout: RulesLayoutState
+    @State private var showBulkDeleteConfirmation = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -12,18 +13,29 @@ struct AppRulesListColumn: View {
                 searchQuery: $rulesSelection.appSearchQuery,
                 listWidth: rulesLayout.rulesListWidth,
                 onAdd: selectApp,
-                onDeleteSelected: removeApp
+                onDeleteSelected: requestRemoveApps
             )
             .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 
             RuleListBottomBar(
                 onAdd: selectApp,
-                onRemove: removeApp,
+                onRemove: requestRemoveApps,
                 isRemoveDisabled: rulesSelection.selectedApps.isEmpty
             ) {
                 RunningApplicationsPicker(onSelect: selectRunningApp)
                     .fixedSize()
             }
+        }
+        .alert(
+            String(format: "Delete %@ Apps?".i18n(), "\(rulesSelection.selectedApps.count)"),
+            isPresented: $showBulkDeleteConfirmation
+        ) {
+            Button("Cancel".i18n(), role: .cancel) {}
+            Button("Delete".i18n(), role: .destructive) {
+                removeAppsNow()
+            }
+        } message: {
+            Text("Delete Multiple Apps Message".i18n())
         }
     }
 
@@ -61,7 +73,17 @@ struct AppRulesListColumn: View {
         Self.presentAddAppPanel(preferencesVM: preferencesVM, rulesSelection: rulesSelection)
     }
 
-    func removeApp() {
+    func requestRemoveApps() {
+        let count = rulesSelection.selectedApps.count
+        guard count > 0 else { return }
+        if RuleDeletionPolicy.requiresConfirmation(count: count) {
+            showBulkDeleteConfirmation = true
+        } else {
+            removeAppsNow()
+        }
+    }
+
+    func removeAppsNow() {
         for app in rulesSelection.selectedApps {
             preferencesVM.removeAppCustomization(app)
         }
