@@ -140,6 +140,116 @@ final class RulesSelectionState: ObservableObject {
     @Published var selectedBrowserRules = Set<BrowserRule>()
     @Published var selectedTerminalRuleIds = Set<UUID>()
     @Published var pendingBrowserPermission: Browser? = nil
+    @Published var appSearchQuery = ""
+    @Published var browserSearchQuery = ""
+    @Published var terminalSearchQuery = ""
+}
+
+enum RuleSearchFilter {
+    static func matches(query: String, fields: [String?]) -> Bool {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return true }
+
+        let tokens = trimmed
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+        guard !tokens.isEmpty else { return true }
+
+        let nonEmptyFields = fields.compactMap { field -> String? in
+            guard let field, !field.isEmpty else { return nil }
+            return field
+        }
+        guard !nonEmptyFields.isEmpty else { return false }
+
+        return tokens.allSatisfy { token in
+            nonEmptyFields.contains { $0.localizedStandardContains(token) }
+        }
+    }
+}
+
+struct RuleSearchBar: View {
+    @Binding var text: String
+    let placeholder: String
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                SwiftUI.Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+
+                TextField(placeholder, text: $text)
+                    .textFieldStyle(.plain)
+                    .font(.callout)
+                    .accessibilityLabel(placeholder)
+
+                if !text.isEmpty {
+                    Button {
+                        text = ""
+                    } label: {
+                        SwiftUI.Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Clear Search".i18n())
+                    .accessibilityLabel("Clear Search".i18n())
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.primary.opacity(0.06))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+            )
+            .padding(.horizontal, 8)
+            .padding(.vertical, 7)
+            .onExitCommand {
+                if !text.isEmpty {
+                    text = ""
+                }
+            }
+        }
+        .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
+    }
+}
+
+struct RuleListEmptyState: View {
+    let systemImage: String
+    let title: String
+    let message: String
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(spacing: 8) {
+            SwiftUI.Image(systemName: systemImage)
+                .font(.system(size: 24))
+                .foregroundStyle(.tertiary)
+
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 200)
+
+            if let actionTitle, let action {
+                Button(actionTitle, action: action)
+                    .controlSize(.small)
+                    .padding(.top, 2)
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
 }
 
 struct RuleIconSlot<Content: View>: View {
@@ -359,6 +469,8 @@ struct RuleDetailEmptyState: View {
     let systemImage: String
     let title: String
     let message: String
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 10) {
@@ -375,6 +487,11 @@ struct RuleDetailEmptyState: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 260)
+
+            if let actionTitle, let action {
+                Button(actionTitle, action: action)
+                    .padding(.top, 4)
+            }
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -323,3 +323,17 @@
 "Corner Roundness" = "모서리 둥글기";
 "Compact" = "컴팩트";
 "Capsule" = "캡슐";
+
+"Search Apps" = "앱 검색";
+"Search Rules" = "규칙 검색";
+"Clear Search" = "검색 지우기";
+"Add App" = "앱 추가";
+"Add Rule" = "규칙 추가";
+"No Apps Yet" = "앱 규칙 없음";
+"Add an app to customize its input source behavior." = "앱을 추가하여 입력 소스 동작을 사용자화하세요.";
+"No Browser Rules" = "브라우저 규칙 없음";
+"Add a browser rule to switch input sources by website." = "웹사이트별로 입력 소스를 전환할 규칙을 추가하세요.";
+"No Terminal Rules" = "터미널 규칙 없음";
+"Add a terminal rule to switch input sources by process." = "프로세스별로 입력 소스를 전환할 규칙을 추가하세요.";
+"No Matching Rules" = "일치하는 항목 없음";
+"No items match \"%@\"." = "\"%@\"와(과) 일치하는 항목이 없습니다.";

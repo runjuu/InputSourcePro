@@ -23,41 +23,71 @@ struct BrowserRulesListColumn: View {
 
     var body: some View {
         let _ = ruleChangeVersion
+        let filteredRules = browserRules.filter {
+            RuleSearchFilter.matches(
+                query: rulesSelection.browserSearchQuery,
+                fields: [$0.value, $0.type.name, $0.sample, $0.forcedKeyboard?.name]
+            )
+        }
         let activeColumns = RuleActiveIconColumns(
-            hideIndicator: browserRules.contains { $0.hideIndicator },
-            forceEnglishPunctuation: browserRules.contains { $0.forceEnglishPunctuation },
-            restoreStrategy: browserRules.contains { $0.keyboardRestoreStrategy != nil },
-            functionKeyMode: browserRules.contains { $0.functionKeyMode != nil },
-            warningBeforeKeyboard: browserRules.contains { ruleHasWarning($0) && $0.forcedKeyboard != nil },
-            forcedKeyboard: browserRules.contains { $0.forcedKeyboard != nil },
-            warningOnly: browserRules.contains { ruleHasWarning($0) && $0.forcedKeyboard == nil }
+            hideIndicator: filteredRules.contains { $0.hideIndicator },
+            forceEnglishPunctuation: filteredRules.contains { $0.forceEnglishPunctuation },
+            restoreStrategy: filteredRules.contains { $0.keyboardRestoreStrategy != nil },
+            functionKeyMode: filteredRules.contains { $0.functionKeyMode != nil },
+            warningBeforeKeyboard: filteredRules.contains { ruleHasWarning($0) && $0.forcedKeyboard != nil },
+            forcedKeyboard: filteredRules.contains { $0.forcedKeyboard != nil },
+            warningOnly: filteredRules.contains { ruleHasWarning($0) && $0.forcedKeyboard == nil }
         )
         let alignIcons = activeColumns.shouldAlign(inListWidth: rulesLayout.rulesListWidth)
 
         VStack(alignment: .leading, spacing: 0) {
-            List(browserRules, id: \.self, selection: $rulesSelection.selectedBrowserRules) { rule in
-                BrowserRuleRow(
-                    isSelected: rulesSelection.selectedBrowserRules.contains(rule),
-                    alignIcons: alignIcons,
-                    activeColumns: activeColumns,
-                    rule: rule
-                )
-                .contextMenu {
-                    Button(rule.disabled ? "Enable".i18n() : "Disable".i18n()) {
-                        preferencesVM.setBrowserRuleDisabled(rule, !rule.disabled)
-                    }
-                    Divider()
-                    Button("Delete".i18n(), role: .destructive) {
-                        if rulesSelection.selectedBrowserRules.contains(rule) {
-                            removeRules()
-                        } else {
-                            preferencesVM.deleteBrowserRule(rule)
+            VStack(spacing: 0) {
+                if !browserRules.isEmpty || !rulesSelection.browserSearchQuery.isEmpty {
+                    RuleSearchBar(text: $rulesSelection.browserSearchQuery, placeholder: "Search Rules".i18n())
+                }
+
+                if browserRules.isEmpty {
+                    RuleListEmptyState(
+                        systemImage: "safari",
+                        title: "No Browser Rules".i18n(),
+                        message: "Add a browser rule to switch input sources by website.".i18n(),
+                        actionTitle: "Add Rule".i18n(),
+                        action: addRule
+                    )
+                } else if filteredRules.isEmpty {
+                    RuleListEmptyState(
+                        systemImage: "magnifyingglass",
+                        title: "No Matching Rules".i18n(),
+                        message: String(format: "No items match \"%@\".".i18n(), rulesSelection.browserSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)),
+                        actionTitle: "Clear Search".i18n(),
+                        action: { rulesSelection.browserSearchQuery = "" }
+                    )
+                } else {
+                    List(filteredRules, id: \.self, selection: $rulesSelection.selectedBrowserRules) { rule in
+                        BrowserRuleRow(
+                            isSelected: rulesSelection.selectedBrowserRules.contains(rule),
+                            alignIcons: alignIcons,
+                            activeColumns: activeColumns,
+                            rule: rule
+                        )
+                        .contextMenu {
+                            Button(rule.disabled ? "Enable".i18n() : "Disable".i18n()) {
+                                preferencesVM.setBrowserRuleDisabled(rule, !rule.disabled)
+                            }
+                            Divider()
+                            Button("Delete".i18n(), role: .destructive) {
+                                if rulesSelection.selectedBrowserRules.contains(rule) {
+                                    removeRules()
+                                } else {
+                                    preferencesVM.deleteBrowserRule(rule)
+                                }
+                            }
                         }
                     }
+                    .hideRuleListScrollBackground()
+                    .onDeleteCommand(perform: removeRules)
                 }
             }
-            .hideRuleListScrollBackground()
-            .onDeleteCommand(perform: removeRules)
             .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 
             RuleListBottomBar(
@@ -67,8 +97,15 @@ struct BrowserRulesListColumn: View {
             )
         }
         .onAppear {
-            if rulesSelection.selectedBrowserRules.isEmpty, let firstRule = browserRules.first {
+            if rulesSelection.selectedBrowserRules.isEmpty, let firstRule = filteredRules.first {
                 rulesSelection.selectedBrowserRules = [firstRule]
+            }
+        }
+        .onChange(of: rulesSelection.browserSearchQuery) { _ in
+            let visible = Set(filteredRules)
+            let pruned = rulesSelection.selectedBrowserRules.intersection(visible)
+            if pruned != rulesSelection.selectedBrowserRules {
+                rulesSelection.selectedBrowserRules = pruned
             }
         }
         .onReceive(preferencesVM.runtimeRuleChanges) {
@@ -76,7 +113,8 @@ struct BrowserRulesListColumn: View {
         }
     }
 
-    func addRule() {
+    static func addNewRule(preferencesVM: PreferencesVM, rulesSelection: RulesSelectionState) {
+        rulesSelection.browserSearchQuery = ""
         let rule = preferencesVM.addBrowserRule(
             type: .domain,
             value: "",
@@ -86,6 +124,10 @@ struct BrowserRulesListColumn: View {
             keyboardRestoreStrategy: nil
         )
         rulesSelection.selectedBrowserRules = [rule]
+    }
+
+    func addRule() {
+        Self.addNewRule(preferencesVM: preferencesVM, rulesSelection: rulesSelection)
     }
 
     func removeRules() {
@@ -259,6 +301,7 @@ struct BrowserTogglesPopoverView: View {
 
 struct BrowserRuleDetailPane: View {
     @Binding var selectedRules: Set<BrowserRule>
+    var onAdd: (() -> Void)? = nil
 
     @EnvironmentObject var preferencesVM: PreferencesVM
 
@@ -343,7 +386,9 @@ struct BrowserRuleDetailPane: View {
                 RuleDetailEmptyState(
                     systemImage: "safari",
                     title: "No Rule Selected".i18n(),
-                    message: "Select a rule from the list or click + to add a new one.".i18n()
+                    message: "Select a rule from the list or click + to add a new one.".i18n(),
+                    actionTitle: onAdd != nil ? "Add Rule".i18n() : nil,
+                    action: onAdd
                 )
             } else {
                 ScrollView {

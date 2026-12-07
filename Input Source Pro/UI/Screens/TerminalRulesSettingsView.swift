@@ -17,43 +17,73 @@ struct TerminalRulesListColumn: View {
     }
 
     var body: some View {
+        let filteredRules = preferencesVM.terminalRules.filter {
+            RuleSearchFilter.matches(
+                query: rulesSelection.terminalSearchQuery,
+                fields: [$0.program, $0.forcedKeyboard?.name]
+            )
+        }
         let activeColumns = RuleActiveIconColumns(
-            hideIndicator: preferencesVM.terminalRules.contains { $0.hideIndicator },
-            forceEnglishPunctuation: preferencesVM.terminalRules.contains { $0.forceEnglishPunctuation },
-            restoreStrategy: preferencesVM.terminalRules.contains { $0.keyboardRestoreStrategy != nil },
-            functionKeyMode: preferencesVM.terminalRules.contains { $0.functionKeyMode != nil },
-            warningBeforeKeyboard: preferencesVM.terminalRules.contains { ruleHasWarning($0) && $0.forcedKeyboard != nil },
-            forcedKeyboard: preferencesVM.terminalRules.contains { $0.forcedKeyboard != nil },
-            warningOnly: preferencesVM.terminalRules.contains { ruleHasWarning($0) && $0.forcedKeyboard == nil }
+            hideIndicator: filteredRules.contains { $0.hideIndicator },
+            forceEnglishPunctuation: filteredRules.contains { $0.forceEnglishPunctuation },
+            restoreStrategy: filteredRules.contains { $0.keyboardRestoreStrategy != nil },
+            functionKeyMode: filteredRules.contains { $0.functionKeyMode != nil },
+            warningBeforeKeyboard: filteredRules.contains { ruleHasWarning($0) && $0.forcedKeyboard != nil },
+            forcedKeyboard: filteredRules.contains { $0.forcedKeyboard != nil },
+            warningOnly: filteredRules.contains { ruleHasWarning($0) && $0.forcedKeyboard == nil }
         )
         let alignIcons = activeColumns.shouldAlign(inListWidth: rulesLayout.rulesListWidth)
 
         VStack(alignment: .leading, spacing: 0) {
-            List(preferencesVM.terminalRules, selection: $rulesSelection.selectedTerminalRuleIds) { rule in
-                TerminalRuleRow(
-                    isSelected: rulesSelection.selectedTerminalRuleIds.contains(rule.id),
-                    alignIcons: alignIcons,
-                    activeColumns: activeColumns,
-                    rule: rule
-                )
-                .contextMenu {
-                    Button(rule.disabled ? "Enable".i18n() : "Disable".i18n()) {
-                        var updated = rule
-                        updated.disabled.toggle()
-                        preferencesVM.saveTerminalRule(updated)
-                    }
-                    Divider()
-                    Button("Delete".i18n(), role: .destructive) {
-                        if rulesSelection.selectedTerminalRuleIds.contains(rule.id) {
-                            removeRules()
-                        } else {
-                            preferencesVM.deleteTerminalRules(ids: [rule.id])
+            VStack(spacing: 0) {
+                if !preferencesVM.terminalRules.isEmpty || !rulesSelection.terminalSearchQuery.isEmpty {
+                    RuleSearchBar(text: $rulesSelection.terminalSearchQuery, placeholder: "Search Rules".i18n())
+                }
+
+                if preferencesVM.terminalRules.isEmpty {
+                    RuleListEmptyState(
+                        systemImage: "terminal",
+                        title: "No Terminal Rules".i18n(),
+                        message: "Add a terminal rule to switch input sources by process.".i18n(),
+                        actionTitle: "Add Rule".i18n(),
+                        action: addRule
+                    )
+                } else if filteredRules.isEmpty {
+                    RuleListEmptyState(
+                        systemImage: "magnifyingglass",
+                        title: "No Matching Rules".i18n(),
+                        message: String(format: "No items match \"%@\".".i18n(), rulesSelection.terminalSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)),
+                        actionTitle: "Clear Search".i18n(),
+                        action: { rulesSelection.terminalSearchQuery = "" }
+                    )
+                } else {
+                    List(filteredRules, selection: $rulesSelection.selectedTerminalRuleIds) { rule in
+                        TerminalRuleRow(
+                            isSelected: rulesSelection.selectedTerminalRuleIds.contains(rule.id),
+                            alignIcons: alignIcons,
+                            activeColumns: activeColumns,
+                            rule: rule
+                        )
+                        .contextMenu {
+                            Button(rule.disabled ? "Enable".i18n() : "Disable".i18n()) {
+                                var updated = rule
+                                updated.disabled.toggle()
+                                preferencesVM.saveTerminalRule(updated)
+                            }
+                            Divider()
+                            Button("Delete".i18n(), role: .destructive) {
+                                if rulesSelection.selectedTerminalRuleIds.contains(rule.id) {
+                                    removeRules()
+                                } else {
+                                    preferencesVM.deleteTerminalRules(ids: [rule.id])
+                                }
+                            }
                         }
                     }
+                    .hideRuleListScrollBackground()
+                    .onDeleteCommand(perform: removeRules)
                 }
             }
-            .hideRuleListScrollBackground()
-            .onDeleteCommand(perform: removeRules)
             .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 
             RuleListBottomBar(
@@ -63,19 +93,31 @@ struct TerminalRulesListColumn: View {
             )
         }
         .onAppear {
-            if rulesSelection.selectedTerminalRuleIds.isEmpty, let firstRule = preferencesVM.terminalRules.first {
+            if rulesSelection.selectedTerminalRuleIds.isEmpty, let firstRule = filteredRules.first {
                 rulesSelection.selectedTerminalRuleIds = [firstRule.id]
+            }
+        }
+        .onChange(of: rulesSelection.terminalSearchQuery) { _ in
+            let visible = Set(filteredRules.map(\.id))
+            let pruned = rulesSelection.selectedTerminalRuleIds.intersection(visible)
+            if pruned != rulesSelection.selectedTerminalRuleIds {
+                rulesSelection.selectedTerminalRuleIds = pruned
             }
         }
     }
 
-    func addRule() {
+    static func addNewRule(preferencesVM: PreferencesVM, rulesSelection: RulesSelectionState) {
+        rulesSelection.terminalSearchQuery = ""
         let rule = TerminalRule(
             program: "",
             inputSourceId: nil
         )
         preferencesVM.saveTerminalRule(rule)
         rulesSelection.selectedTerminalRuleIds = [rule.id]
+    }
+
+    func addRule() {
+        Self.addNewRule(preferencesVM: preferencesVM, rulesSelection: rulesSelection)
     }
 
     func removeRules() {
@@ -169,6 +211,7 @@ struct TerminalProgramControlHelpView: View {
 
 struct TerminalRuleDetailPane: View {
     @Binding var selectedRuleIds: Set<UUID>
+    var onAdd: (() -> Void)? = nil
 
     @EnvironmentObject var preferencesVM: PreferencesVM
 
@@ -243,7 +286,9 @@ struct TerminalRuleDetailPane: View {
                 RuleDetailEmptyState(
                     systemImage: "terminal",
                     title: "No Rule Selected".i18n(),
-                    message: "Select a rule from the list or click + to add a new one.".i18n()
+                    message: "Select a rule from the list or click + to add a new one.".i18n(),
+                    actionTitle: onAdd != nil ? "Add Rule".i18n() : nil,
+                    action: onAdd
                 )
             } else {
                 ScrollView {

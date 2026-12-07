@@ -330,3 +330,17 @@
 "Corner Roundness" = "Corner Roundness";
 "Compact" = "Compact";
 "Capsule" = "Capsule";
+
+"Search Apps" = "Search Apps";
+"Search Rules" = "Search Rules";
+"Clear Search" = "Clear Search";
+"Add App" = "Add App";
+"Add Rule" = "Add Rule";
+"No Apps Yet" = "No Apps Yet";
+"Add an app to customize its input source behavior." = "Add an app to customize its input source behavior.";
+"No Browser Rules" = "No Browser Rules";
+"Add a browser rule to switch input sources by website." = "Add a browser rule to switch input sources by website.";
+"No Terminal Rules" = "No Terminal Rules";
+"Add a terminal rule to switch input sources by process." = "Add a terminal rule to switch input sources by process.";
+"No Matching Rules" = "No Matching Rules";
+"No items match \"%@\"." = "No items match \"%@\".";

@@ -330,3 +330,17 @@
 "Corner Roundness" = "圓角曲率";
 "Compact" = "緊湊";
 "Capsule" = "膠囊";
+
+"Search Apps" = "搜尋應用程式";
+"Search Rules" = "搜尋規則";
+"Clear Search" = "清除搜尋";
+"Add App" = "新增應用程式";
+"Add Rule" = "新增規則";
+"No Apps Yet" = "尚無應用程式規則";
+"Add an app to customize its input source behavior." = "新增應用程式以自訂其輸入法切換行為。";
+"No Browser Rules" = "尚無瀏覽器規則";
+"Add a browser rule to switch input sources by website." = "新增瀏覽器規則以依網站切換輸入法。";
+"No Terminal Rules" = "尚無終端機規則";
+"Add a terminal rule to switch input sources by process." = "新增終端機規則以依程序切換輸入法。";
+"No Matching Rules" = "無符合項目";
+"No items match \"%@\"." = "沒有符合「%@」的項目。";

@@ -330,3 +330,17 @@
 "Corner Roundness" = "圆角曲率";
 "Compact" = "紧凑";
 "Capsule" = "胶囊";
+
+"Search Apps" = "搜索应用";
+"Search Rules" = "搜索规则";
+"Clear Search" = "清除搜索";
+"Add App" = "添加应用";
+"Add Rule" = "添加规则";
+"No Apps Yet" = "暂无应用规则";
+"Add an app to customize its input source behavior." = "添加应用以自定义其输入法切换行为。";
+"No Browser Rules" = "暂无浏览器规则";
+"Add a browser rule to switch input sources by website." = "添加浏览器规则以按网站切换输入法。";
+"No Terminal Rules" = "暂无终端规则";
+"Add a terminal rule to switch input sources by process." = "添加终端规则以按进程切换输入法。";
+"No Matching Rules" = "无匹配结果";
+"No items match \"%@\"." = "没有匹配“%@”的项目。";

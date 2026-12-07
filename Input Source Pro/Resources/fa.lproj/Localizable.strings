@@ -323,3 +323,17 @@
 "Corner Roundness" = "گردی گوشه‌ها";
 "Compact" = "فشرده";
 "Capsule" = "کپسولی";
+
+"Search Apps" = "جستجوی برنامه‌ها";
+"Search Rules" = "جستجوی قوانین";
+"Clear Search" = "پاک کردن جستجو";
+"Add App" = "افزودن برنامه";
+"Add Rule" = "افزودن قانون";
+"No Apps Yet" = "هنوز برنامه‌ای نیست";
+"Add an app to customize its input source behavior." = "برای سفارشی‌سازی رفتار منبع ورودی، یک برنامه اضافه کنید.";
+"No Browser Rules" = "هنوز قانون مرورگری نیست";
+"Add a browser rule to switch input sources by website." = "برای تغییر منبع ورودی بر اساس وب‌سایت، قانون مرورگر اضافه کنید.";
+"No Terminal Rules" = "هنوز قانون ترمینالی نیست";
+"Add a terminal rule to switch input sources by process." = "برای تغییر منبع ورودی بر اساس پردازش، قانون ترمینال اضافه کنید.";
+"No Matching Rules" = "مورد منطبقی یافت نشد";
+"No items match \"%@\"." = "هیچ موردی با \"%@\" مطابقت ندارد.";

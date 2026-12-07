@@ -15,6 +15,7 @@ struct ToggleLabel: View {
 
 struct ApplicationDetail: View {
     @Binding var selectedApp: Set<AppRule>
+    var onAdd: (() -> Void)? = nil
 
     @EnvironmentObject var preferencesVM: PreferencesVM
     @EnvironmentObject var permissionsVM: PermissionsVM
@@ -91,7 +92,9 @@ struct ApplicationDetail: View {
                 RuleDetailEmptyState(
                     systemImage: "square.grid.2x2",
                     title: "No App Selected".i18n(),
-                    message: "Select an app from the list or click + to add one.".i18n()
+                    message: "Select an app from the list or click + to add one.".i18n(),
+                    actionTitle: onAdd != nil ? "Add App".i18n() : nil,
+                    action: onAdd
                 )
             } else {
                 ScrollView {

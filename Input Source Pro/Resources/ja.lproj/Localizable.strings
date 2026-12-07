@@ -323,3 +323,17 @@
 "Corner Roundness" = "角の丸み";
 "Compact" = "コンパクト";
 "Capsule" = "カプセル";
+
+"Search Apps" = "アプリを検索";
+"Search Rules" = "ルールを検索";
+"Clear Search" = "検索をクリア";
+"Add App" = "アプリを追加";
+"Add Rule" = "ルールを追加";
+"No Apps Yet" = "アプリルールがありません";
+"Add an app to customize its input source behavior." = "アプリを追加して入力ソースの動作をカスタマイズします。";
+"No Browser Rules" = "ブラウザールールがありません";
+"Add a browser rule to switch input sources by website." = "Webサイトごとに入力ソースを切り替えるルールを追加します。";
+"No Terminal Rules" = "ターミナルルールがありません";
+"Add a terminal rule to switch input sources by process." = "プロセスごとに入力ソースを切り替えるルールを追加します。";
+"No Matching Rules" = "一致する項目がありません";
+"No items match \"%@\"." = "“%@” に一致する項目がありません。";

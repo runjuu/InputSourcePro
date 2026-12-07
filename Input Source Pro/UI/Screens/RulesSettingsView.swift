@@ -9,7 +9,9 @@ struct AppRulesListColumn: View {
         VStack(alignment: .leading, spacing: 0) {
             ApplicationPicker(
                 selectedApp: $rulesSelection.selectedApps,
+                searchQuery: $rulesSelection.appSearchQuery,
                 listWidth: rulesLayout.rulesListWidth,
+                onAdd: selectApp,
                 onDeleteSelected: removeApp
             )
             .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
@@ -25,7 +27,7 @@ struct AppRulesListColumn: View {
         }
     }
 
-    func selectApp() {
+    static func presentAddAppPanel(preferencesVM: PreferencesVM, rulesSelection: RulesSelectionState) {
         let panel = NSOpenPanel()
 
         panel.allowsMultipleSelection = true
@@ -42,6 +44,7 @@ struct AppRulesListColumn: View {
 
         let handleSelection: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK else { return }
+            rulesSelection.appSearchQuery = ""
             rulesSelection.selectedApps = Set(panel.urls.map {
                 preferencesVM.addAppCustomization($0, bundleId: $0.bundleId())
             })
@@ -54,6 +57,10 @@ struct AppRulesListColumn: View {
         }
     }
 
+    func selectApp() {
+        Self.presentAddAppPanel(preferencesVM: preferencesVM, rulesSelection: rulesSelection)
+    }
+
     func removeApp() {
         for app in rulesSelection.selectedApps {
             preferencesVM.removeAppCustomization(app)
@@ -62,6 +69,7 @@ struct AppRulesListColumn: View {
     }
 
     func selectRunningApp(_ app: NSRunningApplication) {
+        rulesSelection.appSearchQuery = ""
         if let appRule = preferencesVM.addAppCustomization(app) {
             rulesSelection.selectedApps = Set([appRule])
         }

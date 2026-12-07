@@ -111,11 +111,20 @@ struct RulesDetailColumnView: View {
         Group {
             switch navigationVM.selection {
             case .appRules:
-                ApplicationDetail(selectedApp: $rulesSelection.selectedApps)
+                ApplicationDetail(
+                    selectedApp: $rulesSelection.selectedApps,
+                    onAdd: { AppRulesListColumn.presentAddAppPanel(preferencesVM: preferencesVM, rulesSelection: rulesSelection) }
+                )
             case .browserRules:
-                BrowserRuleDetailPane(selectedRules: $rulesSelection.selectedBrowserRules)
+                BrowserRuleDetailPane(
+                    selectedRules: $rulesSelection.selectedBrowserRules,
+                    onAdd: { BrowserRulesListColumn.addNewRule(preferencesVM: preferencesVM, rulesSelection: rulesSelection) }
+                )
             case .terminalRules:
-                TerminalRuleDetailPane(selectedRuleIds: $rulesSelection.selectedTerminalRuleIds)
+                TerminalRuleDetailPane(
+                    selectedRuleIds: $rulesSelection.selectedTerminalRuleIds,
+                    onAdd: { TerminalRulesListColumn.addNewRule(preferencesVM: preferencesVM, rulesSelection: rulesSelection) }
+                )
             default:
                 EmptyView()
             }

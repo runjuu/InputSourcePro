@@ -57,4 +57,13 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         XCTAssertFalse(withKeyboardAndWarning.shouldAlign(inListWidth: 220))
         XCTAssertTrue(withKeyboardAndWarning.shouldAlign(inListWidth: 260))
     }
+
+    func testRuleSearchFilterMatchesAcrossFieldsAndTokens() {
+        XCTAssertTrue(RuleSearchFilter.matches(query: "", fields: ["Safari"]))
+        XCTAssertTrue(RuleSearchFilter.matches(query: "   \n ", fields: [nil]))
+        XCTAssertTrue(RuleSearchFilter.matches(query: "saf", fields: ["Safari", "com.apple.Safari"]))
+        XCTAssertTrue(RuleSearchFilter.matches(query: "apple us", fields: ["Safari", "com.apple.Safari", "ABC - US"]))
+        XCTAssertFalse(RuleSearchFilter.matches(query: "chrome", fields: ["Safari", "com.apple.Safari"]))
+        XCTAssertFalse(RuleSearchFilter.matches(query: "safari", fields: [nil, ""]))
+    }
 }

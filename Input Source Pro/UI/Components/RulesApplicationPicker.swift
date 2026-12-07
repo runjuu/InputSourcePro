@@ -2,7 +2,9 @@ import SwiftUI
 
 struct ApplicationPicker: View {
     @Binding var selectedApp: Set<AppRule>
+    @Binding var searchQuery: String
     var listWidth: CGFloat = 270
+    var onAdd: (() -> Void)? = nil
     var onDeleteSelected: (() -> Void)? = nil
 
     @EnvironmentObject var preferencesVM: PreferencesVM
@@ -17,50 +19,82 @@ struct ApplicationPicker: View {
 
     var body: some View {
         let _ = ruleChangeVersion
+        let filteredApps = appCustomizations.filter {
+            RuleSearchFilter.matches(
+                query: searchQuery,
+                fields: [$0.displayName, $0.bundleId, $0.forcedKeyboard?.name]
+            )
+        }
         let activeColumns = RuleActiveIconColumns(
-            hideIndicator: appCustomizations.contains { $0.hideIndicator },
-            forceEnglishPunctuation: appCustomizations.contains { $0.forceEnglishPunctuation },
-            restoreStrategy: appCustomizations.contains { $0.doNotRestoreKeyboard || $0.doRestoreKeyboard },
-            functionKeyMode: appCustomizations.contains { $0.functionKeyMode != nil },
-            warningBeforeKeyboard: appCustomizations.contains {
+            hideIndicator: filteredApps.contains { $0.hideIndicator },
+            forceEnglishPunctuation: filteredApps.contains { $0.forceEnglishPunctuation },
+            restoreStrategy: filteredApps.contains { $0.doNotRestoreKeyboard || $0.doRestoreKeyboard },
+            functionKeyMode: filteredApps.contains { $0.functionKeyMode != nil },
+            warningBeforeKeyboard: filteredApps.contains {
                 preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: $0.bundleId) && $0.forcedKeyboard != nil
             },
-            forcedKeyboard: appCustomizations.contains { $0.forcedKeyboard != nil },
-            warningOnly: appCustomizations.contains {
+            forcedKeyboard: filteredApps.contains { $0.forcedKeyboard != nil },
+            warningOnly: filteredApps.contains {
                 preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: $0.bundleId) && $0.forcedKeyboard == nil
             }
         )
         let alignIcons = activeColumns.shouldAlign(inListWidth: listWidth)
 
         VStack(spacing: 0) {
-            List(appCustomizations, id: \.self, selection: $selectedApp) { app in
-                ApplicationPickerRow(
-                    app: app,
-                    isSelected: selectedApp.contains(app),
-                    alignIcons: alignIcons,
-                    activeColumns: activeColumns,
-                    appIconSize: appIconSize,
-                    keyboardIconSize: keyboardIconSize,
-                    onDelete: {
-                        if selectedApp.contains(app) {
-                            for selected in selectedApp {
-                                preferencesVM.removeAppCustomization(selected)
-                            }
-                            selectedApp.removeAll()
-                        } else {
-                            preferencesVM.removeAppCustomization(app)
-                        }
-                    }
-                )
+            if !appCustomizations.isEmpty || !searchQuery.isEmpty {
+                RuleSearchBar(text: $searchQuery, placeholder: "Search Apps".i18n())
             }
-            .hideRuleListScrollBackground()
-            .onDeleteCommand {
-                onDeleteSelected?()
+
+            if appCustomizations.isEmpty {
+                RuleListEmptyState(
+                    systemImage: "square.grid.2x2",
+                    title: "No Apps Yet".i18n(),
+                    message: "Add an app to customize its input source behavior.".i18n(),
+                    actionTitle: onAdd != nil ? "Add App".i18n() : nil,
+                    action: onAdd
+                )
+            } else if filteredApps.isEmpty {
+                RuleListEmptyState(
+                    systemImage: "magnifyingglass",
+                    title: "No Matching Rules".i18n(),
+                    message: String(format: "No items match \"%@\".".i18n(), searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)),
+                    actionTitle: "Clear Search".i18n(),
+                    action: { searchQuery = "" }
+                )
+            } else {
+                List(filteredApps, id: \.self, selection: $selectedApp) { app in
+                    ApplicationPickerRow(
+                        app: app,
+                        isSelected: selectedApp.contains(app),
+                        alignIcons: alignIcons,
+                        activeColumns: activeColumns,
+                        appIconSize: appIconSize,
+                        keyboardIconSize: keyboardIconSize,
+                        onDelete: {
+                            if selectedApp.contains(app) {
+                                onDeleteSelected?()
+                            } else {
+                                preferencesVM.removeAppCustomization(app)
+                            }
+                        }
+                    )
+                }
+                .hideRuleListScrollBackground()
+                .onDeleteCommand {
+                    onDeleteSelected?()
+                }
             }
         }
         .onAppear {
-            if selectedApp.isEmpty, let app = appCustomizations.first {
+            if selectedApp.isEmpty, let app = filteredApps.first {
                 selectedApp = [app]
+            }
+        }
+        .onChange(of: searchQuery) { _ in
+            let visible = Set(filteredApps)
+            let pruned = selectedApp.intersection(visible)
+            if pruned != selectedApp {
+                selectedApp = pruned
             }
         }
         .onReceive(preferencesVM.runtimeRuleChanges) {
