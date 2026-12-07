@@ -200,8 +200,18 @@ enum TerminalProbe {
     /// The tty of the focused pane in `session`, as Rex's scripting names it (`<host>/session:<id>`).
     /// This Mac's server doesn't know a remote session, which has no local tty.
     private static func rexTTY(session: String, executable: String) -> String? {
-        rexPIDs(session: (session as NSString).lastPathComponent, executable: executable)
-            .lazy.compactMap(TerminalProcess.ttyPath(ofPID:)).first
+        rexTTY(pids: rexPIDs(session: (session as NSString).lastPathComponent, executable: executable))
+    }
+
+    /// Resolves the first available tty from `pids`, reading each process at most once.
+    static func rexTTY(
+        pids: [pid_t],
+        ttyPath: (pid_t) -> String? = TerminalProcess.ttyPath(ofPID:)
+    ) -> String? {
+        for pid in pids {
+            if let tty = ttyPath(pid) { return tty }
+        }
+        return nil
     }
 
     /// The focused pane's foreground process, then its ancestors, then its child: one run with `sudo` hides its tty, its shell doesn't.

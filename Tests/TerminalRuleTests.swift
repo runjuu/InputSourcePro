@@ -722,6 +722,16 @@ final class TerminalProbeTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
     }
 
+    func testRexTTYQueriesEachPIDAtMostOnce() {
+        var calls: [pid_t] = []
+        let tty = TerminalProbe.rexTTY(pids: [12, 11]) { pid in
+            calls.append(pid)
+            return calls.count == 1 ? "/dev/ttys001" : nil
+        }
+        XCTAssertEqual(tty, "/dev/ttys001")
+        XCTAssertEqual(calls, [12])
+    }
+
     func testRexInputsAreToldFromItsPanes() {
         XCTAssertTrue(TerminalProbe.isRexInput(role: .textArea, description: "Command Palette Search"))
         XCTAssertTrue(TerminalProbe.isRexInput(role: .textField, description: nil))
