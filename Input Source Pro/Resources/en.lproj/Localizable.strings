@@ -377,3 +377,8 @@
 "Graphite" = "Graphite";
 "Black" = "Black";
 "Find" = "Find";
+"Exact Host" = "Exact Host";
+"Matched" = "Matched";
+"Not Matched" = "Not Matched";
+"Invalid URL" = "Invalid URL";
+"Validate" = "Validate";

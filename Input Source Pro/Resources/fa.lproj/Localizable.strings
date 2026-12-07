@@ -370,3 +370,8 @@
 "Graphite" = "گرافیتی";
 "Black" = "مشکی";
 "Find" = "جستجو";
+"Exact Host" = "میزبان دقیق";
+"Matched" = "مطابقت دارد";
+"Not Matched" = "مطابقت ندارد";
+"Invalid URL" = "نشانی نامعتبر";
+"Validate" = "اعتبارسنجی";

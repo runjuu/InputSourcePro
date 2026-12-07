@@ -370,3 +370,8 @@
 "Graphite" = "그래파이트";
 "Black" = "검정";
 "Find" = "찾기";
+"Exact Host" = "정확한 호스트";
+"Matched" = "일치함";
+"Not Matched" = "일치하지 않음";
+"Invalid URL" = "유효하지 않은 URL";
+"Validate" = "검증";

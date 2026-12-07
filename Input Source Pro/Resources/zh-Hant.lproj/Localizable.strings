@@ -377,3 +377,8 @@
 "Graphite" = "石墨色";
 "Black" = "黑色";
 "Find" = "尋找";
+"Exact Host" = "完整主機名稱";
+"Matched" = "已符合";
+"Not Matched" = "未符合";
+"Invalid URL" = "無效的 URL";
+"Validate" = "驗證";

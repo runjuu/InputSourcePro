@@ -5,13 +5,16 @@ struct QuestionButton<Content: View, Popover: View>: View {
 
     @Environment(\.colorScheme) var colorScheme: ColorScheme
 
+    let helpText: String
     let content: () -> Content
     let popover: (ColorScheme) -> Popover
 
     init(
+        helpText: String = "Help".i18n(),
         @ViewBuilder content: @escaping () -> Content,
         @ViewBuilder popover: @escaping (ColorScheme) -> Popover
     ) {
+        self.helpText = helpText
         self.content = content
         self.popover = popover
     }
@@ -22,8 +25,8 @@ struct QuestionButton<Content: View, Popover: View>: View {
                 .font(.body.bold())
         }
         .buttonStyle(QuestionButtonStyle())
-        .accessibilityLabel("Help".i18n())
-        .help("Help".i18n())
+        .accessibilityLabel(helpText)
+        .help(helpText)
         .popover(isPresented: $displayTips, arrowEdge: .top) {
             VStack(spacing: 0) {
                 popover(colorScheme)

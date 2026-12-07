@@ -462,20 +462,56 @@ struct BrowserRuleDetailPane: View {
                                 saveMatchFields()
                             }
 
-                        if let url = sampleURL, !value.isEmpty {
-                            let isValid = BrowserRule.validate(type: ruleType, url: url, value: value)
-                            RuleSettingIcon(
-                                systemName: isValid ? "checkmark.diamond.fill" : "xmark.diamond.fill",
-                                color: isValid ? .green : .red
-                            )
-                        }
-                    }
+                        QuestionButton(
+                            helpText: "Validate".i18n(),
+                            content: {
+                                if let url = sampleURL, !value.isEmpty {
+                                    let isValid = BrowserRule.validate(type: ruleType, url: url, value: value)
+                                    SwiftUI.Image(systemName: isValid ? "checkmark" : "xmark")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundColor(isValid ? .green : .red)
+                                } else {
+                                    SwiftUI.Image(systemName: "checkmark.shield")
+                                        .font(.system(size: 11, weight: .semibold))
+                                }
+                            },
+                            popover: { _ in
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Text("Validate".i18n())
+                                        .font(.headline)
 
-                    TextField("Sample URL".i18n(), text: $sampleValue)
-                        .textFieldStyle(.roundedBorder)
-                        .onChange(of: sampleValue) { _ in
-                            saveMatchFields()
-                        }
+                                    TextField("Sample URL".i18n(), text: $sampleValue)
+                                        .textFieldStyle(.roundedBorder)
+                                        .onChange(of: sampleValue) { _ in
+                                            saveMatchFields()
+                                        }
+
+                                    if !sampleValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                        if let url = sampleURL, !value.isEmpty {
+                                            let isValid = BrowserRule.validate(type: ruleType, url: url, value: value)
+                                            HStack(spacing: 6) {
+                                                SwiftUI.Image(systemName: isValid ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                                    .foregroundColor(isValid ? .green : .red)
+                                                Text((isValid ? "Matched" : "Not Matched").i18n())
+                                                    .font(.callout)
+                                                    .foregroundColor(isValid ? .green : .red)
+                                            }
+                                        } else if sampleURL == nil {
+                                            HStack(spacing: 6) {
+                                                SwiftUI.Image(systemName: "exclamationmark.triangle.fill")
+                                                    .foregroundColor(.orange)
+                                                Text("Invalid URL".i18n())
+                                                    .font(.callout)
+                                                    .foregroundColor(.secondary)
+                                            }
+                                        }
+                                    }
+                                }
+                                .padding(14)
+                            }
+                        )
+                        .fixedSize()
+                    }
                 }
                 .disabled(singleRule == nil)
 

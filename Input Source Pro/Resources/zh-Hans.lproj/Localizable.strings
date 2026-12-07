@@ -377,3 +377,8 @@
 "Graphite" = "石墨色";
 "Black" = "黑色";
 "Find" = "查找";
+"Exact Host" = "完整主机名";
+"Matched" = "已匹配";
+"Not Matched" = "未匹配";
+"Invalid URL" = "无效的 URL";
+"Validate" = "验证";

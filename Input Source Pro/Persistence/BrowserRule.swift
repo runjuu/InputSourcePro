@@ -23,9 +23,9 @@ enum BrowserRuleType: Int32, CaseIterable {
     var placeholder: String {
         switch self {
         case .domainSuffix:
-            return "Domain Suffix".i18n()
-        case .domain:
             return "Domain".i18n()
+        case .domain:
+            return "Exact Host".i18n()
         case .urlRegex:
             return "Regular Expression".i18n()
         }
