@@ -94,7 +94,7 @@ extension PreferencesWindowController: NSToolbarDelegate {
             item.label = title
             item.paletteLabel = title
             item.image = NSImage(
-                systemSymbolName: "keyboard",
+                systemSymbolName: "link",
                 accessibilityDescription: title
             )
             item.toolTip = title
