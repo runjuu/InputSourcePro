@@ -9,19 +9,19 @@ struct AdditionalCursorSupportView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Additional cursor support")
-                    Text("Help the indicator follow the text cursor in more apps.")
+                    Text("Additional cursor support".i18n())
+                    Text("Help the indicator follow the text cursor in more apps.".i18n())
                         .font(.callout)
                         .foregroundColor(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 12)
                 if helper.status.installed {
-                    Button("Uninstall…") { confirmUninstall = true }
+                    Button("Uninstall…".i18n()) { confirmUninstall = true }
                         .disabled(helper.isBusy)
                 }
                 if !helper.status.isReady {
-                    Button("Set up…") { showSetup = true }
+                    Button("Set up…".i18n()) { showSetup = true }
                         .disabled(helper.isBusy || !helper.canActivate)
                 }
             }
@@ -36,10 +36,10 @@ struct AdditionalCursorSupportView: View {
                     .font(.callout)
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("Review setup…") { showSetup = true }
+                Button("Review setup…".i18n()) { showSetup = true }
                     .disabled(!helper.canActivate)
             } else if helper.status.installed && !helper.status.enabled {
-                Label("Permission required. Choose Set up to enable Cursor Helper.", systemImage: "exclamationmark.circle")
+                Label("Permission required. Choose Set up to enable Cursor Helper.".i18n(), systemImage: "exclamationmark.circle")
                     .font(.callout)
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -51,13 +51,13 @@ struct AdditionalCursorSupportView: View {
         .sheet(isPresented: $showSetup) {
             CaretHelperSheet()
         }
-        .alert("Uninstall cursor helper?", isPresented: $confirmUninstall) {
-            Button("Cancel", role: .cancel) {}
-            Button("Uninstall", role: .destructive) {
+        .alert("Uninstall cursor helper?".i18n(), isPresented: $confirmUninstall) {
+            Button("Cancel".i18n(), role: .cancel) {}
+            Button("Uninstall".i18n(), role: .destructive) {
                 Task { await helper.uninstall() }
             }
         } message: {
-            Text("This turns off additional cursor support and removes the helper from this Mac. Standard cursor tracking will remain available.")
+            Text("This turns off additional cursor support and removes the helper from this Mac. Standard cursor tracking will remain available.".i18n())
         }
     }
 }
@@ -69,13 +69,13 @@ private struct CaretHelperSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Set up additional cursor support")
+            Text("Set up additional cursor support".i18n())
                 .font(.headline)
             if helper.isActive {
-                Label("Additional cursor support is on.", systemImage: "checkmark.circle")
+                Label("Additional cursor support is on.".i18n(), systemImage: "checkmark.circle")
             } else {
-                Text("Install Cursor Helper to keep the indicator next to the text cursor in more apps.")
-                Text("macOS treats the helper as an input method, so its permission dialog warns about access to what you type. Cursor Helper uses the cursor’s position and does not read or record your text.")
+                Text("Install Cursor Helper to keep the indicator next to the text cursor in more apps.".i18n())
+                Text("macOS treats the helper as an input method, so its permission dialog warns about access to what you type. Cursor Helper uses the cursor’s position and does not read or record your text.".i18n())
                     .foregroundColor(.secondary)
             }
 
@@ -86,7 +86,7 @@ private struct CaretHelperSheet: View {
                 }
                 .accessibilityElement(children: .combine)
                 if operation == .permission {
-                    Text("In System Settings, choose Allow to enable Cursor Helper.")
+                    Text("In System Settings, choose Allow to enable Cursor Helper.".i18n())
                         .foregroundColor(.secondary)
                 }
             } else if let error = helper.error {
@@ -97,25 +97,25 @@ private struct CaretHelperSheet: View {
 
             HStack {
                 Spacer()
-                Button(attemptedSetup ? "Close" : "Cancel") {
+                Button((attemptedSetup ? "Close" : "Cancel").i18n()) {
                     helper.cancelPermissionRequest()
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction)
                 .disabled(helper.isBusy && helper.operation != .permission)
                 if !helper.isActive {
-                    Button(attemptedSetup ? "Try again" : (helper.status.installed ? "Continue setup" : "Install and continue")) {
+                    Button((attemptedSetup ? "Try again" : (helper.status.installed ? "Continue setup" : "Install and continue")).i18n()) {
                         attemptedSetup = true
                         Task { await helper.setup() }
                     }
                     .keyboardShortcut(.defaultAction)
                     .disabled(helper.isBusy || !helper.canActivate)
                 } else {
-                    Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                    Button("Done".i18n()) { dismiss() }.keyboardShortcut(.defaultAction)
                 }
             }
             if attemptedSetup && !helper.status.enabled && helper.error != nil && !helper.isBusy {
-                Text("If the permission dialog did not appear, close System Settings and try again.")
+                Text("If the permission dialog did not appear, close System Settings and try again.".i18n())
                     .font(.callout)
                     .foregroundColor(.secondary)
             }
@@ -123,6 +123,7 @@ private struct CaretHelperSheet: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(24)
         .frame(width: 460)
+        .settingsModalBackground()
         .interactiveDismissDisabled(helper.isBusy)
     }
 }

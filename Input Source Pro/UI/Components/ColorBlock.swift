@@ -208,11 +208,11 @@ struct SystemColorSchemeRow: View {
                 )
         }
         .buttonStyle(.plain)
-        .help(preset.name)
-        .accessibilityLabel(preset.name)
+        .help(preset.name.i18n())
+        .accessibilityLabel(preset.name.i18n())
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .overlay(alignment: .top) {
-            selectedCaption(preset.name, isSelected: isSelected)
+            selectedCaption(preset.name.i18n(), isSelected: isSelected)
         }
     }
 
@@ -263,6 +263,7 @@ struct SystemColorSchemeCustomPickerContent: View {
                 Spacer()
                 ColorPicker("", selection: $background)
                     .labelsHidden()
+                    .accessibilityLabel("Background".i18n())
             }
 
             HStack {
@@ -270,6 +271,7 @@ struct SystemColorSchemeCustomPickerContent: View {
                 Spacer()
                 ColorPicker("", selection: $foreground)
                     .labelsHidden()
+                    .accessibilityLabel("Color".i18n())
             }
         }
         .padding(14)
