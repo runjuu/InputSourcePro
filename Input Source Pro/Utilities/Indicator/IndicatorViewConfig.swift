@@ -59,7 +59,7 @@ struct IndicatorViewConfig {
     var glassStyle: IndicatorGlassStyle = .clear
     var glassTint: Double = 0.5
     var glassCornerRoundness: Double = 0.5
-    var alwaysActiveGlass: Bool = false
+    var alwaysActiveGlass: Bool = true
 
     private var resolvedAlpha: CGFloat {
         CGFloat(min(max(opacity, 0.1), 1.0))

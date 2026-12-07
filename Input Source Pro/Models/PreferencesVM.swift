@@ -770,7 +770,7 @@ struct Preferences {
     var indicatorIconGlassCornerRoundness: Double = 1.0
 
     @UserDefault(Preferences.Key.isIndicatorAlwaysActiveGlass)
-    var isIndicatorAlwaysActiveGlass = false
+    var isIndicatorAlwaysActiveGlass = true
 
     @UserDefault(Preferences.Key.isAutoAppearanceMode)
     var isAutoAppearanceMode = true

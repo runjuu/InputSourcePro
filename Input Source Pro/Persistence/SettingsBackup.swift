@@ -370,7 +370,7 @@ struct SettingsBackupPreferences: Codable, Equatable {
         preferences.indicatorGlassStyle = indicatorGlassStyle ?? .clear
         preferences.indicatorGlassCornerRoundness = indicatorGlassCornerRoundness ?? 0.5
         preferences.indicatorIconGlassCornerRoundness = indicatorIconGlassCornerRoundness ?? 1.0
-        preferences.isIndicatorAlwaysActiveGlass = isIndicatorAlwaysActiveGlass ?? false
+        preferences.isIndicatorAlwaysActiveGlass = isIndicatorAlwaysActiveGlass ?? true
         preferences.appearanceMode = appearanceMode
         preferences.indicatorBackground = indicatorBackground
         preferences.indicatorForgeground = indicatorForgeground

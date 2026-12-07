@@ -234,14 +234,14 @@ final class IndicatorLiquidGlassTests: XCTestCase {
             source.indicatorGlassTint = 0.65
             source.indicatorGlassCornerRoundness = 0.85
             source.indicatorIconGlassCornerRoundness = 0.35
-            source.isIndicatorAlwaysActiveGlass = true
+            source.isIndicatorAlwaysActiveGlass = false
 
             let backup = SettingsBackupPreferences(source)
             XCTAssertEqual(backup.indicatorGlassStyle, .regular)
             XCTAssertEqual(backup.indicatorGlassTint, 0.65)
             XCTAssertEqual(backup.indicatorGlassCornerRoundness, 0.85)
             XCTAssertEqual(backup.indicatorIconGlassCornerRoundness, 0.35)
-            XCTAssertEqual(backup.isIndicatorAlwaysActiveGlass, true)
+            XCTAssertEqual(backup.isIndicatorAlwaysActiveGlass, false)
 
             var restored = Preferences()
             backup.apply(to: &restored)
@@ -249,7 +249,7 @@ final class IndicatorLiquidGlassTests: XCTestCase {
             XCTAssertEqual(restored.indicatorGlassTint, 0.65)
             XCTAssertEqual(restored.indicatorGlassCornerRoundness, 0.85)
             XCTAssertEqual(restored.indicatorIconGlassCornerRoundness, 0.35)
-            XCTAssertEqual(restored.isIndicatorAlwaysActiveGlass, true)
+            XCTAssertEqual(restored.isIndicatorAlwaysActiveGlass, false)
 
             let legacyBackup = SettingsBackupPreferences()
             var preserved = Preferences()
@@ -257,13 +257,13 @@ final class IndicatorLiquidGlassTests: XCTestCase {
             preserved.indicatorGlassTint = 0.4
             preserved.indicatorGlassCornerRoundness = 0.2
             preserved.indicatorIconGlassCornerRoundness = 0.75
-            preserved.isIndicatorAlwaysActiveGlass = true
+            preserved.isIndicatorAlwaysActiveGlass = false
             legacyBackup.apply(to: &preserved)
             XCTAssertEqual(preserved.indicatorGlassStyle, .regular)
             XCTAssertEqual(preserved.indicatorGlassTint, 0.4)
             XCTAssertEqual(preserved.indicatorGlassCornerRoundness, 0.2)
             XCTAssertEqual(preserved.indicatorIconGlassCornerRoundness, 0.75)
-            XCTAssertEqual(preserved.isIndicatorAlwaysActiveGlass, true)
+            XCTAssertEqual(preserved.isIndicatorAlwaysActiveGlass, false)
         }
     }
 
@@ -285,7 +285,7 @@ final class IndicatorLiquidGlassTests: XCTestCase {
             XCTAssertEqual(prefs.indicatorOpacity, 1.0, accuracy: 0.001)
             XCTAssertEqual(prefs.indicatorGlassStyle, .clear)
             XCTAssertEqual(prefs.indicatorGlassTint, 0.5, accuracy: 0.001)
-            XCTAssertEqual(prefs.isIndicatorAlwaysActiveGlass, false)
+            XCTAssertEqual(prefs.isIndicatorAlwaysActiveGlass, true)
             XCTAssertEqual(prefs.effectiveIndicatorGlassCornerRoundness(for: .iconAndTitle), 0.5, accuracy: 0.001)
             XCTAssertEqual(prefs.effectiveIndicatorGlassCornerRoundness(for: .title), 0.5, accuracy: 0.001)
             XCTAssertEqual(prefs.effectiveIndicatorGlassCornerRoundness(for: .icon), 1.0, accuracy: 0.001)
