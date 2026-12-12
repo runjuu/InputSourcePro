@@ -295,6 +295,23 @@ final class QueryWebAreaServiceTests: XCTestCase {
         XCTAssertEqual(result.urls, [pageURL])
     }
 
+    func testWhaleStopsReadingAfterTimeoutAndKeepsCollectedURLs() throws {
+        let window = element(nil, role: "AXWindow")
+        let page = element(pageURL.absoluteString)
+        let group = element(nil, role: "AXGroup")
+        var failedReads = 0
+        let service = QueryWebAreaService(windowElement: window) { node in
+            if node === window { return [group, group, page] }
+            failedReads += 1
+            throw AXError.cannotComplete
+        }
+
+        let content = try service.whaleContent(focusedElement: nil)
+        XCTAssertEqual(failedReads, 1)
+        XCTAssertEqual(content.urls, [pageURL])
+        XCTAssertTrue(content.searchIncomplete)
+    }
+
     func testBoundsTraversalOfAnUnendingTree() throws {
         let window = element(nil, role: "AXWindow")
         var visited = 0
