@@ -686,6 +686,8 @@ final class TerminalProbeTests: XCTestCase {
         let script = """
         #!/bin/sh
         [ "${REX_BLOCK-inherited}" = "" ] || exit 1
+        [ "${REX_SERVER-inherited}" = "" ] || exit 1
+        [ "$#" -eq 6 ] && [ "$*" = "--autostart=false block call -s session:1 process" ] || exit 1
         printf '{"child":{"pid":10},"foreground":{"pid":12},"ancestors":[{"pid":11},{"pid":10}]}'
         """
         try script.write(to: cli, atomically: true, encoding: .utf8)
