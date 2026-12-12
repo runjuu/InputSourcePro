@@ -54,6 +54,9 @@ class QueryWebAreaService {
                 if webAreas.isEmpty && addressBarValue == nil {
                     throw error
                 }
+                if error as? AXError == .cannotComplete {
+                    return (webAreas.compactMap(\.url), nil, addressBarValue, true)
+                }
                 childReadFailed = true
             }
         }
