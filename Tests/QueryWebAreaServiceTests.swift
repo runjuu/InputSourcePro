@@ -243,6 +243,26 @@ final class QueryWebAreaServiceTests: XCTestCase {
         XCTAssertEqual(content.urls, [pageURL])
     }
 
+    func testWhaleOnlyExcludesSidebarHostsOutsideThePage() throws {
+        let window = Element(rawElement: AXUIElementCreateSystemWide(), role: "AXWindow", url: nil)
+        let page = element(pageURL.absoluteString)
+        let pane = FocusNode(page.rawElement)
+        let group = FocusNode(AXUIElementCreateApplication(1_000_001))
+        group.values = ["AXRole": "AXGroup", "AXDOMClassList": ["SidebarHost"], "AXParent": pane]
+        pane.values = ["AXRole": "AXWebArea", "AXURL": pageURL, "AXParent": UIElement(window.rawElement)]
+
+        let complete = QueryWebAreaService(windowElement: window) { $0 === window ? [page] : [] }
+        XCTAssertEqual(try complete.whaleContent(focusedElement: group).focusedURL, pageURL)
+
+        let padding = Array(repeating: element(nil, role: "AXGroup"), count: 2047)
+        let partial = QueryWebAreaService(windowElement: window) { $0 === window ? [page] + padding : [] }
+        XCTAssertEqual(try partial.whaleContent(focusedElement: group).focusedURL, pageURL)
+
+        group.values["AXParent"] = UIElement(window.rawElement)
+        pane.values["AXParent"] = group
+        XCTAssertNil(try partial.whaleContent(focusedElement: pane).focusedURL)
+    }
+
     func testWhaleContentPreservesCollectedURLsOnTransientChildFailure() throws {
         let window = element(nil, role: "AXWindow")
         let unavailable = element(nil, role: "AXGroup")
