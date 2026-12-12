@@ -193,7 +193,14 @@ extension IndicatorWindowController {
                 size: preferences.indicatorSize ?? .medium,
                 bgColor: self.preferencesVM.getBgNSColor(inputSource),
                 textColor: self.preferencesVM.getTextNSColor(inputSource),
-                showsCapsLock: preferences.isShowCapsLockStatus && isCapsLockOn
+                showsCapsLock: preferences.isShowCapsLockStatus && isCapsLockOn,
+                appearanceMode: preferences.isAutoAppearanceMode ? nil : preferences.appearanceMode,
+                customSize: CGFloat(preferences.effectiveIndicatorSizeHeight),
+                opacity: preferences.indicatorOpacity,
+                glassStyle: preferences.indicatorGlassStyle ?? .clear,
+                glassTint: preferences.indicatorGlassTint,
+                glassCornerRoundness: preferences.effectiveIndicatorGlassCornerRoundness(for: .alwaysOn),
+                alwaysActiveGlass: preferences.isIndicatorAlwaysActiveGlass
             )
         }
         .eraseToAnyPublisher()
@@ -290,6 +297,65 @@ extension IndicatorWindowController {
             case hidden
             case caret(CGPoint)
             case mouse
+        }
+
+        struct MouseFollowSmoother {
+            private(set) var current: CGPoint?
+            private(set) var target: CGPoint?
+            let timeConstant: TimeInterval
+            let snapThreshold: CGFloat
+            let teleportDistance: CGFloat
+
+            init(
+                timeConstant: TimeInterval = 0.032,
+                snapThreshold: CGFloat = 0.35,
+                teleportDistance: CGFloat = 600
+            ) {
+                self.timeConstant = timeConstant
+                self.snapThreshold = snapThreshold
+                self.teleportDistance = teleportDistance
+            }
+
+            mutating func updateTarget(_ point: CGPoint, immediate: Bool) -> CGPoint? {
+                if immediate || current == nil {
+                    current = point
+                    target = point
+                    return point
+                }
+
+                if let current, hypot(point.x - current.x, point.y - current.y) > teleportDistance {
+                    self.current = point
+                    target = point
+                    return point
+                }
+
+                target = point
+                return nil
+            }
+
+            mutating func step(dt: TimeInterval) -> (point: CGPoint, finished: Bool)? {
+                guard let current, let target else { return nil }
+
+                let clampedDt = min(max(dt, 1.0 / 240.0), 1.0 / 20.0)
+                let alpha = CGFloat(1.0 - exp(-clampedDt / timeConstant))
+                let next = CGPoint(
+                    x: current.x + (target.x - current.x) * alpha,
+                    y: current.y + (target.y - current.y) * alpha
+                )
+                let remaining = hypot(target.x - next.x, target.y - next.y)
+                if remaining < snapThreshold {
+                    self.current = target
+                    return (target, true)
+                }
+
+                self.current = next
+                return (next, false)
+            }
+
+            mutating func reset() {
+                current = nil
+                target = nil
+            }
         }
 
         /// Caret first: pin to a text caret when one was found, otherwise follow
@@ -395,28 +461,27 @@ extension IndicatorWindowController {
             NSEvent.watch(matching: Self.mouseMoveEvents),
             NSEvent.watchLocal(matching: Self.mouseMoveEvents)
         )
-        .throttle(for: .milliseconds(16), scheduler: DispatchQueue.main, latest: true)
+        .throttle(for: .milliseconds(8), scheduler: DispatchQueue.main, latest: true)
         .mapToVoid()
         .eraseToAnyPublisher()
 
         // Local event monitors miss AppKit's menu, control and window-dragging
         // loops. Sample directly in that mode; the main dispatch queue can stall.
-        let mouseMovedDuringTracking = Timer.publish(every: 1.0 / 60, on: .main, in: .eventTracking)
+        let mouseMovedDuringTracking = Foundation.Timer.publish(every: 1.0 / 120, on: .main, in: .eventTracking)
             .autoconnect()
             .map { _ in NSEvent.mouseLocation }
             .removeDuplicates()
             .mapToVoid()
             .eraseToAnyPublisher()
 
-        // The panel joins the active Space only when ordered front, so re-order it
-        // after a Space switch to bring it along.
+        // The panel joins the active Space when ordered front; keep it ordered
+        // across Space transitions without tearing down visibility.
         let spaceChanged = NSWorkspace.shared.notificationCenter
             .publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
             .receive(on: DispatchQueue.main)
             .tap { [weak self] _ in
                 guard let self = self, self.isActive else { return }
 
-                self.deactive()
                 self.active()
             }
             .mapToVoid()
@@ -471,7 +536,10 @@ extension IndicatorWindowController {
 
                 return Publishers.Merge(applied, followed).eraseToAnyPublisher()
             }
-            .handleEvents(receiveCancel: { [weak self] in self?.isActive = false })
+            .handleEvents(receiveCancel: { [weak self] in
+                self?.stopMouseFollowSmoothing(resetPosition: true)
+                self?.isActive = false
+            })
             .eraseToAnyPublisher()
     }
 
@@ -491,8 +559,10 @@ extension IndicatorWindowController {
         IndicatorDiagnostics.record("nearMouse.placement value=\(placement)")
         switch placement {
         case .hidden:
+            stopMouseFollowSmoothing(resetPosition: true)
             isActive = false
         case let .caret(point):
+            stopMouseFollowSmoothing(resetPosition: true)
             guard getAppSize() != nil else { return }
 
             moveIndicator(position: (.inputCursor, point), displayMode: .alwaysOn)
@@ -501,7 +571,7 @@ extension IndicatorWindowController {
                 isActive = true
             }
         case .mouse:
-            moveNearMouse()
+            moveNearMouse(immediate: !isActive)
         }
     }
 
@@ -512,7 +582,15 @@ extension IndicatorWindowController {
         updateIndicator(event: event, inputSource: inputSource)
     }
 
-    private func moveNearMouse() {
+    func stopMouseFollowSmoothing(resetPosition: Bool) {
+        mouseFollowTimer?.invalidate()
+        mouseFollowTimer = nil
+        if resetPosition {
+            mouseSmoother.reset()
+        }
+    }
+
+    private func moveNearMouse(immediate: Bool = false) {
         guard let size = getAppSize(),
               let screen = NSScreen.getScreenWithMouse()
         else { return }
@@ -523,10 +601,60 @@ extension IndicatorWindowController {
             visibleFrame: screen.visibleFrame
         )
 
-        moveIndicator(position: (.nearMouse, point))
+        let shouldSnap = immediate
+            || !isActive
+            || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+
+        if shouldSnap {
+            stopMouseFollowSmoothing(resetPosition: false)
+            _ = mouseSmoother.updateTarget(point, immediate: true)
+            moveIndicator(position: (.nearMouse, point))
+        } else if let snappedPoint = mouseSmoother.updateTarget(point, immediate: false) {
+            stopMouseFollowSmoothing(resetPosition: false)
+            moveIndicator(position: (.nearMouse, snappedPoint))
+        } else {
+            if indicatorVC.nextNormalView != nil || indicatorVC.nextAlwaysOnView != nil,
+               let currentPoint = mouseSmoother.current
+            {
+                moveIndicator(position: (.nearMouse, currentPoint))
+            }
+            ensureMouseFollowTimerRunning()
+        }
 
         if !isActive {
             isActive = true
+        } else if window?.isVisible != true || window?.isOnActiveSpace != true {
+            active()
         }
+    }
+
+    private func ensureMouseFollowTimerRunning() {
+        guard mouseFollowTimer == nil else { return }
+
+        lastMouseSmoothTimestamp = CACurrentMediaTime()
+        let timer = Foundation.Timer(timeInterval: 1.0 / 120.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isActive else {
+                    self?.stopMouseFollowSmoothing(resetPosition: true)
+                    return
+                }
+
+                let now = CACurrentMediaTime()
+                let dt = max(now - self.lastMouseSmoothTimestamp, 1.0 / 240.0)
+                self.lastMouseSmoothTimestamp = now
+
+                guard let step = self.mouseSmoother.step(dt: dt) else {
+                    self.stopMouseFollowSmoothing(resetPosition: false)
+                    return
+                }
+
+                self.indicatorVC.moveOrigin(to: step.point)
+                if step.finished {
+                    self.stopMouseFollowSmoothing(resetPosition: false)
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        mouseFollowTimer = timer
     }
 }

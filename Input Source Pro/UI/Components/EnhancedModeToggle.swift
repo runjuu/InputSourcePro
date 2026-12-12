@@ -12,23 +12,47 @@ struct EnhancedModeToggle: View {
             set: { onNeedDetectSpotlightLikeApp($0) }
         )
 
-        HStack(alignment: .firstTextBaseline) {
-            Toggle("", isOn: isDetectSpotlightLikeAppBinding)
-                .sheet(isPresented: $isShowAccessibilityRequest) {
-                    AccessibilityPermissionRequestView(isPresented: $isShowAccessibilityRequest)
+        Group {
+            if #available(macOS 26.0, *) {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Enhanced Mode".i18n())
+
+                        Text(.init("Enhanced Mode Description".i18n()))
+                            .font(.callout)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 12)
+
+                    Toggle("", isOn: isDetectSpotlightLikeAppBinding)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .labelsHidden()
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+            } else {
+                HStack(alignment: .firstTextBaseline) {
+                    Toggle("", isOn: isDetectSpotlightLikeAppBinding)
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Enhanced Mode".i18n())
-                
-                Text(.init("Enhanced Mode Description".i18n()))
-                    .font(.system(size: 12))
-                    .opacity(0.8)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Enhanced Mode".i18n())
+
+                        Text(.init("Enhanced Mode Description".i18n()))
+                            .font(.system(size: 12))
+                            .opacity(0.8)
+                    }
+
+                    Spacer()
+                }
+                .padding()
             }
-
-            Spacer()
         }
-        .padding()
+        .sheet(isPresented: $isShowAccessibilityRequest) {
+            AccessibilityPermissionRequestView(isPresented: $isShowAccessibilityRequest)
+        }
     }
 
     func onNeedDetectSpotlightLikeApp(_ isDetectSpotlightLikeApp: Bool) {

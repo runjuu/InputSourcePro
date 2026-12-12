@@ -1,6 +1,10 @@
 <p align="center">
     <a href="https://inputsource.pro" target="_blank">
-        <img height="200" src="https://inputsource.pro/img/app-icon.png" alt="Input Source Pro Logo">
+        <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="./imgs/app-icon-dark.png">
+            <source media="(prefers-color-scheme: light)" srcset="./imgs/app-icon-light.png">
+            <img height="200" src="./imgs/app-icon-light.png" alt="Input Source Pro Logo">
+        </picture>
     </a>
 </p>
 
@@ -47,37 +51,41 @@
 
 ## Features
 
-### 🥷 Automatic Context-Aware Switching
-- Set a default input source per **application**.
-- Set input sources per **website** when using browsers (Safari, Chrome, Arc, Edge, Vivaldi, Opera, Brave, Firefox, Zen, Dia, and more).
-- Switch automatically as you move between apps/websites.
+### ⌨️ Custom Shortcuts (Hot Keys)
+Switch input sources effortlessly via:
+- **Keyboard Shortcuts**: Standard key combinations.
+- **Modifier Shortcuts**: Single or combined modifier keys (e.g., Shift, Command, or Shift + Command), triggered on a single press or double-tap.
+- **Switch Groups**: Cycle through multiple selected input sources using a single hotkey.
 
-### Terminal Rules in Herdr
+### 🥷 App Rules
+Automate per-application input behavior with fine-grained overrides:
+- **Default Input Source & Restore Strategy**: Set a default input source per application, or restore the previously used one when switching back.
+- **✍️ Force Half-Width Punctuation**: Automatically type standard ASCII symbols (`` ` ~ - _ $ ^ , . ; ' " [ ] ``) in specific apps (such as code editors or terminals) even when using a CJK/full-width input source.
+- **🎛️ Function Keys (F1–F12)**: Automatically switch per app between **Standard Function Keys** (ideal for IDEs and games) and **Media Keys** (brightness, volume, playback), falling back to your global setting when unset.
 
-Enable **Herdr** in Terminal Rules to follow the program in the displayed local terminal. Input Source Pro installs a small mod under `mods/input-source-pro` in that Herdr window’s configuration directory and activates it while the window is frontmost. The mod tracks terminals swapped into the same pane. Rules pause when a dialog or an ambiguous layout obscures the terminal. Find shares the rule in a regular pane. Opening Find in a terminal peek pauses its rule until Herdr identifies the peek again.
+### 🌐 Browser Rules
+Switch input sources automatically based on the website you're browsing:
+- Match URLs by **Domain**, **Domain Suffix**, or **Regular Expression**.
+- Set a dedicated default input source for the browser address bar.
+- Supports Safari, Chrome, Arc, Edge, Vivaldi, Opera, Brave, Firefox, Zen, Dia, and more.
 
-For the **Herdr TUI** inside another supported terminal, enable Terminal Rules for the outer terminal. Split panes are supported in a local session with one client, one workspace, one tab, and no enabled remote machines. Other sessions and plugin terminal popups use the rule for the Herdr client itself. Client-local prompts, such as Rename Tab, keep the selected pane’s rule.
+### 💻 Terminal Rules
+Context-aware input source switching inside your terminal:
+- Automatically switch based on the foreground program running in the focused pane (e.g., `vim`, `nvim`, CLI tools).
+- Works with **Terminal**, **iTerm2**, **Ghostty**, **WezTerm**, **Alacritty**, and **Herdr**.
+- Inspects focused panes inside terminal multiplexers including **tmux**, **Zellij**, and **Herdr TUI**.
+- Supports per-pane programmatic control by sending commands for supported terminals.
+- **Herdr notes**: Enabling Herdr installs a small mod (`mods/input-source-pro`) to track pane focus; for Herdr TUI inside another terminal, enable Terminal Rules for the outer terminal (local single-client sessions without remote machines).
 
-### 🐈‍⬛ Elegant Input Source Indicator
-- Shows your current input source with a clean on-screen indicator.
-- Customizable and designed to stay out of your way.
+### 🐈‍⬛ Input Source Indicator
+Keep track of your active input source without getting in the way:
+- **Flexible Positioning**: Display near the text input cursor, follow the mouse pointer, or anchor relative to the app window or screen.
+- **Always-On & Triggers**: Customize when the indicator appears (app switch, input source switch, focus change, Caps Lock change, or long-press left mouse).
+- **Custom Appearance**: Configure icon/title display, size, opacity, and light/dark color schemes (including per-input-source colors).
 
-### ✍️ App-Aware Punctuation Modes
-Keep punctuation consistent across different languages by enabling **Force English Punctuation** for specific apps.
-- Automatically types standard symbols (`` ` ~ - _ $ ^ , . ; ' " [ ] ``) even when your current input source would normally produce localized or full-width characters.
-- Enable it only for the apps where you need it, such as code editors or terminal windows.
-
-### 🎛️ App-Based Function Key Switching
-Automatically switch your macOS function key mode per app.
-- Choose whether an app should use **F1 ~ F12** as:
-    - **Standard Function Keys**: Acts as standard F1 ~ F12 keys. Ideal for IDEs (e.g., VSCode) and games.
-    - **Media Keys**: Triggers special features printed on the keys (e.g., brightness, volume, playback). Ideal for general daily use.
-- Falls back to your system-wide/default setting when an app has no override.
-
-### ⌨️ Custom Shortcuts
-Switch input sources via either:
-- **Keyboard Shortcuts**: Use standard key combinations.
-- **Modifier Shortcuts**: Use single or combined modifier keys (e.g., Shift, Command, or Shift + Command), triggered by pressing once or double-tapping.
+### 🛠️ Troubleshooting & Settings Backup
+- **Built-in macOS Fixes**: Includes workarounds for CJKV input source switching glitches and macOS 14+ text cursor lag (`CursorUIViewService`).
+- **Backup & Restore**: Export and import all settings, rules, color schemes, and shortcuts as JSON — or restore on a new Mac in one command via `inputsourcepro://import`.
 
 ### 😎 And Much More...
 

@@ -70,11 +70,12 @@ final class IndicatorWindowLayoutTests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(controller.fittingSize).width, originalFrame.width)
 
         let size = try XCTUnwrap(controller.fittingSize)
-        controller.refresh(at: CGPoint(x: originalFrame.maxX - ceil(size.width), y: 200))
+        let inset = controller.glassWindowInset
+        controller.refresh(at: CGPoint(x: originalFrame.maxX + inset - ceil(size.width), y: 200))
         window.displayIfNeeded()
         XCTAssertFalse(controller.normalView === originalView)
         XCTAssertEqual(window.frame.maxX, originalFrame.maxX, accuracy: 1)
-        XCTAssertEqual(window.frame.minY, 200, accuracy: 1)
+        XCTAssertEqual(window.frame.minY + inset, 200, accuracy: 1)
         XCTAssertEqual(window.frame.width, ceil(size.width), accuracy: 1)
     }
 
@@ -84,6 +85,7 @@ final class IndicatorWindowLayoutTests: XCTestCase {
         panel.contentViewController = controller
         defer { panel.close() }
         let window = try XCTUnwrap(panel.window)
+        let inset = controller.glassWindowInset
 
         for title in ["A", "Pinyin – Simplified", "US", "Pinyin – Simplified", "A"] {
             controller.prepare(config: config(title: "Superseded update"))
@@ -97,8 +99,8 @@ final class IndicatorWindowLayoutTests: XCTestCase {
 
             XCTAssertTrue(controller.normalView === expected)
             XCTAssertFalse(controller.normalView === superseded)
-            XCTAssertEqual(window.frame.maxX, 800, accuracy: 1)
-            XCTAssertEqual(window.frame.minY, 200, accuracy: 1)
+            XCTAssertEqual(window.frame.maxX + inset, 800, accuracy: 1)
+            XCTAssertEqual(window.frame.minY + inset, 200, accuracy: 1)
         }
     }
 
@@ -114,9 +116,15 @@ final class IndicatorWindowLayoutTests: XCTestCase {
             controller.update(config: config)
             window.contentView?.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
+            let inset: CGFloat
+            if #available(macOS 26.0, *), capsLock {
+                inset = 4
+            } else {
+                inset = 0
+            }
             XCTAssertEqual(window.frame.midX, 585)
-            XCTAssertEqual(window.frame.minY, 114)
-            XCTAssertEqual(window.frame.width, capsLock ? 22 : 8, accuracy: 1)
+            XCTAssertEqual(window.frame.minY + inset, 114)
+            XCTAssertEqual(window.frame.width, (capsLock ? 22 : 8) + inset * 2, accuracy: 1)
         }
     }
 
@@ -140,24 +148,25 @@ final class IndicatorWindowLayoutTests: XCTestCase {
             XCTAssertEqual(controller.normalView?.alphaValue, 0)
             XCTAssertEqual(controller.alwaysOnView?.alphaValue, 1)
         }
+        let inset = controller.glassWindowInset
         controller.refresh(at: CGPoint(x: 200, y: 300), displayMode: .alwaysOn)
         XCTAssertGreaterThan(displays, 0)
-        XCTAssertEqual(window.frame.minX + (controller.alwaysOnView?.fittingSize.width ?? 0) / 2, 200)
-        XCTAssertEqual(window.frame.minY, 300)
+        XCTAssertEqual(window.frame.minX + inset + (controller.alwaysOnView?.fittingSize.width ?? 0) / 2, 200)
+        XCTAssertEqual(window.frame.minY + inset, 300)
 
         // A content refresh while pinned must not reintroduce the full label.
         config.showsCapsLock = true
         controller.prepare(config: config)
         controller.refresh(at: CGPoint(x: 220, y: 300), displayMode: .alwaysOn)
         XCTAssertEqual(controller.normalView?.alphaValue, 0)
-        XCTAssertEqual(window.frame.minX + (controller.alwaysOnView?.fittingSize.width ?? 0) / 2, 220)
+        XCTAssertEqual(window.frame.minX + inset + (controller.alwaysOnView?.fittingSize.width ?? 0) / 2, 220)
 
         window.onDisplay = {
             XCTAssertEqual(controller.normalView?.alphaValue, 1)
             XCTAssertEqual(controller.alwaysOnView?.alphaValue, 0)
         }
         controller.refresh(at: CGPoint(x: 600, y: 200), displayMode: .normal)
-        XCTAssertEqual(window.frame.origin, CGPoint(x: 600, y: 200))
+        XCTAssertEqual(window.frame.origin, CGPoint(x: 600 - inset, y: 200 - inset))
     }
 
     func testPinnedAppearanceSurvivesContentRefreshAndBadgeExpiry() {

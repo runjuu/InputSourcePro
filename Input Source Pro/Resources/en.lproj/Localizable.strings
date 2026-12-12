@@ -2,6 +2,13 @@
 "Preferences" = "Settings";
 "Changelog" = "Changelog";
 "Check for Updates" = "Check for Updates";
+"Input Source Pro is up to date." = "Input Source Pro is up to date.";
+"Update available: %@" = "Update available: %@";
+"Check for Updates Frequency" = "Check for Updates Frequency";
+"Manually" = "Manually";
+"Daily" = "Daily";
+"Weekly" = "Weekly";
+"Monthly" = "Monthly";
 "Buy me a bubble tea" = "Buy Me a Bubble Tea";
 "Join Our Community" = "Join Our Community";
 "Quit" = "Quit";
@@ -10,7 +17,7 @@
 "Default Keyboard Tooltip" = "Leave blank (default) and Input Source Pro won't switch keyboards";
 "Default" = "Default";
 
-"Promotion" = "Input Source Pro is 100% free — no ads, no in-app purchases, and fully open source. If you enjoy the app, here are some ways to support its future development :)";
+"Promotion" = "Input Source Pro is free, open source, and has no ads or in-app purchases. If you find it useful, you can support its development below.";
 "Star on GitHub" = "Star on GitHub";
 "Sponsor" = "Sponsor";
 "Share with friends" = "Share with friends";
@@ -66,6 +73,8 @@
 "Keyboard Indicator Style" = "Tooltip";
 "Always-On Indicator Style" = "Always-On Indicator";
 "Reset" = "Reset";
+"Colors" = "Colors";
+"Custom" = "Custom";
 "Use Global Colors" = "Use Global Colors";
 
 "tryToDisplayIndicatorNearCursor" = "Display the Default Indicator Near the Input Cursor if Available";
@@ -73,7 +82,6 @@
 "alwaysOnIndicatorTips" = "The always-on indicator follows the input cursor independently of the default indicator’s position and triggers. Enhanced Mode is required.";
 "isAlwaysDisplayIndicatorNearMouse" = "Always Display Indicator Near the Mouse Cursor";
 "alwaysDisplayIndicatorNearMouseTips" = "The indicator stays visible and follows the mouse cursor. With \"Display Always-On Indicator Near the Input Cursor\" enabled, it stays next to the input cursor while a text field is focused and follows the mouse otherwise.";
-"Customize Styles" = "Customize Styles";
 
 "Show" = "Show";
 "Keyboard Label" = "Keyboard Label";
@@ -106,6 +114,7 @@
 "Icon" = "Icon";
 "Title" = "Title";
 "Indicator Size" = "Indicator Size";
+"Indicator Opacity" = "Indicator Opacity";
 "Small" = "Small";
 "Medium" = "Medium";
 "Large" = "Large";
@@ -119,11 +128,17 @@
 "Reset Colors" = "Reset Colors";
 
 "%@ App(s) Selected" = "%@ App(s) Selected";
+"%@ Rule(s) Selected" = "%@ Rule(s) Selected";
+"Enabled" = "Enabled";
 "System-Wide" = "System-Wide";
 "Default Keyboard" = "Default Input Source";
 "Default Function Keys" = "Default Function Keys";
 "Function Keys" = "Function Keys";
 "Media Keys" = "Media Keys";
+"Use Function Keys As" = "Use Function Keys As";
+"Use Function Keys As Description" = "Choose whether F1–F12 act as standard function keys or control system features (brightness, volume, media).";
+"Standard Function Keys" = "Standard Function Keys";
+"System Features" = "System Features";
 "Keyboard Restore Strategy" = "Input Source Restore Strategy";
 "Restore Previously Used Keyboard" = "Restore Previously Used Keyboard";
 "Use Default Keyboard Instead" = "Use Default Input Source";
@@ -132,7 +147,7 @@
 "Hide Indicator" = "Hide Indicator";
 "Punctuation" = "Punctuation";
 "ASCII Punctuation" = "ASCII Punctuation";
-"Force English Punctuation" = "Force English Punctuation";
+"Force English Punctuation" = "Force Half-Width Punctuation";
 "Use Function Keys" = "Use Function Keys (F1, F2, etc.)";
 "Use Media Keys" = "Use Media Keys (brightness, volume, etc.)";
 "Use Global Setting" = "Use Global Setting";
@@ -155,7 +170,10 @@
 "Sample URL" = "Sample URL";
 "Rule Type" = "Rule Type";
 "Domain" = "Domain";
-"Program Name" = "Program Name";
+"Domain Suffix" = "Domain Suffix";
+"Regular Expression" = "Regular Expression";
+"Process Name" = "Process Name";
+"New Rule" = "New Rule";
 "Restore Strategy" = "Restore Strategy";
 "Keyboard" = "Keyboard";
 "Cancel" = "Cancel";
@@ -177,13 +195,13 @@
 "Website" = "Website";
 "Email" = "Email";
 "Copy" = "Copy";
-"Twitter" = "Twitter";
+"Twitter" = "X (formerly Twitter)";
 
 "Privacy" = "Privacy";
 "Privacy Content" = "We only collect startup and crash data which does not include any personal information.";
 
 "Find Us" = "Find Us";
-"Right click each section to copy link" = "right click each section to copy link";
+"Right click each section to copy link" = "Right click each section to copy link";
 
 "Send Feedback" = "Send Feedback";
 "FeedbackTips" = "We'd love to hear how we can make Input Source Pro better. Fill out the form and we'll get back to you. 🥰";
@@ -198,8 +216,10 @@
 "Add a switch group to allow switching between multiple input sources using the same hotkey. Select at least two input sources." = "Add a switch group to allow switching between multiple input sources using the same hotkey. Select at least two input sources.";
 
 "System Reboot Required" = "Changes will apply after restarting your Mac";
-"Cursor Lag Fix" = "Fix Typing/Cursor Lag";
+"Cursor Lag Fix" = "Fix Typing / Cursor Lag";
 "Cursor Lag Fix Description" = "macOS 14 Sonoma introduces an experimental text-cursor that shows a small tooltip under the insertion point (e.g. Caps Lock, input-source changes). On some Macs this feature can make CursorUIViewService freeze, causing typing and cursor lag. If you ever encounter this issue, you might try turning on this option to disable the experimental cursor and restore the classic I-beam.";
+"Hide System Input Source Indicator" = "Hide System Input Source Indicator";
+"Hide System Input Source Indicator Description" = "Hide macOS's built-in floating input source bubble near the text cursor. Takes effect after logging out or restarting your Mac.";
 
 "Shortcut Mode" = "Shortcut Mode";
 "Shortcut Type" = "Shortcut Type";
@@ -259,7 +279,7 @@
 "Display the input source when Caps Lock changes, with a symbol while it is on." = "Display the input source when Caps Lock changes, with a symbol while it is on.";
 "Caps Lock On" = "Caps Lock On";
 
-"Receive beta updates" = "Receive beta updates";
+"Receive beta updates" = "Receive Beta Updates";
 "Stable updates resume when a newer stable build is available." = "Stable updates resume when a newer stable build is available.";
 
 "Enable your terminal, then send one command per line to control the input source in your pane." = "Enable your terminal, then send one command per line to control the input source in your pane.";
@@ -268,3 +288,106 @@
 "Switch back to the remembered input source" = "Switch back to the remembered input source";
 "Hand the pane back to the rules" = "Hand the pane back to the rules";
 "<pid> is a process running in that pane; <id> is an input source ID such as com.apple.keylayout.ABC. For program control in Alacritty, use one window per Alacritty process. Panes inside Zellij are not supported." = "<pid> is a process running in that pane; <id> is an input source ID such as com.apple.keylayout.ABC. For program control in Alacritty, use one window per Alacritty process. Panes inside Zellij are not supported.";
+
+// Main Menu
+"About %@" = "About %@";
+"Hide %@" = "Hide %@";
+"Hide Others" = "Hide Others";
+"Show All" = "Show All";
+"Quit %@" = "Quit %@";
+"File" = "File";
+"Undo" = "Undo";
+"Redo" = "Redo";
+"Cut" = "Cut";
+"Paste" = "Paste";
+"Select All" = "Select All";
+"Window" = "Window";
+"Minimize" = "Minimize";
+"Zoom" = "Zoom";
+"Bring All to Front" = "Bring All to Front";
+"Help" = "Help";
+"Supported Browsers" = "Supported Browsers";
+"Supported Terminals" = "Supported Terminals";
+"Terminal Control Help" = "Terminal Control Help";
+"Share" = "Share";
+"OK" = "OK";
+"Mixed" = "Mixed";
+"Click to edit value" = "Click to edit value";
+"Delete Switch Group?" = "Delete Switch Group?";
+"Delete Switch Group Message" = "This will remove the switch group and its assigned shortcut.";
+"Remove" = "Remove";
+"Enable" = "Enable";
+"Disable" = "Disable";
+"No Rule Selected" = "No Rule Selected";
+"Select a rule from the list or click + to add a new one." = "Select a rule from the list or click + to add a new one.";
+"No App Selected" = "No App Selected";
+"Select an app from the list or click + to add one." = "Select an app from the list or click + to add one.";
+"%@ Selected" = "%@ selected";
+"Clear" = "Clear";
+"Glass Tint" = "Glass Tint";
+"Tinted" = "Tinted";
+"Corner Roundness" = "Corner Roundness";
+"Compact" = "Compact";
+"Capsule" = "Capsule";
+
+"Search Apps" = "Search Apps";
+"Search Rules" = "Search Rules";
+"Clear Search" = "Clear Search";
+"Add App" = "Add App";
+"Add Rule" = "Add Rule";
+"No Apps Yet" = "No Apps Yet";
+"Add an app to customize its input source behavior." = "Add an app to customize its input source behavior.";
+"No Browser Rules" = "No Browser Rules";
+"Add a browser rule to switch input sources by website." = "Add a browser rule to switch input sources by website.";
+"No Terminal Rules" = "No Terminal Rules";
+"Add a terminal rule to switch input sources by process." = "Add a terminal rule to switch input sources by process.";
+"No Matching Rules" = "No Matching Rules";
+"No items match \"%@\"." = "No items match \"%@\".";
+"Delete %@ Apps?" = "Delete %@ Apps?";
+"Delete %@ Rules?" = "Delete %@ Rules?";
+"Delete Multiple Apps Message" = "This will remove all selected app rules and cannot be undone.";
+"Delete Multiple Rules Message" = "This will remove all selected rules and cannot be undone.";
+"Balanced" = "Balanced";
+"Content" = "Content";
+"Size" = "Size";
+"Opacity" = "Opacity";
+"Additional cursor support" = "Additional Cursor Support";
+"Help the indicator follow the text cursor in more apps." = "Help the indicator follow the text cursor in more apps.";
+"Uninstall…" = "Uninstall…";
+"Set up…" = "Set up…";
+"Review setup…" = "Review setup…";
+"Permission required. Choose Set up to enable Cursor Helper." = "Permission required. Choose Set up to enable Cursor Helper.";
+"Uninstall cursor helper?" = "Uninstall cursor helper?";
+"Uninstall" = "Uninstall";
+"This turns off additional cursor support and removes the helper from this Mac. Standard cursor tracking will remain available." = "This turns off additional cursor support and removes the helper from this Mac. Standard cursor tracking will remain available.";
+"Set up additional cursor support" = "Set up additional cursor support";
+"Additional cursor support is on." = "Additional cursor support is on.";
+"Install Cursor Helper to keep the indicator next to the text cursor in more apps." = "Install Cursor Helper to keep the indicator next to the text cursor in more apps.";
+"macOS treats the helper as an input method, so its permission dialog warns about access to what you type. Cursor Helper uses the cursor’s position and does not read or record your text." = "macOS treats the helper as an input method, so its permission dialog warns about access to what you type. Cursor Helper uses the cursor’s position and does not read or record your text.";
+"In System Settings, choose Allow to enable Cursor Helper." = "In System Settings, choose Allow to enable Cursor Helper.";
+"Try again" = "Try again";
+"Continue setup" = "Continue setup";
+"Install and continue" = "Install and continue";
+"If the permission dialog did not appear, close System Settings and try again." = "If the permission dialog did not appear, close System Settings and try again.";
+"Blue" = "Blue";
+"Purple" = "Purple";
+"Pink" = "Pink";
+"Red" = "Red";
+"Orange" = "Orange";
+"Yellow" = "Yellow";
+"Green" = "Green";
+"Graphite" = "Graphite";
+"Black" = "Black";
+"Find" = "Find";
+"Exact Host" = "Exact Host";
+"Matched" = "Matched";
+"Not Matched" = "Not Matched";
+"Invalid URL" = "Invalid URL";
+"Validate" = "Validate";
+"Friendly Name" = "Friendly Name";
+"Glass Style" = "Glass Style";
+"Regular" = "Regular";
+"Always Active Glass" = "Always Active Glass";
+"Experimental" = "Experimental";
+"Always Active Glass Description" = "Because the floating indicator does not receive window focus, macOS renders its Liquid Glass in an inactive state by default. Enabling this experimental option preserves active refraction, highlights, and tinting.\n\nWhen disabled, the indicator uses standard inactive glass: Regular style tinting and edge refraction are disabled, and Clear style appears more frosted.";
+"Liquid Glass" = "Liquid Glass";

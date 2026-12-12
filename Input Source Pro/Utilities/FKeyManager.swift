@@ -38,13 +38,13 @@ enum FKeyMode: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Short localized label for this mode (e.g. "Function Keys" / "Media Keys").
+    /// Short localized label for this mode (e.g. "Standard Function Keys" / "System Features").
     var displayName: String {
         switch self {
         case .functionKeys:
-            return "Function Keys".i18n()
+            return "Standard Function Keys".i18n()
         case .mediaKeys:
-            return "Media Keys".i18n()
+            return "System Features".i18n()
         }
     }
 

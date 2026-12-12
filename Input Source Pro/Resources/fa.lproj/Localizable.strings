@@ -2,6 +2,13 @@
 "Preferences" = "تنظیمات";
 "Changelog" = "تاریخچهٔ تغییرات";
 "Check for Updates" = "بررسی به‌روزرسانی‌ها";
+"Input Source Pro is up to date." = "برنامهٔ Input Source Pro به‌روز است.";
+"Update available: %@" = "به‌روزرسانی جدید موجود است: %@";
+"Check for Updates Frequency" = "دورهٔ بررسی به‌روزرسانی";
+"Manually" = "دستی";
+"Daily" = "روزانه";
+"Weekly" = "هفتگی";
+"Monthly" = "ماهانه";
 "Buy me a bubble tea" = "برایم یک بابل‌تی بخرید";
 "Join Our Community" = "پیوستن به انجمن ما";
 "Quit" = "خروج";
@@ -10,7 +17,7 @@
 "Default Keyboard Tooltip" = "خالی بگذارید (پیش‌فرض) تا Input Source Pro صفحه‌کلید را تغییر ندهد";
 "Default" = "پیش‌فرض";
 
-"Promotion" = "برنامهٔ Input Source Pro ۱۰۰٪ رایگان است — بدون تبلیغات، بدون خرید درون‌برنامه‌ای و کاملاً متن‌باز. اگر از این برنامه لذت می‌برید، چند روش برای حمایت از توسعهٔ آیندهٔ آن آورده شده است :)";
+"Promotion" = "برنامهٔ Input Source Pro رایگان و متن‌باز است و هیچ تبلیغ یا خرید درون‌برنامه‌ای ندارد. اگر برایتان مفید بوده است، می‌توانید از راه‌های زیر از توسعهٔ آن حمایت کنید.";
 "Star on GitHub" = "ستاره دادن در GitHub";
 "Sponsor" = "حمایت مالی";
 "Share with friends" = "اشتراک‌گذاری با دوستان";
@@ -66,6 +73,8 @@
 "Keyboard Indicator Style" = "نشانگر";
 "Always-On Indicator Style" = "نشانگر همیشه‌روشن";
 "Reset" = "بازنشانی";
+"Colors" = "رنگ‌ها";
+"Custom" = "سفارشی";
 "Use Global Colors" = "استفاده از رنگ‌های سراسری";
 
 "tryToDisplayIndicatorNearCursor" = "نمایش نشانگر پیش‌فرض نزدیک مکان‌نمای ورودی در صورت امکان";
@@ -73,7 +82,6 @@
 "alwaysOnIndicatorTips" = "نشانگر همیشه‌روشن بدون وابستگی به موقعیت و محرک‌های نشانگر پیش‌فرض، مکان‌نمای ورودی را دنبال می‌کند. به حالت پیشرفته نیاز دارد.";
 "isAlwaysDisplayIndicatorNearMouse" = "نمایش همیشگی نشانگر نزدیک نشانگر ماوس";
 "alwaysDisplayIndicatorNearMouseTips" = "نشانگر نمایان می‌ماند و نشانگر ماوس را دنبال می‌کند. با فعال بودن \"نمایش نشانگر همیشه‌روشن نزدیک مکان‌نمای ورودی\"، هنگام فوکوس روی فیلد متنی در کنار مکان‌نمای ورودی می‌ماند و در غیر این صورت ماوس را دنبال می‌کند.";
-"Customize Styles" = "سفارشی‌سازی سبک‌ها";
 
 "Show" = "نمایش";
 "Keyboard Label" = "برچسب صفحه‌کلید";
@@ -106,6 +114,7 @@
 "Icon" = "آیکون";
 "Title" = "عنوان";
 "Indicator Size" = "اندازهٔ نشانگر";
+"Indicator Opacity" = "شفافیت نشانگر";
 "Small" = "کوچک";
 "Medium" = "متوسط";
 "Large" = "بزرگ";
@@ -119,11 +128,17 @@
 "Reset Colors" = "بازنشانی رنگ‌ها";
 
 "%@ App(s) Selected" = "تعداد %@ برنامه انتخاب شد";
+"%@ Rule(s) Selected" = "%@ قانون انتخاب شده";
+"Enabled" = "فعال";
 "System-Wide" = "سرتاسر سیستم";
 "Default Keyboard" = "منبع ورودی پیش‌فرض";
 "Default Function Keys" = "کلیدهای عملکردی پیش‌فرض";
 "Function Keys" = "کلیدهای عملکردی";
 "Media Keys" = "کلیدهای چندرسانه‌ای";
+"Use Function Keys As" = "استفاده از کلیدهای عملکردی به‌عنوان";
+"Use Function Keys As Description" = "انتخاب کنید کلیدهای F1 تا F12 به‌طور پیش‌فرض کلیدهای عملکردی استاندارد باشند یا ویژگی‌های سیستم (روشنایی، صدا، رسانه) را کنترل کنند.";
+"Standard Function Keys" = "کلیدهای عملکردی استاندارد";
+"System Features" = "ویژگی‌های سیستم";
 "Keyboard Restore Strategy" = "راهبرد بازیابی منبع ورودی";
 "Restore Previously Used Keyboard" = "بازیابی صفحه‌کلید استفاده‌شدهٔ قبلی";
 "Use Default Keyboard Instead" = "استفاده از منبع ورودی پیش‌فرض";
@@ -132,7 +147,7 @@
 "Hide Indicator" = "پنهان کردن نشانگر";
 "Punctuation" = "نشانه‌گذاری";
 "ASCII Punctuation" = "نشانه‌گذاری ASCII";
-"Force English Punctuation" = "اجبار به نشانه‌گذاری انگلیسی";
+"Force English Punctuation" = "اجبار به نشانه‌گذاری نیم‌عرض";
 "Use Function Keys" = "استفاده از کلیدهای عملکردی (F1، F2 و غیره)";
 "Use Media Keys" = "استفاده از کلیدهای چندرسانه‌ای (روشنایی، صدا و غیره)";
 "Use Global Setting" = "استفاده از تنظیم سراسری";
@@ -155,7 +170,10 @@
 "Sample URL" = "نمونهٔ URL";
 "Rule Type" = "نوع قانون";
 "Domain" = "دامنه";
-"Program Name" = "نام برنامه";
+"Domain Suffix" = "پسوند دامنه";
+"Regular Expression" = "عبارت باقاعده";
+"Process Name" = "نام پردازش";
+"New Rule" = "قانون جدید";
 "Restore Strategy" = "راهبرد بازیابی";
 "Keyboard" = "صفحه‌کلید";
 "Cancel" = "لغو";
@@ -177,7 +195,7 @@
 "Website" = "وب‌سایت";
 "Email" = "ایمیل";
 "Copy" = "کپی";
-"Twitter" = "Twitter";
+"Twitter" = "X (formerly Twitter)";
 
 "Privacy" = "حریم خصوصی";
 "Privacy Content" = "ما فقط داده‌های راه‌اندازی و خرابی برنامه را جمع‌آوری می‌کنیم که شامل هیچ‌گونه اطلاعات شخصی نیست.";
@@ -200,6 +218,8 @@
 "System Reboot Required" = "تغییرات پس از راه‌اندازی مجدد Mac شما اعمال خواهند شد";
 "Cursor Lag Fix" = "رفع تأخیر در تایپ/مکان‌نما";
 "Cursor Lag Fix Description" = "سیستم‌عامل macOS 14 Sonoma یک مکان‌نمای متنی آزمایشی معرفی کرده است که کادر راهنمای کوچکی را در زیر نقطهٔ درج متن نمایش می‌دهد (مانند Caps Lock، تغییرات منبع ورودی). در برخی از Macها این ویژگی می‌تواند باعث فریز شدن CursorUIViewService شود و منجر به تأخیر در تایپ و مکان‌نما گردد. اگر با این مشکل مواجه شدید، می‌توانید این گزینه را فعال کنید تا مکان‌نمای آزمایشی غیرفعال شده و مکان‌نمای کلاسیک I-beam بازیابی شود.";
+"Hide System Input Source Indicator" = "پنهان کردن نشانگر تغییر منبع ورودی سیستم";
+"Hide System Input Source Indicator Description" = "حباب پیش‌فرض تغییر منبع ورودی macOS در کنار مکان‌نمای متن را پنهان می‌کند. پس از خروج از حساب کاربری یا راه‌اندازی مجدد Mac اعمال می‌شود.";
 
 "Shortcut Mode" = "حالت میان‌بر";
 "Shortcut Type" = "نوع میان‌بر";
@@ -261,3 +281,106 @@
 
 "Receive beta updates" = "دریافت به‌روزرسانی‌های بتا";
 "Stable updates resume when a newer stable build is available." = "به‌روزرسانی‌های پایدار زمانی از سر گرفته می‌شوند که نسخهٔ پایدار جدیدتری در دسترس باشد.";
+
+// Main Menu
+"About %@" = "درباره %@";
+"Hide %@" = "پنهان کردن %@";
+"Hide Others" = "پنهان کردن بقیه";
+"Show All" = "نمایش همه";
+"Quit %@" = "خروج از %@";
+"File" = "فایل";
+"Undo" = "واگرد";
+"Redo" = "ازنو";
+"Cut" = "برش";
+"Paste" = "چسباندن";
+"Select All" = "انتخاب همه";
+"Window" = "پنجره";
+"Minimize" = "کوچک‌سازی";
+"Zoom" = "بزرگ‌نمایی";
+"Bring All to Front" = "آوردن همه به جلو";
+"Help" = "راهنما";
+"Supported Browsers" = "مرورگرهای پشتیبانی‌شده";
+"Supported Terminals" = "ترمینال‌های پشتیبانی‌شده";
+"Terminal Control Help" = "راهنمای کنترل ترمینال";
+"Share" = "اشتراک‌گذاری";
+"OK" = "تأیید";
+"Mixed" = "ترکیبی";
+"Click to edit value" = "برای ویرایش مقدار کلیک کنید";
+"Delete Switch Group?" = "گروه تغییر حذف شود؟";
+"Delete Switch Group Message" = "این کار گروه تغییر و میانبر اختصاص‌یافته آن را حذف می‌کند.";
+"Remove" = "حذف";
+"Enable" = "فعال کردن";
+"Disable" = "غیرفعال کردن";
+"No Rule Selected" = "قانونی انتخاب نشده است";
+"Select a rule from the list or click + to add a new one." = "یک قانون از فهرست انتخاب کنید یا برای افزودن قانون جدید روی + کلیک کنید.";
+"No App Selected" = "برنامه‌ای انتخاب نشده است";
+"Select an app from the list or click + to add one." = "یک برنامه از فهرست انتخاب کنید یا برای افزودن روی + کلیک کنید.";
+"%@ Selected" = "%@ مورد انتخاب شده";
+"Clear" = "شفاف";
+"Glass Tint" = "ته‌رنگ شیشه";
+"Tinted" = "رنگی";
+"Corner Roundness" = "گردی گوشه‌ها";
+"Compact" = "فشرده";
+"Capsule" = "کپسولی";
+
+"Search Apps" = "جستجوی برنامه‌ها";
+"Search Rules" = "جستجوی قوانین";
+"Clear Search" = "پاک کردن جستجو";
+"Add App" = "افزودن برنامه";
+"Add Rule" = "افزودن قانون";
+"No Apps Yet" = "هنوز برنامه‌ای نیست";
+"Add an app to customize its input source behavior." = "برای سفارشی‌سازی رفتار منبع ورودی، یک برنامه اضافه کنید.";
+"No Browser Rules" = "هنوز قانون مرورگری نیست";
+"Add a browser rule to switch input sources by website." = "برای تغییر منبع ورودی بر اساس وب‌سایت، قانون مرورگر اضافه کنید.";
+"No Terminal Rules" = "هنوز قانون ترمینالی نیست";
+"Add a terminal rule to switch input sources by process." = "برای تغییر منبع ورودی بر اساس پردازش، قانون ترمینال اضافه کنید.";
+"No Matching Rules" = "مورد منطبقی یافت نشد";
+"No items match \"%@\"." = "هیچ موردی با \"%@\" مطابقت ندارد.";
+"Delete %@ Apps?" = "حذف %@ قانون برنامه؟";
+"Delete %@ Rules?" = "حذف %@ قانون؟";
+"Delete Multiple Apps Message" = "این کار همه قوانین برنامه انتخاب‌شده را حذف می‌کند و قابل بازگشت نیست.";
+"Delete Multiple Rules Message" = "این کار همه قوانین انتخاب‌شده را حذف می‌کند و قابل بازگشت نیست.";
+"Balanced" = "متعادل";
+"Content" = "محتوا";
+"Size" = "اندازه";
+"Opacity" = "شفافیت";
+"Additional cursor support" = "پشتیبانی بیشتر از مکان‌نما";
+"Help the indicator follow the text cursor in more apps." = "کمک می‌کند نشانگر در برنامه‌های بیشتری مکان‌نمای متن را دنبال کند.";
+"Uninstall…" = "حذف نصب…";
+"Set up…" = "راه‌اندازی…";
+"Review setup…" = "بازبینی راه‌اندازی…";
+"Permission required. Choose Set up to enable Cursor Helper." = "مجوز لازم است. برای فعال‌سازی Cursor Helper گزینه راه‌اندازی را انتخاب کنید.";
+"Uninstall cursor helper?" = "حذف نصب Cursor Helper؟";
+"Uninstall" = "حذف نصب";
+"This turns off additional cursor support and removes the helper from this Mac. Standard cursor tracking will remain available." = "این کار پشتیبانی بیشتر از مکان‌نما را خاموش و ابزار کمکی را از این مک حذف می‌کند. ردیابی استاندارد مکان‌نما همچنان در دسترس خواهد بود.";
+"Set up additional cursor support" = "راه‌اندازی پشتیبانی بیشتر از مکان‌نما";
+"Additional cursor support is on." = "پشتیبانی بیشتر از مکان‌نما روشن است.";
+"Install Cursor Helper to keep the indicator next to the text cursor in more apps." = "برای نگه داشتن نشانگر کنار مکان‌نمای متن در برنامه‌های بیشتر، Cursor Helper را نصب کنید.";
+"macOS treats the helper as an input method, so its permission dialog warns about access to what you type. Cursor Helper uses the cursor’s position and does not read or record your text." = "سیستم macOS این ابزار را به عنوان روش ورودی می‌شناسد و پنجره مجوز درباره دسترسی به متن تایپ‌شده هشدار می‌دهد. Cursor Helper تنها از موقعیت مکان‌نما استفاده می‌کند و متن شما را نمی‌خواند یا ثبت نمی‌کند.";
+"In System Settings, choose Allow to enable Cursor Helper." = "در تنظیمات سیستم گزینه Allow را برای فعال‌سازی Cursor Helper انتخاب کنید.";
+"Try again" = "تلاش مجدد";
+"Continue setup" = "ادامه راه‌اندازی";
+"Install and continue" = "نصب و ادامه";
+"If the permission dialog did not appear, close System Settings and try again." = "اگر پنجره مجوز ظاهر نشد، تنظیمات سیستم را ببندید و دوباره تلاش کنید.";
+"Blue" = "آبی";
+"Purple" = "بنفش";
+"Pink" = "صورتی";
+"Red" = "قرمز";
+"Orange" = "نارنجی";
+"Yellow" = "زرد";
+"Green" = "سبز";
+"Graphite" = "گرافیتی";
+"Black" = "مشکی";
+"Find" = "جستجو";
+"Exact Host" = "میزبان دقیق";
+"Matched" = "مطابقت دارد";
+"Not Matched" = "مطابقت ندارد";
+"Invalid URL" = "نشانی نامعتبر";
+"Validate" = "اعتبارسنجی";
+"Friendly Name" = "نام نمایشی";
+"Glass Style" = "سبک شیشه";
+"Regular" = "معمولی";
+"Always Active Glass" = "حفظ جلوه شیشه‌ای در حالت غیرفعال";
+"Experimental" = "آزمایشی";
+"Always Active Glass Description" = "از آنجا که نشانگر شناور فوکوس پنجره را دریافت نمی‌کند، macOS به‌طور پیش‌فرض Liquid Glass آن را در حالت غیرفعال رندر می‌کند. فعال‌کردن این گزینه آزمایشی شکست نور، درخشش و رنگ‌بندی فعال را حفظ می‌کند.\n\nدر صورت غیرفعال بودن، حالت استاندارد غیرفعال اعمال می‌شود: رنگ‌بندی و شکست لبه در سبک Regular اعمال نمی‌شود و سبک Clear نیز مات‌تر به نظر می‌رسد.";
+"Liquid Glass" = "Liquid Glass";

@@ -217,6 +217,59 @@ final class AppLaunchBehaviorTests: XCTestCase {
         XCTAssertFalse(AppDelegate.shouldSuppressPreferences(lastURLActionAt: actionAt, now: actionAt.addingTimeInterval(60)))
     }
 
+    func testAppMenuHasNoEmptySubmenusOrDuplicateKeyEquivalents() {
+        let menu = AppMenu(title: "")
+        XCTAssertEqual(menu.items.count, 5)
+
+        for topItem in menu.items {
+            guard let submenu = topItem.submenu else {
+                XCTFail("Expected submenu for \(topItem.title)")
+                continue
+            }
+            XCTAssertFalse(submenu.items.isEmpty, "Submenu \(submenu.title) must not be empty")
+
+            var seenShortcuts = Set<String>()
+            for item in submenu.items where !item.isSeparatorItem && !item.keyEquivalent.isEmpty {
+                let signature = "\(item.keyEquivalent)|\(item.keyEquivalentModifierMask.rawValue)"
+                XCTAssertTrue(
+                    seenShortcuts.insert(signature).inserted,
+                    "Duplicate shortcut \(signature) in submenu \(submenu.title)"
+                )
+            }
+        }
+
+        let mainSubmenu = menu.items[0].submenu
+        let hideOthers = mainSubmenu?.items.first { $0.action == #selector(NSApplication.hideOtherApplications(_:)) }
+        XCTAssertNil(hideOthers?.target)
+
+        let fileSubmenu = menu.items[1].submenu
+        XCTAssertEqual(fileSubmenu?.items.count, 1)
+        XCTAssertEqual(fileSubmenu?.items.first?.action, #selector(NSWindow.performClose(_:)))
+
+        let windowItems = menu.windowMenuSubmenu.items
+        let minimize = windowItems.first { $0.action == #selector(NSWindow.miniaturize(_:)) }
+        let bringAllToFront = windowItems.first { $0.action == #selector(NSApplication.arrangeInFront(_:)) }
+        XCTAssertEqual(minimize?.keyEquivalent, "m")
+        XCTAssertEqual(bringAllToFront?.keyEquivalent, "")
+    }
+
+    func testPreferencesWindowSavedFrameDetection() {
+        let suiteName = "AppLaunchBehaviorTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        XCTAssertFalse(PreferencesWindowController.hasSavedWindowFrame(in: defaults))
+
+        defaults.set("100 100 840 640 0 0 1920 1080 ", forKey: "NSWindow Frame \(PreferencesWindowController.frameAutosaveName)")
+        XCTAssertTrue(PreferencesWindowController.hasSavedWindowFrame(in: defaults))
+    }
+
+    func testCursorLagFixRequiresRebootOnlyOnSuccess() {
+        XCTAssertTrue(CursorLagFixView.shouldRequireReboot(exitCode: 0))
+        XCTAssertFalse(CursorLagFixView.shouldRequireReboot(exitCode: 1))
+        XCTAssertFalse(CursorLagFixView.shouldRequireReboot(exitCode: -128))
+    }
+
     private var importURL: URL {
         URL(string: "inputsourcepro://import?path=/tmp/settings.json&silent=true")!
     }

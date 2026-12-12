@@ -7,12 +7,19 @@ extension PreferencesVM {
 
     /// Adds `rule`, or replaces the stored rule with the same id.
     func saveTerminalRule(_ rule: TerminalRule) {
+        saveTerminalRules([rule])
+    }
+
+    func saveTerminalRules(_ updatedRules: [TerminalRule]) {
+        guard !updatedRules.isEmpty else { return }
         var rules = terminalRules
 
-        if let index = rules.firstIndex(where: { $0.id == rule.id }) {
-            rules[index] = rule
-        } else {
-            rules.append(rule)
+        for rule in updatedRules {
+            if let index = rules.firstIndex(where: { $0.id == rule.id }) {
+                rules[index] = rule
+            } else {
+                rules.append(rule)
+            }
         }
 
         setTerminalRules(rules)
@@ -22,11 +29,17 @@ extension PreferencesVM {
         setTerminalRules(terminalRules.filter { !ids.contains($0.id) })
     }
 
-    /// The first enabled rule for `program` whose keyboard is installed. A rule whose
-    /// keyboard is gone (removed, or from another Mac's backup) has nothing to apply, so
-    /// its program stays in the terminal's App Rule context.
+    /// The first enabled rule for `program` that has at least one active action.
+    /// A rule whose only action is a missing/uninstalled keyboard has nothing to apply,
+    /// so its program stays in the terminal's App Rule context.
     func getTerminalRule(program: TerminalProgram) -> TerminalRule? {
-        TerminalRule.firstEnabledRule(matching: program, in: terminalRules) { $0.forcedKeyboard != nil }
+        TerminalRule.firstEnabledRule(matching: program, in: terminalRules) { rule in
+            rule.forcedKeyboard != nil
+                || rule.hideIndicator
+                || rule.forceEnglishPunctuation
+                || rule.functionKeyMode != nil
+                || rule.keyboardRestoreStrategy != nil
+        }
     }
 
     private func setTerminalRules(_ rules: [TerminalRule]) {

@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		E26000010000000000000002 /* Input Source Pro.icon in Resources */ = {isa = PBXBuildFile; fileRef = E26000010000000000000001 /* Input Source Pro.icon */; };
 		A21680000000000000000001 /* input-source-pro in Resources */ = {isa = PBXBuildFile; fileRef = A21680000000000000000002 /* input-source-pro */; };
 		C34000000000000000000002 /* KeyboardAppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C34000000000000000000001 /* KeyboardAppearanceTests.swift */; };
 		C3400000000000000000F002 /* ColorHexTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3400000000000000000F001 /* ColorHexTests.swift */; };
@@ -72,6 +73,7 @@
 		4A2A179B280BA7FA00E13249 /* RulesSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A2A1777280BA7FA00E13249 /* RulesSettingsView.swift */; };
 		4A2A179C280BA7FA00E13249 /* PreferencesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A2A1778280BA7FA00E13249 /* PreferencesView.swift */; };
 		4A2A179D280BA7FA00E13249 /* GeneralSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A2A1779280BA7FA00E13249 /* GeneralSettingsView.swift */; };
+		E26000040000000000000002 /* AboutSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E26000040000000000000001 /* AboutSettingsView.swift */; };
 		4A2A179E280BA7FA00E13249 /* IndicatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A2A177B280BA7FA00E13249 /* IndicatorView.swift */; };
 		4A2A17A4280BA86500E13249 /* SnapKit in Frameworks */ = {isa = PBXBuildFile; productRef = 4A2A17A3280BA86500E13249 /* SnapKit */; };
 		4A2A17A9280BA8BD00E13249 /* VisualEffects in Frameworks */ = {isa = PBXBuildFile; productRef = 4A2A17A8280BA8BD00E13249 /* VisualEffects */; };
@@ -108,6 +110,7 @@
 		4A8E47692F08814500424D11 /* SwiftUI+FlexibleButtonSizing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A8E47682F08814500424D11 /* SwiftUI+FlexibleButtonSizing.swift */; };
 		4A8E49912F0AF69300424D11 /* FKeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A8E49902F0AF69200424D11 /* FKeyManager.swift */; };
 		4A9B8A1D2881AE94007D23BB /* ButtonStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A9B8A1C2881AE94007D23BB /* ButtonStyle.swift */; };
+		E26000020000000000000002 /* LiquidGlassSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = E26000020000000000000001 /* LiquidGlassSurface.swift */; };
 		4A9B8A202883CCA3007D23BB /* AlignedWidth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A9B8A1F2883CCA3007D23BB /* AlignedWidth.swift */; };
 		4AB1B192281F971B0081D94C /* AccessibilityPermissionRequestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AB1B191281F971B0081D94C /* AccessibilityPermissionRequestView.swift */; };
 		4AB1B194281FDB1A0081D94C /* BrowserPermissionRequestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AB1B193281FDB1A0081D94C /* BrowserPermissionRequestView.swift */; };
@@ -231,6 +234,7 @@
 		D71000072F20000000000001 /* CaretHelperSetupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D71000082F20000000000001 /* CaretHelperSetupTests.swift */; };
 		D71000212F20000000000001 /* CaretInputSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = D71000222F20000000000001 /* CaretInputSource.swift */; };
 		C32000000000000000000002 /* IndicatorWindowStabilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C32000000000000000000001 /* IndicatorWindowStabilityTests.swift */; };
+		E26000030000000000000002 /* IndicatorLiquidGlassTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E26000030000000000000001 /* IndicatorLiquidGlassTests.swift */; };
 		C33000000000000000000002 /* BrowserURLTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C33000000000000000000001 /* BrowserURLTests.swift */; };
 		C35000000000000000000002 /* QueryWebAreaServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C35000000000000000000001 /* QueryWebAreaServiceTests.swift */; };
 		B85000000000000000000006 /* MacIMEKit-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = B85000000000000000000005 /* MacIMEKit-LICENSE.txt */; };
@@ -298,6 +302,7 @@
 		4A20AD64289283C600620D14 /* LoopingPlayerNSView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoopingPlayerNSView.swift; sourceTree = "<group>"; };
 		4A2A172B280BA6A600E13249 /* Input Source Pro.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Input Source Pro.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		4A2A1732280BA6A800E13249 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		E26000010000000000000001 /* Input Source Pro.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = "Input Source Pro.icon"; sourceTree = "<group>"; };
 		4A2A1735280BA6A800E13249 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
 		4A2A1737280BA6A800E13249 /* Signing.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Signing.entitlements; sourceTree = "<group>"; };
 		4A2A174C280BA7FA00E13249 /* AppRule.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppRule.swift; sourceTree = "<group>"; };
@@ -327,6 +332,7 @@
 		4A2A1777280BA7FA00E13249 /* RulesSettingsView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = RulesSettingsView.swift; sourceTree = "<group>"; };
 		4A2A1778280BA7FA00E13249 /* PreferencesView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = PreferencesView.swift; sourceTree = "<group>"; };
 		4A2A1779280BA7FA00E13249 /* GeneralSettingsView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = GeneralSettingsView.swift; sourceTree = "<group>"; };
+		E26000040000000000000001 /* AboutSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutSettingsView.swift; sourceTree = "<group>"; };
 		4A2A177B280BA7FA00E13249 /* IndicatorView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = IndicatorView.swift; sourceTree = "<group>"; };
 		4A2AACCA280BAD3700CA8124 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = "Input Source Pro/Resources/Info.plist"; sourceTree = SOURCE_ROOT; };
 		4A35D5592819834600DDC108 /* NSRunningApplication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NSRunningApplication.swift; sourceTree = "<group>"; };
@@ -361,6 +367,7 @@
 		4A8E47682F08814500424D11 /* SwiftUI+FlexibleButtonSizing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SwiftUI+FlexibleButtonSizing.swift"; sourceTree = "<group>"; };
 		4A8E49902F0AF69200424D11 /* FKeyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FKeyManager.swift; sourceTree = "<group>"; };
 		4A9B8A1C2881AE94007D23BB /* ButtonStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ButtonStyle.swift; sourceTree = "<group>"; };
+		E26000020000000000000001 /* LiquidGlassSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiquidGlassSurface.swift; sourceTree = "<group>"; };
 		4A9B8A1F2883CCA3007D23BB /* AlignedWidth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlignedWidth.swift; sourceTree = "<group>"; };
 		4AB1B191281F971B0081D94C /* AccessibilityPermissionRequestView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessibilityPermissionRequestView.swift; sourceTree = "<group>"; };
 		4AB1B193281FDB1A0081D94C /* BrowserPermissionRequestView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserPermissionRequestView.swift; sourceTree = "<group>"; };
@@ -482,6 +489,7 @@
 		D71000082F20000000000001 /* CaretHelperSetupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaretHelperSetupTests.swift; sourceTree = "<group>"; };
 		D71000222F20000000000001 /* CaretInputSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CaretInputSource.swift; path = Tools/CaretPalette/CaretInputSource.swift; sourceTree = SOURCE_ROOT; };
 		C32000000000000000000001 /* IndicatorWindowStabilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndicatorWindowStabilityTests.swift; sourceTree = "<group>"; };
+		E26000030000000000000001 /* IndicatorLiquidGlassTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndicatorLiquidGlassTests.swift; sourceTree = "<group>"; };
 		C33000000000000000000001 /* BrowserURLTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserURLTests.swift; sourceTree = "<group>"; };
 		C35000000000000000000001 /* QueryWebAreaServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryWebAreaServiceTests.swift; sourceTree = "<group>"; };
 		B85000000000000000000005 /* MacIMEKit-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "MacIMEKit-LICENSE.txt"; sourceTree = "<group>"; };
@@ -698,6 +706,7 @@
 			children = (
 				4A2A1778280BA7FA00E13249 /* PreferencesView.swift */,
 				4A2A1779280BA7FA00E13249 /* GeneralSettingsView.swift */,
+				E26000040000000000000001 /* AboutSettingsView.swift */,
 				D5CC44932A33F143007FF839 /* TroubleshootingSettingsView.swift */,
 				4A5EAA6B280BF6F700A9E332 /* AppearanceSettingsView.swift */,
 				D5115A132A32F70300D94E51 /* PositionSettingsView.swift */,
@@ -761,6 +770,7 @@
 			children = (
 				4A20AD682892993F00620D14 /* Videos */,
 				4A2A1732280BA6A800E13249 /* Assets.xcassets */,
+				E26000010000000000000001 /* Input Source Pro.icon */,
 				A21680000000000000000002 /* input-source-pro */,
 				4A2AACCA280BAD3700CA8124 /* Info.plist */,
 				4A5BABE92830A720009F42D7 /* Localizable.strings */,
@@ -774,6 +784,7 @@
 			isa = PBXGroup;
 			children = (
 				4A9B8A1C2881AE94007D23BB /* ButtonStyle.swift */,
+				E26000020000000000000001 /* LiquidGlassSurface.swift */,
 				4A9B8A1F2883CCA3007D23BB /* AlignedWidth.swift */,
 				4A20AD6028904B3A00620D14 /* NoAnimation.swift */,
 				4AC50D6C283A74050034E894 /* Border.swift */,
@@ -920,6 +931,7 @@
 				D60002412F20000000000241 /* SpotlightCompatibilityTests.swift */,
 				D60002312F20000000000231 /* SpotlightIndicatorPositionTests.swift */,
 				C32000000000000000000001 /* IndicatorWindowStabilityTests.swift */,
+				E26000030000000000000001 /* IndicatorLiquidGlassTests.swift */,
 				D60003032F20000000000303 /* ShortcutConflictTests.swift */,
 				D60003132F20000000000313 /* ModifierComboTriggerTests.swift */,
 			);
@@ -1047,6 +1059,7 @@
 				D58168CA28943A5400E84058 /* Indicator-Near-Cursor-Demo-Dark.mp4 in Resources */,
 				D58168CB28943A5400E84058 /* Indicator-Near-Cursor-Demo-Light.mp4 in Resources */,
 				4A2A1733280BA6A800E13249 /* Assets.xcassets in Resources */,
+				E26000010000000000000002 /* Input Source Pro.icon in Resources */,
 				A21680000000000000000001 /* input-source-pro in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1126,6 +1139,7 @@
 				4A09308B28680A3200232089 /* NSViewHoverable.swift in Sources */,
 				D5115A1C2A33D0F700D94E51 /* IndicatorInfo.swift in Sources */,
 				4A9B8A1D2881AE94007D23BB /* ButtonStyle.swift in Sources */,
+				E26000020000000000000002 /* LiquidGlassSurface.swift in Sources */,
 				D58168D328957C5300E84058 /* CJKVFixEnableFailedView.swift in Sources */,
 				4A0C1CD1284B249D00833A16 /* PreferencesVM+IndicatorPosition.swift in Sources */,
 				4A2A179E280BA7FA00E13249 /* IndicatorView.swift in Sources */,
@@ -1199,6 +1213,7 @@
 				4AC50D6D283A74050034E894 /* Border.swift in Sources */,
 				4A093073285E166E00232089 /* PreferencesVM+AppKeyboardCache.swift in Sources */,
 				4A2A179D280BA7FA00E13249 /* GeneralSettingsView.swift in Sources */,
+				E26000040000000000000002 /* AboutSettingsView.swift in Sources */,
 				4A5EAA6C280BF6F700A9E332 /* AppearanceSettingsView.swift in Sources */,
 				D5CC449E2A353E81007FF839 /* BrowserRuleMenuItem.swift in Sources */,
 				4A2A1780280BA7FA00E13249 /* IndicatorViewController.swift in Sources */,
@@ -1311,6 +1326,7 @@
 				D60002422F20000000000242 /* SpotlightCompatibilityTests.swift in Sources */,
 				D60002322F20000000000232 /* SpotlightIndicatorPositionTests.swift in Sources */,
 				C32000000000000000000002 /* IndicatorWindowStabilityTests.swift in Sources */,
+				E26000030000000000000002 /* IndicatorLiquidGlassTests.swift in Sources */,
 				C34000000000000000000002 /* KeyboardAppearanceTests.swift in Sources */,
 				C3400000000000000000F002 /* ColorHexTests.swift in Sources */,
 				C36000000000000000000002 /* CodableUserDefaultTests.swift in Sources */,
@@ -1470,7 +1486,7 @@
 		4A2A173B280BA6A800E13249 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = "Input Source Pro";
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "Input Source Pro/Resources/Signing.entitlements";
 				CODE_SIGN_STYLE = Automatic;
@@ -1507,7 +1523,7 @@
 		4A2A173C280BA6A800E13249 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = "Input Source Pro";
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "Input Source Pro/Resources/Signing.entitlements";
 				CODE_SIGN_STYLE = Automatic;

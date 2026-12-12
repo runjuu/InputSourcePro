@@ -16,19 +16,27 @@ class IndicatorViewController: NSViewController {
     private var caretContentOffset = CGPoint.zero
     let hoverableView = NSViewHoverable(frame: .zero)
 
+    var glassWindowInset: CGFloat {
+        if #available(macOS 26.0, *), layout == .floatingWindow {
+            return 4
+        }
+        return 0
+    }
+
     private(set) var config: IndicatorViewConfig? = nil {
         didSet {
-            nextAlwaysOnView = config?.renderAlwaysOn()
+            nextAlwaysOnView = (layout == .floatingWindow) ? config?.renderAlwaysOn() : nil
             nextNormalView = config?.render()
 
-            if normalView == nil || alwaysOnView == nil {
+            if normalView == nil || (layout == .floatingWindow && alwaysOnView == nil) {
                 refresh()
             }
         }
     }
 
     var fittingSize: CGSize? {
-        nextNormalView?.fittingSize ?? normalView?.fittingSize
+        guard let base = nextNormalView?.fittingSize ?? normalView?.fittingSize else { return nil }
+        return CGSize(width: base.width + glassWindowInset * 2, height: base.height + glassWindowInset * 2)
     }
 
     private(set) var nextNormalView: NSView? = nil
@@ -46,7 +54,8 @@ class IndicatorViewController: NSViewController {
 
                     switch layout {
                     case .floatingWindow:
-                        make.leading.bottom.equalToSuperview()
+                        make.leading.equalToSuperview().inset(glassWindowInset)
+                        make.bottom.equalToSuperview().inset(glassWindowInset)
                     case .preview:
                         // SwiftUI needs the full content bounds to size and align previews.
                         make.edges.equalToSuperview()
@@ -67,8 +76,8 @@ class IndicatorViewController: NSViewController {
                 view.addSubview(alwaysOnView)
 
                 alwaysOnView.snp.makeConstraints { make in
-                    make.leading.equalToSuperview().offset(caretContentOffset.x)
-                    make.bottom.equalToSuperview().offset(-caretContentOffset.y)
+                    make.leading.equalToSuperview().offset(caretContentOffset.x + glassWindowInset)
+                    make.bottom.equalToSuperview().offset(-(caretContentOffset.y + glassWindowInset))
                 }
             }
         }
@@ -104,6 +113,17 @@ class IndicatorViewController: NSViewController {
         applyDisplayMode()
     }
 
+    /// Moves the indicator window origin without triggering full layout when
+    /// no view replacement or display-mode transition is pending.
+    func moveOrigin(to point: CGPoint) {
+        guard let window = view.window else { return }
+        if nextNormalView != nil || nextAlwaysOnView != nil || displayMode != .normal {
+            refresh(at: point, displayMode: .normal)
+            return
+        }
+        window.setFrameOrigin(CGPoint(x: point.x - glassWindowInset, y: point.y - glassWindowInset))
+    }
+
     /// Keep the displayed content unchanged while an asynchronous position query
     /// runs, then commit its replacement and frame in the same AppKit transaction.
     func refresh(at point: CGPoint, displayMode: DisplayMode = .normal) {
@@ -114,12 +134,16 @@ class IndicatorViewController: NSViewController {
             self.displayMode = displayMode
             refresh()
             view.layoutSubtreeIfNeeded()
-            var origin = point
+            var origin = CGPoint(x: point.x - glassWindowInset, y: point.y - glassWindowInset)
             var frame = CGRect(origin: origin, size: CGSize(width: ceil(size.width), height: ceil(size.height)))
             caretContentOffset = .zero
             if displayMode == .alwaysOn, config?.badge == nil, let alwaysOnView = alwaysOnView {
-                let compactSize = alwaysOnView.fittingSize
-                origin.x -= compactSize.width / 2
+                let compactBase = alwaysOnView.fittingSize
+                let compactSize = CGSize(
+                    width: compactBase.width + glassWindowInset * 2,
+                    height: compactBase.height + glassWindowInset * 2
+                )
+                origin.x -= compactBase.width / 2
                 let layout = PixelAlignedWindowLayout(
                     origin: NSScreen.pixelAlignedOrigin(origin, near: point),
                     size: CGSize(width: max(size.width, compactSize.width), height: max(size.height, compactSize.height))
@@ -128,8 +152,8 @@ class IndicatorViewController: NSViewController {
                 caretContentOffset = layout.contentOffset
             }
             alwaysOnView?.snp.updateConstraints {
-                $0.leading.equalToSuperview().offset(caretContentOffset.x)
-                $0.bottom.equalToSuperview().offset(-caretContentOffset.y)
+                $0.leading.equalToSuperview().offset(caretContentOffset.x + glassWindowInset)
+                $0.bottom.equalToSuperview().offset(-(caretContentOffset.y + glassWindowInset))
             }
             window.setFrame(frame, display: true)
             view.layoutSubtreeIfNeeded()
@@ -149,9 +173,22 @@ class IndicatorViewController: NSViewController {
     private func applyDisplayMode() {
         // Status badges retain their glyph and title even at the caret.
         let showsAlwaysOn = displayMode == .alwaysOn && config?.badge == nil
+        let targetAlpha = CGFloat(min(max(config?.opacity ?? 1.0, 0.1), 1.0))
         IndicatorDiagnostics.record("view.mode requested=\(displayMode) compact=\(showsAlwaysOn)")
-        normalView?.alphaValue = showsAlwaysOn ? 0 : 1
-        alwaysOnView?.alphaValue = showsAlwaysOn ? 1 : 0
+
+        if #available(macOS 26.0, *), let glassNormal = normalView as? NSGlassEffectView {
+            glassNormal.alphaValue = showsAlwaysOn ? 0 : 1
+            glassNormal.isHidden = showsAlwaysOn
+        } else {
+            normalView?.alphaValue = showsAlwaysOn ? 0 : targetAlpha
+        }
+
+        if #available(macOS 26.0, *), let glassAlwaysOn = alwaysOnView as? NSGlassEffectView {
+            glassAlwaysOn.alphaValue = showsAlwaysOn ? 1 : 0
+            glassAlwaysOn.isHidden = !showsAlwaysOn
+        } else {
+            alwaysOnView?.alphaValue = showsAlwaysOn ? targetAlpha : 0
+        }
     }
 
     override func viewDidLayout() {

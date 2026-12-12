@@ -15,28 +15,49 @@ struct CursorLagFixView: View {
         )
         
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Toggle("", isOn: toggleBinding)
-                    .disabled(isRunningCommand)
-                    .toggleStyle(.switch)
-                    .labelsHidden()
-                
-                Text("Cursor Lag Fix".i18n())
-                    .font(.headline)
-                
-                Spacer()
-                
-                RebootRequiredBadge(isRequired: isRebootRequired)
+            if #available(macOS 26.0, *) {
+                HStack(spacing: 12) {
+                    Text("Cursor Lag Fix".i18n())
+
+                    Spacer()
+
+                    RebootRequiredBadge(isRequired: isRebootRequired)
+
+                    Toggle("", isOn: toggleBinding)
+                        .disabled(isRunningCommand)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .labelsHidden()
+                        .accessibilityLabel("Cursor Lag Fix".i18n())
+                }
+            } else {
+                HStack {
+                    Toggle("", isOn: toggleBinding)
+                        .disabled(isRunningCommand)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .accessibilityLabel("Cursor Lag Fix".i18n())
+                    
+                    Text("Cursor Lag Fix".i18n())
+                    
+                    Spacer()
+                    
+                    RebootRequiredBadge(isRequired: isRebootRequired)
+                }
             }
             
             Text(.init("Cursor Lag Fix Description".i18n()))
-                .font(.system(size: 12))
-                .opacity(0.8)
+                .font(.callout)
+                .foregroundStyle(.secondary)
         }
         .padding()
         .onAppear(perform: checkCursorSetting)
     }
     
+    static func shouldRequireReboot(exitCode: Int32) -> Bool {
+        exitCode == 0
+    }
+
     func toggleRedesignedTextCursor(disable: Bool) {
         guard !isRunningCommand else { return }
         
@@ -46,9 +67,11 @@ struct CursorLagFixView: View {
         
         command.runCommand(
             requireSudo: true,
-            completion: { _, _, _ in
+            completion: { _, _, exitCode in
                 isRunningCommand = false
-                isRebootRequired = true
+                if Self.shouldRequireReboot(exitCode: exitCode) {
+                    isRebootRequired = true
+                }
                 checkCursorSetting()
             }
         )

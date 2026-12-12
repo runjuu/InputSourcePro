@@ -2,6 +2,13 @@
 "Preferences" = "設定";
 "Changelog" = "変更ログ";
 "Check for Updates" = "アップデートを確認";
+"Input Source Pro is up to date." = "Input Source Pro は最新です。";
+"Update available: %@" = "新しいバージョンがあります: %@";
+"Check for Updates Frequency" = "アップデートの確認頻度";
+"Manually" = "手動";
+"Daily" = "毎日";
+"Weekly" = "毎週";
+"Monthly" = "毎月";
 "Buy me a bubble tea" = "Buy Me a Bubble Tea";
 "Join Our Community" = "私たちのコミュニティに参加";
 "Quit" = "終了";
@@ -10,7 +17,7 @@
 "Default Keyboard Tooltip" = "空白のまま (デフォルト) にしておくと、Input Source Pro はキーボードを切り替えません";
 "Default" = "デフォルト";
 
-"Promotion" = "Input Source Pro は完全無料です — 広告なし、アプリ内課金なし、そして完全オープンソースです。アプリを気に入っていただけたら、将来の開発を支援する方法をご紹介します ;)";
+"Promotion" = "Input Source Pro は無料・オープンソースで、広告やアプリ内課金はありません。お役に立てましたら、以下の方法で開発をご支援いただけます。";
 "Star on GitHub" = "GitHub でスターを付ける";
 "Sponsor" = "スポンサーになる";
 "Share with friends" = "友達と共有する";
@@ -38,8 +45,8 @@
 "For All Apps and Websites" = "全アプリ・ウェブサイトに";
 "When Switching Back to the App or Website" = "アプリケーションまたはウェブサイトに戻るとき";
 
-"Tooltip" = "ツールチップ";
-"Indicator Triggers" = "ツールチップトリガールール";
+"Tooltip" = "インジケーター";
+"Indicator Triggers" = "インジケーターのトリガー";
 "isActiveWhenFocusedElementChanges" = "フォーカスが変わった際に表示";
 "isActiveWhenSwitchApp" = "アプリ切り替え時に表示";
 "isActiveWhenSwitchInputSource" = "キーボード切り替え時に表示";
@@ -48,7 +55,7 @@
 
 "Advanced" = "詳細設定";
 "Troubleshooting" = "トラブルシューティング";
-"Enhanced Mode Required" = "エンハンスモードが必要です";
+"Enhanced Mode Required" = "拡張モードが必要です";
 "Enabled CJKV Fix" = "入力ソースの切り替え問題を修正";
 "Enabled CJKV Fix Description" = "この機能を有効にすると、入力ソースのアイコンが変わったのに、入力中にシステムが前の入力ソースを使い続ける問題を修正できます。";
 "Enabled CJKV Fix Shortcut Img" = "CJKVFixEnableShortcut-EN";
@@ -63,9 +70,11 @@
 "Open Keyboard Settings" = "キーボード設定を開く";
 
 "Customize Keyboard" = "カスタマイズ";
-"Keyboard Indicator Style" = "ツールチップ";
+"Keyboard Indicator Style" = "インジケーター";
 "Always-On Indicator Style" = "常時表示インジケーター";
 "Reset" = "リセット";
+"Colors" = "カラー";
+"Custom" = "カスタム";
 "Use Global Colors" = "全体の色設定を使用";
 
 "tryToDisplayIndicatorNearCursor" = "利用可能な場合、通常のインジケーターを入力カーソルの近くに表示";
@@ -73,7 +82,6 @@
 "alwaysOnIndicatorTips" = "常時表示インジケーターは、通常のインジケーターの位置や表示条件に関係なく入力カーソルに追従します。拡張モードが必要です。";
 "isAlwaysDisplayIndicatorNearMouse" = "マウスカーソルの近くに常にインジケーターを表示";
 "alwaysDisplayIndicatorNearMouseTips" = "インジケーターは非表示にならず、マウスカーソルに追従します。「入力カーソルの近くに常時表示インジケーターを表示」が有効な場合、テキストフィールドにフォーカスがある間は入力カーソルの横に留まり、それ以外ではマウスに追従します。";
-"Customize Styles" = "スタイルのカスタマイズ";
 
 "Show" = "表示";
 "Keyboard Label" = "キーボードラベル";
@@ -106,6 +114,7 @@
 "Icon" = "アイコン";
 "Title" = "タイトル";
 "Indicator Size" = "インジケーターサイズ";
+"Indicator Opacity" = "インジケーターの不透明度";
 "Small" = "小";
 "Medium" = "中";
 "Large" = "大";
@@ -119,20 +128,26 @@
 "Reset Colors" = "色をリセット";
 
 "%@ App(s) Selected" = "%@個のアプリが選択されました";
+"%@ Rule(s) Selected" = "%@ 件のルールを選択中";
+"Enabled" = "有効";
 "System-Wide" = "システム全体";
 "Default Keyboard" = "デフォルトキーボード";
 "Default Function Keys" = "デフォルトのファンクションキー";
 "Function Keys" = "ファンクションキー";
 "Media Keys" = "メディアキー";
+"Use Function Keys As" = "ファンクションキーの動作";
+"Use Function Keys As Description" = "F1〜F12キーを標準のファンクションキーとして使うか、明るさ・音量・メディアなどのシステム機能に使うかを選択します。";
+"Standard Function Keys" = "標準のファンクションキー";
+"System Features" = "システム機能";
 "Keyboard Restore Strategy" = "キーボード復元戦略";
 "Restore Previously Used Keyboard" = "以前使用していたキーボードを復元";
 "Use Default Keyboard Instead" = "代わりにデフォルトキーボードを使用";
 "Restore Previously Used One" = "以前使用したものを復元";
-"Indicator" = "ツールチップ";
-"Hide Indicator" = "ツールチップを隠す";
+"Indicator" = "インジケーター";
+"Hide Indicator" = "インジケーターを隠す";
 "Punctuation" = "句読点";
 "ASCII Punctuation" = "ASCII 句読点";
-"Force English Punctuation" = "英語句読点を強制使用";
+"Force English Punctuation" = "半角句読点を強制使用";
 "Use Function Keys" = "ファンクションキーを使用 (F1、F2 など)";
 "Use Media Keys" = "メディアキーを使用 (明るさ、音量など)";
 "Use Global Setting" = "グローバル設定を使用";
@@ -155,7 +170,10 @@
 "Sample URL" = "サンプルURL";
 "Rule Type" = "ルールタイプ";
 "Domain" = "ドメイン";
-"Program Name" = "プログラム名";
+"Domain Suffix" = "ドメインサフィックス";
+"Regular Expression" = "正規表現";
+"Process Name" = "プロセス名";
+"New Rule" = "新規ルール";
 "Restore Strategy" = "復元戦略";
 "Keyboard" = "キーボード";
 "Cancel" = "キャンセル";
@@ -177,7 +195,7 @@
 "Website" = "ウェブサイト";
 "Email" = "メール";
 "Copy" = "コピー";
-"Twitter" = "ツイッター";
+"Twitter" = "X (formerly Twitter)";
 
 "Privacy" = "プライバシー";
 "Privacy Content" = "個人情報を含まない、起動時およびクラッシュ時のデータのみを収集します。";
@@ -200,6 +218,8 @@
 "System Reboot Required" = "Mac を再起動すると変更が適用されます";
 "Cursor Lag Fix" = "入力／カーソル遅延を修正";
 "Cursor Lag Fix Description" = "macOS 14 Sonoma では、挿入ポイントの下に小さなツールチップ（例：Caps Lock、入力ソースの変更など）を表示する実験的なテキストカーソルが導入されています。一部の Mac では、この機能により CursorUIViewService プロセスがフリーズし、入力やカーソルの遅延が発生することがあります。問題が発生した場合は、このオプションをオンにして実験的なカーソルを無効にし、従来の I-beam カーソルに戻してください。";
+"Hide System Input Source Indicator" = "システム標準の入力ソース切り替え表示を隠す";
+"Hide System Input Source Indicator Description" = "テキストカーソル付近に表示される macOS 標準の入力ソース切り替えポップアップを非表示にします。ログアウトまたは Mac の再起動後に有効になります。";
 
 "Shortcut Mode" = "ショートカットモード";
 "Shortcut Type" = "ショートカットの種類";
@@ -231,7 +251,7 @@
 "Open Input Monitoring Settings" = "入力監視設定を開く";
 "Open Input Monitoring Settings, click the \"+\" button and add \"Input Source Pro\" to the list." = "入力監視設定を開き、「+」ボタンをクリックして一覧に「Input Source Pro」を追加してください。";
 "Disabled until permissions are granted" = "権限が付与されるまで無効";
-"Conflicts with the %@ shortcut" = "%@のショートカット設定と競合しています";
+"Conflicts with the %@ shortcut" = "%@ のショートカット設定と競合しています";
 
 "Settings Backup" = "設定バックアップ";
 "Export Settings" = "設定を書き出す";
@@ -261,3 +281,106 @@
 
 "Receive beta updates" = "ベータ版のアップデートを受け取る";
 "Stable updates resume when a newer stable build is available." = "より新しい安定版のビルドが公開されると、安定版の更新が再開されます。";
+
+// Main Menu
+"About %@" = "%@ について";
+"Hide %@" = "%@ を隠す";
+"Hide Others" = "ほかを隠す";
+"Show All" = "すべてを表示";
+"Quit %@" = "%@ を終了";
+"File" = "ファイル";
+"Undo" = "取り消す";
+"Redo" = "やり直す";
+"Cut" = "カット";
+"Paste" = "ペースト";
+"Select All" = "すべてを選択";
+"Window" = "ウインドウ";
+"Minimize" = "しまう";
+"Zoom" = "拡大/縮小";
+"Bring All to Front" = "すべてを手前に移動";
+"Help" = "ヘルプ";
+"Supported Browsers" = "対応ブラウザ";
+"Supported Terminals" = "対応ターミナル";
+"Terminal Control Help" = "ターミナル制御ヘルプ";
+"Share" = "共有";
+"OK" = "OK";
+"Mixed" = "混在";
+"Click to edit value" = "クリックして数値を入力";
+"Delete Switch Group?" = "切り替えグループを削除しますか？";
+"Delete Switch Group Message" = "この切り替えグループと割り当てられたショートカットが削除されます。";
+"Remove" = "削除";
+"Enable" = "有効にする";
+"Disable" = "無効にする";
+"No Rule Selected" = "ルールが選択されていません";
+"Select a rule from the list or click + to add a new one." = "リストからルールを選択するか、「+」をクリックして新しいルールを追加します。";
+"No App Selected" = "アプリが選択されていません";
+"Select an app from the list or click + to add one." = "リストからアプリを選択するか、「+」をクリックして追加します。";
+"%@ Selected" = "%@ 件選択中";
+"Clear" = "クリア";
+"Glass Tint" = "ガラスの色合い";
+"Tinted" = "ティント";
+"Corner Roundness" = "角の丸み";
+"Compact" = "コンパクト";
+"Capsule" = "カプセル";
+
+"Search Apps" = "アプリを検索";
+"Search Rules" = "ルールを検索";
+"Clear Search" = "検索をクリア";
+"Add App" = "アプリを追加";
+"Add Rule" = "ルールを追加";
+"No Apps Yet" = "アプリルールがありません";
+"Add an app to customize its input source behavior." = "アプリを追加して入力ソースの動作をカスタマイズします。";
+"No Browser Rules" = "ブラウザールールがありません";
+"Add a browser rule to switch input sources by website." = "Webサイトごとに入力ソースを切り替えるルールを追加します。";
+"No Terminal Rules" = "ターミナルルールがありません";
+"Add a terminal rule to switch input sources by process." = "プロセスごとに入力ソースを切り替えるルールを追加します。";
+"No Matching Rules" = "一致する項目がありません";
+"No items match \"%@\"." = "“%@” に一致する項目がありません。";
+"Delete %@ Apps?" = "%@ 個のアプリルールを削除しますか？";
+"Delete %@ Rules?" = "%@ 件のルールを削除しますか？";
+"Delete Multiple Apps Message" = "選択したすべてのアプリルールが削除され、元に戻すことはできません。";
+"Delete Multiple Rules Message" = "選択したすべてのルールが削除され、元に戻すことはできません。";
+"Balanced" = "標準";
+"Content" = "表示内容";
+"Size" = "サイズ";
+"Opacity" = "不透明度";
+"Additional cursor support" = "追加のカーソルサポート";
+"Help the indicator follow the text cursor in more apps." = "より多くのアプリでインジケーターがテキストカーソルに追従するようにします。";
+"Uninstall…" = "アンインストール…";
+"Set up…" = "設定…";
+"Review setup…" = "設定を確認…";
+"Permission required. Choose Set up to enable Cursor Helper." = "権限が必要です。「設定」を選択して Cursor Helper を有効にしてください。";
+"Uninstall cursor helper?" = "Cursor Helper をアンインストールしますか？";
+"Uninstall" = "アンインストール";
+"This turns off additional cursor support and removes the helper from this Mac. Standard cursor tracking will remain available." = "これにより追加のカーソルサポートがオフになり、この Mac からヘルパーが削除されます。標準のカーソル追従は引き続き利用できます。";
+"Set up additional cursor support" = "追加のカーソルサポートを設定";
+"Additional cursor support is on." = "追加のカーソルサポートがオンです。";
+"Install Cursor Helper to keep the indicator next to the text cursor in more apps." = "より多くのアプリでインジケーターをテキストカーソルの近くに保つため、Cursor Helper をインストールします。";
+"macOS treats the helper as an input method, so its permission dialog warns about access to what you type. Cursor Helper uses the cursor’s position and does not read or record your text." = "macOS はヘルパーを入力メソッドとして扱うため、権限ダイアログに入力内容へのアクセスに関する警告が表示されます。Cursor Helper はカーソルの位置のみを使用し、テキストを読み取ったり記録したりしません。";
+"In System Settings, choose Allow to enable Cursor Helper." = "システム設定で「許可」を選択し、Cursor Helper を有効にしてください。";
+"Try again" = "再試行";
+"Continue setup" = "設定を続ける";
+"Install and continue" = "インストールして続行";
+"If the permission dialog did not appear, close System Settings and try again." = "権限ダイアログが表示されない場合は、システム設定を閉じてやり直してください。";
+"Blue" = "ブルー";
+"Purple" = "パープル";
+"Pink" = "ピンク";
+"Red" = "レッド";
+"Orange" = "オレンジ";
+"Yellow" = "イエロー";
+"Green" = "グリーン";
+"Graphite" = "グラファイト";
+"Black" = "ブラック";
+"Find" = "検索";
+"Exact Host" = "完全一致ホスト";
+"Matched" = "一致しました";
+"Not Matched" = "一致しません";
+"Invalid URL" = "無効な URL";
+"Validate" = "検証";
+"Friendly Name" = "表示名";
+"Glass Style" = "ガラススタイル";
+"Regular" = "レギュラー";
+"Always Active Glass" = "非フォーカス時もガラス効果を維持";
+"Experimental" = "実験的";
+"Always Active Glass Description" = "フローティングインジケーターはウィンドウフォーカスを受け取らないため、macOS はデフォルトで Liquid Glass を非アクティブ状態で描画します。この実験的オプションを有効にすると、非フォーカス時でもアクティブな屈折、ハイライト、ティントが維持されます。\n\n無効にすると標準の非アクティブガラスになり、Regular スタイルの色味やエッジ屈折は適用されず、Clear スタイルもより曇った見た目になります。";
+"Liquid Glass" = "Liquid Glass";

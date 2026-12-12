@@ -33,9 +33,9 @@ struct TerminalRuleEditView: View {
 
                 VStack {
                     HStack {
-                        Text("Program Name".i18n() + ":")
+                        Text("Process Name".i18n() + ":")
                             .alignedView(width: $width, alignment: .trailing)
-                        TextField("claude", text: $program)
+                        TextField("Process Name".i18n(), text: $program)
                     }
                 }
                 .padding()
@@ -58,6 +58,7 @@ struct TerminalRuleEditView: View {
                             items: inputSourceItems,
                             isItemSelected: { $0 == inputSourceItem },
                             getTitle: { $0?.title ?? "" },
+                            getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
                             getToolTip: { $0?.toolTip },
                             onSelect: handleSelectInputSource
                         )

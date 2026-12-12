@@ -3,6 +3,7 @@ import AXSwift
 import Foundation
 
 extension PreferencesVM {
+    @discardableResult
     func addBrowserRule(
         type: BrowserRuleType,
         value: String,
@@ -10,7 +11,7 @@ extension PreferencesVM {
         inputSourceId: String,
         hideIndicator: Bool,
         keyboardRestoreStrategy: KeyboardRestoreStrategy?
-    ) {
+    ) -> BrowserRule {
         let rule = BrowserRule(context: container.viewContext)
 
         rule.createdAt = Date()
@@ -25,6 +26,8 @@ extension PreferencesVM {
         if saveContext() {
             notifyRuntimeRulesChanged()
         }
+
+        return rule
     }
 
     func deleteBrowserRule(_ rule: BrowserRule) {
@@ -58,6 +61,38 @@ extension PreferencesVM {
     func toggleBrowserRule(_ rule: BrowserRule) {
         if saveContext({
             rule.disabled.toggle()
+        }) {
+            notifyRuntimeRulesChanged()
+        }
+    }
+
+    func setBrowserRuleDisabled(_ rule: BrowserRule, _ disabled: Bool) {
+        if saveContext({
+            rule.disabled = disabled
+        }) {
+            notifyRuntimeRulesChanged()
+        }
+    }
+
+    func setBrowserRuleForceEnglishPunctuation(_ rule: BrowserRule, _ forceEnglishPunctuation: Bool) {
+        if saveContext({
+            rule.forceEnglishPunctuation = forceEnglishPunctuation
+        }) {
+            notifyRuntimeRulesChanged()
+        }
+    }
+
+    func setBrowserRuleFunctionKeyMode(_ rule: BrowserRule, _ mode: FKeyMode?) {
+        if saveContext({
+            rule.functionKeyMode = mode
+        }) {
+            notifyRuntimeRulesChanged()
+        }
+    }
+
+    func setBrowserRuleFriendlyName(_ rule: BrowserRule, _ friendlyName: String) {
+        if saveContext({
+            rule.friendlyName = friendlyName
         }) {
             notifyRuntimeRulesChanged()
         }

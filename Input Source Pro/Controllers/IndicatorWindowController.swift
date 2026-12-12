@@ -24,18 +24,32 @@ class IndicatorWindowController: FloatWindowController {
             let oldValue = visibility.isActive
             visibility.setActive(newValue)
             IndicatorDiagnostics.record("indicator.active old=\(oldValue) requested=\(newValue) new=\(isActive) suppressed=\(visibility.isSuppressed) frame=\(String(describing: window?.frame))")
+            let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             if isActive {
                 alwaysOnIndicator.isDefaultIndicatorVisible = true
-                indicatorVC.view.animator().alphaValue = 1
+                if reduceMotion {
+                    indicatorVC.view.alphaValue = 1
+                } else {
+                    indicatorVC.view.animator().alphaValue = 1
+                }
                 window?.displayIfNeeded()
                 active()
             } else {
-                indicatorVC.view.animator().alphaValue = 0
+                stopMouseFollowSmoothing(resetPosition: true)
+                if reduceMotion {
+                    indicatorVC.view.alphaValue = 0
+                } else {
+                    indicatorVC.view.animator().alphaValue = 0
+                }
                 deactive()
                 alwaysOnIndicator.isDefaultIndicatorVisible = false
             }
         }
     }
+
+    var mouseSmoother = AlwaysNearMouse.MouseFollowSmoother()
+    var mouseFollowTimer: Foundation.Timer?
+    var lastMouseSmoothTimestamp: CFTimeInterval = 0
 
     func updateDefaultIndicatorSuppression(alwaysOnPosition: CGPoint?) {
         visibility.update(
@@ -100,6 +114,15 @@ class IndicatorWindowController: FloatWindowController {
 
         watchAlwaysNearMouse()
         watchAlwaysOnIndicator()
+
+        NSWorkspace.shared.notificationCenter
+            .publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, self.isActive else { return }
+                self.active()
+            }
+            .store(in: cancelBag)
     }
 
     @available(*, unavailable)

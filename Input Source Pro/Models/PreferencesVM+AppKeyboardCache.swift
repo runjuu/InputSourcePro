@@ -10,10 +10,23 @@ extension PreferencesVM {
     }
 
     func appNeedCacheKeyboard(_ appKind: AppKind) -> Bool {
-        // A program rule is a forced default: switching by hand inside claude
-        // must not be remembered, or the rule stops working after one use.
+        // A program rule is a forced default unless a restore strategy is explicitly set.
         // A controlled pane keeps its own source instead (`TerminalControlTracker`).
-        if appKind.getTerminalInfo() != nil || appKind.controlledShellTTY != nil {
+        if let terminalRule = appKind.getTerminalInfo()?.rule,
+           let keyboardRestoreStrategy = terminalRule.keyboardRestoreStrategy
+        {
+            switch keyboardRestoreStrategy {
+            case .RestorePreviouslyUsedOne:
+                return true
+            case .UseDefaultKeyboardInstead:
+                return false
+            }
+        }
+
+        if appKind.controlledShellTTY != nil
+            || controlledTerminalPane(appKind) != nil
+            || appKind.getTerminalInfo()?.rule?.forcedKeyboard != nil
+        {
             return false
         }
 
@@ -28,21 +41,17 @@ extension PreferencesVM {
             }
         }
 
-        let appRule = getAppCustomization(app: appKind.getApp())
+        let appRule = getActiveAppCustomization(app: appKind.getApp())
 
-        if preferences.isRestorePreviouslyUsedInputSource,
-           appRule?.doNotRestoreKeyboard != true
-        {
+        if appRule?.doNotRestoreKeyboard == true {
+            return false
+        }
+
+        if appRule?.doRestoreKeyboard == true {
             return true
         }
 
-        if !preferences.isRestorePreviouslyUsedInputSource,
-           appRule?.doRestoreKeyboard == true
-        {
-            return true
-        }
-
-        return false
+        return preferences.isRestorePreviouslyUsedInputSource
     }
 
     func cacheKeyboardFor(_ appKind: AppKind, keyboard: InputSource) {
@@ -122,6 +131,6 @@ extension PreferencesVM {
             return inputSource
         }
 
-        return getAppCustomization(app: appKind.getApp())?.forcedKeyboard ?? systemWideDefaultKeyboard
+        return getActiveAppCustomization(app: appKind.getApp())?.forcedKeyboard ?? systemWideDefaultKeyboard
     }
 }

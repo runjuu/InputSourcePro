@@ -14,7 +14,7 @@ final class KeyboardAppearanceTests: XCTestCase {
                     NSApp.appearance = NSAppearance(named: appearance)
                     for _ in 0..<2 {
                         try withPanel(preferencesVM, source: source) { view in
-                            XCTAssertEqual(colorWells(in: view).count, 2)
+                            XCTAssertGreaterThan(view.fittingSize.height, 0)
                             XCTAssertTrue(try preferencesVM.container.viewContext.fetch(KeyboardConfig.fetchRequest()).isEmpty)
                         }
                     }
@@ -80,8 +80,8 @@ final class KeyboardAppearanceTests: XCTestCase {
 
     func testEditingForegroundKeepsBackgroundInherited() throws {
         try withPreferences { preferencesVM, source in
-            try withPanel(preferencesVM, source: source) { view in
-                let well = try XCTUnwrap(colorWells(in: view).first)
+            try withCustomColorPicker(preferencesVM, source: source) { view in
+                let well = try XCTUnwrap(colorWells(in: view).last)
                 let saves = try countSaves(in: preferencesVM.container.viewContext) {
                     try chooseColor("00ff00ff", in: well)
                 }
@@ -98,8 +98,8 @@ final class KeyboardAppearanceTests: XCTestCase {
 
     func testEditingBackgroundKeepsForegroundInherited() throws {
         try withPreferences { preferencesVM, source in
-            try withPanel(preferencesVM, source: source) { view in
-                let well = try XCTUnwrap(colorWells(in: view).last)
+            try withCustomColorPicker(preferencesVM, source: source) { view in
+                let well = try XCTUnwrap(colorWells(in: view).first)
                 let saves = try countSaves(in: preferencesVM.container.viewContext) {
                     try chooseColor("ff0000ff", in: well)
                 }
@@ -116,8 +116,8 @@ final class KeyboardAppearanceTests: XCTestCase {
 
     func testChoosingCurrentInheritedColorCreatesAnExplicitOverride() throws {
         try withPreferences { preferencesVM, source in
-            try withPanel(preferencesVM, source: source) { view in
-                try chooseColor("eeeeeeff", in: XCTUnwrap(colorWells(in: view).first))
+            try withCustomColorPicker(preferencesVM, source: source) { view in
+                try chooseColor("eeeeeeff", in: XCTUnwrap(colorWells(in: view).last))
 
                 let stored = try persistedColors(preferencesVM, source: source)
                 XCTAssertEqual(stored.text, "eeeeeeff")
@@ -278,6 +278,22 @@ final class KeyboardAppearanceTests: XCTestCase {
         let host = NSHostingView(rootView: KeyboardCustomization(inputSource: source).environmentObject(preferencesVM))
         let window = NSWindow(
             contentRect: NSRect(x: -10000, y: -10000, width: 600, height: 450),
+            styleMask: [.borderless], backing: .buffered, defer: false
+        )
+        window.contentView = host
+        defer {
+            window.contentView = nil
+            window.orderOut(nil)
+        }
+        host.layoutSubtreeIfNeeded()
+        flushUI()
+        try body(host)
+    }
+
+    private func withCustomColorPicker(_ preferencesVM: PreferencesVM, source: InputSource, _ body: (NSView) throws -> Void) rethrows {
+        let host = NSHostingView(rootView: KeyboardCustomization.customColorPickerView(for: source, preferencesVM: preferencesVM))
+        let window = NSWindow(
+            contentRect: NSRect(x: -10000, y: -10000, width: 300, height: 200),
             styleMask: [.borderless], backing: .buffered, defer: false
         )
         window.contentView = host

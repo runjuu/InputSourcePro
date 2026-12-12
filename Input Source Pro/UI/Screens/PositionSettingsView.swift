@@ -6,6 +6,7 @@ struct PositionSettingsView: View {
     @EnvironmentObject var navigationVM: NavigationVM
 
     @Environment(\.colorScheme) var colorScheme: ColorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State var displayIndicatorNearCursorTips = false
     @State var displayAlwaysOnIndicatorTips = false
@@ -14,26 +15,30 @@ struct PositionSettingsView: View {
     var body: some View {
         let sliderBinding = Binding(
             get: {
-                Double(preferencesVM.preferences.indicatorPositionSpacing?.rawValue ?? 3)
+                preferencesVM.preferences.effectiveIndicatorSpacingRatio * 100.0
             },
             set: { newValue in
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    preferencesVM.update {
-                        $0.indicatorPositionSpacing = .fromSlide(value: newValue)
+                let snapped = snappedSliderValue(newValue, snapPoints: [0, 2, 5, 8, 13, 21], threshold: 0.5)
+                preferencesVM.update {
+                    $0.indicatorCustomSpacing = snapped / 100.0
+                    if let matched = IndicatorPosition.Spacing.allCases.min(by: {
+                        abs($0.ratio * 100.0 - snapped) < abs($1.ratio * 100.0 - snapped)
+                    }) {
+                        $0.indicatorPositionSpacing = matched
                     }
                 }
             }
         )
+
+        let currentSpacingPercent = preferencesVM.preferences.effectiveIndicatorSpacingRatio * 100.0
 
         let positionBinding = Binding(
             get: {
                 preferencesVM.preferences.indicatorPosition ?? .nearMouse
             },
             set: { newValue in
-                withAnimation(.easeInOut(duration: 0.3)) {
-                    preferencesVM.update {
-                        $0.indicatorPosition = newValue
-                    }
+                preferencesVM.update {
+                    $0.indicatorPosition = newValue
                 }
             }
         )
@@ -54,111 +59,98 @@ struct PositionSettingsView: View {
                 SettingsSection(title: "Position") {
                     VStack(spacing: 0) {
                         IndicatorPositionEditor()
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
                             .padding(.horizontal)
                             .padding(.top)
 
-                        Picker("Position", selection: positionBinding) {
-                            ForEach(IndicatorPosition.allCases) { item in
-                                Text(item.name).tag(item)
-                            }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.segmented)
+                        LiquidGlassSegmentedPicker(
+                            options: IndicatorPosition.allCases.map {
+                                LiquidGlassSegmentedOption(value: $0, title: $0.name)
+                            },
+                            selection: positionBinding,
+                            accessibilityLabel: "Position".i18n()
+                        )
                         .padding()
 
                         if preferencesVM.preferences.indicatorPosition == .nearMouse {
-                            HStack {
-                                Toggle("isAlwaysDisplayIndicatorNearMouse".i18n(), isOn: alwaysNearMouseBinding)
-                                    .toggleStyle(.switch)
-                                    .labelsHidden()
-
-                                Text("isAlwaysDisplayIndicatorNearMouse".i18n())
-
-                                Spacer()
-
+                            SettingsRowDivider()
+                            SettingsToggleRow(
+                                title: "isAlwaysDisplayIndicatorNearMouse".i18n(),
+                                isOn: alwaysNearMouseBinding
+                            ) {
                                 QuestionButton(
                                     content: {
                                         SwiftUI.Image(systemName: "questionmark")
                                             .font(.system(size: 11, weight: .bold))
-                                            .padding(6)
                                     },
                                     popover: { _ in
                                         Text("alwaysDisplayIndicatorNearMouseTips".i18n())
-                                            .font(.footnote)
-                                            .opacity(0.6)
-                                            .padding()
+                                            .font(.body)
+                                            .lineSpacing(3)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .padding(14)
                                     }
                                 )
                             }
-                            .padding()
-                            .border(width: 1, edges: [.top], color: NSColor.border2.color)
                         }
 
                         if preferencesVM.preferences.indicatorPosition != .nearMouse {
-                            HStack {
+                            SettingsRowDivider()
+                            HStack(alignment: .top) {
                                 Text("Spacing".i18n() + ":")
                                     .alignedView(width: $width, alignment: .leading)
+                                    .padding(.top, 3)
 
-                                HStack {
-                                    Slider(value: sliderBinding, in: 0 ... 5, step: 1)
+                                HStack(alignment: .top, spacing: 10) {
+                                    TickedSlider(
+                                        value: sliderBinding,
+                                        range: 0 ... 21,
+                                        ticks: IndicatorPosition.Spacing.allCases.map {
+                                            SliderTickPoint(value: $0.ratio * 100.0, label: $0.name)
+                                        },
+                                        accessibilityLabelText: "Spacing".i18n()
+                                    )
 
-                                    if let name = preferencesVM.preferences.indicatorPositionSpacing?.name {
-                                        Text(name)
-                                            .foregroundColor(.primary)
-                                            .frame(width: 50, height: 25)
-                                            .background(Color.primary.opacity(0.05))
-                                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                                            .noAnimation()
-                                    }
-                                }
-                            }
-                            .padding()
-                            .border(width: 1, edges: [.top, .bottom], color: NSColor.border2.color)
-
-                            HStack {
-                                Text("Alignment".i18n() + ":")
-                                    .alignedView(width: $width, alignment: .leading)
-
-                                HStack {
-                                    PopUpButtonPicker<IndicatorPosition.Alignment>(
-                                        items: IndicatorPosition.Alignment.allCases,
-                                        isItemSelected: { $0 == preferencesVM.preferences.indicatorPositionAlignment },
-                                        getTitle: { $0.name },
-                                        getToolTip: { $0.name },
-                                        onSelect: { index in
-                                            withAnimation(.easeInOut(duration: 0.3)) {
-                                                preferencesVM.update {
-                                                    let value = IndicatorPosition.Alignment.allCases[index]
-                                                    $0.indicatorPositionAlignment = value
+                                    EditableSliderValueBadge(
+                                        value: currentSpacingPercent,
+                                        range: 0 ... 21,
+                                        unit: "%",
+                                        minWidth: 50
+                                    ) { newValue in
+                                        let apply = {
+                                            preferencesVM.update {
+                                                $0.indicatorCustomSpacing = newValue / 100.0
+                                                if let matched = IndicatorPosition.Spacing.allCases.min(by: {
+                                                    abs($0.ratio * 100.0 - newValue) < abs($1.ratio * 100.0 - newValue)
+                                                }) {
+                                                    $0.indicatorPositionSpacing = matched
                                                 }
                                             }
                                         }
-                                    )
+                                        if reduceMotion {
+                                            apply()
+                                        } else {
+                                            withAnimation(.easeInOut(duration: 0.15), apply)
+                                        }
+                                    }
                                 }
                             }
-                            .padding()
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
                         }
                     }
                 }
 
                 SettingsSection(title: "Advanced", tips: EnhancedModeRequiredBadge()) {
                     VStack(spacing: 0) {
-                        HStack {
-                            Toggle("tryToDisplayIndicatorNearCursor".i18n(), isOn: $preferencesVM.preferences.tryToDisplayIndicatorNearCursor)
-                                .toggleStyle(.switch)
-                                .labelsHidden()
-                                .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
-
-                            Text("tryToDisplayIndicatorNearCursor".i18n())
-
-                            Spacer()
-
+                        SettingsToggleRow(
+                            title: "tryToDisplayIndicatorNearCursor".i18n(),
+                            isOn: $preferencesVM.preferences.tryToDisplayIndicatorNearCursor,
+                            disabled: !preferencesVM.preferences.isEnhancedModeEnabled
+                        ) {
                             QuestionButton(
                                 content: {
                                     SwiftUI.Image(systemName: "video")
                                         .font(.system(size: 11, weight: .bold))
-                                        .padding(6)
                                 },
                                 popover: {
                                     PlayerView(url: Bundle.main.url(
@@ -169,48 +161,35 @@ struct PositionSettingsView: View {
 
                                     Text("Enhanced Mode Required Tips".i18n())
                                         .font(.footnote)
-                                        .opacity(0.6)
+                                        .foregroundStyle(.secondary)
                                         .padding(.vertical, 10)
                                 }
                             )
                         }
-                        .padding(.horizontal)
-                        .padding(.vertical, 10)
-                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
+                        SettingsRowDivider()
 
-                        VStack {
-                            let needDisableAlwaysOnIndicator = !preferencesVM.preferences.isEnhancedModeEnabled
-
-                            HStack {
-                                Toggle("isEnableAlwaysOnIndicator".i18n(), isOn: $preferencesVM.preferences.isEnableAlwaysOnIndicator)
-                                    .disabled(needDisableAlwaysOnIndicator)
-                                    .toggleStyle(.switch)
-                                    .labelsHidden()
-
-                                Text("isEnableAlwaysOnIndicator".i18n())
-
-                                Spacer()
-
-                                QuestionButton(
-                                    content: {
-                                        SwiftUI.Image(systemName: "questionmark")
-                                            .font(.system(size: 11, weight: .bold))
-                                            .padding(6)
-                                    },
-                                    popover: { _ in
-                                        Text("alwaysOnIndicatorTips".i18n())
-                                            .font(.footnote)
-                                            .padding(.vertical, 10)
-                                            .opacity(0.6)
-                                    }
-                                )
-                            }
+                        SettingsToggleRow(
+                            title: "isEnableAlwaysOnIndicator".i18n(),
+                            isOn: $preferencesVM.preferences.isEnableAlwaysOnIndicator,
+                            disabled: !preferencesVM.preferences.isEnhancedModeEnabled
+                        ) {
+                            QuestionButton(
+                                content: {
+                                    SwiftUI.Image(systemName: "questionmark")
+                                        .font(.system(size: 11, weight: .bold))
+                                },
+                                popover: { _ in
+                                    Text("alwaysOnIndicatorTips".i18n())
+                                        .font(.body)
+                                        .lineSpacing(3)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .padding(14)
+                                }
+                            )
                         }
-                        .padding(.horizontal)
-                        .padding(.vertical, 10)
+                        SettingsRowDivider()
 
                         AdditionalCursorSupportView()
-                            .border(width: 1, edges: [.top], color: NSColor.border2.color)
                     }
                 }
             }
@@ -218,7 +197,10 @@ struct PositionSettingsView: View {
             .padding(.bottom)
         }
         .onAppear(perform: updatePreviewModeOnAppear)
-        .background(NSColor.background1.color)
+        .onChange(of: colorScheme) { _ in
+            updatePreviewModeOnAppear()
+        }
+        .settingsScrollBackground()
     }
 
     func updatePreviewModeOnAppear() {

@@ -3,8 +3,24 @@ import AppKit
 class FloatWindow: NSPanel {
     private let _canBecomeKey: Bool
 
+    var forcesActiveGlassAppearance: Bool = false {
+        didSet {
+            guard forcesActiveGlassAppearance != oldValue else { return }
+            invalidateShadow()
+            contentView?.needsLayout = true
+            contentView?.needsDisplay = true
+        }
+    }
+
     override var canBecomeKey: Bool {
         return _canBecomeKey
+    }
+
+    @objc var _hasActiveAppearance: Bool {
+        if forcesActiveGlassAppearance {
+            return true
+        }
+        return isKeyWindow || isMainWindow
     }
 
     init(
@@ -25,6 +41,7 @@ class FloatWindow: NSPanel {
 
         level = .screenSaver
 
+        isFloatingPanel = true
         hasShadow = false
         isOpaque = false
         backgroundColor = .clear
@@ -37,7 +54,7 @@ class FloatWindow: NSPanel {
         styleMask.insert(.nonactivatingPanel)
 
         collectionBehavior = [
-            .moveToActiveSpace,
+            .canJoinAllSpaces,
             .fullScreenAuxiliary,
             .stationary,
             .ignoresCycle,

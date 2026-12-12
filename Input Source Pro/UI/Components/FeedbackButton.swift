@@ -8,7 +8,7 @@ struct FeedbackButton: View {
             action: feedbackVM.show,
             label: {
                 HStack {
-                    Text("Send Feedback".i18n() + "...")
+                    Text("Send Feedback".i18n() + "…")
                     Spacer()
                 }
             }
@@ -21,8 +21,17 @@ struct FeedbackModal: ViewModifier {
     @EnvironmentObject var feedbackVM: FeedbackVM
 
     func body(content: Content) -> some View {
+        let isPresentedBinding = Binding(
+            get: { feedbackVM.isPresented },
+            set: { isPresented in
+                if !isPresented {
+                    feedbackVM.hide()
+                }
+            }
+        )
+
         content
-            .sheet(isPresented: .constant(feedbackVM.isPresented), content: {
+            .sheet(isPresented: isPresentedBinding, content: {
                 LoadingView(isShowing: feedbackVM.isSending) {
                     VStack(alignment: .leading) {
                         if feedbackVM.isSent {
@@ -84,7 +93,7 @@ struct FeedbackModal: ViewModifier {
                     .frame(width: 450)
                     .disabled(feedbackVM.isSending)
                 }
-                .background(NSColor.background.color)
+                .settingsModalBackground()
             })
     }
 }

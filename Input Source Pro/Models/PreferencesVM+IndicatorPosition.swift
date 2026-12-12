@@ -5,22 +5,7 @@ import CombineExt
 
 extension PreferencesVM {
     func calcSpacing(minLength: CGFloat) -> CGFloat {
-        guard let spacing = preferences.indicatorPositionSpacing else { return 0 }
-
-        switch spacing {
-        case .none:
-            return 0
-        case .xs:
-            return minLength * 0.02
-        case .s:
-            return minLength * 0.05
-        case .m:
-            return minLength * 0.08
-        case .l:
-            return minLength * 0.13
-        case .xl:
-            return minLength * 0.21
-        }
+        minLength * preferences.effectiveIndicatorSpacingRatio
     }
 
     typealias IndicatorPositionInfo = (kind: IndicatorActuallyPositionKind, point: CGPoint)

@@ -2,6 +2,13 @@
 "Preferences" = "설정";
 "Changelog" = "변경 내역";
 "Check for Updates" = "업데이트 확인";
+"Input Source Pro is up to date." = "Input Source Pro가 최신 버전입니다.";
+"Update available: %@" = "새 업데이트 있음: %@";
+"Check for Updates Frequency" = "업데이트 확인 주기";
+"Manually" = "수동";
+"Daily" = "매일";
+"Weekly" = "매주";
+"Monthly" = "매월";
 "Buy me a bubble tea" = "Buy Me a Bubble Tea";
 "Join Our Community" = "커뮤니티 가입하기";
 "Quit" = "종료";
@@ -10,7 +17,7 @@
 "Default Keyboard Tooltip" = "공백 (기본값)을 두면 Input Source Pro가 키보드를 전환하지 않습니다";
 "Default" = "기본값";
 
-"Promotion" = "Input Source Pro는 100% 무료입니다 — 광고 없음, 인앱 결제 없음, 그리고 완전 오픈 소스입니다. 앱이 마음에 드셨다면, 향후 개발을 지원하는 방법들이 있습니다 ;)";
+"Promotion" = "Input Source Pro는 광고나 인앱 결제 없이 무료 오픈 소스로 제공됩니다. 유용하게 사용 중이라면 아래 방법으로 개발을 후원해 주세요.";
 "Star on GitHub" = "GitHub에서 별 주기";
 "Sponsor" = "후원";
 "Share with friends" = "친구와 공유하기";
@@ -66,14 +73,15 @@
 "Keyboard Indicator Style" = "표시기";
 "Always-On Indicator Style" = "항상 켜진 표시기";
 "Reset" = "재설정";
+"Colors" = "색상";
+"Custom" = "사용자 지정";
 "Use Global Colors" = "전체 색상 설정 사용";
 
 "tryToDisplayIndicatorNearCursor" = "가능한 경우 기본 표시기를 입력 커서 근처에 표시";
 "isEnableAlwaysOnIndicator" = "입력 커서 근처에 항상 켜진 표시기 표시";
-"alwaysOnIndicatorTips" = "상시 표시기는 기본 표시기의 위치 및 표시 조건과 관계없이 입력 커서를 따라갑니다. 고급 모드가 필요합니다.";
+"alwaysOnIndicatorTips" = "항상 켜진 표시기는 기본 표시기의 위치 및 표시 조건과 관계없이 입력 커서를 따라갑니다. 고급 모드가 필요합니다.";
 "isAlwaysDisplayIndicatorNearMouse" = "마우스 커서 근처에 항상 표시기 표시";
 "alwaysDisplayIndicatorNearMouseTips" = "표시기가 사라지지 않고 마우스 커서를 따라다닙니다. \"입력 커서 근처에 항상 켜진 표시기 표시\"가 켜져 있으면 텍스트 필드에 포커스가 있는 동안은 입력 커서 옆에 머물고, 그 외에는 마우스를 따라갑니다.";
-"Customize Styles" = "스타일 사용자 정의";
 
 "Show" = "보기";
 "Keyboard Label" = "키보드 레이블";
@@ -106,6 +114,7 @@
 "Icon" = "아이콘";
 "Title" = "제목";
 "Indicator Size" = "표시기 크기";
+"Indicator Opacity" = "표시기 불투명도";
 "Small" = "작음";
 "Medium" = "중간";
 "Large" = "큼";
@@ -119,11 +128,17 @@
 "Reset Colors" = "색상 초기화";
 
 "%@ App(s) Selected" = "%@개 앱 선택됨";
+"%@ Rule(s) Selected" = "%@개의 규칙 선택됨";
+"Enabled" = "활성화됨";
 "System-Wide" = "시스템 전체";
 "Default Keyboard" = "기본 입력 소스";
 "Default Function Keys" = "기본 기능 키";
 "Function Keys" = "기능 키";
 "Media Keys" = "미디어 키";
+"Use Function Keys As" = "기능 키 기본 동작";
+"Use Function Keys As Description" = "F1–F12 키를 표준 기능 키로 사용할지, 밝기·음량·미디어 등의 시스템 기능으로 사용할지 선택합니다.";
+"Standard Function Keys" = "표준 기능 키";
+"System Features" = "시스템 기능";
 "Keyboard Restore Strategy" = "입력 소스 복원 전략";
 "Restore Previously Used Keyboard" = "이전에 사용한 입력 소스 복원";
 "Use Default Keyboard Instead" = "기본 입력 소스 사용";
@@ -132,7 +147,7 @@
 "Hide Indicator" = "표시기 숨기기";
 "Punctuation" = "구두점";
 "ASCII Punctuation" = "ASCII 구두점";
-"Force English Punctuation" = "영어 구두점 강제 사용";
+"Force English Punctuation" = "반각 구두점 강제 사용";
 "Use Function Keys" = "기능 키 사용 (F1, F2 등)";
 "Use Media Keys" = "미디어 키 사용 (밝기, 음량 등)";
 "Use Global Setting" = "전역 설정 사용";
@@ -155,7 +170,10 @@
 "Sample URL" = "샘플 URL";
 "Rule Type" = "규칙 유형";
 "Domain" = "도메인";
-"Program Name" = "프로그램 이름";
+"Domain Suffix" = "도메인 접미사";
+"Regular Expression" = "정규 표현식";
+"Process Name" = "프로세스 이름";
+"New Rule" = "새 규칙";
 "Restore Strategy" = "복원 전략";
 "Keyboard" = "키보드";
 "Cancel" = "취소";
@@ -177,7 +195,7 @@
 "Website" = "웹사이트";
 "Email" = "이메일";
 "Copy" = "복사";
-"Twitter" = "트위터";
+"Twitter" = "X (formerly Twitter)";
 
 "Privacy" = "개인 정보 보호";
 "Privacy Content" = "개인 정보를 포함하지 않은 시작 및 충돌 데이터만 수집합니다.";
@@ -189,7 +207,7 @@
 "FeedbackTips" = "우리는 Input Source Pro를 어떻게 더 잘 만들 수 있을지 듣고 싶습니다. 이 양식을 작성하면 우리가 연락드립니다. 🥰";
 "FeedbackMessageTitle" = "메시지";
 "FeedbackMessagePlaceholder" = "버그를 찾았거나 정말로 보고 싶은 기능이 빠져 있나요?";
-"FeedbackEmailTitle" = "이메일(선택 사항)";
+"FeedbackEmailTitle" = "이메일 (선택 사항)";
 "FeedbackSuccessTips" = "우리와 당신의 생각을 공유하는데 시간을 내 주셔서 감사합니다! ❤️";
 
 "Delete" = "삭제";
@@ -200,6 +218,8 @@
 "System Reboot Required"      = "Mac을 다시 시작하면 변경 사항이 적용됩니다";
 "Cursor Lag Fix"              = "입력/커서 지연 해결";
 "Cursor Lag Fix Description"  = "macOS 14 Sonoma에는 삽입 지점 아래에 Caps Lock 상태나 입력 소스 변경 등을 표시하는 작은 툴팁을 보여 주는 실험적 텍스트 커서 기능이 도입되었습니다. 일부 Mac에서는 이 기능이 CursorUIViewService 프로세스를 멈추게 하여 입력 및 커서 지연이 발생할 수 있습니다. 이러한 문제가 발생하면 이 옵션을 켜서 실험적 커서를 비활성화하고 클래식 I-beam 커서를 복원해 보십시오.";
+"Hide System Input Source Indicator" = "시스템 기본 입력 소스 전환 표시 숨기기";
+"Hide System Input Source Indicator Description" = "텍스트 커서 옆에 표시되는 macOS 기본 입력 소스 전환 말풍선을 숨깁니다. 로그아웃하거나 Mac을 재시동한 후 적용됩니다.";
 
 "Shortcut Mode" = "단축키 모드";
 "Shortcut Type" = "단축키 유형";
@@ -261,3 +281,106 @@
 
 "Receive beta updates" = "베타 업데이트 받기";
 "Stable updates resume when a newer stable build is available." = "더 높은 빌드 번호의 안정 버전이 나오면 안정 버전 업데이트가 재개됩니다.";
+
+// Main Menu
+"About %@" = "%@에 관하여";
+"Hide %@" = "%@ 가리기";
+"Hide Others" = "기타 가리기";
+"Show All" = "모두 보기";
+"Quit %@" = "%@ 종료";
+"File" = "파일";
+"Undo" = "실행 취소";
+"Redo" = "실행 복귀";
+"Cut" = "오려두기";
+"Paste" = "붙여넣기";
+"Select All" = "전체 선택";
+"Window" = "윈도우";
+"Minimize" = "최소화";
+"Zoom" = "확대/축소";
+"Bring All to Front" = "모두 앞으로 가져오기";
+"Help" = "도움말";
+"Supported Browsers" = "지원되는 브라우저";
+"Supported Terminals" = "지원되는 터미널";
+"Terminal Control Help" = "터미널 제어 도움말";
+"Share" = "공유";
+"OK" = "확인";
+"Mixed" = "혼합";
+"Click to edit value" = "클릭하여 값 입력";
+"Delete Switch Group?" = "전환 그룹을 삭제하시겠습니까?";
+"Delete Switch Group Message" = "이 전환 그룹과 할당된 단축키가 제거됩니다.";
+"Remove" = "제거";
+"Enable" = "활성화";
+"Disable" = "비활성화";
+"No Rule Selected" = "선택된 규칙 없음";
+"Select a rule from the list or click + to add a new one." = "목록에서 규칙을 선택하거나 '+'를 클릭하여 새 규칙을 추가하세요.";
+"No App Selected" = "선택된 앱 없음";
+"Select an app from the list or click + to add one." = "목록에서 앱을 선택하거나 '+'를 클릭하여 추가하세요.";
+"%@ Selected" = "%@개 선택됨";
+"Clear" = "투명";
+"Glass Tint" = "유리 색조";
+"Tinted" = "틴트";
+"Corner Roundness" = "모서리 둥글기";
+"Compact" = "컴팩트";
+"Capsule" = "캡슐";
+
+"Search Apps" = "앱 검색";
+"Search Rules" = "규칙 검색";
+"Clear Search" = "검색 지우기";
+"Add App" = "앱 추가";
+"Add Rule" = "규칙 추가";
+"No Apps Yet" = "앱 규칙 없음";
+"Add an app to customize its input source behavior." = "앱을 추가하여 입력 소스 동작을 사용자화하세요.";
+"No Browser Rules" = "브라우저 규칙 없음";
+"Add a browser rule to switch input sources by website." = "웹사이트별로 입력 소스를 전환할 규칙을 추가하세요.";
+"No Terminal Rules" = "터미널 규칙 없음";
+"Add a terminal rule to switch input sources by process." = "프로세스별로 입력 소스를 전환할 규칙을 추가하세요.";
+"No Matching Rules" = "일치하는 항목 없음";
+"No items match \"%@\"." = "\"%@\"와(과) 일치하는 항목이 없습니다.";
+"Delete %@ Apps?" = "%@개의 앱 규칙을 삭제하시겠습니까?";
+"Delete %@ Rules?" = "%@개의 규칙을 삭제하시겠습니까?";
+"Delete Multiple Apps Message" = "선택한 모든 앱 규칙이 제거되며 되돌릴 수 없습니다.";
+"Delete Multiple Rules Message" = "선택한 모든 규칙이 제거되며 되돌릴 수 없습니다.";
+"Balanced" = "보통";
+"Content" = "표시 내용";
+"Size" = "크기";
+"Opacity" = "불투명도";
+"Additional cursor support" = "추가 커서 지원";
+"Help the indicator follow the text cursor in more apps." = "더 많은 앱에서 표시기가 텍스트 커서를 따라가도록 합니다.";
+"Uninstall…" = "제거…";
+"Set up…" = "설정…";
+"Review setup…" = "설정 검토…";
+"Permission required. Choose Set up to enable Cursor Helper." = "권한이 필요합니다. Cursor Helper를 활성화하려면 설정을 선택하세요.";
+"Uninstall cursor helper?" = "Cursor Helper를 제거하시겠습니까?";
+"Uninstall" = "제거";
+"This turns off additional cursor support and removes the helper from this Mac. Standard cursor tracking will remain available." = "추가 커서 지원이 꺼지고 이 Mac에서 도우미가 제거됩니다. 기본 커서 추적은 계속 사용할 수 있습니다.";
+"Set up additional cursor support" = "추가 커서 지원 설정";
+"Additional cursor support is on." = "추가 커서 지원이 켜져 있습니다.";
+"Install Cursor Helper to keep the indicator next to the text cursor in more apps." = "더 많은 앱에서 표시기를 텍스트 커서 옆에 유지하려면 Cursor Helper를 설치하세요.";
+"macOS treats the helper as an input method, so its permission dialog warns about access to what you type. Cursor Helper uses the cursor’s position and does not read or record your text." = "macOS는 도우미를 입력기로 취급하므로 권한 대화상자에 입력 내용 접근 경고가 표시됩니다. Cursor Helper는 커서 위치만 사용하며 텍스트를 읽거나 기록하지 않습니다.";
+"In System Settings, choose Allow to enable Cursor Helper." = "시스템 설정에서 허용을 선택하여 Cursor Helper를 활성화하세요.";
+"Try again" = "다시 시도";
+"Continue setup" = "설정 계속";
+"Install and continue" = "설치 및 계속";
+"If the permission dialog did not appear, close System Settings and try again." = "권한 대화상자가 나타나지 않으면 시스템 설정을 닫고 다시 시도하세요.";
+"Blue" = "파란색";
+"Purple" = "보라색";
+"Pink" = "분홍색";
+"Red" = "빨간색";
+"Orange" = "주황색";
+"Yellow" = "노란색";
+"Green" = "초록색";
+"Graphite" = "그래파이트";
+"Black" = "검정";
+"Find" = "찾기";
+"Exact Host" = "정확한 호스트";
+"Matched" = "일치함";
+"Not Matched" = "일치하지 않음";
+"Invalid URL" = "유효하지 않은 URL";
+"Validate" = "검증";
+"Friendly Name" = "표시 이름";
+"Glass Style" = "유리 스타일";
+"Regular" = "일반";
+"Always Active Glass" = "비활성 시에도 유리 효과 유지";
+"Experimental" = "실험적";
+"Always Active Glass Description" = "플로팅 인디케이터는 창 포커스를 받지 않으므로 macOS는 기본적으로 Liquid Glass를 비활성 상태로 렌더링합니다. 이 실험적 옵션을 활성화하면 비활성 상태에서도 활성 굴절, 하이라이트 및 색조가 유지됩니다.\n\n비활성화하면 표준 비활성 유리 효과가 적용되어 Regular 스타일의 색상과 가장자리 굴절이 적용되지 않으며 Clear 스타일도 더 흐리게 표시됩니다.";
+"Liquid Glass" = "Liquid Glass";

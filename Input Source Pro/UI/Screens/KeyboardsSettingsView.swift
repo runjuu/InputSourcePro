@@ -9,6 +9,8 @@ struct KeyboardsSettingsView: View {
     @EnvironmentObject var indicatorVM: IndicatorVM
     @EnvironmentObject var permissionsVM: PermissionsVM
 
+    @State private var groupPendingDeletion: HotKeyGroup? = nil
+
     let imgSize: CGFloat = 16
     let shortcutControlColumns: [GridItem] = [
         GridItem(.fixed(120), spacing: 8, alignment: .trailing),
@@ -64,7 +66,29 @@ struct KeyboardsSettingsView: View {
             }
             .padding()
         }
-        .background(NSColor.background1.color)
+        .settingsScrollBackground()
+        .alert(
+            "Delete Switch Group?".i18n(),
+            isPresented: Binding(
+                get: { groupPendingDeletion != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        groupPendingDeletion = nil
+                    }
+                }
+            ),
+            presenting: groupPendingDeletion
+        ) { group in
+            Button("Cancel".i18n(), role: .cancel) {
+                groupPendingDeletion = nil
+            }
+            Button("Delete".i18n(), role: .destructive) {
+                deleteGroup(group: group)
+                groupPendingDeletion = nil
+            }
+        } message: { _ in
+            Text("Delete Switch Group Message".i18n())
+        }
     }
     
     @ViewBuilder
@@ -142,16 +166,22 @@ struct KeyboardsSettingsView: View {
                         badge: .init(
                             glyph: currentFunctionKeyMode.badgeGlyph,
                             title: currentFunctionKeyMode.displayName
-                        )
+                        ),
+                        customSize: CGFloat(preferencesVM.preferences.effectiveIndicatorSizeHeight),
+                        opacity: preferencesVM.preferences.indicatorOpacity,
+                        glassStyle: preferencesVM.preferences.indicatorGlassStyle ?? .clear,
+                        glassTint: preferencesVM.preferences.indicatorGlassTint,
+                        glassCornerRoundness: preferencesVM.preferences.effectiveIndicatorGlassCornerRoundness(for: .iconAndTitle),
+                        alwaysActiveGlass: preferencesVM.preferences.isIndicatorAlwaysActiveGlass
                     ))
 
                     QuestionMark {
                         Text("Toggle Function Keys Description".i18n())
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .font(.body)
+                            .lineSpacing(3)
                             .fixedSize(horizontal: false, vertical: true)
-                            .frame(width: 220, alignment: .leading)
-                            .padding(12)
+                            .frame(width: 280, alignment: .leading)
+                            .padding(14)
                     }
                 }
 
@@ -243,8 +273,8 @@ struct KeyboardsSettingsView: View {
                 HStack {
                     Spacer()
                     
-                    Button("Delete".i18n()) {
-                        deleteGroup(group: group)
+                    Button("Delete".i18n(), role: .destructive) {
+                        groupPendingDeletion = group
                     }
                 }
                 .padding(.horizontal)

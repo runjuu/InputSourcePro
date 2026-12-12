@@ -229,11 +229,18 @@ class PunctuationService: ObservableObject {
         return flags.intersection(shortcutModifiers).isEmpty
     }
 
-    func shouldEnableForApp(_ app: NSRunningApplication) -> Bool {
+    func shouldEnable(for appKind: AppKind) -> Bool {
         guard let preferencesVM = preferencesVM else { return false }
-        
-        let appRule = preferencesVM.getAppCustomization(app: app)
-        return appRule?.shouldForceEnglishPunctuation == true
+
+        if appKind.getBrowserInfo()?.rule?.forceEnglishPunctuation == true {
+            return true
+        }
+
+        if appKind.getTerminalInfo()?.rule?.forceEnglishPunctuation == true {
+            return true
+        }
+
+        return preferencesVM.getActiveAppCustomization(app: appKind.getApp())?.shouldForceEnglishPunctuation == true
     }
     
     /// Get current input source with caching to improve performance during rapid typing

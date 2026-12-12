@@ -2,6 +2,7 @@ import CoreData
 import XCTest
 @testable import Input_Source_Pro
 
+@MainActor
 final class BrowserRuleSelectionTests: XCTestCase {
     private var context: NSManagedObjectContext!
 
@@ -50,10 +51,35 @@ final class BrowserRuleSelectionTests: XCTestCase {
         XCTAssertTrue(result === first)
     }
 
+    func testFirstEnabledRuleSkipsActionlessRules() {
+        let actionless = makeRule(type: .domain, value: "example.com", hideIndicator: false)
+        let active = makeRule(type: .domainSuffix, value: "example.com", hideIndicator: true)
+
+        let result = BrowserRule.firstEnabledRule(
+            matching: URL(string: "https://example.com/account")!,
+            in: [actionless, active]
+        )
+
+        XCTAssertTrue(result === active)
+    }
+
+    func testURLRegexWithEmptyPatternMatchesNothing() {
+        let emptyRegex = makeRule(type: .urlRegex, value: "   ", hideIndicator: true)
+
+        XCTAssertFalse(emptyRegex.validate(url: URL(string: "https://example.com")!))
+        XCTAssertNil(
+            BrowserRule.firstEnabledRule(
+                matching: URL(string: "https://example.com")!,
+                in: [emptyRegex]
+            )
+        )
+    }
+
     private func makeRule(
         type: BrowserRuleType,
         value: String,
-        disabled: Bool = false
+        disabled: Bool = false,
+        hideIndicator: Bool = true
     ) -> BrowserRule {
         let rule = NSEntityDescription.insertNewObject(
             forEntityName: "BrowserRule",
@@ -63,6 +89,7 @@ final class BrowserRuleSelectionTests: XCTestCase {
         rule.type = type
         rule.value = value
         rule.disabled = disabled
+        rule.hideIndicator = hideIndicator
         return rule
     }
 
