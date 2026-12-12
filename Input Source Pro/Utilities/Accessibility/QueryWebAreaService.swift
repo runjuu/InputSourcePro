@@ -32,6 +32,10 @@ class QueryWebAreaService {
         var visitedCount = 0
         var childReadFailed = false
 
+        func collectedWebArea(for element: UIElement) -> Element? {
+            webAreas.first { CFEqual($0.rawElement, element.element) }
+        }
+
         while visitedCount < Self.maxVisitedNodes, let element = stack.popLast() {
             visitedCount += 1
             let uiElement = UIElement(element.rawElement)
@@ -55,7 +59,8 @@ class QueryWebAreaService {
                     throw error
                 }
                 if error as? AXError == .cannotComplete {
-                    return (webAreas.compactMap(\.url), nil, addressBarValue, true)
+                    let focusedURL = focusedElement.flatMap(collectedWebArea(for:))?.url
+                    return (webAreas.compactMap(\.url), focusedURL, addressBarValue, true)
                 }
                 childReadFailed = true
             }
@@ -71,7 +76,7 @@ class QueryWebAreaService {
                 focusedURL = try? outermostWebArea?.attribute(.url)
                 break
             }
-            if let webArea = webAreas.first(where: { CFEqual($0.rawElement, element.element) }) {
+            if let webArea = collectedWebArea(for: element) {
                 focusedURL = webArea.url
                 break
             }
@@ -85,6 +90,7 @@ class QueryWebAreaService {
                         outermostWebArea = element
                     }
                 } catch {
+                    if error as? AXError == .cannotComplete { break }
                     outermostWebArea = nil
                 }
             }
