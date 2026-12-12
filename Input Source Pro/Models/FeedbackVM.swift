@@ -34,13 +34,13 @@ final class FeedbackVM: ObservableObject {
         }
     }
 
-    func sendFeedback() async {
+    func sendFeedback(using session: Session = .default) async {
         lastError = nil
         withAnimation {
             status = .sending
         }
 
-        let response = await AF
+        let response = await session
             .request(
                 "https://inputsource.pro/api/feedback",
                 method: .post,

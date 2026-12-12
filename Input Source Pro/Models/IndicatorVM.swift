@@ -162,11 +162,9 @@ final class IndicatorVM: ObservableObject {
     private func clearAppKeyboardCacheIfNeed() {
         applicationVM.$appsDiff
             .sink { [weak self] appsDiff in
-                appsDiff.removed
-                    .compactMap { $0.bundleIdentifier }
-                    .forEach { bundleId in
-                        self?.preferencesVM.removeKeyboardCacheFor(bundleId: bundleId)
-                    }
+                for bundleId in appsDiff.removedBundleIds {
+                    self?.preferencesVM.removeKeyboardCacheFor(bundleId: bundleId)
+                }
             }
             .store(in: cancelBag)
 

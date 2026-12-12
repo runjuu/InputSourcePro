@@ -334,6 +334,42 @@ final class CaretHelperSetupTests: XCTestCase {
     }
 
     @MainActor
+    func testRestoreWaitsForPendingStopAfterReenablingEnhancedMode() async throws {
+        let stopping = expectation(description: "Helper stop started")
+        let overlap = expectation(description: "Helper restarted before stop finished")
+        overlap.isInverted = true
+        var finishStop: CheckedContinuation<Void, Never>?
+        var stopped = false
+        var selected = false
+        let manager = try makeManager(command: { arguments in
+            switch arguments.first {
+            case "stop" where !stopped:
+                await withCheckedContinuation {
+                    finishStop = $0
+                    stopping.fulfill()
+                }
+                stopped = true
+                selected = false
+            case "start":
+                if !stopped { overlap.fulfill() }
+                selected = true
+            default: break
+            }
+            return "{\"installed\":true,\"registered\":true,\"enabled\":true,\"selected\":\(selected)}"
+        })
+        manager.updateAvailability(enhanced: false, allowed: true)
+        await fulfillment(of: [stopping], timeout: 2)
+        manager.updateAvailability(enhanced: true, allowed: true)
+        let restore = Task { await manager.restore() }
+        await fulfillment(of: [overlap], timeout: 0.1)
+        finishStop?.resume()
+        await restore.value
+        XCTAssertTrue(selected)
+        XCTAssertTrue(manager.isActive)
+        XCTAssertNil(manager.error)
+    }
+
+    @MainActor
     func testAbsentHelperIsNotReinstalledAutomatically() async throws {
         var commands: [String] = []
         let manager = try makeManager(command: { arguments in

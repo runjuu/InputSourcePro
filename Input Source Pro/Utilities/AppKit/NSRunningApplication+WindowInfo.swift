@@ -3,7 +3,7 @@ import AXSwift
 import Combine
 import Foundation
 
-private struct ScreenGeometrySnapshot {
+struct ScreenGeometrySnapshot {
     let primaryMaxY: CGFloat?
     let screenFrames: [CGRect]
 
@@ -77,11 +77,14 @@ extension NSRunningApplication {
         qos: .userInteractive
     )
 
-    static func getWindowInfoPublisher(processIdentifier: pid_t) -> AnyPublisher<WindowInfo?, Never> {
+    static func getWindowInfoPublisher(
+        processIdentifier: pid_t,
+        lookup: @escaping (pid_t, ScreenGeometrySnapshot) -> WindowInfo? = getWindowInfo
+    ) -> AnyPublisher<WindowInfo?, Never> {
         AnyPublisher.create { observer in
             let screens = ScreenGeometrySnapshot.captureSafely()
             let workItem = DispatchWorkItem {
-                observer.send(getWindowInfo(processIdentifier: processIdentifier, screens: screens))
+                observer.send(lookup(processIdentifier, screens))
                 observer.send(completion: .finished)
             }
 

@@ -7,6 +7,8 @@ struct AppsDiff {
     let added: Set<NSRunningApplication>
     let all: Set<NSRunningApplication>
 
+    var removedBundleIds: Set<String> { Set(removed.compactMap(\.bundleIdentifier)) }
+
     func diff(_ runningApps: Set<NSRunningApplication>) -> AppsDiff {
         let removedApps = all.subtracting(runningApps)
         let addedApps = runningApps.subtracting(all)

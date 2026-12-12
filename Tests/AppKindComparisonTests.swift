@@ -92,6 +92,17 @@ final class AppKindComparisonTests: XCTestCase {
         XCTAssertNil(newTab.getId())
     }
 
+    func testAppsDiffRemovesBundleOnlyAfterLastInstanceExits() {
+        let first = ApplicationVMTerminalTests.FakeApp(bundleIdentifier: "example.app", pid: 999_001)
+        let second = ApplicationVMTerminalTests.FakeApp(bundleIdentifier: "example.app", pid: 999_002)
+        let other = ApplicationVMTerminalTests.FakeApp(bundleIdentifier: "example.other", pid: 999_003)
+        let running = AppsDiff.empty.diff([first, second, other])
+
+        let oneRemaining = running.diff([first])
+        XCTAssertEqual(oneRemaining.removedBundleIds, ["example.other"])
+        XCTAssertEqual(oneRemaining.diff([]).removedBundleIds, ["example.app"])
+    }
+
     func testAppKeyboardCacheEvictsNormalAndScopedEntriesOnBundleExit() {
         let cache = AppKeyboardCache()
         let currentSource = InputSource.getCurrentInputSource()
@@ -135,9 +146,7 @@ final class AppKindComparisonTests: XCTestCase {
         let grayImage = NSImage(cgImage: cgImage, size: NSSize(width: width, height: height))
         XCTAssertTrue(grayImage.isGrayScale())
 
-        rgbData[0] = 255
-        rgbData[1] = 0
-        rgbData[2] = 0
+        rgbData[3] = 255
         let colorProvider = CGDataProvider(data: Data(rgbData) as CFData)!
         let colorCGImage = CGImage(
             width: width,
