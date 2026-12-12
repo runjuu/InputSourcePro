@@ -211,9 +211,11 @@ final class QueryWebAreaServiceTests: XCTestCase {
 
     private final class FocusNode: UIElement {
         var values: [String: Any] = [:]
+        var unreadableAttribute: String?
 
         override func attribute<T>(_ attribute: String) throws -> T? {
-            values[attribute] as? T
+            if attribute == unreadableAttribute { throw AXError.cannotComplete }
+            return values[attribute] as? T
         }
     }
 
@@ -241,6 +243,23 @@ final class QueryWebAreaServiceTests: XCTestCase {
         let content = try service.whaleContent(focusedElement: otherPane)
         XCTAssertNil(content.focusedURL)
         XCTAssertEqual(content.urls, [pageURL])
+    }
+
+    func testWhaleRejectsUnverifiedFocusAfterAnAncestorReadFails() throws {
+        let window = Element(rawElement: AXUIElementCreateSystemWide(), role: "AXWindow", url: nil)
+        let padding = Array(repeating: element(nil, role: "AXGroup"), count: 2048)
+        let service = QueryWebAreaService(windowElement: window) { $0 === window ? padding : [] }
+        let parent = FocusNode(AXUIElementCreateApplication(getpid()))
+        let frame = FocusNode(AXUIElementCreateApplication(1_000_001))
+        frame.values = ["AXRole": "AXWebArea", "AXURL": URL(string: "https://frame.example/")!, "AXParent": parent]
+        parent.values = ["AXRole": "AXWebArea", "AXURL": pageURL, "AXParent": UIElement(window.rawElement)]
+        parent.unreadableAttribute = "AXRole"
+        XCTAssertNil(try service.whaleContent(focusedElement: frame).focusedURL)
+
+        parent.values["AXRole"] = "AXGroup"
+        parent.values["AXDOMClassList"] = ["SidebarHost"]
+        parent.unreadableAttribute = "AXDOMClassList"
+        XCTAssertNil(try service.whaleContent(focusedElement: frame).focusedURL)
     }
 
     func testWhaleOnlyExcludesSidebarHostsOutsideThePage() throws {
