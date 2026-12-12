@@ -990,8 +990,8 @@ extension ApplicationVM {
     }
 
     private func watchAppsDiffChange() {
-        AppsDiff
-            .publisher(preferencesVM: preferencesVM)
+        environment.runningApplications
+            .scan(AppsDiff.empty) { previous, apps in previous.diff(apps) }
             .assign(to: &$appsDiff)
     }
 

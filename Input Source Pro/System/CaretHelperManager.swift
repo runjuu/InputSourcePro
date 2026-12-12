@@ -97,10 +97,10 @@ final class CaretHelperManager: ObservableObject {
         guard !canActivate else { return }
         stopTracking()
         isActive = false
-        guard stopTask == nil else { return }
+        guard stopTask == nil, !isBusy else { return }
         stopTask = Task {
             defer { stopTask = nil }
-            guard !canActivate, !isBusy else { return }
+            guard !canActivate else { return }
             do { _ = try await run(["stop"]) }
             catch { if !canActivate { self.error = error.localizedDescription } }
         }
@@ -157,13 +157,14 @@ final class CaretHelperManager: ObservableObject {
     }
 
     private func activate(allowPermission: Bool, reopenSettings: Bool = false) async {
-        await waitForStop()
         guard !isBusy, canActivate else { return }
-        error = nil
-        setupCancelled = false
         revision += 1
         operation = .activating
         defer { operation = nil }
+        await waitForStop()
+        guard canActivate else { return }
+        error = nil
+        setupCancelled = false
         do {
             status = try await readStatus()
             let needsInitialPermission = !status.installed
@@ -257,14 +258,14 @@ final class CaretHelperManager: ObservableObject {
     }
 
     func uninstall() async {
-        await waitForStop()
         guard !isBusy else { return }
         operation = .removing
         revision += 1
+        defer { operation = nil }
+        await waitForStop()
         error = nil
         stopTracking()
         isActive = false
-        defer { operation = nil }
         do {
             _ = try await run(["uninstall"])
             status = try await readStatus()
