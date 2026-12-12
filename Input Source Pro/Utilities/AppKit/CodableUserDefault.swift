@@ -40,7 +40,7 @@ final class CodableUserDefault<T: Codable>: NSObject {
             print("Unable to register (\(error))")
         }
 
-        cachedValue = decodeFromDefaults() ?? defaultValue
+        cachedValue = decodeFromDefaults()
     }
 
     private func decodeFromDefaults() -> T? {

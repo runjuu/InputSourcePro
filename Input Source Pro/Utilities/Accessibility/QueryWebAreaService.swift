@@ -24,8 +24,9 @@ class QueryWebAreaService {
         var webAreas: [Element] = []
         var addressBarValue: String?
         var visitedCount = 0
+        var childReadFailed = false
 
-        while let element = stack.popLast(), visitedCount < Self.maxVisitedNodes {
+        while visitedCount < Self.maxVisitedNodes, let element = stack.popLast() {
             visitedCount += 1
             let uiElement = UIElement(element.rawElement)
             let classes = uiElement.domClassList()
@@ -47,25 +48,28 @@ class QueryWebAreaService {
                 if webAreas.isEmpty && addressBarValue == nil {
                     throw error
                 }
+                childReadFailed = true
             }
         }
 
+        let searchIncomplete = childReadFailed || !stack.isEmpty
         var focusedURL: URL?
+        var outermostWebArea: UIElement?
         var ancestor = focusedElement
         for _ in 0..<128 {
             guard let element = ancestor else { break }
-            if element.domClassList().contains("SidebarHost") {
-                focusedURL = nil
+            if CFEqual(element.element, windowElement.rawElement) {
+                focusedURL = try? outermostWebArea?.attribute(.url)
                 break
             }
-            if focusedURL == nil {
-                if let webArea = webAreas.first(where: { CFEqual($0.rawElement, element.element) }) {
-                    focusedURL = webArea.url
-                } else if (try? element.attribute(.role) as String?) == "AXWebArea" {
-                    focusedURL = try? element.attribute(.url)
-                }
+            if element.domClassList().contains("SidebarHost") { break }
+            if let webArea = webAreas.first(where: { CFEqual($0.rawElement, element.element) }) {
+                focusedURL = webArea.url
+                break
             }
-            if CFEqual(element.element, windowElement.rawElement) { break }
+            if searchIncomplete, (try? element.attribute(.role) as String?) == "AXWebArea" {
+                outermostWebArea = element
+            }
             ancestor = try? element.attribute(.parent)
         }
 
@@ -82,7 +86,7 @@ class QueryWebAreaService {
         var fallback: Element?
         var visitedCount = 0
 
-        while let element = stack.popLast(), visitedCount < Self.maxVisitedNodes {
+        while visitedCount < Self.maxVisitedNodes, let element = stack.popLast() {
             visitedCount += 1
             if element.role == "AXWebArea" {
                 let url = element.url
@@ -111,11 +115,7 @@ class QueryWebAreaService {
             }
         }
 
-        if visitedCount >= Self.maxVisitedNodes && !stack.isEmpty {
-            return nil
-        }
-
-        return fallback
+        return stack.isEmpty ? fallback : nil
     }
 
     private static func accessibilityChildren(_ element: Element) throws -> [Element]? {
