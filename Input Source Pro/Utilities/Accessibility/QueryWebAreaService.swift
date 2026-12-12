@@ -69,10 +69,16 @@ class QueryWebAreaService {
                 break
             }
             if searchIncomplete {
-                if element.domClassList().contains("SidebarHost") {
+                do {
+                    let role: String? = try element.attribute(.role)
+                    let classes: [String] = try element.attribute("AXDOMClassList") ?? []
+                    if role == nil || classes.contains("SidebarHost") {
+                        outermostWebArea = nil
+                    } else if role == "AXWebArea" {
+                        outermostWebArea = element
+                    }
+                } catch {
                     outermostWebArea = nil
-                } else if (try? element.attribute(.role) as String?) == "AXWebArea" {
-                    outermostWebArea = element
                 }
             }
             ancestor = try? element.attribute(.parent)
