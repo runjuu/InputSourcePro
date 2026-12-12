@@ -747,10 +747,10 @@ final class TerminalProbeTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: cli) }
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
 
-        XCTAssertEqual(TerminalProbe.rexPIDs(session: "session:1", executable: cli.path), [12, 11, 10])
+        XCTAssertEqual(TerminalProbe.rexTTYCandidatePIDs(session: "session:1", executable: cli.path), [12, 11, 10])
     }
 
-    func testRexPIDsFallsBackToChildFiltersInvalidPIDsAndGuardsSessionID() throws {
+    func testRexFallsBackToChildFiltersInvalidPIDsAndGuardsSessionID() throws {
         let cli = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let fallbackScript = """
         #!/bin/sh
@@ -760,7 +760,7 @@ final class TerminalProbeTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: cli) }
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
 
-        XCTAssertEqual(TerminalProbe.rexPIDs(session: "session:1", executable: cli.path), [10])
+        XCTAssertEqual(TerminalProbe.rexTTYCandidatePIDs(session: "session:1", executable: cli.path), [10])
 
         let marker = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: marker) }
@@ -771,9 +771,9 @@ final class TerminalProbeTests: XCTestCase {
         """
         try guardScript.write(to: cli, atomically: true, encoding: .utf8)
 
-        XCTAssertEqual(TerminalProbe.rexPIDs(session: "", executable: cli.path), [])
-        XCTAssertEqual(TerminalProbe.rexPIDs(session: "/", executable: cli.path), [])
-        XCTAssertEqual(TerminalProbe.rexPIDs(session: "-bad", executable: cli.path), [])
+        XCTAssertEqual(TerminalProbe.rexTTYCandidatePIDs(session: "", executable: cli.path), [])
+        XCTAssertEqual(TerminalProbe.rexTTYCandidatePIDs(session: "/", executable: cli.path), [])
+        XCTAssertEqual(TerminalProbe.rexTTYCandidatePIDs(session: "-bad", executable: cli.path), [])
         XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
     }
 

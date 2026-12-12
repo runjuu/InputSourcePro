@@ -47,7 +47,8 @@ enum TerminalProbe {
                 return TerminalReading(program: nil, pane: nil, paneControlUnavailable: true)
             }
             return rexReading(pid: pid, ask: { ask(terminal, pid: pid, $0) }) { session in
-                rexExecutable(pid: pid).flatMap { rexTTY(pids: rexPIDs(session: session, executable: $0)) }
+                guard let executable = rexExecutable(pid: pid) else { return nil }
+                return rexTTY(pids: rexTTYCandidatePIDs(session: session, executable: executable))
             }
         }
         return terminal.focusedProgram(onTTY: tty, pid: pid)
@@ -168,7 +169,6 @@ enum TerminalProbe {
 
     // MARK: - Rex
 
-    /// Whether Rex's own text input has focus rather than a pane. Unanswered, the pane is read as usual.
     private static func isRexInputFocused(pid: pid_t) -> Bool {
         let app = Application(forProcessID: pid)
         app?.messagingTimeout = 0.25
@@ -184,7 +184,6 @@ enum TerminalProbe {
         role == .textField || description == "Command Palette Search"
     }
 
-    /// The `rex` CLI: the one inside the running app, else the server Rex installed, else one on a package manager's path.
     private static func rexExecutable(pid: pid_t) -> String? {
         let bundled = NSRunningApplication(processIdentifier: pid)?.bundleURL?
             .appendingPathComponent("Contents/Helpers/Rex Server.rex/Contents/MacOS/rex").path
@@ -193,20 +192,37 @@ enum TerminalProbe {
             ?? TerminalProcess.executable(named: "rex")
     }
 
+    /// Rex can change focus between Apple Events. Its scripting ID includes the
+    /// host, while the local CLI expects only the `session:<id>` part.
     static func rexReading(
         pid: pid_t,
         ask: (NSAppleEventDescriptor) -> NSAppleEventDescriptor?,
         tty: (String) -> String?
     ) -> TerminalReading {
-        if ask(property("RxRm", of: property("RxCS")))?.booleanValue == true {
+        guard let id = ask(property("ID  ", of: property("RxCS"))),
+              [typeUnicodeText, typeUTF8Text, typeUTF16ExternalRepresentation, typeChar].contains(id.descriptorType),
+              let fullID = id.stringValue, !fullID.isEmpty else {
+            return Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
+        }
+        let session = specifier(
+            want: fourCharCode("RxSn"), form: DescType(formUniqueID),
+            data: NSAppleEventDescriptor(string: fullID), from: .null()
+        )
+        guard let remote = ask(property("RxRm", of: session)) else {
+            return Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
+        }
+        // booleanValue also returns false for null and malformed replies.
+        switch (remote.descriptorType, remote.data) {
+        case (typeBoolean, Data([0])), (typeFalse, _):
+            return Terminal.rex.focusedProgram(onTTY: tty((fullID as NSString).lastPathComponent), pid: pid)
+        case (typeBoolean, Data([1])), (typeTrue, _):
             _ = Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
             return TerminalReading(program: nil, pane: nil, paneControlUnavailable: true)
+        default:
+            return Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
         }
-        let session = ask(property("ID  ", of: property("RxCS")))?.stringValue
-        return Terminal.rex.focusedProgram(onTTY: session.flatMap { tty(($0 as NSString).lastPathComponent) }, pid: pid)
     }
 
-    /// Resolves the first available tty from `pids`, reading each process at most once.
     static func rexTTY(
         pids: [pid_t],
         ttyPath: (pid_t) -> String? = TerminalProcess.ttyPath(ofPID:)
@@ -217,8 +233,7 @@ enum TerminalProbe {
         return nil
     }
 
-    /// The focused pane's foreground process, then its ancestors, then its child: one run with `sudo` hides its tty, its shell doesn't.
-    static func rexPIDs(session id: String, executable: String) -> [pid_t] {
+    static func rexTTYCandidatePIDs(session id: String, executable: String) -> [pid_t] {
         guard !id.isEmpty, id != "/", !id.hasPrefix("-") else { return [] }
         struct Reply: Decodable {
             struct Process: Decodable { let pid: pid_t }
