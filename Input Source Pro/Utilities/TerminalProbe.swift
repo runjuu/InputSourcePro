@@ -46,13 +46,9 @@ enum TerminalProbe {
                 _ = terminal.focusedProgram(onTTY: nil, pid: pid)
                 return TerminalReading(program: nil, pane: nil, paneControlUnavailable: true)
             }
-            if ask(terminal, pid: pid, property("RxRm", of: property("RxCS")))?.booleanValue == true {
-                _ = terminal.focusedProgram(onTTY: nil, pid: pid)
-                return TerminalReading(program: nil, pane: nil, paneControlUnavailable: true)
+            return rexReading(pid: pid, ask: { ask(terminal, pid: pid, $0) }) { session in
+                rexExecutable(pid: pid).flatMap { rexTTY(pids: rexPIDs(session: session, executable: $0)) }
             }
-            // id of current session
-            tty = ask(terminal, pid: pid, property("ID  ", of: property("RxCS")))?.stringValue
-                .flatMap { session in rexExecutable(pid: pid).flatMap { rexTTY(session: session, executable: $0) } }
         }
         return terminal.focusedProgram(onTTY: tty, pid: pid)
     }
@@ -197,10 +193,17 @@ enum TerminalProbe {
             ?? TerminalProcess.executable(named: "rex")
     }
 
-    /// The tty of the focused pane in `session`, as Rex's scripting names it (`<host>/session:<id>`).
-    /// This Mac's server doesn't know a remote session, which has no local tty.
-    private static func rexTTY(session: String, executable: String) -> String? {
-        rexTTY(pids: rexPIDs(session: (session as NSString).lastPathComponent, executable: executable))
+    static func rexReading(
+        pid: pid_t,
+        ask: (NSAppleEventDescriptor) -> NSAppleEventDescriptor?,
+        tty: (String) -> String?
+    ) -> TerminalReading {
+        if ask(property("RxRm", of: property("RxCS")))?.booleanValue == true {
+            _ = Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
+            return TerminalReading(program: nil, pane: nil, paneControlUnavailable: true)
+        }
+        let session = ask(property("ID  ", of: property("RxCS")))?.stringValue
+        return Terminal.rex.focusedProgram(onTTY: session.flatMap { tty(($0 as NSString).lastPathComponent) }, pid: pid)
     }
 
     /// Resolves the first available tty from `pids`, reading each process at most once.

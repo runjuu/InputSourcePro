@@ -681,6 +681,59 @@ final class TerminalProbeTests: XCTestCase {
         XCTAssertNil(TerminalProbe.tty(ofPane: 0, in: "not json"))
     }
 
+    func testRexUnknownRemoteStatusSkipsCLIAndForgetsPreviousTTYForRetry() {
+        let replies: [NSAppleEventDescriptor?] = [
+            nil, .null(), .init(int32: 0), .init(string: "false"),
+            .init(descriptorType: DescType(typeBoolean), data: Data()),
+        ]
+        TerminalProcess.queue.sync {
+            for reply in replies {
+                _ = Terminal.rex.focusedProgram(onTTY: "/dev/null", pid: getpid())
+                let reading = TerminalProbe.rexReading(pid: getpid(), ask: { request in
+                    let property = request.forKeyword(AEKeyword(keyAEKeyData))?.typeCodeValue
+                    return property == NSHFSTypeCodeFromFileType("'ID  '") ? .init(string: "host/session:1") : reply
+                }) { _ in
+                    XCTFail("The local CLI requires a confirmed local session")
+                    return nil
+                }
+                XCTAssertNil(reading.tty)
+                XCTAssertNil(Terminal.rex.focusedTTY)
+                XCTAssertFalse(reading.paneControlUnavailable)
+            }
+        }
+    }
+
+    func testRexChecksTheSameSessionBeforeAskingTheLocalCLI() {
+        let replies: [NSAppleEventDescriptor] = [
+            .init(boolean: false), .init(boolean: true),
+            .init(descriptorType: DescType(typeFalse), data: Data())!,
+            .init(descriptorType: DescType(typeTrue), data: Data())!,
+        ]
+        TerminalProcess.queue.sync {
+            defer { _ = Terminal.rex.focusedProgram(onTTY: nil, pid: getpid()) }
+            for reply in replies {
+                var sessions: [String] = []
+                let reading = TerminalProbe.rexReading(pid: getpid(), ask: { request in
+                    let property = request.forKeyword(AEKeyword(keyAEKeyData))?.typeCodeValue
+                    if property == NSHFSTypeCodeFromFileType("'ID  '") { return .init(string: "host/session:1") }
+                    XCTAssertEqual(property, NSHFSTypeCodeFromFileType("'RxRm'"))
+                    let session = request.forKeyword(AEKeyword(keyAEContainer))
+                    XCTAssertEqual(session?.forKeyword(AEKeyword(keyAEDesiredClass))?.typeCodeValue, NSHFSTypeCodeFromFileType("'RxSn'"))
+                    XCTAssertEqual(session?.forKeyword(AEKeyword(keyAEKeyForm))?.enumCodeValue, DescType(formUniqueID))
+                    XCTAssertEqual(session?.forKeyword(AEKeyword(keyAEKeyData))?.stringValue, "host/session:1")
+                    return reply
+                }) { session in
+                    sessions.append(session)
+                    return "/dev/null"
+                }
+                XCTAssertEqual(sessions, reply.booleanValue ? [] : ["session:1"])
+                XCTAssertEqual(reading.tty, reply.booleanValue ? nil : "/dev/null")
+                XCTAssertEqual(Terminal.rex.focusedTTY, reading.tty)
+                XCTAssertEqual(reading.paneControlUnavailable, reply.booleanValue)
+            }
+        }
+    }
+
     func testRexIsAskedForTheFocusedPaneNotTheOneISPWasOpenedFrom() throws {
         let cli = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let script = """
