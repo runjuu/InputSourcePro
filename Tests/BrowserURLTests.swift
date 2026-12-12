@@ -25,6 +25,36 @@ final class BrowserURLTests: XCTestCase {
         ), right)
     }
 
+    func testWhaleDoesNotGuessActivePaneAfterPartialSearch() {
+        let httpPage = URL(string: "http://example.com/")!
+        for (document, pane, address) in [
+            (left, left, right.absoluteString),
+            (httpPage, httpPage, left.absoluteString),
+            (nil, left, nil),
+            (nil, whaleNewTab, ""),
+        ] {
+            XCTAssertNil(Browser.Whale.selectWhaleTabURL(
+                documentURL: document,
+                webAreaURLs: [pane],
+                focusedWebAreaURL: nil,
+                addressBarValue: address,
+                searchIncomplete: true
+            ))
+        }
+    }
+
+    func testWhaleAcceptsFocusOrExactAddressAfterPartialSearch() {
+        for (focus, address) in [(right, left.absoluteString), (nil, right.absoluteString)] {
+            XCTAssertEqual(Browser.Whale.selectWhaleTabURL(
+                documentURL: left,
+                webAreaURLs: [right, left],
+                focusedWebAreaURL: focus,
+                addressBarValue: address,
+                searchIncomplete: true
+            ), right)
+        }
+    }
+
     func testWhaleIgnoresSidebarFocus() {
         XCTAssertEqual(Browser.Whale.selectWhaleTabURL(
             documentURL: left,

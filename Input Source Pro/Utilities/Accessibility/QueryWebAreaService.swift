@@ -19,7 +19,9 @@ class QueryWebAreaService {
         try fetchScrollArea(documentURL: documentURL)
     }
 
-    func whaleContent(focusedElement: UIElement?) throws -> (urls: [URL], focusedURL: URL?, addressBarValue: String?) {
+    func whaleContent(focusedElement: UIElement?) throws -> (
+        urls: [URL], focusedURL: URL?, addressBarValue: String?, searchIncomplete: Bool
+    ) {
         var stack = [windowElement]
         var webAreas: [Element] = []
         var addressBarValue: String?
@@ -62,13 +64,16 @@ class QueryWebAreaService {
                 focusedURL = try? outermostWebArea?.attribute(.url)
                 break
             }
-            if element.domClassList().contains("SidebarHost") { break }
             if let webArea = webAreas.first(where: { CFEqual($0.rawElement, element.element) }) {
                 focusedURL = webArea.url
                 break
             }
-            if searchIncomplete, (try? element.attribute(.role) as String?) == "AXWebArea" {
-                outermostWebArea = element
+            if searchIncomplete {
+                if element.domClassList().contains("SidebarHost") {
+                    outermostWebArea = nil
+                } else if (try? element.attribute(.role) as String?) == "AXWebArea" {
+                    outermostWebArea = element
+                }
             }
             ancestor = try? element.attribute(.parent)
         }
@@ -78,7 +83,7 @@ class QueryWebAreaService {
             urls.append(focusedURL)
         }
 
-        return (urls, focusedURL, addressBarValue)
+        return (urls, focusedURL, addressBarValue, searchIncomplete)
     }
 
     private func fetchScrollArea(documentURL: URL?) throws -> Element? {
