@@ -29,12 +29,12 @@ final class CaretHelperManager: ObservableObject {
     @Published private(set) var operation: Operation?
     @Published private(set) var error: String?
     @Published private(set) var isActive = false
-    private var enhancedMode = false
-    private var accessibilityAllowed = false
+    private(set) var canActivate = false
     private var subscriptions = Set<AnyCancellable>()
     private var configured = false
     private var runningProcess: Process?
     private var refreshTask: Task<Void, Never>?
+    private var stopTask: Task<Void, Never>?
     private var setupCancelled = false
     private var revision = 0
     private let command: (([String]) async throws -> String)?
@@ -45,7 +45,6 @@ final class CaretHelperManager: ObservableObject {
     private let stopTracking: @MainActor () -> Void
 
     var isBusy: Bool { operation != nil }
-    var canActivate: Bool { enhancedMode && accessibilityAllowed }
 
     init(command: (([String]) async throws -> String)? = nil,
          helperURL: URL? = nil, installedURL: URL? = nil,
@@ -71,9 +70,8 @@ final class CaretHelperManager: ObservableObject {
             .removeDuplicates { $0 == $1 }
             .sink { [weak self] enhanced, allowed in
                 guard let self = self else { return }
-                Task {
-                    await self.updateAvailabilityAndRestore(enhanced: enhanced, allowed: allowed)
-                }
+                self.updateAvailability(enhanced: enhanced, allowed: allowed)
+                Task { await self.restore() }
             }
             .store(in: &subscriptions)
         NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
@@ -95,32 +93,21 @@ final class CaretHelperManager: ObservableObject {
     }
 
     func updateAvailability(enhanced: Bool, allowed: Bool) {
-        enhancedMode = enhanced
-        accessibilityAllowed = allowed
-        if !canActivate {
-            stopTracking()
-            isActive = false
-            Task {
-                await stopHelperIfInactive()
-            }
+        canActivate = enhanced && allowed
+        guard !canActivate else { return }
+        stopTracking()
+        isActive = false
+        guard stopTask == nil else { return }
+        stopTask = Task {
+            defer { stopTask = nil }
+            guard !canActivate, !isBusy else { return }
+            do { _ = try await run(["stop"]) }
+            catch { if !canActivate { self.error = error.localizedDescription } }
         }
     }
 
-    private func updateAvailabilityAndRestore(enhanced: Bool, allowed: Bool) async {
-        enhancedMode = enhanced
-        accessibilityAllowed = allowed
-        if !canActivate {
-            stopTracking()
-            isActive = false
-            await stopHelperIfInactive()
-        }
-        await restore()
-    }
-
-    private func stopHelperIfInactive() async {
-        guard !canActivate, !isBusy else { return }
-        do { _ = try await run(["stop"]) }
-        catch { self.error = error.localizedDescription }
+    private func waitForStop() async {
+        while let stopTask = stopTask { await stopTask.value }
     }
 
     func refresh() async {
@@ -136,6 +123,7 @@ final class CaretHelperManager: ObservableObject {
     }
 
     private func refreshStatus() async {
+        await waitForStop()
         guard !isBusy else { return }
         let requestedRevision = revision
         do {
@@ -169,6 +157,7 @@ final class CaretHelperManager: ObservableObject {
     }
 
     private func activate(allowPermission: Bool, reopenSettings: Bool = false) async {
+        await waitForStop()
         guard !isBusy, canActivate else { return }
         error = nil
         setupCancelled = false
@@ -233,6 +222,7 @@ final class CaretHelperManager: ObservableObject {
     }
 
     private func resume() async {
+        await waitForStop()
         guard canActivate, !isBusy else { return }
         revision += 1
         operation = .activating
@@ -267,6 +257,7 @@ final class CaretHelperManager: ObservableObject {
     }
 
     func uninstall() async {
+        await waitForStop()
         guard !isBusy else { return }
         operation = .removing
         revision += 1

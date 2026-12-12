@@ -243,7 +243,6 @@ final class ShortcutTriggerManager {
     private var globalFlagsMonitor: Any?
     private var localFlagsMonitor: Any?
 
-    /// CGEvent tap for keyDown/keyUp monitoring (requires Input Monitoring permission)
     private var keyEventTap: CFMachPort?
     private var keyEventRunLoopSource: CFRunLoopSource?
 
@@ -353,7 +352,6 @@ final class ShortcutTriggerManager {
     }
 
     private func setupKeyEventTap() {
-        // Create event tap for keyDown, mouse button, and scroll events
         // Mouse events: handle Shift+click for text selection
         // Scroll events: handle Shift+scroll for horizontal scrolling
         let eventMask =

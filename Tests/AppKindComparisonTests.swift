@@ -124,10 +124,9 @@ final class AppKindComparisonTests: XCTestCase {
 
     func testNSImageIsGrayScaleHandlesNon32BitAndPaddedBitmaps() {
         let colorSpace = CGColorSpaceCreateDeviceRGB()
-        // 24-bit RGB without alpha (3 bytes/pixel) previously over-read heap memory
         let width = 3
         let height = 2
-        let bytesPerRow = 12 // padded beyond width * 3
+        let bytesPerRow = 12
         var rgbData = [UInt8](repeating: 128, count: height * bytesPerRow)
         let provider = CGDataProvider(data: Data(rgbData) as CFData)!
         let cgImage = CGImage(

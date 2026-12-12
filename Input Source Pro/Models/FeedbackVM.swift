@@ -7,6 +7,10 @@ final class FeedbackVM: ObservableObject {
         case hided, editing, sending, sent
     }
 
+    private struct FeedbackResponse: Decodable {
+        let ok: Bool
+    }
+
     var isSent: Bool { status == .sent }
 
     var isSending: Bool { status == .sending }
@@ -53,19 +57,18 @@ final class FeedbackVM: ObservableObject {
                 encoder: .json
             )
             .validate(statusCode: 200 ..< 300)
-            .serializingDecodable(Alamofire.Empty.self, emptyResponseCodes: [200])
+            .serializingDecodable(FeedbackResponse.self)
             .response
 
-        switch response.result {
-        case .success:
+        if response.value?.ok == true {
             message = ""
             email = ""
 
             withAnimation {
                 status = .sent
             }
-        case let .failure(error):
-            lastError = error.localizedDescription
+        } else {
+            lastError = response.error?.localizedDescription ?? "FeedbackFailureTips".i18n()
 
             withAnimation {
                 status = .editing

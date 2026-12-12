@@ -193,6 +193,7 @@
 "FeedbackMessagePlaceholder" = "發現了 Bug 或者是少了一個你超想要的功能？";
 "FeedbackEmailTitle" = "回信信箱（可選）";
 "FeedbackSuccessTips" = "感謝回報～我們會盡快回覆你的！❤️";
+"FeedbackFailureTips" = "無法確認意見是否已傳送，請再試一次。";
 
 "Delete" = "刪除";
 "Select Input Sources" = "選擇輸入法";

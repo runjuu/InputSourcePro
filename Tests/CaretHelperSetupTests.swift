@@ -370,6 +370,38 @@ final class CaretHelperSetupTests: XCTestCase {
     }
 
     @MainActor
+    func testSetupRespectsRevokedAccessibilityWhileWaitingForStop() async throws {
+        let stopping = expectation(description: "Helper stop started")
+        let requested = expectation(description: "Setup requested")
+        var finishStop: CheckedContinuation<Void, Never>?
+        var commands: [String] = []
+        let manager = try makeManager(command: { arguments in
+            commands.append(arguments[0])
+            if commands == ["stop"] {
+                await withCheckedContinuation {
+                    finishStop = $0
+                    stopping.fulfill()
+                }
+            }
+            return #"{"installed":true,"registered":true,"enabled":true,"selected":true}"#
+        })
+        manager.updateAvailability(enhanced: false, allowed: true)
+        await fulfillment(of: [stopping], timeout: 2)
+        manager.updateAvailability(enhanced: true, allowed: true)
+        let setup = Task {
+            requested.fulfill()
+            await manager.setup()
+        }
+        await fulfillment(of: [requested], timeout: 2)
+        manager.updateAvailability(enhanced: true, allowed: false)
+        finishStop?.resume()
+        await setup.value
+        XCTAssertEqual(commands, ["stop"])
+        XCTAssertFalse(manager.isActive)
+        XCTAssertNil(manager.error)
+    }
+
+    @MainActor
     func testAbsentHelperIsNotReinstalledAutomatically() async throws {
         var commands: [String] = []
         let manager = try makeManager(command: { arguments in

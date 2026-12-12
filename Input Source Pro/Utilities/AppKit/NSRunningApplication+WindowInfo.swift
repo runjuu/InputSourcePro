@@ -72,10 +72,13 @@ private func isValidWindow(
 }
 
 extension NSRunningApplication {
-    private static let windowInfoQueue = DispatchQueue(
-        label: "com.inputsourcepro.window-info",
-        qos: .userInteractive
-    )
+    private static let windowInfoQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "com.inputsourcepro.window-info"
+        queue.qualityOfService = .userInteractive
+        queue.maxConcurrentOperationCount = 2
+        return queue
+    }()
 
     static func getWindowInfoPublisher(
         processIdentifier: pid_t,
@@ -83,14 +86,14 @@ extension NSRunningApplication {
     ) -> AnyPublisher<WindowInfo?, Never> {
         AnyPublisher.create { observer in
             let screens = ScreenGeometrySnapshot.captureSafely()
-            let workItem = DispatchWorkItem {
+            let operation = BlockOperation {
                 observer.send(lookup(processIdentifier, screens))
                 observer.send(completion: .finished)
             }
 
-            windowInfoQueue.async(execute: workItem)
+            windowInfoQueue.addOperation(operation)
 
-            return AnyCancellable { workItem.cancel() }
+            return AnyCancellable { operation.cancel() }
         }
         .receive(on: DispatchQueue.main)
         .eraseToAnyPublisher()

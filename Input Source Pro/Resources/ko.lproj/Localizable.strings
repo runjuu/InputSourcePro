@@ -191,6 +191,7 @@
 "FeedbackMessagePlaceholder" = "버그를 찾았거나 정말로 보고 싶은 기능이 빠져 있나요?";
 "FeedbackEmailTitle" = "이메일(선택 사항)";
 "FeedbackSuccessTips" = "우리와 당신의 생각을 공유하는데 시간을 내 주셔서 감사합니다! ❤️";
+"FeedbackFailureTips" = "피드백 전송 여부를 확인할 수 없습니다. 다시 시도해 주세요.";
 
 "Delete" = "삭제";
 "Select Input Sources" = "입력 소스 선택";
