@@ -212,8 +212,10 @@ final class QueryWebAreaServiceTests: XCTestCase {
     private final class FocusNode: UIElement {
         var values: [String: Any] = [:]
         var unreadableAttribute: String?
+        var reads: [String] = []
 
         override func attribute<T>(_ attribute: String) throws -> T? {
+            reads.append(attribute)
             if attribute == unreadableAttribute { throw AXError.cannotComplete }
             return values[attribute] as? T
         }
@@ -255,11 +257,13 @@ final class QueryWebAreaServiceTests: XCTestCase {
         parent.values = ["AXRole": "AXWebArea", "AXURL": pageURL, "AXParent": UIElement(window.rawElement)]
         parent.unreadableAttribute = "AXRole"
         XCTAssertNil(try service.whaleContent(focusedElement: frame).focusedURL)
+        XCTAssertEqual(parent.reads.last, "AXRole")
 
         parent.values["AXRole"] = "AXGroup"
         parent.values["AXDOMClassList"] = ["SidebarHost"]
         parent.unreadableAttribute = "AXDOMClassList"
         XCTAssertNil(try service.whaleContent(focusedElement: frame).focusedURL)
+        XCTAssertEqual(parent.reads.last, "AXDOMClassList")
     }
 
     func testWhaleOnlyExcludesSidebarHostsOutsideThePage() throws {
@@ -296,7 +300,7 @@ final class QueryWebAreaServiceTests: XCTestCase {
     }
 
     func testWhaleStopsReadingAfterTimeoutAndKeepsCollectedURLs() throws {
-        let window = element(nil, role: "AXWindow")
+        let window = Element(rawElement: AXUIElementCreateSystemWide(), role: "AXWindow", url: nil)
         let page = element(pageURL.absoluteString)
         let group = element(nil, role: "AXGroup")
         var failedReads = 0
@@ -306,9 +310,12 @@ final class QueryWebAreaServiceTests: XCTestCase {
             throw AXError.cannotComplete
         }
 
-        let content = try service.whaleContent(focusedElement: nil)
+        let focus = FocusNode(page.rawElement)
+        let content = try service.whaleContent(focusedElement: focus)
         XCTAssertEqual(failedReads, 1)
         XCTAssertEqual(content.urls, [pageURL])
+        XCTAssertEqual(content.focusedURL, pageURL)
+        XCTAssertTrue(focus.reads.isEmpty)
         XCTAssertTrue(content.searchIncomplete)
     }
 
