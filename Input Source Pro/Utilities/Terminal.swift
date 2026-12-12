@@ -5,6 +5,7 @@ import Darwin
 /// Terminals whose foreground program can drive Terminal Rules.
 enum Terminal: String, CaseIterable {
     case herdr = "dev.herdr.app"
+    case rex = "com.superlogical.rex"
     case ghostty = "com.mitchellh.ghostty"
     case iterm = "com.googlecode.iterm2"
     case terminalApp = "com.apple.Terminal"
@@ -20,6 +21,8 @@ enum Terminal: String, CaseIterable {
         switch self {
         case .herdr:
             return "Herdr"
+        case .rex:
+            return "Rex"
         case .ghostty:
             return "Ghostty"
         case .iterm:

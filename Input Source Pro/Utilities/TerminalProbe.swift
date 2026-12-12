@@ -41,6 +41,18 @@ enum TerminalProbe {
             tty = weztermExecutable(pid: pid).flatMap { weztermTTY(pid: pid, executable: $0) }
         case .alacritty:
             return alacrittyReading(ofPID: pid)
+        case .rex:
+            if isRexInputFocused(pid: pid) {
+                _ = terminal.focusedProgram(onTTY: nil, pid: pid)
+                return TerminalReading(program: nil, pane: nil, paneControlUnavailable: true)
+            }
+            if ask(terminal, pid: pid, property("RxRm", of: property("RxCS")))?.booleanValue == true {
+                _ = terminal.focusedProgram(onTTY: nil, pid: pid)
+                return TerminalReading(program: nil, pane: nil, paneControlUnavailable: true)
+            }
+            // id of current session
+            tty = ask(terminal, pid: pid, property("ID  ", of: property("RxCS")))?.stringValue
+                .flatMap { session in rexExecutable(pid: pid).flatMap { rexTTY(session: session, executable: $0) } }
         }
         return terminal.focusedProgram(onTTY: tty, pid: pid)
     }
@@ -156,6 +168,73 @@ enum TerminalProbe {
             values.append(contentsOf: strings)
         }
         return values
+    }
+
+    // MARK: - Rex
+
+    /// Whether Rex's own text input has focus rather than a pane. Unanswered, the pane is read as usual.
+    private static func isRexInputFocused(pid: pid_t) -> Bool {
+        let app = Application(forProcessID: pid)
+        app?.messagingTimeout = 0.25
+        guard let focused: UIElement = try? app?.attribute(.focusedUIElement) else { return false }
+        focused.messagingTimeout = 0.25
+        let role: Role? = try? focused.role()
+        if isRexInput(role: role, description: nil) { return true }
+        return isRexInput(role: role, description: try? focused.attribute(.description))
+    }
+
+    /// Find and the tab filter are text fields. The command palette is a text area, as panes are.
+    static func isRexInput(role: Role?, description: String?) -> Bool {
+        role == .textField || description == "Command Palette Search"
+    }
+
+    /// The `rex` CLI: the one inside the running app, else the server Rex installed, else one on a package manager's path.
+    private static func rexExecutable(pid: pid_t) -> String? {
+        let bundled = NSRunningApplication(processIdentifier: pid)?.bundleURL?
+            .appendingPathComponent("Contents/Helpers/Rex Server.rex/Contents/MacOS/rex").path
+        let installed = NSHomeDirectory() + "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+        return [bundled, installed].lazy.compactMap { $0 }.first(where: FileManager.default.isExecutableFile(atPath:))
+            ?? TerminalProcess.executable(named: "rex")
+    }
+
+    /// The tty of the focused pane in `session`, as Rex's scripting names it (`<host>/session:<id>`).
+    /// This Mac's server doesn't know a remote session, which has no local tty.
+    private static func rexTTY(session: String, executable: String) -> String? {
+        rexTTY(pids: rexPIDs(session: (session as NSString).lastPathComponent, executable: executable))
+    }
+
+    /// Resolves the first available tty from `pids`, reading each process at most once.
+    static func rexTTY(
+        pids: [pid_t],
+        ttyPath: (pid_t) -> String? = TerminalProcess.ttyPath(ofPID:)
+    ) -> String? {
+        for pid in pids {
+            if let tty = ttyPath(pid) { return tty }
+        }
+        return nil
+    }
+
+    /// The focused pane's foreground process, then its ancestors, then its child: one run with `sudo` hides its tty, its shell doesn't.
+    static func rexPIDs(session id: String, executable: String) -> [pid_t] {
+        guard !id.isEmpty, id != "/", !id.hasPrefix("-") else { return [] }
+        struct Reply: Decodable {
+            struct Process: Decodable { let pid: pid_t }
+            let foreground: Process?
+            let ancestors: [Process]?
+            let child: Process?
+        }
+        // ISP opened from a Rex terminal inherits REX_BLOCK, which rex would answer for instead of the focused pane.
+        let output = TerminalProcess.output(
+            of: executable, arguments: ["--autostart=false", "block", "call", "-s", id, "process"],
+            overridingEnvironment: ["REX_BLOCK": ""]
+        )
+        guard let output, let reply = try? JSONDecoder().decode(Reply.self, from: Data(output.utf8)) else { return [] }
+        var seen = Set<pid_t>()
+        let candidates = [reply.foreground?.pid] + (reply.ancestors ?? []).map(\.pid) + [reply.child?.pid]
+        return candidates.compactMap { pid in
+            guard let pid, pid > 0, seen.insert(pid).inserted else { return nil }
+            return pid
+        }
     }
 
     // MARK: - WezTerm

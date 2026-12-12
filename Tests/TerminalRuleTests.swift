@@ -1,4 +1,5 @@
 import AppKit
+import AXSwift
 import Combine
 import XCTest
 @testable import Input_Source_Pro
@@ -678,6 +679,64 @@ final class TerminalProbeTests: XCTestCase {
         XCTAssertEqual(TerminalProbe.tty(ofPane: 2, in: panes), "/dev/ttys016")
         XCTAssertNil(TerminalProbe.tty(ofPane: 5, in: panes))
         XCTAssertNil(TerminalProbe.tty(ofPane: 0, in: "not json"))
+    }
+
+    func testRexIsAskedForTheFocusedPaneNotTheOneISPWasOpenedFrom() throws {
+        let cli = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let script = """
+        #!/bin/sh
+        [ "${REX_BLOCK-inherited}" = "" ] || exit 1
+        printf '{"child":{"pid":10},"foreground":{"pid":12},"ancestors":[{"pid":11},{"pid":10}]}'
+        """
+        try script.write(to: cli, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: cli) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
+
+        XCTAssertEqual(TerminalProbe.rexPIDs(session: "session:1", executable: cli.path), [12, 11, 10])
+    }
+
+    func testRexPIDsFallsBackToChildFiltersInvalidPIDsAndGuardsSessionID() throws {
+        let cli = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let fallbackScript = """
+        #!/bin/sh
+        printf '{"child":{"pid":10},"foreground":null,"ancestors":[{"pid":0},{"pid":-1}]}'
+        """
+        try fallbackScript.write(to: cli, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: cli) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
+
+        XCTAssertEqual(TerminalProbe.rexPIDs(session: "session:1", executable: cli.path), [10])
+
+        let marker = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: marker) }
+        let guardScript = """
+        #!/bin/sh
+        touch "\(marker.path)"
+        printf '{"child":{"pid":10}}'
+        """
+        try guardScript.write(to: cli, atomically: true, encoding: .utf8)
+
+        XCTAssertEqual(TerminalProbe.rexPIDs(session: "", executable: cli.path), [])
+        XCTAssertEqual(TerminalProbe.rexPIDs(session: "/", executable: cli.path), [])
+        XCTAssertEqual(TerminalProbe.rexPIDs(session: "-bad", executable: cli.path), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+    }
+
+    func testRexTTYQueriesEachPIDAtMostOnce() {
+        var calls: [pid_t] = []
+        let tty = TerminalProbe.rexTTY(pids: [12, 11]) { pid in
+            calls.append(pid)
+            return calls.count == 1 ? "/dev/ttys001" : nil
+        }
+        XCTAssertEqual(tty, "/dev/ttys001")
+        XCTAssertEqual(calls, [12])
+    }
+
+    func testRexInputsAreToldFromItsPanes() {
+        XCTAssertTrue(TerminalProbe.isRexInput(role: .textArea, description: "Command Palette Search"))
+        XCTAssertTrue(TerminalProbe.isRexInput(role: .textField, description: nil))
+        XCTAssertFalse(TerminalProbe.isRexInput(role: .textArea, description: "Terminal"))
+        XCTAssertFalse(TerminalProbe.isRexInput(role: nil, description: nil))
     }
 
     func testAlacrittyWindowTitleSelectsARuleContextWithoutAuthorizingItsTTY() {
