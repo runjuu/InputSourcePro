@@ -1,4 +1,5 @@
 import ApplicationServices
+import AXSwift
 import XCTest
 @testable import Input_Source_Pro
 
@@ -208,7 +209,41 @@ final class QueryWebAreaServiceTests: XCTestCase {
         XCTAssertFalse(didReadContent)
     }
 
-    func testWhaleContentPreservesCollectedURLsOnTransientChildFailureAndBoundsTraversal() throws {
+    private final class FocusNode: UIElement {
+        var values: [String: Any] = [:]
+
+        override func attribute<T>(_ attribute: String) throws -> T? {
+            values[attribute] as? T
+        }
+    }
+
+    func testWhaleUsesEnclosingPaneWhenFocusIsInsideAnIframe() throws {
+        let window = Element(rawElement: AXUIElementCreateSystemWide(), role: "AXWindow", url: nil)
+        let page = element(pageURL.absoluteString)
+        let pane = FocusNode(page.rawElement)
+        pane.values = ["AXRole": "AXWebArea", "AXURL": pageURL, "AXParent": UIElement(window.rawElement)]
+        let iframe = FocusNode(AXUIElementCreateApplication(1_000_001))
+        iframe.values = ["AXRole": "AXWebArea", "AXURL": URL(string: "https://iframe.example/")!, "AXParent": pane]
+
+        let padding = Array(repeating: element(nil, role: "AXGroup"), count: 2047)
+        for children in [[page], [page] + padding] {
+            let service = QueryWebAreaService(windowElement: window) { $0 === window ? children : [] }
+            let content = try service.whaleContent(focusedElement: iframe)
+            XCTAssertEqual(content.focusedURL, pageURL)
+            XCTAssertEqual(content.urls, [pageURL])
+        }
+    }
+
+    func testWhaleRejectsFocusFromAnotherWindow() throws {
+        let otherPane = FocusNode(AXUIElementCreateSystemWide())
+        otherPane.values = ["AXRole": "AXWebArea", "AXURL": URL(string: "https://other.example/")!]
+        let service = query([element(pageURL.absoluteString)])
+        let content = try service.whaleContent(focusedElement: otherPane)
+        XCTAssertNil(content.focusedURL)
+        XCTAssertEqual(content.urls, [pageURL])
+    }
+
+    func testWhaleContentPreservesCollectedURLsOnTransientChildFailure() throws {
         let window = element(nil, role: "AXWindow")
         let unavailable = element(nil, role: "AXGroup")
         let page = element(pageURL.absoluteString)
@@ -219,7 +254,10 @@ final class QueryWebAreaServiceTests: XCTestCase {
 
         let result = try service.whaleContent(focusedElement: nil)
         XCTAssertEqual(result.urls, [pageURL])
+    }
 
+    func testBoundsTraversalOfAnUnendingTree() throws {
+        let window = element(nil, role: "AXWindow")
         var visited = 0
         let cyclicService = QueryWebAreaService(windowElement: window) { _ in
             visited += 1
@@ -233,21 +271,13 @@ final class QueryWebAreaServiceTests: XCTestCase {
         let window = element(nil, role: "AXWindow")
         let sidebar = element("https://sidebar.example/")
         let target = element(pageURL.absoluteString)
-        var groupIndex = 0
-
-        let service = QueryWebAreaService(windowElement: window) { node in
-            if node === window {
-                let padding = (0 ..< 2050).map { _ in self.element(nil, role: "AXGroup") }
-                // Last-child-first DFS pops `sidebar` first, then visits 2050 padding groups,
-                // exhausting the 2048-node budget before reaching `target`.
-                return [target] + padding + [sidebar]
+        for groupCount in [2046, 2050] {
+            let padding = Array(repeating: element(nil, role: "AXGroup"), count: groupCount)
+            let service = QueryWebAreaService(windowElement: window) { node in
+                node === window ? [target] + padding + [sidebar] : []
             }
-            groupIndex += 1
-            return []
+            XCTAssertNil(try service.perform(documentURL: pageURL), "Group count \(groupCount)")
         }
-
-        XCTAssertNil(try service.perform(documentURL: pageURL))
-        XCTAssertEqual(groupIndex, 2046)
     }
 
     private enum ReadFailure: Error {
