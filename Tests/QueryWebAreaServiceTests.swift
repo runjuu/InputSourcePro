@@ -302,20 +302,21 @@ final class QueryWebAreaServiceTests: XCTestCase {
             visited += 1
             return [self.element(nil, role: "AXGroup")]
         }
-        _ = try cyclicService.perform(documentURL: pageURL)
+        XCTAssertThrowsError(try cyclicService.perform(documentURL: pageURL))
         XCTAssertEqual(visited, 2048)
     }
 
-    func testBudgetExhaustionDoesNotReturnNonMatchingSidebarFallback() throws {
+    func testBudgetExhaustionIsDistinctFromAnEmptyTab() throws {
         let window = element(nil, role: "AXWindow")
         let sidebar = element("https://sidebar.example/")
         let target = element(pageURL.absoluteString)
+        XCTAssertNil(try query([]).perform(documentURL: pageURL))
         for groupCount in [2046, 2050] {
             let padding = Array(repeating: element(nil, role: "AXGroup"), count: groupCount)
             let service = QueryWebAreaService(windowElement: window) { node in
                 node === window ? [target] + padding + [sidebar] : []
             }
-            XCTAssertNil(try service.perform(documentURL: pageURL), "Group count \(groupCount)")
+            XCTAssertThrowsError(try service.perform(documentURL: pageURL), "Group count \(groupCount)")
         }
     }
 
