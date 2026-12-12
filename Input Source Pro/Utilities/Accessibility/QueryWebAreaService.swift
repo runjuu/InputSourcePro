@@ -2,6 +2,10 @@ import AXSwift
 import Cocoa
 
 class QueryWebAreaService {
+    enum Failure: Error {
+        case traversalLimitReached
+    }
+
     private static let maxVisitedNodes = 2048
 
     let windowElement: Element
@@ -126,7 +130,8 @@ class QueryWebAreaService {
             }
         }
 
-        return stack.isEmpty ? fallback : nil
+        guard stack.isEmpty else { throw Failure.traversalLimitReached }
+        return fallback
     }
 
     private static func accessibilityChildren(_ element: Element) throws -> [Element]? {

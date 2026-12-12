@@ -74,6 +74,10 @@ enum Browser: String, CaseIterable {
 }
 
 extension Browser {
+    var fallbackTabURL: URL? {
+        self == .Safari || self == .SafariTechnologyPreview ? .newtab : nil
+    }
+
     func getCurrentTabURL(focusedWindow: UIElement, focusedElement: UIElement? = nil) -> URL? {
         let documentURL = focusedWindow.safeString(attribute: .document)
             .flatMap { URL(string: $0) }
@@ -85,7 +89,7 @@ extension Browser {
         }
 
         guard let windowElement = Element.initialize(rawElement: focusedWindow.element)
-        else { return nil }
+        else { return fallbackTabURL }
 
         let query = QueryWebAreaService(windowElement: windowElement)
         if self == .Whale {
@@ -101,11 +105,18 @@ extension Browser {
             )
         }
 
-        guard let webArea = try? query.perform(documentURL: documentURL),
-              let url = webArea.url
-        else { return nil }
+        return selectTabURL(query: query, documentURL: documentURL)
+    }
 
-        return normalizedTabURL(url)
+    func selectTabURL(query: QueryWebAreaService, documentURL: URL?) -> URL? {
+        do {
+            let url = try query.perform(documentURL: documentURL)?.url
+            return url.map(normalizedTabURL) ?? fallbackTabURL
+        } catch QueryWebAreaService.Failure.traversalLimitReached {
+            return nil
+        } catch {
+            return fallbackTabURL
+        }
     }
 
     func normalizedTabURL(_ url: URL) -> URL {
