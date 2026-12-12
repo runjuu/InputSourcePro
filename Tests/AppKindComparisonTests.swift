@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import XCTest
 @testable import Input_Source_Pro
 
@@ -101,6 +102,24 @@ final class AppKindComparisonTests: XCTestCase {
         let oneRemaining = running.diff([first])
         XCTAssertEqual(oneRemaining.removedBundleIds, ["example.other"])
         XCTAssertEqual(oneRemaining.diff([]).removedBundleIds, ["example.app"])
+    }
+
+    func testAppsDiffKeepsAccessoryAppUntilItExits() throws {
+        let app = ApplicationVMTerminalTests.FakeApp(bundleIdentifier: "example.app", pid: 999_001)
+        let running = CurrentValueSubject<[NSRunningApplication], Never>([app])
+        let preferences = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+        var environment = ApplicationVM.Environment.live(preferences)
+        environment.frontmostApplication = { nil }
+        environment.focusedApplication = { nil }
+        environment.runningApplications = running.eraseToAnyPublisher()
+        let vm = ApplicationVM(preferencesVM: preferences, environment: environment)
+
+        app.policy = .accessory
+        running.send([app])
+        XCTAssertTrue(vm.appsDiff.removedBundleIds.isEmpty)
+
+        running.send([])
+        XCTAssertEqual(vm.appsDiff.removedBundleIds, ["example.app"])
     }
 
     func testAppKeyboardCacheEvictsNormalAndScopedEntriesOnBundleExit() {

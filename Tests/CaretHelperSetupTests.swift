@@ -393,10 +393,13 @@ final class CaretHelperSetupTests: XCTestCase {
             await manager.setup()
         }
         await fulfillment(of: [requested], timeout: 2)
+        XCTAssertTrue(manager.isBusy)
+        XCTAssertNotEqual(manager.operation, .permission)
         manager.updateAvailability(enhanced: true, allowed: false)
         finishStop?.resume()
         await setup.value
         XCTAssertEqual(commands, ["stop"])
+        XCTAssertFalse(manager.isBusy)
         XCTAssertFalse(manager.isActive)
         XCTAssertNil(manager.error)
     }
