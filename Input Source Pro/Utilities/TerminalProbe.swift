@@ -223,10 +223,10 @@ enum TerminalProbe {
             let ancestors: [Process]?
             let child: Process?
         }
-        // ISP opened from a Rex terminal inherits REX_BLOCK, which rex would answer for instead of the focused pane.
+        // Launching ISP from Rex can pin the CLI to the launching pane or server.
         let output = TerminalProcess.output(
             of: executable, arguments: ["--autostart=false", "block", "call", "-s", id, "process"],
-            overridingEnvironment: ["REX_BLOCK": ""]
+            overridingEnvironment: ["REX_BLOCK": "", "REX_SERVER": ""]
         )
         guard let output, let reply = try? JSONDecoder().decode(Reply.self, from: Data(output.utf8)) else { return [] }
         var seen = Set<pid_t>()
