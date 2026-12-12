@@ -247,27 +247,26 @@ final class ShortcutTriggerManager {
     private var keyEventTap: CFMachPort?
     private var keyEventRunLoopSource: CFRunLoopSource?
 
-    /// Current bindings
     private var currentBindingsByCombo: [ModifierCombo: ShortcutBinding] = [:]
-    private var currentCombos: Set<ModifierCombo> = []
+    private var hasModifierPermissions = false
 
     /// Track last processed flagsChanged event to deduplicate
     private var lastEventTimestamp: TimeInterval = 0
     private var lastEventKeyCode: UInt16 = 0
 
-    /// Reference to preferencesVM for permission watching
-    private var preferencesVM: PreferencesVM
-
-    /// Whether we've successfully set up the key event tap
-    private var isKeyEventTapEnabled = false
-
-    /// Pending bindings to register after permissions are granted
-    private var pendingBindings: [ShortcutBinding] = []
+    private let permissions: PermissionsVM
 
     init(preferencesVM: PreferencesVM, doublePressInterval: TimeInterval = 0.35) {
-        self.preferencesVM = preferencesVM
+        permissions = preferencesVM.permissionsVM
         self.doublePressInterval = doublePressInterval
-        watchPermissions()
+        permissions.$isAccessibilityEnabled
+            .combineLatest(permissions.$isInputMonitoringEnabled) { $0 && $1 }
+            .removeDuplicates()
+            .sink { [weak self] granted in
+                self?.hasModifierPermissions = granted
+                self?.refreshModifierMonitors()
+            }
+            .store(in: cancelBag)
     }
 
     deinit {
@@ -279,38 +278,20 @@ final class ShortcutTriggerManager {
         }
     }
 
-    private func watchPermissions() {
-        // Watch for Accessibility + Input Monitoring changes to re-register pending bindings.
-
-        let accessibilityPublisher = preferencesVM.permissionsVM.$isAccessibilityEnabled
-            .removeDuplicates()
-
-        let inputMonitoringPublisher = preferencesVM.permissionsVM.$isInputMonitoringEnabled
-            .removeDuplicates()
-
-        Publishers.CombineLatest(accessibilityPublisher, inputMonitoringPublisher)
-            .sink { [weak self] isAccessibilityEnabled, isInputMonitoringEnabled in
-                guard let self = self else { return }
-                guard isAccessibilityEnabled, isInputMonitoringEnabled,
-                    !self.pendingBindings.isEmpty
-                else { return }
-                self.registerSingleModifierShortcuts(self.pendingBindings)
-            }
-            .store(in: cancelBag)
-    }
-
     func updateBindings(_ bindings: [ShortcutBinding]) {
-        modifierTapTimestamps.removeAll()
-        pressedModifiers.removeAll()
-        comboInvalidated.removeAll()
-        comboCompleted.removeAll()
-        comboPressTimestamps.removeAll()
-        lastKeyDownTimestamps.removeAll()
-        removeAllMonitors()
         KeyboardShortcuts.removeAllHandlers()
-
         registerKeyboardShortcuts(bindings.filter { $0.mode == .keyboardShortcut })
-        registerSingleModifierShortcuts(bindings.filter { $0.mode == .singleModifier })
+
+        currentBindingsByCombo = Dictionary(
+            bindings.compactMap { binding -> (ModifierCombo, ShortcutBinding)? in
+                guard binding.mode == .singleModifier, let combo = binding.modifierCombo, !combo.keys.isEmpty else {
+                    return nil
+                }
+                return (combo, binding)
+            },
+            uniquingKeysWith: { _, new in new }
+        )
+        refreshModifierMonitors()
     }
 
     private func removeAllMonitors() {
@@ -323,9 +304,14 @@ final class ShortcutTriggerManager {
             localFlagsMonitor = nil
         }
         removeKeyEventTap()
-        currentBindingsByCombo.removeAll()
-        currentCombos.removeAll()
-        pendingBindings.removeAll()
+        modifierTapTimestamps.removeAll()
+        pressedModifiers.removeAll()
+        comboInvalidated.removeAll()
+        comboCompleted.removeAll()
+        comboPressTimestamps.removeAll()
+        lastKeyDownTimestamps.removeAll()
+        lastEventTimestamp = 0
+        lastEventKeyCode = 0
     }
 
     private func removeKeyEventTap() {
@@ -338,7 +324,6 @@ final class ShortcutTriggerManager {
             CFMachPortInvalidate(eventTap)
             keyEventTap = nil
         }
-        isKeyEventTapEnabled = false
     }
 
     private func registerKeyboardShortcuts(_ bindings: [ShortcutBinding]) {
@@ -349,29 +334,10 @@ final class ShortcutTriggerManager {
         }
     }
 
-    private func registerSingleModifierShortcuts(_ bindings: [ShortcutBinding]) {
-        currentBindingsByCombo = Dictionary(
-            bindings.compactMap { binding -> (ModifierCombo, ShortcutBinding)? in
-                guard let combo = binding.modifierCombo, !combo.keys.isEmpty else { return nil }
-                return (combo, binding)
-            },
-            uniquingKeysWith: { _, new in new }
-        )
-        currentCombos = Set(currentBindingsByCombo.keys)
-
-        guard !currentBindingsByCombo.isEmpty else { return }
-
-        // Store bindings for potential re-registration after permission grant
-        pendingBindings = bindings
-
-        // Check if we have both required permissions
-        // If not, don't set up monitors - they won't work reliably anyway
-        guard preferencesVM.permissionsVM.isAccessibilityEnabled, preferencesVM.permissionsVM.isInputMonitoringEnabled else {
-            return
-        }
-
-        // Set up CGEvent tap for keyDown/keyUp monitoring
-        setupKeyEventTapIfNeeded()
+    private func refreshModifierMonitors() {
+        removeAllMonitors()
+        guard hasModifierPermissions, !currentBindingsByCombo.isEmpty else { return }
+        setupKeyEventTap()
 
         // Monitor for modifier key changes using NSEvent (flagsChanged works without Input Monitoring)
         globalFlagsMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged]) {
@@ -386,10 +352,7 @@ final class ShortcutTriggerManager {
         }
     }
 
-    private func setupKeyEventTapIfNeeded() {
-        guard !isKeyEventTapEnabled else { return }
-        guard !currentBindingsByCombo.isEmpty else { return }
-
+    private func setupKeyEventTap() {
         // Create event tap for keyDown, keyUp, mouse button, and scroll events
         // Mouse events: handle Shift+click for text selection
         // Scroll events: handle Shift+scroll for horizontal scrolling
@@ -435,7 +398,6 @@ final class ShortcutTriggerManager {
         CFRunLoopAddSource(CFRunLoopGetCurrent(), runLoopSource, .commonModes)
 
         CGEvent.tapEnable(tap: eventTap, enable: true)
-        isKeyEventTapEnabled = true
     }
 
     private func handleKeyEvent(type: CGEventType, event: CGEvent) {
@@ -471,7 +433,7 @@ final class ShortcutTriggerManager {
         let pressedKeys = Set(pressedModifiers.keys)
         guard !pressedKeys.isEmpty else { return }
 
-        for combo in currentCombos {
+        for combo in currentBindingsByCombo.keys {
             guard !pressedKeys.isDisjoint(with: combo.keys) else { continue }
             comboInvalidated.insert(combo)
             comboCompleted.remove(combo)
@@ -557,7 +519,7 @@ final class ShortcutTriggerManager {
     private func updateComboState(pressedKeys: Set<SingleModifierKey>, timestamp: TimeInterval) {
         var didInvalidate = false
 
-        for combo in currentCombos {
+        for combo in currentBindingsByCombo.keys {
             if pressedKeys.isDisjoint(with: combo.keys) {
                 comboInvalidated.remove(combo)
                 comboCompleted.remove(combo)

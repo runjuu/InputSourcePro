@@ -10,6 +10,7 @@
 		A21680000000000000000001 /* input-source-pro in Resources */ = {isa = PBXBuildFile; fileRef = A21680000000000000000002 /* input-source-pro */; };
 		C34000000000000000000002 /* KeyboardAppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C34000000000000000000001 /* KeyboardAppearanceTests.swift */; };
 		C3400000000000000000F002 /* ColorHexTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3400000000000000000F001 /* ColorHexTests.swift */; };
+		C36000000000000000000002 /* CodableUserDefaultTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C36000000000000000000001 /* CodableUserDefaultTests.swift */; };
 		D73000012F20000000000001 /* CaretChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D73000022F20000000000001 /* CaretChannel.swift */; };
 		D73000032F20000000000001 /* CaretChannelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D73000042F20000000000001 /* CaretChannelTests.swift */; };
 		D72000012F20000000000001 /* CaretFocusObserver.swift in Sources */ = {isa = PBXBuildFile; fileRef = D72000022F20000000000001 /* CaretFocusObserver.swift */; };
@@ -262,6 +263,7 @@
 		A21680000000000000000002 /* input-source-pro */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "input-source-pro"; sourceTree = "<group>"; };
 		C34000000000000000000001 /* KeyboardAppearanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardAppearanceTests.swift; sourceTree = "<group>"; };
 		C3400000000000000000F001 /* ColorHexTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorHexTests.swift; sourceTree = "<group>"; };
+		C36000000000000000000001 /* CodableUserDefaultTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodableUserDefaultTests.swift; sourceTree = "<group>"; };
 		D73000022F20000000000001 /* CaretChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tools/CaretPalette/CaretChannel.swift; sourceTree = SOURCE_ROOT; };
 		D73000042F20000000000001 /* CaretChannelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaretChannelTests.swift; sourceTree = "<group>"; };
 		D72000022F20000000000001 /* CaretFocusObserver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaretFocusObserver.swift; sourceTree = "<group>"; };
@@ -881,6 +883,7 @@
 			children = (
 				C34000000000000000000001 /* KeyboardAppearanceTests.swift */,
 				C3400000000000000000F001 /* ColorHexTests.swift */,
+				C36000000000000000000001 /* CodableUserDefaultTests.swift */,
 				D60001012F20000000000101 /* AppKindComparisonTests.swift */,
 				C33000000000000000000001 /* BrowserURLTests.swift */,
 				C35000000000000000000001 /* QueryWebAreaServiceTests.swift */,
@@ -1310,6 +1313,7 @@
 				C32000000000000000000002 /* IndicatorWindowStabilityTests.swift in Sources */,
 				C34000000000000000000002 /* KeyboardAppearanceTests.swift in Sources */,
 				C3400000000000000000F002 /* ColorHexTests.swift in Sources */,
+				C36000000000000000000002 /* CodableUserDefaultTests.swift in Sources */,
 				D60003042F20000000000304 /* ShortcutConflictTests.swift in Sources */,
 				D60003142F20000000000314 /* ModifierComboTriggerTests.swift in Sources */,
 			);

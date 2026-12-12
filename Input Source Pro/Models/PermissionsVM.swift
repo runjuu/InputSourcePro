@@ -23,30 +23,99 @@ final class PermissionsVM: ObservableObject {
     @Published var isAccessibilityEnabled = PermissionsVM.checkAccessibility(prompt: false)
     @Published var isInputMonitoringEnabled = PermissionsVM.checkInputMonitoring(prompt: false)
 
+    private var cancelBag = Set<AnyCancellable>()
+    private var pollingCancellable: AnyCancellable?
+    private var distributedObserver: NSObjectProtocol?
+    private var workspaceObserver: NSObjectProtocol?
+
+    private var isSystemSettingsFrontmost: Bool {
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.systempreferences"
+    }
+
     init() {
-        watchAccessibilityChange()
-        watchInputMonitoringChange()
+        watchPermissionNotifications()
+        updatePollingState()
     }
 
-    private func watchAccessibilityChange() {
-        guard !isAccessibilityEnabled else { return }
-
-        Timer
-            .interval(seconds: 1)
-            .map { _ in Self.checkAccessibility(prompt: false) }
-            .filter { $0 }
-            .first()
-            .assign(to: &$isAccessibilityEnabled)
+    deinit {
+        if let observer = distributedObserver {
+            DistributedNotificationCenter.default().removeObserver(observer)
+        }
+        if let observer = workspaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
     }
 
-    private func watchInputMonitoringChange() {
-        guard !isInputMonitoringEnabled else { return }
+    func refresh() {
+        let accessibility = Self.checkAccessibility(prompt: false)
+        if accessibility != isAccessibilityEnabled {
+            isAccessibilityEnabled = accessibility
+        }
 
-        Timer
+        let inputMonitoring = Self.checkInputMonitoring(prompt: false)
+        if inputMonitoring != isInputMonitoringEnabled {
+            isInputMonitoringEnabled = inputMonitoring
+        }
+
+        updatePollingState()
+    }
+
+    private func watchPermissionNotifications() {
+        distributedObserver = DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("com.apple.accessibility.api"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                self?.refresh()
+            }
+        }
+
+        workspaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.handleFrontmostAppChange()
+            }
+        }
+
+        NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .filter { _ in !InputSourceSwitcher.isHandlingTemporaryInputWindowActivation }
+            .sink { [weak self] _ in
+                self?.refresh()
+            }
+            .store(in: &cancelBag)
+
+        NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)
+            .sink { [weak self] _ in
+                self?.updatePollingState()
+            }
+            .store(in: &cancelBag)
+    }
+
+    private func handleFrontmostAppChange() {
+        if isSystemSettingsFrontmost || pollingCancellable != nil {
+            refresh()
+        } else {
+            updatePollingState()
+        }
+    }
+
+    private func updatePollingState() {
+        let needsPolling = ((!isAccessibilityEnabled || !isInputMonitoringEnabled) && (NSApp?.isActive == true))
+            || isSystemSettingsFrontmost
+        guard needsPolling else {
+            pollingCancellable = nil
+            return
+        }
+
+        guard pollingCancellable == nil else { return }
+        pollingCancellable = Timer
             .interval(seconds: 1)
-            .map { _ in Self.checkInputMonitoring(prompt: false) }
-            .filter { $0 }
-            .first()
-            .assign(to: &$isInputMonitoringEnabled)
+            .sink { [weak self] _ in
+                self?.refresh()
+            }
     }
 }

@@ -244,9 +244,13 @@ final class CaretPalette {
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             // Expire a stale sample even if the helper stops sending.
             MainActor.assumeIsolated {
-                self?.sendActivity(isInputEvent: false)
-                self?.updates.send(())
+                guard let self, !self.suspension.isSuspended else { return }
+                self.sendActivity(isInputEvent: false)
+                self.updates.send(())
             }
+        }
+        if suspension.isSuspended {
+            timer?.fireDate = .distantFuture
         }
         let activityEvents: NSEvent.EventTypeMask = [
             .keyDown, .flagsChanged, .leftMouseDown, .leftMouseUp,
@@ -334,9 +338,11 @@ final class CaretPalette {
         focusedAt = ProcessInfo.processInfo.systemUptime
         updates.send(())
         if suspension.isSuspended {
+            timer?.fireDate = .distantFuture
             focusGeneration += 1
             focusObserver?.watch(pid: nil, generation: focusGeneration)
         } else {
+            timer?.fireDate = Date(timeIntervalSinceNow: 0.25)
             watchTextFocus()
         }
         sendActivity(isInputEvent: false)

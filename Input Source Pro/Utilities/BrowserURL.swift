@@ -74,6 +74,10 @@ enum Browser: String, CaseIterable {
 }
 
 extension Browser {
+    var fallbackTabURL: URL? {
+        self == .Safari || self == .SafariTechnologyPreview ? .newtab : nil
+    }
+
     func getCurrentTabURL(focusedWindow: UIElement, focusedElement: UIElement? = nil) -> URL? {
         let documentURL = focusedWindow.safeString(attribute: .document)
             .flatMap { URL(string: $0) }
@@ -85,7 +89,7 @@ extension Browser {
         }
 
         guard let windowElement = Element.initialize(rawElement: focusedWindow.element)
-        else { return nil }
+        else { return fallbackTabURL }
 
         let query = QueryWebAreaService(windowElement: windowElement)
         if self == .Whale {
@@ -96,15 +100,23 @@ extension Browser {
                 documentURL: documentURL,
                 webAreaURLs: content.urls,
                 focusedWebAreaURL: content.focusedURL,
-                addressBarValue: content.addressBarValue
+                addressBarValue: content.addressBarValue,
+                searchIncomplete: content.searchIncomplete
             )
         }
 
-        guard let webArea = try? query.perform(documentURL: documentURL),
-              let url = webArea.url
-        else { return nil }
+        return selectTabURL(query: query, documentURL: documentURL)
+    }
 
-        return normalizedTabURL(url)
+    func selectTabURL(query: QueryWebAreaService, documentURL: URL?) -> URL? {
+        do {
+            let url = try query.perform(documentURL: documentURL)?.url
+            return url.map(normalizedTabURL) ?? fallbackTabURL
+        } catch QueryWebAreaService.Failure.traversalLimitReached {
+            return nil
+        } catch {
+            return fallbackTabURL
+        }
     }
 
     func normalizedTabURL(_ url: URL) -> URL {
@@ -134,7 +146,8 @@ extension Browser {
         documentURL: URL?,
         webAreaURLs: [URL],
         focusedWebAreaURL: URL?,
-        addressBarValue: String?
+        addressBarValue: String?,
+        searchIncomplete: Bool = false
     ) -> URL? {
         if let focusedWebAreaURL, webAreaURLs.contains(focusedWebAreaURL) {
             return normalizedTabURL(focusedWebAreaURL)
@@ -142,11 +155,15 @@ extension Browser {
 
         // Whale's AXDocument stays on the left pane. The omnibox identifies the
         // active pane when focus moves to browser controls or the sidebar.
-        if let addressBarValue {
-            if let exactMatch = webAreaURLs.first(where: { $0.absoluteString == addressBarValue }) {
-                return normalizedTabURL(exactMatch)
-            }
+        if let addressBarValue,
+           let exactMatch = webAreaURLs.first(where: { $0.absoluteString == addressBarValue })
+        {
+            return normalizedTabURL(exactMatch)
+        }
 
+        guard !searchIncomplete else { return nil }
+
+        if let addressBarValue {
             if addressBarValue.isEmpty,
                webAreaURLs.contains(where: { normalizedTabURL($0) == .newtab })
             {
