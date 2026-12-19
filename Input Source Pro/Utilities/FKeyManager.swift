@@ -77,7 +77,6 @@ enum FKeyManager {
     typealias FKeyManagerResult = Result<FKeyMode, Error>
 
     enum FKeyManagerError: LocalizedError {
-        case cannotCreateMasterPort
         case cannotOpenService
         case cannotSetParameter
         case cannotGetParameter
@@ -86,8 +85,6 @@ enum FKeyManager {
 
         var errorDescription: String? {
             switch self {
-            case .cannotCreateMasterPort:
-                return "Master port creation failed (E1)"
             case .cannotOpenService:
                 return "Service opening failed (E2)"
             case .cannotSetParameter:
@@ -136,24 +133,7 @@ enum FKeyManager {
     }
 
     private static func getIORegistry() throws -> io_registry_entry_t {
-        let masterPort: mach_port_t
-        if #available(macOS 12.0, *) {
-            masterPort = kIOMainPortDefault
-        } else {
-            var port: mach_port_t = .zero
-            guard IOMasterPort(bootstrap_port, &port) == KERN_SUCCESS else {
-                throw FKeyManagerError.cannotCreateMasterPort
-            }
-            masterPort = port
-        }
-
-        defer {
-            if masterPort != MACH_PORT_NULL {
-                mach_port_deallocate(mach_task_self_, masterPort)
-            }
-        }
-
-        let registry = IORegistryEntryFromPath(masterPort, "IOService:/IOResources/IOHIDSystem")
+        let registry = IORegistryEntryFromPath(kIOMainPortDefault, "IOService:/IOResources/IOHIDSystem")
         guard registry != IO_OBJECT_NULL else {
             throw FKeyManagerError.cannotOpenService
         }
