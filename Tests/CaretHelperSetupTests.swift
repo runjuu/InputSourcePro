@@ -405,6 +405,74 @@ final class CaretHelperSetupTests: XCTestCase {
     }
 
     @MainActor
+    func testRevokingAccessibilityDuringSetupPreventsInstallAndPermissionRequest() async throws {
+        for installed in [false, true] {
+            var manager: CaretHelperManager!
+            manager = try makeManager(command: { arguments in
+                switch arguments.first {
+                case "status":
+                    manager.updateAvailability(enhanced: true, allowed: false)
+                case "install", "authorize", "start":
+                    XCTFail("Unexpected helper command after revocation: \(arguments[0])")
+                default: break
+                }
+                return "{\"installed\":\(installed),\"registered\":\(installed),\"enabled\":false,\"selected\":false}"
+            })
+            await manager.setup()
+            XCTAssertFalse(manager.isBusy)
+            XCTAssertFalse(manager.isActive)
+            XCTAssertNil(manager.error)
+            manager = nil
+        }
+    }
+
+    @MainActor
+    func testCancelWhileCheckingPermissionDoesNotStartHelper() async throws {
+        var manager: CaretHelperManager!
+        var authorized = false
+        manager = try makeManager(command: { arguments in
+            switch arguments.first {
+            case "authorize": authorized = true
+            case "status" where authorized: manager.cancelPermissionRequest()
+            case "start": XCTFail("Cancelled setup selected the helper")
+            default: break
+            }
+            return "{\"installed\":true,\"registered\":true,\"enabled\":\(authorized),\"selected\":false}"
+        })
+        await manager.setup()
+        XCTAssertTrue(authorized)
+        XCTAssertFalse(manager.isActive)
+        XCTAssertFalse(manager.isBusy)
+        XCTAssertNil(manager.error)
+        manager = nil
+    }
+
+    @MainActor
+    func testDisablingEnhancedModeWhileResumingStopsTheHelper() async throws {
+        var manager: CaretHelperManager!
+        var selected = false
+        var trackingStarted = false
+        manager = try makeManager(command: { arguments in
+            switch arguments.first {
+            case "start":
+                manager.updateAvailability(enhanced: false, allowed: true)
+                selected = true
+            case "stop": selected = false
+            default: break
+            }
+            return "{\"installed\":true,\"registered\":true,\"enabled\":true,\"selected\":\(selected)}"
+        }, start: { trackingStarted = true; return true })
+
+        await manager.resume()
+        XCTAssertFalse(manager.canActivate)
+        XCTAssertFalse(selected)
+        XCTAssertFalse(trackingStarted)
+        XCTAssertFalse(manager.isActive)
+        XCTAssertNil(manager.error)
+        manager = nil
+    }
+
+    @MainActor
     func testAbsentHelperIsNotReinstalledAutomatically() async throws {
         var commands: [String] = []
         let manager = try makeManager(command: { arguments in

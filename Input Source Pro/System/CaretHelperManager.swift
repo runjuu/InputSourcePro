@@ -222,7 +222,7 @@ final class CaretHelperManager: ObservableObject {
         }
     }
 
-    private func resume() async {
+    func resume() async {
         await waitForStop()
         guard canActivate, !isBusy else { return }
         revision += 1
