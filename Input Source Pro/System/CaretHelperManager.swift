@@ -166,7 +166,7 @@ final class CaretHelperManager: ObservableObject {
         error = nil
         setupCancelled = false
         do {
-            status = try await readStatus()
+            try await checkActivationStatus()
             let needsInitialPermission = !status.installed
             let helper = try bundledHelper()
             let installed = installedURL ?? FileManager.default.homeDirectoryForCurrentUser
@@ -180,7 +180,7 @@ final class CaretHelperManager: ObservableObject {
                 stopTracking()
                 isActive = false
                 _ = try await run(["install", helper.path])
-                status = try await readStatus()
+                try await checkActivationStatus()
             }
             if needsInitialPermission || !status.enabled {
                 guard allowPermission else {
@@ -192,33 +192,28 @@ final class CaretHelperManager: ObservableObject {
                 if needsInitialPermission { arguments.append("--after-install") }
                 _ = try await run(arguments)
                 guard !setupCancelled else { return }
-                status = try await readStatus()
+                try await checkActivationStatus()
             }
-            guard canActivate, status.isReady else {
+            guard status.isReady else {
                 throw Failure("Cursor support could not start. Check Enhanced Mode and the helper permission, then try again.")
             }
             operation = .activating
             _ = try await run(["start"])
-            status = try await readStatus()
-            guard canActivate, status.isReady, status.selected else {
+            try await checkActivationStatus()
+            guard status.isReady, status.selected else {
                 throw Failure("The cursor helper could not start. Try again.")
             }
             let started = await startTracking()
             guard started else {
                 throw Failure("Cursor Helper did not connect. Choose Try again to restart cursor support.")
             }
-            status = try await readStatus()
-            guard canActivate, status.isReady, status.selected, isTrackingConnected() else {
+            try await checkActivationStatus()
+            guard status.isReady, status.selected, isTrackingConnected() else {
                 throw Failure("The cursor helper could not start. Try again.")
             }
             isActive = true
         } catch {
-            stopTracking()
-            isActive = false
-            if !setupCancelled { self.error = error.localizedDescription }
-            do { _ = try await run(["stop"]) }
-            catch { if self.error == nil && !setupCancelled { self.error = error.localizedDescription } }
-            if let current = try? await readStatus() { status = current }
+            await abortActivation(error)
         }
     }
 
@@ -229,21 +224,32 @@ final class CaretHelperManager: ObservableObject {
         operation = .activating
         defer { operation = nil }
         do {
-            status = try await readStatus()
+            try await checkActivationStatus()
             guard status.isReady else { throw Failure("Cursor support needs permission. Choose Set up to allow the helper.") }
             if !status.selected { _ = try await run(["start"]) }
-            status = try await readStatus()
+            try await checkActivationStatus()
+            let reconnectFailure = Failure("Cursor Helper could not reconnect. Choose Set up to try again.")
+            guard status.isReady, status.selected else { throw reconnectFailure }
             let connected = await startTracking()
-            status = try await readStatus()
-            isActive = status.isReady && status.selected && canActivate && connected && isTrackingConnected()
-            if !isActive {
-                throw Failure("Cursor Helper could not reconnect. Choose Set up to try again.")
-            }
+            try await checkActivationStatus()
+            guard status.isReady, status.selected, connected, isTrackingConnected() else { throw reconnectFailure }
+            isActive = true
         } catch {
-            stopTracking()
-            isActive = false
-            self.error = error.localizedDescription
+            await abortActivation(error)
         }
+    }
+
+    private func checkActivationStatus() async throws {
+        status = try await readStatus()
+        guard canActivate, !setupCancelled else { throw CancellationError() }
+    }
+
+    private func abortActivation(_ error: Error) async {
+        stopTracking()
+        isActive = false
+        if canActivate, !setupCancelled { self.error = error.localizedDescription }
+        _ = try? await run(["stop"])
+        if let current = try? await readStatus() { status = current }
     }
 
     private func stopSourceOnExit() {

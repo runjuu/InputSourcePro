@@ -430,20 +430,32 @@ final class CaretHelperSetupTests: XCTestCase {
     func testCancelWhileCheckingPermissionDoesNotStartHelper() async throws {
         var manager: CaretHelperManager!
         var authorized = false
+        var selected = false
+        var retrying = false
         manager = try makeManager(command: { arguments in
             switch arguments.first {
             case "authorize": authorized = true
-            case "status" where authorized: manager.cancelPermissionRequest()
-            case "start": XCTFail("Cancelled setup selected the helper")
+            case "status" where authorized && !retrying: manager.cancelPermissionRequest()
+            case "start":
+                XCTAssertTrue(retrying, "Cancelled setup selected the helper")
+                selected = true
+            case "stop": selected = false
             default: break
             }
-            return "{\"installed\":true,\"registered\":true,\"enabled\":\(authorized),\"selected\":false}"
+            return "{\"installed\":true,\"registered\":true,\"enabled\":\(authorized),\"selected\":\(selected)}"
         })
         await manager.setup()
-        XCTAssertTrue(authorized)
+        await manager.refresh()
+        XCTAssertTrue(manager.status.isReady)
+        XCTAssertFalse(selected)
         XCTAssertFalse(manager.isActive)
         XCTAssertFalse(manager.isBusy)
         XCTAssertNil(manager.error)
+
+        retrying = true
+        await manager.setup()
+        XCTAssertTrue(selected)
+        XCTAssertTrue(manager.isActive)
         manager = nil
     }
 
