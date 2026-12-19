@@ -209,6 +209,7 @@
 "FeedbackMessagePlaceholder" = "Found a bug or missing a feature you really want to see?";
 "FeedbackEmailTitle" = "Email(Optional)";
 "FeedbackSuccessTips" = "Thank you for taking the time to share your thoughts with us! ❤️";
+"FeedbackFailureTips" = "We couldn't confirm that your feedback was sent. Please try again.";
 
 "Delete" = "Delete";
 "Select Input Sources" = "Select Input Sources";

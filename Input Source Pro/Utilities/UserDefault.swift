@@ -7,7 +7,7 @@ final class UserDefault<T>: NSObject {
     // This ensures requirement 1 is fulfilled. The wrapped value is stored in user defaults.
     var wrappedValue: T {
         get {
-            return userDefaults.object(forKey: key) as! T
+            return (userDefaults.object(forKey: key) as? T) ?? defaultValue
         }
         set {
             userDefaults.setValue(newValue, forKey: key)
@@ -18,12 +18,14 @@ final class UserDefault<T>: NSObject {
         return subject.eraseToAnyPublisher()
     }
 
+    private let defaultValue: T
     private let key: String
     private let userDefaults: UserDefaults
     private var observerContext = 0
     private let subject: CurrentValueSubject<T, Never>
 
     init(wrappedValue defaultValue: T, _ key: String, userDefaults: UserDefaults = .standard) {
+        self.defaultValue = defaultValue
         self.key = key
         self.userDefaults = userDefaults
         subject = CurrentValueSubject(defaultValue)

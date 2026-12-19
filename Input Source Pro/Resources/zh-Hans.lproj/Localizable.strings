@@ -209,6 +209,7 @@
 "FeedbackMessagePlaceholder" = "发现了 Bug 或者是少了一个你超想要的功能？";
 "FeedbackEmailTitle" = "联系邮箱（可选）";
 "FeedbackSuccessTips" = "感谢反馈，我们会尽快回复你！❤️";
+"FeedbackFailureTips" = "无法确认反馈是否已发送，请重试。";
 
 "Delete" = "删除";
 "Select Input Sources" = "选择输入法";

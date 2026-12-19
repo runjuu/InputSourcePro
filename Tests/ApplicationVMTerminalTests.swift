@@ -1269,6 +1269,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
     final class FakeApp: NSRunningApplication, @unchecked Sendable {
         private let fakeBundleIdentifier: String
         private let pid: pid_t
+        var policy = NSApplication.ActivationPolicy.regular
 
         init(bundleIdentifier: String, pid: pid_t) {
             fakeBundleIdentifier = bundleIdentifier
@@ -1277,6 +1278,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
         }
 
         override var bundleIdentifier: String? { fakeBundleIdentifier }
+        override var activationPolicy: NSApplication.ActivationPolicy { policy }
         override var processIdentifier: pid_t { pid }
         override var isTerminated: Bool { false }
         // NSRunningApplication compares its own process handle, which fakes don't have.

@@ -8,8 +8,10 @@ extension ApplicationVM {
         preferencesVM: PreferencesVM
     ) -> AnyPublisher<NSRunningApplication.WatchAXOutput, Never> {
         return preferencesVM.$preferences
-            .flatMapLatest { preferences -> AnyPublisher<NSRunningApplication.WatchAXOutput, Never> in
-                guard preferences.isEnhancedModeEnabled
+            .map(\.isEnhancedModeEnabled)
+            .removeDuplicates()
+            .flatMapLatest { isEnhancedModeEnabled -> AnyPublisher<NSRunningApplication.WatchAXOutput, Never> in
+                guard isEnhancedModeEnabled
                 else { return Empty<NSRunningApplication.WatchAXOutput, Never>().eraseToAnyPublisher() }
 
                 return NSWorkspace.shared

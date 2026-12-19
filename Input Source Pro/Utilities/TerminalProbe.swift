@@ -41,11 +41,25 @@ enum TerminalProbe {
             tty = weztermExecutable(pid: pid).flatMap { weztermTTY(pid: pid, executable: $0) }
         case .alacritty:
             return alacrittyReading(ofPID: pid)
+        case .rex:
+            let app = Application(forProcessID: pid)
+            app?.messagingTimeout = 0.25
+            let focused: UIElement? = try? app?.attribute(.focusedUIElement)
+            focused?.messagingTimeout = 0.25
+            return rexReading(
+                pid: pid,
+                role: try? focused?.role(),
+                description: try? focused?.attribute(.description),
+                ask: { ask(terminal, pid: pid, $0) }
+            ) { session in
+                guard let executable = rexExecutable(pid: pid) else { return nil }
+                return rexTTY(pids: rexTTYCandidatePIDs(session: session, executable: executable))
+            }
         }
         return terminal.focusedProgram(onTTY: tty, pid: pid)
     }
 
-    // MARK: - Apple Events (Ghostty, iTerm2, Terminal)
+    // MARK: - Apple Events
 
     /// `specifier`'s value in `terminal`, if it is a tty path.
     private static func askTTY(_ terminal: Terminal, pid: pid_t, _ specifier: NSAppleEventDescriptor) -> String? {
@@ -156,6 +170,87 @@ enum TerminalProbe {
             values.append(contentsOf: strings)
         }
         return values
+    }
+
+    private static func rexExecutable(pid: pid_t) -> String? {
+        let bundled = NSRunningApplication(processIdentifier: pid)?.bundleURL?
+            .appendingPathComponent("Contents/Helpers/Rex Server.rex/Contents/MacOS/rex").path
+        let installed = NSHomeDirectory() + "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+        return [bundled, installed].lazy.compactMap { $0 }.first(where: FileManager.default.isExecutableFile(atPath:))
+            ?? TerminalProcess.executable(named: "rex")
+    }
+
+    /// Rex can change focus between Apple Events. Its scripting ID includes the
+    /// host, while the local CLI expects only the `session:<id>` part.
+    static func rexReading(
+        pid: pid_t,
+        role: Role?,
+        description: @autoclosure () -> String?,
+        ask: (NSAppleEventDescriptor) -> NSAppleEventDescriptor?,
+        tty: (String) -> String?
+    ) -> TerminalReading {
+        // Find and the tab filter are text fields. The command palette is a text area, as panes are.
+        let textAreaDescription = role == .textArea ? description() : nil
+        let isInput = role == .textField || textAreaDescription == "Command Palette Search"
+        guard !isInput, let textAreaDescription, !textAreaDescription.isEmpty else {
+            var reading = Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
+            reading.paneControlUnavailable = isInput
+            return reading
+        }
+        guard let id = ask(property("ID  ", of: property("RxCS"))),
+              [typeUnicodeText, typeUTF8Text, typeUTF16ExternalRepresentation, typeChar].contains(id.descriptorType),
+              let fullID = id.stringValue, !fullID.isEmpty else {
+            return Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
+        }
+        let session = specifier(
+            want: fourCharCode("RxSn"), form: DescType(formUniqueID),
+            data: NSAppleEventDescriptor(string: fullID), from: .null()
+        )
+        guard let remote = ask(property("RxRm", of: session)) else {
+            return Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
+        }
+        // booleanValue also returns false for null and malformed replies.
+        switch (remote.descriptorType, remote.data) {
+        case (typeBoolean, Data([0])), (typeFalse, _):
+            return Terminal.rex.focusedProgram(onTTY: tty((fullID as NSString).lastPathComponent), pid: pid)
+        case (typeBoolean, Data([1])), (typeTrue, _):
+            _ = Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
+            return TerminalReading(program: nil, pane: nil, paneControlUnavailable: true)
+        default:
+            return Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
+        }
+    }
+
+    static func rexTTY(
+        pids: [pid_t],
+        ttyPath: (pid_t) -> String? = TerminalProcess.ttyPath(ofPID:)
+    ) -> String? {
+        for pid in pids {
+            if let tty = ttyPath(pid) { return tty }
+        }
+        return nil
+    }
+
+    static func rexTTYCandidatePIDs(session id: String, executable: String) -> [pid_t] {
+        guard !id.isEmpty, id != "/", !id.hasPrefix("-") else { return [] }
+        struct Reply: Decodable {
+            struct Process: Decodable { let pid: pid_t }
+            let foreground: Process?
+            let ancestors: [Process]?
+            let child: Process?
+        }
+        // Launching ISP from Rex can pin the CLI to the launching pane or server.
+        let output = TerminalProcess.output(
+            of: executable, arguments: ["--autostart=false", "block", "call", "-s", id, "process"],
+            overridingEnvironment: ["REX_BLOCK": "", "REX_SERVER": ""]
+        )
+        guard let output, let reply = try? JSONDecoder().decode(Reply.self, from: Data(output.utf8)) else { return [] }
+        var seen = Set<pid_t>()
+        let candidates = [reply.foreground?.pid] + (reply.ancestors ?? []).map(\.pid) + [reply.child?.pid]
+        return candidates.compactMap { pid in
+            guard let pid, pid > 0, seen.insert(pid).inserted else { return nil }
+            return pid
+        }
     }
 
     // MARK: - WezTerm

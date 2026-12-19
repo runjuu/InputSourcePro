@@ -29,12 +29,12 @@ final class CaretHelperManager: ObservableObject {
     @Published private(set) var operation: Operation?
     @Published private(set) var error: String?
     @Published private(set) var isActive = false
-    private var enhancedMode = false
-    private var accessibilityAllowed = false
+    private(set) var canActivate = false
     private var subscriptions = Set<AnyCancellable>()
     private var configured = false
     private var runningProcess: Process?
     private var refreshTask: Task<Void, Never>?
+    private var stopTask: Task<Void, Never>?
     private var setupCancelled = false
     private var revision = 0
     private let command: (([String]) async throws -> String)?
@@ -45,7 +45,6 @@ final class CaretHelperManager: ObservableObject {
     private let stopTracking: @MainActor () -> Void
 
     var isBusy: Bool { operation != nil }
-    var canActivate: Bool { enhancedMode && accessibilityAllowed }
 
     init(command: (([String]) async throws -> String)? = nil,
          helperURL: URL? = nil, installedURL: URL? = nil,
@@ -94,17 +93,21 @@ final class CaretHelperManager: ObservableObject {
     }
 
     func updateAvailability(enhanced: Bool, allowed: Bool) {
-        enhancedMode = enhanced
-        accessibilityAllowed = allowed
-        if !canActivate {
-            stopTracking()
-            isActive = false
-            Task {
-                guard !canActivate, !isBusy else { return }
-                do { _ = try await run(["stop"]) }
-                catch { self.error = error.localizedDescription }
-            }
+        canActivate = enhanced && allowed
+        guard !canActivate else { return }
+        stopTracking()
+        isActive = false
+        guard stopTask == nil, !isBusy else { return }
+        stopTask = Task {
+            defer { stopTask = nil }
+            guard !canActivate else { return }
+            do { _ = try await run(["stop"]) }
+            catch { if !canActivate { self.error = error.localizedDescription } }
         }
+    }
+
+    private func waitForStop() async {
+        while let stopTask = stopTask { await stopTask.value }
     }
 
     func refresh() async {
@@ -120,6 +123,7 @@ final class CaretHelperManager: ObservableObject {
     }
 
     private func refreshStatus() async {
+        await waitForStop()
         guard !isBusy else { return }
         let requestedRevision = revision
         do {
@@ -154,13 +158,15 @@ final class CaretHelperManager: ObservableObject {
 
     private func activate(allowPermission: Bool, reopenSettings: Bool = false) async {
         guard !isBusy, canActivate else { return }
-        error = nil
-        setupCancelled = false
         revision += 1
         operation = .activating
         defer { operation = nil }
+        await waitForStop()
+        guard canActivate else { return }
+        error = nil
+        setupCancelled = false
         do {
-            status = try await readStatus()
+            try await checkActivationStatus()
             let needsInitialPermission = !status.installed
             let helper = try bundledHelper()
             let installed = installedURL ?? FileManager.default.homeDirectoryForCurrentUser
@@ -174,7 +180,7 @@ final class CaretHelperManager: ObservableObject {
                 stopTracking()
                 isActive = false
                 _ = try await run(["install", helper.path])
-                status = try await readStatus()
+                try await checkActivationStatus()
             }
             if needsInitialPermission || !status.enabled {
                 guard allowPermission else {
@@ -186,57 +192,64 @@ final class CaretHelperManager: ObservableObject {
                 if needsInitialPermission { arguments.append("--after-install") }
                 _ = try await run(arguments)
                 guard !setupCancelled else { return }
-                status = try await readStatus()
+                try await checkActivationStatus()
             }
-            guard canActivate, status.isReady else {
+            guard status.isReady else {
                 throw Failure("Cursor support could not start. Check Enhanced Mode and the helper permission, then try again.")
             }
             operation = .activating
             _ = try await run(["start"])
-            status = try await readStatus()
-            guard canActivate, status.isReady, status.selected else {
+            try await checkActivationStatus()
+            guard status.isReady, status.selected else {
                 throw Failure("The cursor helper could not start. Try again.")
             }
             let started = await startTracking()
             guard started else {
                 throw Failure("Cursor Helper did not connect. Choose Try again to restart cursor support.")
             }
-            status = try await readStatus()
-            guard canActivate, status.isReady, status.selected, isTrackingConnected() else {
+            try await checkActivationStatus()
+            guard status.isReady, status.selected, isTrackingConnected() else {
                 throw Failure("The cursor helper could not start. Try again.")
             }
             isActive = true
         } catch {
-            stopTracking()
-            isActive = false
-            if !setupCancelled { self.error = error.localizedDescription }
-            do { _ = try await run(["stop"]) }
-            catch { if self.error == nil && !setupCancelled { self.error = error.localizedDescription } }
-            if let current = try? await readStatus() { status = current }
+            await abortActivation(error)
         }
     }
 
-    private func resume() async {
+    func resume() async {
+        await waitForStop()
         guard canActivate, !isBusy else { return }
         revision += 1
         operation = .activating
         defer { operation = nil }
         do {
-            status = try await readStatus()
+            try await checkActivationStatus()
             guard status.isReady else { throw Failure("Cursor support needs permission. Choose Set up to allow the helper.") }
             if !status.selected { _ = try await run(["start"]) }
-            status = try await readStatus()
+            try await checkActivationStatus()
+            let reconnectFailure = Failure("Cursor Helper could not reconnect. Choose Set up to try again.")
+            guard status.isReady, status.selected else { throw reconnectFailure }
             let connected = await startTracking()
-            status = try await readStatus()
-            isActive = status.isReady && status.selected && canActivate && connected && isTrackingConnected()
-            if !isActive {
-                throw Failure("Cursor Helper could not reconnect. Choose Set up to try again.")
-            }
+            try await checkActivationStatus()
+            guard status.isReady, status.selected, connected, isTrackingConnected() else { throw reconnectFailure }
+            isActive = true
         } catch {
-            stopTracking()
-            isActive = false
-            self.error = error.localizedDescription
+            await abortActivation(error)
         }
+    }
+
+    private func checkActivationStatus() async throws {
+        status = try await readStatus()
+        guard canActivate, !setupCancelled else { throw CancellationError() }
+    }
+
+    private func abortActivation(_ error: Error) async {
+        stopTracking()
+        isActive = false
+        if canActivate, !setupCancelled { self.error = error.localizedDescription }
+        _ = try? await run(["stop"])
+        if let current = try? await readStatus() { status = current }
     }
 
     private func stopSourceOnExit() {
@@ -254,10 +267,11 @@ final class CaretHelperManager: ObservableObject {
         guard !isBusy else { return }
         operation = .removing
         revision += 1
+        defer { operation = nil }
+        await waitForStop()
         error = nil
         stopTracking()
         isActive = false
-        defer { operation = nil }
         do {
             _ = try await run(["uninstall"])
             status = try await readStatus()
@@ -298,23 +312,80 @@ final class CaretHelperManager: ObservableObject {
         process.arguments = arguments
         process.standardOutput = pipe
         process.standardError = errors
-        try process.run()
-        runningProcess = process
-        defer { if runningProcess === process { runningProcess = nil } }
-        return try await Task.detached(priority: .userInitiated) {
-            let output = pipe.fileHandleForReading.readDataToEndOfFile()
-            let diagnostics = errors.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            let message = String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard process.terminationStatus == 0 else {
-                let detail = String(decoding: diagnostics, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-                if process.terminationReason == .uncaughtSignal {
-                    throw Failure("The cursor setup tool stopped unexpectedly (signal \(process.terminationStatus)). Close and reopen the app, then try again.")
+
+        let outputBuffer = PipeDataBuffer()
+        let errorBuffer = PipeDataBuffer()
+        let ioGroup = DispatchGroup()
+
+        ioGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            outputBuffer.setData(pipe.fileHandleForReading.readDataToEndOfFile())
+            ioGroup.leave()
+        }
+
+        ioGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            errorBuffer.setData(errors.fileHandleForReading.readDataToEndOfFile())
+            ioGroup.leave()
+        }
+
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                process.terminationHandler = { [weak self] proc in
+                    ioGroup.notify(queue: DispatchQueue.global(qos: .userInitiated)) {
+                        Task { @MainActor [weak self] in
+                            if self?.runningProcess === proc {
+                                self?.runningProcess = nil
+                            }
+                        }
+                        let output = outputBuffer.getData()
+                        let diagnostics = errorBuffer.getData()
+                        let message = String(decoding: output, as: UTF8.self)
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+                        guard proc.terminationStatus == 0 else {
+                            let detail = String(decoding: diagnostics, as: UTF8.self)
+                                .trimmingCharacters(in: .whitespacesAndNewlines)
+                            if proc.terminationReason == .uncaughtSignal {
+                                continuation.resume(throwing: Failure("The cursor setup tool stopped unexpectedly (signal \(proc.terminationStatus)). Close and reopen the app, then try again."))
+                            } else {
+                                continuation.resume(throwing: Failure(detail.isEmpty ? "The cursor helper could not complete this action. Try again." : detail))
+                            }
+                            return
+                        }
+
+                        continuation.resume(returning: message)
+                    }
                 }
-                throw Failure(detail.isEmpty ? "The cursor helper could not complete this action. Try again." : detail)
+
+                do {
+                    try process.run()
+                    runningProcess = process
+                } catch {
+                    process.terminationHandler = nil
+                    try? pipe.fileHandleForWriting.close()
+                    try? errors.fileHandleForWriting.close()
+                    continuation.resume(throwing: error)
+                }
             }
-            return message
-        }.value
+        } onCancel: {
+            if process.isRunning {
+                process.terminate()
+            }
+        }
+    }
+
+    private final class PipeDataBuffer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var data = Data()
+
+        func setData(_ newData: Data) {
+            lock.withLock { data = newData }
+        }
+
+        func getData() -> Data {
+            lock.withLock { data }
+        }
     }
 
     private struct Failure: LocalizedError {

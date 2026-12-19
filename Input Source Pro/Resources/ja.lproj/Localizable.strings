@@ -209,6 +209,7 @@
 "FeedbackMessagePlaceholder" = "バグが見つかったり、ぜひ実現してほしい機能があったりしますか？";
 "FeedbackEmailTitle" = "メール（任意）";
 "FeedbackSuccessTips" = "ご意見をお寄せいただき、ありがとうございます！❤️";
+"FeedbackFailureTips" = "フィードバックの送信を確認できませんでした。もう一度お試しください。";
 
 "Delete" = "削除";
 "Select Input Sources" = "入力ソースを選択";

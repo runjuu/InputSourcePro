@@ -1,4 +1,5 @@
 import AppKit
+import AXSwift
 import Combine
 import XCTest
 @testable import Input_Source_Pro
@@ -678,6 +679,143 @@ final class TerminalProbeTests: XCTestCase {
         XCTAssertEqual(TerminalProbe.tty(ofPane: 2, in: panes), "/dev/ttys016")
         XCTAssertNil(TerminalProbe.tty(ofPane: 5, in: panes))
         XCTAssertNil(TerminalProbe.tty(ofPane: 0, in: "not json"))
+    }
+
+    func testRexUnknownRemoteStatusSkipsCLIAndForgetsPreviousTTYForRetry() {
+        let replies: [NSAppleEventDescriptor?] = [
+            nil, .null(), .init(int32: 0), .init(string: "false"),
+            .init(descriptorType: DescType(typeBoolean), data: Data()),
+        ]
+        TerminalProcess.queue.sync {
+            for reply in replies {
+                _ = Terminal.rex.focusedProgram(onTTY: "/dev/null", pid: getpid())
+                let reading = TerminalProbe.rexReading(pid: getpid(), role: .textArea, description: "Terminal", ask: { request in
+                    let property = request.forKeyword(AEKeyword(keyAEKeyData))?.typeCodeValue
+                    return property == NSHFSTypeCodeFromFileType("'ID  '") ? .init(string: "host/session:1") : reply
+                }) { _ in
+                    XCTFail("The local CLI requires a confirmed local session")
+                    return nil
+                }
+                XCTAssertNil(reading.tty)
+                XCTAssertNil(Terminal.rex.focusedTTY)
+                XCTAssertFalse(reading.paneControlUnavailable)
+            }
+        }
+    }
+
+    func testRexChecksTheSameSessionBeforeAskingTheLocalCLI() {
+        let replies: [NSAppleEventDescriptor] = [
+            .init(boolean: false), .init(boolean: true),
+            .init(descriptorType: DescType(typeFalse), data: Data())!,
+            .init(descriptorType: DescType(typeTrue), data: Data())!,
+        ]
+        TerminalProcess.queue.sync {
+            defer { _ = Terminal.rex.focusedProgram(onTTY: nil, pid: getpid()) }
+            for reply in replies {
+                var sessions: [String] = []
+                let reading = TerminalProbe.rexReading(pid: getpid(), role: .textArea, description: "Terminal", ask: { request in
+                    let property = request.forKeyword(AEKeyword(keyAEKeyData))?.typeCodeValue
+                    if property == NSHFSTypeCodeFromFileType("'ID  '") { return .init(string: "host/session:1") }
+                    XCTAssertEqual(property, NSHFSTypeCodeFromFileType("'RxRm'"))
+                    let session = request.forKeyword(AEKeyword(keyAEContainer))
+                    XCTAssertEqual(session?.forKeyword(AEKeyword(keyAEDesiredClass))?.typeCodeValue, NSHFSTypeCodeFromFileType("'RxSn'"))
+                    XCTAssertEqual(session?.forKeyword(AEKeyword(keyAEKeyForm))?.enumCodeValue, DescType(formUniqueID))
+                    XCTAssertEqual(session?.forKeyword(AEKeyword(keyAEKeyData))?.stringValue, "host/session:1")
+                    return reply
+                }) { session in
+                    sessions.append(session)
+                    return "/dev/null"
+                }
+                XCTAssertEqual(sessions, reply.booleanValue ? [] : ["session:1"])
+                XCTAssertEqual(reading.tty, reply.booleanValue ? nil : "/dev/null")
+                XCTAssertEqual(Terminal.rex.focusedTTY, reading.tty)
+                XCTAssertEqual(reading.paneControlUnavailable, reply.booleanValue)
+            }
+        }
+    }
+
+    func testRexIsAskedForTheFocusedPaneNotTheOneISPWasOpenedFrom() throws {
+        let cli = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let script = """
+        #!/bin/sh
+        [ "${REX_BLOCK-inherited}" = "" ] || exit 1
+        [ "${REX_SERVER-inherited}" = "" ] || exit 1
+        [ "$#" -eq 6 ] && [ "$*" = "--autostart=false block call -s session:1 process" ] || exit 1
+        printf '{"child":{"pid":10},"foreground":{"pid":12},"ancestors":[{"pid":11},{"pid":10}]}'
+        """
+        try script.write(to: cli, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: cli) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
+
+        XCTAssertEqual(TerminalProbe.rexTTYCandidatePIDs(session: "session:1", executable: cli.path), [12, 11, 10])
+    }
+
+    func testRexFallsBackToChildFiltersInvalidPIDsAndGuardsSessionID() throws {
+        let cli = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let fallbackScript = """
+        #!/bin/sh
+        printf '{"child":{"pid":10},"foreground":null,"ancestors":[{"pid":0},{"pid":-1}]}'
+        """
+        try fallbackScript.write(to: cli, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: cli) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
+
+        XCTAssertEqual(TerminalProbe.rexTTYCandidatePIDs(session: "session:1", executable: cli.path), [10])
+
+        let marker = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: marker) }
+        let guardScript = """
+        #!/bin/sh
+        touch "\(marker.path)"
+        printf '{"child":{"pid":10}}'
+        """
+        try guardScript.write(to: cli, atomically: true, encoding: .utf8)
+
+        XCTAssertEqual(TerminalProbe.rexTTYCandidatePIDs(session: "", executable: cli.path), [])
+        XCTAssertEqual(TerminalProbe.rexTTYCandidatePIDs(session: "/", executable: cli.path), [])
+        XCTAssertEqual(TerminalProbe.rexTTYCandidatePIDs(session: "-bad", executable: cli.path), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+    }
+
+    func testRexTTYQueriesEachPIDAtMostOnce() {
+        var calls: [pid_t] = []
+        let tty = TerminalProbe.rexTTY(pids: [12, 11]) { pid in
+            calls.append(pid)
+            return calls.count == 1 ? "/dev/ttys001" : nil
+        }
+        XCTAssertEqual(tty, "/dev/ttys001")
+        XCTAssertEqual(calls, [12])
+    }
+
+    func testRexInputsDisablePaneControl() {
+        XCTAssertTrue(rexReadingOutsidePane(role: .textField, description: nil).paneControlUnavailable)
+        XCTAssertTrue(rexReadingOutsidePane(role: .textArea, description: "Command Palette Search").paneControlUnavailable)
+    }
+
+    func testRexUnknownFocusSkipsPaneLookupAndForgetsPreviousTTYForRetry() {
+        XCTAssertFalse(rexReadingOutsidePane(role: nil, description: nil).paneControlUnavailable)
+        XCTAssertFalse(rexReadingOutsidePane(role: .textArea, description: nil).paneControlUnavailable)
+        XCTAssertFalse(rexReadingOutsidePane(role: .textArea, description: "").paneControlUnavailable)
+        XCTAssertFalse(rexReadingOutsidePane(role: .button, description: "Close").paneControlUnavailable)
+    }
+
+    private func rexReadingOutsidePane(role: Role?, description: String?) -> TerminalReading {
+        TerminalProcess.queue.sync {
+            _ = Terminal.rex.focusedProgram(onTTY: "/dev/null", pid: getpid())
+            let reading = TerminalProbe.rexReading(pid: getpid(), role: role, description: description, ask: { request in
+                XCTFail("Only a focused Rex pane should trigger Apple Events")
+                let property = request.forKeyword(AEKeyword(keyAEKeyData))?.typeCodeValue
+                return property == NSHFSTypeCodeFromFileType("'ID  '") ? .init(string: "host/session:1") : .init(boolean: false)
+            }) { _ in
+                XCTFail("Only a focused Rex pane should trigger the local CLI")
+                return "/dev/null"
+            }
+            XCTAssertNil(reading.program)
+            XCTAssertNil(reading.pane)
+            XCTAssertNil(reading.tty)
+            XCTAssertNil(Terminal.rex.focusedTTY)
+            return reading
+        }
     }
 
     func testAlacrittyWindowTitleSelectsARuleContextWithoutAuthorizingItsTTY() {

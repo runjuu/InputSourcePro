@@ -18,11 +18,11 @@ extension TISInputSource {
     }
 
     var id: String {
-        return getProperty(kTISPropertyInputSourceID) as! String
+        return getProperty(kTISPropertyInputSourceID) as? String ?? ""
     }
 
     var name: String {
-        return getProperty(kTISPropertyLocalizedName) as! String
+        return getProperty(kTISPropertyLocalizedName) as? String ?? id
     }
 
     var category: String? {

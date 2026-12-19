@@ -633,7 +633,7 @@ extension TerminalWatcher.Environment {
     /// A directory deleted or renamed while watched goes unnoticed until it is watched again.
     static func watchDirectory<Value>(_ path: String, receiveOn deliveryQueue: DispatchQueue = .main, read: @escaping () -> Value, send: @escaping (Value) -> Void) -> AnyCancellable? {
         // O_EVTONLY on a local directory doesn't block, so the caller learns at once whether it opened.
-        let fd = Darwin.open(path, O_EVTONLY)
+        let fd = Darwin.open(path, O_EVTONLY | O_CLOEXEC)
         guard fd >= 0 else { return nil }
         let flag = CancelFlag()
         let deliver = {
@@ -694,7 +694,7 @@ extension TerminalWatcher.Environment {
         } catch {
             return nil
         }
-        let fd = dup(output.fileHandleForReading.fileDescriptor)
+        let fd = fcntl(output.fileHandleForReading.fileDescriptor, F_DUPFD_CLOEXEC, 0)
         try? output.fileHandleForReading.close()
         guard fd >= 0 else {
             try? input.fileHandleForWriting.close()
@@ -771,6 +771,7 @@ extension TerminalWatcher.Environment {
 
         let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
+        _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
         var on: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
         // Never wait in connect: it may run on the main thread.

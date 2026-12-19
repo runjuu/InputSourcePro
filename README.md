@@ -72,10 +72,11 @@ Switch input sources automatically based on the website you're browsing:
 ### 💻 Terminal Rules
 Context-aware input source switching inside your terminal:
 - Automatically switch based on the foreground program running in the focused pane (e.g., `vim`, `nvim`, CLI tools).
-- Works with **Terminal**, **iTerm2**, **Ghostty**, **WezTerm**, **Alacritty**, and **Herdr**.
+- Works with **Terminal**, **iTerm2**, **Ghostty**, **WezTerm**, **Alacritty**, **Herdr**, and **Rex**.
 - Inspects focused panes inside terminal multiplexers including **tmux**, **Zellij**, and **Herdr TUI**.
 - Supports per-pane programmatic control by sending commands for supported terminals.
 - **Herdr notes**: Enabling Herdr installs a small mod (`mods/input-source-pro`) to track pane focus; for Herdr TUI inside another terminal, enable Terminal Rules for the outer terminal (local single-client sessions without remote machines).
+- **Rex notes**: Enabling Rex requires **Accessibility** and **Automation** permissions to identify the focused local pane (remote sessions, Find, the tab filter, and the command palette fall back to the App Rule).
 
 ### 🐈‍⬛ Input Source Indicator
 Keep track of your active input source without getting in the way:

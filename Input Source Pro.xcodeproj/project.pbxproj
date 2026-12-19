@@ -11,6 +11,7 @@
 		A21680000000000000000001 /* input-source-pro in Resources */ = {isa = PBXBuildFile; fileRef = A21680000000000000000002 /* input-source-pro */; };
 		C34000000000000000000002 /* KeyboardAppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C34000000000000000000001 /* KeyboardAppearanceTests.swift */; };
 		C3400000000000000000F002 /* ColorHexTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3400000000000000000F001 /* ColorHexTests.swift */; };
+		C36000000000000000000002 /* CodableUserDefaultTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C36000000000000000000001 /* CodableUserDefaultTests.swift */; };
 		D73000012F20000000000001 /* CaretChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D73000022F20000000000001 /* CaretChannel.swift */; };
 		D73000032F20000000000001 /* CaretChannelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D73000042F20000000000001 /* CaretChannelTests.swift */; };
 		D72000012F20000000000001 /* CaretFocusObserver.swift in Sources */ = {isa = PBXBuildFile; fileRef = D72000022F20000000000001 /* CaretFocusObserver.swift */; };
@@ -208,6 +209,7 @@
 		AC10000D000000000000000D /* ApplicationVMTerminalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC10000E000000000000000E /* ApplicationVMTerminalTests.swift */; };
 		D60000822F20000000000082 /* AppLaunchBehaviorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60000812F20000000000081 /* AppLaunchBehaviorTests.swift */; };
 		D60001022F20000000000102 /* AppKindComparisonTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60001012F20000000000101 /* AppKindComparisonTests.swift */; };
+		D60001122F20000000000112 /* FeedbackVMTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60001112F20000000000111 /* FeedbackVMTests.swift */; };
 		D60001922F20000000000192 /* ActivateEventInputSourceChangeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60001912F20000000000191 /* ActivateEventInputSourceChangeTests.swift */; };
 		D60002022F20000000000202 /* IndicatorNearMousePointTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60002012F20000000000201 /* IndicatorNearMousePointTests.swift */; };
 		D60002122F20000000000212 /* AlwaysNearMousePlacementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60002112F20000000000211 /* AlwaysNearMousePlacementTests.swift */; };
@@ -266,6 +268,7 @@
 		A21680000000000000000002 /* input-source-pro */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "input-source-pro"; sourceTree = "<group>"; };
 		C34000000000000000000001 /* KeyboardAppearanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardAppearanceTests.swift; sourceTree = "<group>"; };
 		C3400000000000000000F001 /* ColorHexTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorHexTests.swift; sourceTree = "<group>"; };
+		C36000000000000000000001 /* CodableUserDefaultTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodableUserDefaultTests.swift; sourceTree = "<group>"; };
 		D73000022F20000000000001 /* CaretChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tools/CaretPalette/CaretChannel.swift; sourceTree = SOURCE_ROOT; };
 		D73000042F20000000000001 /* CaretChannelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaretChannelTests.swift; sourceTree = "<group>"; };
 		D72000022F20000000000001 /* CaretFocusObserver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaretFocusObserver.swift; sourceTree = "<group>"; };
@@ -462,6 +465,7 @@
 		AC10000E000000000000000E /* ApplicationVMTerminalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationVMTerminalTests.swift; sourceTree = "<group>"; };
 		D60000812F20000000000081 /* AppLaunchBehaviorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLaunchBehaviorTests.swift; sourceTree = "<group>"; };
 		D60001012F20000000000101 /* AppKindComparisonTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppKindComparisonTests.swift; sourceTree = "<group>"; };
+		D60001112F20000000000111 /* FeedbackVMTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackVMTests.swift; sourceTree = "<group>"; };
 		D60001912F20000000000191 /* ActivateEventInputSourceChangeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivateEventInputSourceChangeTests.swift; sourceTree = "<group>"; };
 		D60002012F20000000000201 /* IndicatorNearMousePointTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndicatorNearMousePointTests.swift; sourceTree = "<group>"; };
 		D60002112F20000000000211 /* AlwaysNearMousePlacementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlwaysNearMousePlacementTests.swift; sourceTree = "<group>"; };
@@ -892,7 +896,9 @@
 			children = (
 				C34000000000000000000001 /* KeyboardAppearanceTests.swift */,
 				C3400000000000000000F001 /* ColorHexTests.swift */,
+				C36000000000000000000001 /* CodableUserDefaultTests.swift */,
 				D60001012F20000000000101 /* AppKindComparisonTests.swift */,
+				D60001112F20000000000111 /* FeedbackVMTests.swift */,
 				C33000000000000000000001 /* BrowserURLTests.swift */,
 				C35000000000000000000001 /* QueryWebAreaServiceTests.swift */,
 				D60000512F20000000000051 /* InputSourceDeduplicationTests.swift */,
@@ -1288,6 +1294,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				D60001022F20000000000102 /* AppKindComparisonTests.swift in Sources */,
+				D60001122F20000000000112 /* FeedbackVMTests.swift in Sources */,
 				C33000000000000000000002 /* BrowserURLTests.swift in Sources */,
 				C35000000000000000000002 /* QueryWebAreaServiceTests.swift in Sources */,
 				D60000522F20000000000052 /* InputSourceDeduplicationTests.swift in Sources */,
@@ -1326,6 +1333,7 @@
 				E26000030000000000000002 /* IndicatorLiquidGlassTests.swift in Sources */,
 				C34000000000000000000002 /* KeyboardAppearanceTests.swift in Sources */,
 				C3400000000000000000F002 /* ColorHexTests.swift in Sources */,
+				C36000000000000000000002 /* CodableUserDefaultTests.swift in Sources */,
 				D60003042F20000000000304 /* ShortcutConflictTests.swift in Sources */,
 				D60003142F20000000000314 /* ModifierComboTriggerTests.swift in Sources */,
 			);

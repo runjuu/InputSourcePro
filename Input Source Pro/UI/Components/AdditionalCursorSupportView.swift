@@ -20,7 +20,7 @@ struct AdditionalCursorSupportView: View {
                     Button("Uninstall…".i18n()) { confirmUninstall = true }
                         .disabled(helper.isBusy)
                 }
-                if !helper.status.isReady {
+                if !helper.isActive {
                     Button((helper.error != nil ? "Review setup…" : "Set up…").i18n()) {
                         showSetup = true
                     }
