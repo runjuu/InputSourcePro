@@ -689,7 +689,7 @@ final class TerminalProbeTests: XCTestCase {
         TerminalProcess.queue.sync {
             for reply in replies {
                 _ = Terminal.rex.focusedProgram(onTTY: "/dev/null", pid: getpid())
-                let reading = TerminalProbe.rexReading(pid: getpid(), ask: { request in
+                let reading = TerminalProbe.rexReading(pid: getpid(), role: .textArea, description: "Terminal", ask: { request in
                     let property = request.forKeyword(AEKeyword(keyAEKeyData))?.typeCodeValue
                     return property == NSHFSTypeCodeFromFileType("'ID  '") ? .init(string: "host/session:1") : reply
                 }) { _ in
@@ -713,7 +713,7 @@ final class TerminalProbeTests: XCTestCase {
             defer { _ = Terminal.rex.focusedProgram(onTTY: nil, pid: getpid()) }
             for reply in replies {
                 var sessions: [String] = []
-                let reading = TerminalProbe.rexReading(pid: getpid(), ask: { request in
+                let reading = TerminalProbe.rexReading(pid: getpid(), role: .textArea, description: "Terminal", ask: { request in
                     let property = request.forKeyword(AEKeyword(keyAEKeyData))?.typeCodeValue
                     if property == NSHFSTypeCodeFromFileType("'ID  '") { return .init(string: "host/session:1") }
                     XCTAssertEqual(property, NSHFSTypeCodeFromFileType("'RxRm'"))
@@ -787,11 +787,33 @@ final class TerminalProbeTests: XCTestCase {
         XCTAssertEqual(calls, [12])
     }
 
-    func testRexInputsAreToldFromItsPanes() {
-        XCTAssertTrue(TerminalProbe.isRexInput(role: .textArea, description: "Command Palette Search"))
-        XCTAssertTrue(TerminalProbe.isRexInput(role: .textField, description: nil))
-        XCTAssertFalse(TerminalProbe.isRexInput(role: .textArea, description: "Terminal"))
-        XCTAssertFalse(TerminalProbe.isRexInput(role: nil, description: nil))
+    func testRexInputsDisablePaneControl() {
+        XCTAssertTrue(rexReadingOutsidePane(role: .textField, description: nil).paneControlUnavailable)
+        XCTAssertTrue(rexReadingOutsidePane(role: .textArea, description: "Command Palette Search").paneControlUnavailable)
+    }
+
+    func testRexUnknownFocusSkipsPaneLookupAndForgetsPreviousTTYForRetry() {
+        XCTAssertFalse(rexReadingOutsidePane(role: nil, description: nil).paneControlUnavailable)
+        XCTAssertFalse(rexReadingOutsidePane(role: .textArea, description: nil).paneControlUnavailable)
+    }
+
+    private func rexReadingOutsidePane(role: Role?, description: String?) -> TerminalReading {
+        TerminalProcess.queue.sync {
+            _ = Terminal.rex.focusedProgram(onTTY: "/dev/null", pid: getpid())
+            let reading = TerminalProbe.rexReading(pid: getpid(), role: role, description: description, ask: { request in
+                XCTFail("Only a focused Rex pane should trigger Apple Events")
+                let property = request.forKeyword(AEKeyword(keyAEKeyData))?.typeCodeValue
+                return property == NSHFSTypeCodeFromFileType("'ID  '") ? .init(string: "host/session:1") : .init(boolean: false)
+            }) { _ in
+                XCTFail("Only a focused Rex pane should trigger the local CLI")
+                return "/dev/null"
+            }
+            XCTAssertNil(reading.program)
+            XCTAssertNil(reading.pane)
+            XCTAssertNil(reading.tty)
+            XCTAssertNil(Terminal.rex.focusedTTY)
+            return reading
+        }
     }
 
     func testAlacrittyWindowTitleSelectsARuleContextWithoutAuthorizingItsTTY() {

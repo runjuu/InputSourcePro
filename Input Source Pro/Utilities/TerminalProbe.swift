@@ -42,11 +42,16 @@ enum TerminalProbe {
         case .alacritty:
             return alacrittyReading(ofPID: pid)
         case .rex:
-            if isRexInputFocused(pid: pid) {
-                _ = terminal.focusedProgram(onTTY: nil, pid: pid)
-                return TerminalReading(program: nil, pane: nil, paneControlUnavailable: true)
-            }
-            return rexReading(pid: pid, ask: { ask(terminal, pid: pid, $0) }) { session in
+            let app = Application(forProcessID: pid)
+            app?.messagingTimeout = 0.25
+            let focused: UIElement? = try? app?.attribute(.focusedUIElement)
+            focused?.messagingTimeout = 0.25
+            return rexReading(
+                pid: pid,
+                role: try? focused?.role(),
+                description: try? focused?.attribute(.description),
+                ask: { ask(terminal, pid: pid, $0) }
+            ) { session in
                 guard let executable = rexExecutable(pid: pid) else { return nil }
                 return rexTTY(pids: rexTTYCandidatePIDs(session: session, executable: executable))
             }
@@ -169,21 +174,6 @@ enum TerminalProbe {
 
     // MARK: - Rex
 
-    private static func isRexInputFocused(pid: pid_t) -> Bool {
-        let app = Application(forProcessID: pid)
-        app?.messagingTimeout = 0.25
-        guard let focused: UIElement = try? app?.attribute(.focusedUIElement) else { return false }
-        focused.messagingTimeout = 0.25
-        let role: Role? = try? focused.role()
-        if isRexInput(role: role, description: nil) { return true }
-        return isRexInput(role: role, description: try? focused.attribute(.description))
-    }
-
-    /// Find and the tab filter are text fields. The command palette is a text area, as panes are.
-    static func isRexInput(role: Role?, description: String?) -> Bool {
-        role == .textField || description == "Command Palette Search"
-    }
-
     private static func rexExecutable(pid: pid_t) -> String? {
         let bundled = NSRunningApplication(processIdentifier: pid)?.bundleURL?
             .appendingPathComponent("Contents/Helpers/Rex Server.rex/Contents/MacOS/rex").path
@@ -196,9 +186,16 @@ enum TerminalProbe {
     /// host, while the local CLI expects only the `session:<id>` part.
     static func rexReading(
         pid: pid_t,
+        role: Role?,
+        description: @autoclosure () -> String?,
         ask: (NSAppleEventDescriptor) -> NSAppleEventDescriptor?,
         tty: (String) -> String?
     ) -> TerminalReading {
+        // Find and the tab filter are text fields. The command palette is a text area, as panes are.
+        if role == .textField || description() == "Command Palette Search" {
+            _ = Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
+            return TerminalReading(program: nil, pane: nil, paneControlUnavailable: true)
+        }
         guard let id = ask(property("ID  ", of: property("RxCS"))),
               [typeUnicodeText, typeUTF8Text, typeUTF16ExternalRepresentation, typeChar].contains(id.descriptorType),
               let fullID = id.stringValue, !fullID.isEmpty else {
