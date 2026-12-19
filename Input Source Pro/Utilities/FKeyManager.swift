@@ -77,7 +77,6 @@ enum FKeyManager {
     typealias FKeyManagerResult = Result<FKeyMode, Error>
 
     enum FKeyManagerError: LocalizedError {
-        case cannotCreateMasterPort
         case cannotOpenService
         case cannotSetParameter
         case cannotGetParameter
@@ -86,8 +85,6 @@ enum FKeyManager {
 
         var errorDescription: String? {
             switch self {
-            case .cannotCreateMasterPort:
-                return "Master port creation failed (E1)"
             case .cannotOpenService:
                 return "Service opening failed (E2)"
             case .cannotSetParameter:
@@ -115,15 +112,16 @@ enum FKeyManager {
             let registry = try self.getIORegistry()
             defer { IOObjectRelease(registry) }
 
-            let entry = IORegistryEntryCreateCFProperty(
+            guard let entry = IORegistryEntryCreateCFProperty(
                 registry,
                 "HIDParameters" as CFString,
                 kCFAllocatorDefault,
                 0
-            )
-            .autorelease()
+            ) else {
+                throw FKeyManagerError.cannotGetParameter
+            }
 
-            guard let dict = entry.takeUnretainedValue() as? NSDictionary,
+            guard let dict = entry.takeRetainedValue() as? NSDictionary,
                   let mode = dict.value(forKey: "HIDFKeyMode") as? Int,
                   let currentMode = FKeyMode(ioKitValue: mode)
             else {
@@ -135,12 +133,11 @@ enum FKeyManager {
     }
 
     private static func getIORegistry() throws -> io_registry_entry_t {
-        var masterPort: mach_port_t = .zero
-        guard IOMasterPort(bootstrap_port, &masterPort) == KERN_SUCCESS else {
-            throw FKeyManagerError.cannotCreateMasterPort
+        let registry = IORegistryEntryFromPath(kIOMainPortDefault, "IOService:/IOResources/IOHIDSystem")
+        guard registry != IO_OBJECT_NULL else {
+            throw FKeyManagerError.cannotOpenService
         }
-
-        return IORegistryEntryFromPath(masterPort, "IOService:/IOResources/IOHIDSystem")
+        return registry
     }
 
     private static func getIOHandle() throws -> io_service_t {

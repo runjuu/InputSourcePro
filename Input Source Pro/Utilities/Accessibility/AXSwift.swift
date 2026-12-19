@@ -317,12 +317,19 @@ extension UIElement {
             guard let bounds = getBounds(cursor: location)
             else { return nil }
 
-            if isLastCursor, value.string(at: location) == "\n" {
+            let nsValue = value as NSString
+            let isNewlineAt: (Int) -> Bool = { index in
+                guard index >= 0, index < nsValue.length else { return false }
+                return nsValue.character(at: index) == 0x0A
+            }
+
+            if isLastCursor, isNewlineAt(location) {
                 if location > 0 {
-                    for offsetDiff in 1 ... location {
+                    let maxSteps = min(location, 64)
+                    for offsetDiff in 1 ... maxSteps {
                         let offset = location - offsetDiff
 
-                        if value.string(at: offset + 1) == "\n",
+                        if isNewlineAt(offset + 1),
                            let prevNewLineBounds = getBounds(cursor: offset)
                         {
                             return CGRect(

@@ -167,7 +167,7 @@ extension InputSource {
 extension InputSource {
     static var sources: [InputSource] {
         let inputSourceNSArray = TISCreateInputSourceList(nil, false).takeRetainedValue() as NSArray
-        let inputSourceList = inputSourceNSArray as! [TISInputSource]
+        let inputSourceList = inputSourceNSArray as? [TISInputSource] ?? []
 
         let selectableSources = inputSourceList
             .filter { $0.category == TISInputSource.Category.keyboardInputSource && $0.isSelectable }
@@ -208,11 +208,16 @@ extension InputSource {
 
 private extension URL {
     var retinaImageURL: URL {
-        var components = pathComponents
-        let filename: String = components.removeLast()
-        let ext: String = pathExtension
-        let retinaFilename = filename.replacingOccurrences(of: "." + ext, with: "@2x." + ext)
-        return NSURL.fileURL(withPathComponents: components + [retinaFilename])!
+        let ext = pathExtension
+        guard !ext.isEmpty else {
+            return deletingLastPathComponent().appendingPathComponent(lastPathComponent + "@2x")
+        }
+
+        let base = deletingPathExtension()
+        return base
+            .deletingLastPathComponent()
+            .appendingPathComponent(base.lastPathComponent + "@2x")
+            .appendingPathExtension(ext)
     }
 
     var tiffImageURL: URL {

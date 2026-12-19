@@ -13,7 +13,7 @@ class Element {
         let valuesOptional = try? uiElement.getMultipleAttributes([.role, .url])
 
         guard let values = valuesOptional else { return nil }
-        guard let role: String = values[Attribute.role] as! String? else { return nil }
+        guard let role = values[Attribute.role] as? String else { return nil }
 
         return Element(rawElement: rawElement, role: role, url: values[Attribute.url] as? URL)
     }

@@ -522,7 +522,7 @@ enum InputSourceSwitcher {
             return true
         } else {
             logger.debug { "Accessibility permission missing; cannot post input source shortcut." }
-            return true
+            return false
         }
     }
 
@@ -572,15 +572,15 @@ enum InputSourceSwitcher {
     }
 
     private static func scheduleWorkItem(after delay: TimeInterval, execute work: @escaping () -> Void) {
-        var workItem: DispatchWorkItem?
-        workItem = DispatchWorkItem {
-            guard let item = workItem else { return }
+        weak var weakItem: DispatchWorkItem?
+        let item = DispatchWorkItem {
+            guard let item = weakItem else { return }
             defer { removePendingWorkItem(item) }
             guard !item.isCancelled else { return }
             work()
         }
+        weakItem = item
 
-        guard let item = workItem else { return }
         pendingWorkItems.append(item)
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
     }

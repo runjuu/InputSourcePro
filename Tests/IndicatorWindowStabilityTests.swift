@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import XCTest
 @testable import Input_Source_Pro
@@ -47,6 +48,31 @@ final class IndicatorWindowSelectionTests: XCTestCase {
     func testFloatingOnlyAppsStillHaveAnAnchorAndEmptyListsDoNot() {
         XCTAssertEqual(WindowInfo.preferred(in: [overlay], focusedBounds: nil)?.number, overlay.number)
         XCTAssertNil(WindowInfo.preferred(in: [], focusedBounds: document.bounds))
+    }
+
+    @MainActor
+    func testSwitchingAppsDoesNotWaitForACancelledWindowLookup() async {
+        let started = expectation(description: "First app is still answering")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+
+        let first = NSRunningApplication.getWindowInfoPublisher(processIdentifier: 1) { _, _ in
+            started.fulfill()
+            release.wait()
+            return nil
+        }.sink { _ in XCTFail("Cancelled lookup delivered a result") }
+        await fulfillment(of: [started], timeout: 2)
+        first.cancel()
+
+        let displayed = expectation(description: "Second app supplies its window")
+        let second = NSRunningApplication.getWindowInfoPublisher(processIdentifier: 2) { [document] _, _ in
+            document
+        }.sink { [document] window in
+            XCTAssertEqual(window?.number, document.number)
+            displayed.fulfill()
+        }
+        defer { second.cancel() }
+        await fulfillment(of: [displayed], timeout: 2)
     }
 }
 
