@@ -795,6 +795,8 @@ final class TerminalProbeTests: XCTestCase {
     func testRexUnknownFocusSkipsPaneLookupAndForgetsPreviousTTYForRetry() {
         XCTAssertFalse(rexReadingOutsidePane(role: nil, description: nil).paneControlUnavailable)
         XCTAssertFalse(rexReadingOutsidePane(role: .textArea, description: nil).paneControlUnavailable)
+        XCTAssertFalse(rexReadingOutsidePane(role: .textArea, description: "").paneControlUnavailable)
+        XCTAssertFalse(rexReadingOutsidePane(role: .button, description: "Close").paneControlUnavailable)
     }
 
     private func rexReadingOutsidePane(role: Role?, description: String?) -> TerminalReading {

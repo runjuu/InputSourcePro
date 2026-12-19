@@ -59,7 +59,7 @@ enum TerminalProbe {
         return terminal.focusedProgram(onTTY: tty, pid: pid)
     }
 
-    // MARK: - Apple Events (Ghostty, iTerm2, Terminal)
+    // MARK: - Apple Events
 
     /// `specifier`'s value in `terminal`, if it is a tty path.
     private static func askTTY(_ terminal: Terminal, pid: pid_t, _ specifier: NSAppleEventDescriptor) -> String? {
@@ -172,8 +172,6 @@ enum TerminalProbe {
         return values
     }
 
-    // MARK: - Rex
-
     private static func rexExecutable(pid: pid_t) -> String? {
         let bundled = NSRunningApplication(processIdentifier: pid)?.bundleURL?
             .appendingPathComponent("Contents/Helpers/Rex Server.rex/Contents/MacOS/rex").path
@@ -192,9 +190,12 @@ enum TerminalProbe {
         tty: (String) -> String?
     ) -> TerminalReading {
         // Find and the tab filter are text fields. The command palette is a text area, as panes are.
-        if role == .textField || description() == "Command Palette Search" {
-            _ = Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
-            return TerminalReading(program: nil, pane: nil, paneControlUnavailable: true)
+        let textAreaDescription = role == .textArea ? description() : nil
+        let isInput = role == .textField || textAreaDescription == "Command Palette Search"
+        guard !isInput, let textAreaDescription, !textAreaDescription.isEmpty else {
+            var reading = Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
+            reading.paneControlUnavailable = isInput
+            return reading
         }
         guard let id = ask(property("ID  ", of: property("RxCS"))),
               [typeUnicodeText, typeUTF8Text, typeUTF16ExternalRepresentation, typeChar].contains(id.descriptorType),
