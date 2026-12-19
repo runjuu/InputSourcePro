@@ -293,21 +293,14 @@ extension PreferencesVM {
             guard preferences.isEnableURLSwitchForWhale else { return nil }
         }
 
-        if let application = application,
-           let focusedWindow: UIElement = try? application.attribute(.focusedWindow),
-           let url = browser.getCurrentTabURL(
-               focusedWindow: focusedWindow,
-               focusedElement: try? application.attribute(.focusedUIElement)
-           )
-        {
-            return url
-        } else {
-            if browser == .Safari || browser == .SafariTechnologyPreview {
-                return .newtab
-            } else {
-                return nil
-            }
-        }
+        guard let application,
+              let focusedWindow: UIElement = try? application.attribute(.focusedWindow)
+        else { return browser.fallbackTabURL }
+
+        return browser.getCurrentTabURL(
+            focusedWindow: focusedWindow,
+            focusedElement: try? application.attribute(.focusedUIElement)
+        )
     }
 
     func filterApps(_ apps: [NSRunningApplication]) -> [NSRunningApplication] {

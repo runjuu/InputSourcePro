@@ -1,3 +1,5 @@
+import ApplicationServices
+import AXSwift
 import XCTest
 @testable import Input_Source_Pro
 
@@ -6,6 +8,29 @@ final class BrowserURLTests: XCTestCase {
     private let right = URL(string: "https://www.iana.org/domains/reserved")!
     private let sidebar = URL(string: "https://m.naver.com/")!
     private let whaleNewTab = URL(string: "chrome-extension://mdppnmkhoflepinhojdkmkanhhlkginn/index.html")!
+
+    func testSafariDoesNotTreatTruncatedSearchAsNewTab() {
+        let window = Element(rawElement: AXUIElementCreateSystemWide(), role: "AXWindow", url: nil)
+        let group = Element(rawElement: window.rawElement, role: "AXGroup", url: nil)
+        let page = Element(rawElement: window.rawElement, role: "AXWebArea", url: right)
+        let children = [page] + Array(repeating: group, count: 2048)
+        let query = QueryWebAreaService(windowElement: window) { $0 === window ? children : [] }
+
+        for browser in [Browser.Safari, .SafariTechnologyPreview] {
+            XCTAssertNil(browser.selectTabURL(query: query, documentURL: right), browser.displayName)
+        }
+    }
+
+    func testSafariKeepsNewTabFallbackForEmptyTabAndReadFailure() {
+        let window = Element(rawElement: AXUIElementCreateSystemWide(), role: "AXWindow", url: nil)
+        let empty = QueryWebAreaService(windowElement: window) { _ in [] }
+        let unreadable = QueryWebAreaService(windowElement: window) { _ in throw AXError.cannotComplete }
+
+        for browser in [Browser.Safari, .SafariTechnologyPreview] {
+            XCTAssertEqual(browser.selectTabURL(query: empty, documentURL: nil), .newtab, browser.displayName)
+            XCTAssertEqual(browser.selectTabURL(query: unreadable, documentURL: nil), .newtab, browser.displayName)
+        }
+    }
 
     func testWhaleUsesFocusedSplitPaneInsteadOfLeftWindowDocument() {
         XCTAssertEqual(Browser.Whale.selectWhaleTabURL(
@@ -23,6 +48,36 @@ final class BrowserURLTests: XCTestCase {
             focusedWebAreaURL: nil,
             addressBarValue: "iana.org/domains/reserved"
         ), right)
+    }
+
+    func testWhaleDoesNotGuessActivePaneAfterPartialSearch() {
+        let httpPage = URL(string: "http://example.com/")!
+        for (document, pane, address) in [
+            (left, left, right.absoluteString),
+            (httpPage, httpPage, left.absoluteString),
+            (nil, left, nil),
+            (nil, whaleNewTab, ""),
+        ] {
+            XCTAssertNil(Browser.Whale.selectWhaleTabURL(
+                documentURL: document,
+                webAreaURLs: [pane],
+                focusedWebAreaURL: nil,
+                addressBarValue: address,
+                searchIncomplete: true
+            ))
+        }
+    }
+
+    func testWhaleAcceptsFocusOrExactAddressAfterPartialSearch() {
+        for (focus, address) in [(right, left.absoluteString), (nil, right.absoluteString)] {
+            XCTAssertEqual(Browser.Whale.selectWhaleTabURL(
+                documentURL: left,
+                webAreaURLs: [right, left],
+                focusedWebAreaURL: focus,
+                addressBarValue: address,
+                searchIncomplete: true
+            ), right)
+        }
     }
 
     func testWhaleIgnoresSidebarFocus() {
