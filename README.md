@@ -58,6 +58,12 @@ Enable **Herdr** in Terminal Rules to follow the program in the displayed local 
 
 For the **Herdr TUI** inside another supported terminal, enable Terminal Rules for the outer terminal. Split panes are supported in a local session with one client, one workspace, one tab, and no enabled remote machines. Other sessions and plugin terminal popups use the rule for the Herdr client itself. Client-local prompts, such as Rename Tab, keep the selected pane’s rule.
 
+### Terminal Rules in Rex
+
+Enable **Rex** in Terminal Rules. In macOS Privacy & Security, grant Input Source Pro **Accessibility** access so it can identify the focused pane. When macOS asks, allow Input Source Pro to control Rex through **Automation**.
+
+Rules follow the program in the focused local pane. Input Source Pro uses the App Rule for remote sessions, Find, the tab filter, and the command palette. It also uses the App Rule when it cannot identify the focused pane.
+
 ### 🐈‍⬛ Elegant Input Source Indicator
 - Shows your current input source with a clean on-screen indicator.
 - Customizable and designed to stay out of your way.
