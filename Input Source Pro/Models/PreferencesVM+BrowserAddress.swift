@@ -98,7 +98,7 @@ enum BrowserThatCanWatchBrowserAddressFocus: CaseIterable {
         return nil
     }
 
-    case Safari, SafariTechnologyPreview, Chrome, Chromium, Brave, BraveBeta, BraveNightly, Edge, Vivaldi, Arc, Opera, Firefox, FirefoxNightly, FirefoxDeveloperEdition, Zen, Dia, Helium, Comet, Aside, Whale
+    case Safari, SafariTechnologyPreview, Chrome, Chromium, Brave, BraveBeta, BraveNightly, Edge, Vivaldi, Arc, Opera, Firefox, FirefoxNightly, FirefoxDeveloperEdition, Zen, Dia, Helium, Comet, Aside, Whale, EgoLite
 
     var bundleIdentifier: String {
         return browser.rawValue
@@ -146,6 +146,8 @@ enum BrowserThatCanWatchBrowserAddressFocus: CaseIterable {
             return .Aside
         case .Whale:
             return .Whale
+        case .EgoLite:
+            return .EgoLite
         }
     }
 
@@ -167,8 +169,10 @@ enum BrowserThatCanWatchBrowserAddressFocus: CaseIterable {
         case .Opera:
             return focusedElement.domClassList().contains("AddressTextfieldView")
 
-        case .Chromium, .Chrome, .Brave, .BraveBeta, .BraveNightly, .Edge, .Helium, .Comet, .Aside, .Whale:
-            if focusedElement.domClassList().contains("OmniboxViewViews") {
+        case .Chromium, .Chrome, .Brave, .BraveBeta, .BraveNightly, .Edge, .Helium, .Comet, .Aside, .Whale, .EgoLite:
+            let classList = focusedElement.domClassList()
+            // ego lite subclasses the omnibox view as EgoOmniboxViewViews.
+            if classList.contains("OmniboxViewViews") || classList.contains("EgoOmniboxViewViews") {
                 if let description = focusedElement.safeString(attribute: .description),
                    chromiumSearchBarDescMap[description] == true
                 {
