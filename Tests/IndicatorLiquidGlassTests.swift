@@ -506,6 +506,39 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         XCTAssertFalse(SystemInputSourceIndicatorPreference.isHidden(rawValue: "true"))
     }
 
+    func testCapsuleWidthIsUniformAcrossSingleTwoCharAndExtractedGlyphsOnMacOS26() throws {
+        guard #available(macOS 26.0, *) else {
+            throw XCTSkip("Liquid Glass requires macOS 26.0 or newer")
+        }
+
+        let badge = makeSyntheticBadgeImage(
+            canvasSize: CGSize(width: 24, height: 18),
+            badgeRect: CGRect(x: 2, y: 2, width: 20, height: 14),
+            isTemplate: true,
+            color: .black,
+            cutoutKind: .asymmetricL
+        )
+        let cutout = try XCTUnwrap(badge.extractBadgeCutoutGlyph())
+        let config = IndicatorViewConfig(
+            inputSource: InputSource.getCurrentInputSource(),
+            kind: .icon,
+            size: .medium,
+            bgColor: .systemBlue,
+            textColor: .white,
+            glassCornerRoundness: 1.0
+        )
+
+        for label in ["A", "拼", "US", "繁拼"] {
+            let size = config.renderCapsuleGlyphPill(label).fittingSize
+            XCTAssertEqual(size.width, 32, accuracy: 0.5, "Expected uniform width for '\(label)'")
+            XCTAssertEqual(size.height, 24, accuracy: 0.5, "Expected uniform height for '\(label)'")
+        }
+
+        let imageSize = config.renderCapsuleImagePill(cutout).fittingSize
+        XCTAssertEqual(imageSize.width, 32, accuracy: 0.5)
+        XCTAssertEqual(imageSize.height, 24, accuracy: 0.5)
+    }
+
     private func withRestoredPreferences(_ body: () -> Void) {
         let keys = [
             "indicatorInfo",

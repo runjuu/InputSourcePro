@@ -149,6 +149,16 @@ struct GeneralSettingsView: View {
                         SettingsRowDivider()
 
                         SettingsToggleRow(
+                            title: "Keep Caps Lock Indicator Visible".i18n(),
+                            isOn: $preferencesVM.preferences.isKeepCapsLockIndicatorVisible,
+                            disabled: !preferencesVM.preferences.isShowCapsLockStatus || !preferencesVM.preferences.isEnhancedModeEnabled,
+                            accessibilityLabelText: "Keep Caps Lock Indicator Visible".i18n()
+                        ) {
+                            EnhancedModeRequiredBadge()
+                        }
+                        SettingsRowDivider()
+
+                        SettingsToggleRow(
                             title: "isActiveWhenSwitchApp".i18n(),
                             isOn: $preferencesVM.preferences.isActiveWhenSwitchApp
                         )

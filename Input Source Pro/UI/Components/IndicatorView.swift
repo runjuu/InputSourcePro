@@ -27,7 +27,8 @@ struct IndicatorView: NSViewControllerRepresentable {
             glassStyle: preferencesVM.preferences.indicatorGlassStyle ?? .clear,
             glassTint: preferencesVM.preferences.indicatorGlassTint,
             glassCornerRoundness: preferencesVM.preferences.effectiveIndicatorGlassCornerRoundness,
-            alwaysActiveGlass: preferencesVM.preferences.isIndicatorAlwaysActiveGlass
+            alwaysActiveGlass: preferencesVM.preferences.isIndicatorAlwaysActiveGlass,
+            capsLockGlassStyle: preferencesVM.preferences.indicatorCapsLockGlassStyle ?? .connected
         ))
 
         indicatorViewController.refresh()

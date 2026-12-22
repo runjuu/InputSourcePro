@@ -545,7 +545,10 @@ struct Preferences {
         static let indicatorGlassCornerRoundness = "indicatorGlassCornerRoundness"
         static let indicatorIconGlassCornerRoundness = "indicatorIconGlassCornerRoundness"
         static let isIndicatorAlwaysActiveGlass = "isIndicatorAlwaysActiveGlass"
+        static let indicatorAnimationStyle = "indicatorAnimationStyle"
+        static let indicatorCapsLockGlassStyle = "indicatorCapsLockGlassStyle"
         static let isShowCapsLockStatus = "isShowCapsLockStatus"
+        static let isKeepCapsLockIndicatorVisible = "isKeepCapsLockIndicatorVisible"
         static let indicatorInfo = "indicatorInfo"
     }
 
@@ -739,6 +742,9 @@ struct Preferences {
     @UserDefault(Preferences.Key.isShowCapsLockStatus)
     var isShowCapsLockStatus = true
 
+    @UserDefault(Preferences.Key.isKeepCapsLockIndicatorVisible)
+    var isKeepCapsLockIndicatorVisible = false
+
     @CodableUserDefault(Preferences.Key.indicatorInfo)
     var indicatorInfo = IndicatorInfo.iconAndTitle
 
@@ -765,6 +771,12 @@ struct Preferences {
 
     @UserDefault(Preferences.Key.isIndicatorAlwaysActiveGlass)
     var isIndicatorAlwaysActiveGlass = true
+
+    @CodableUserDefault(Preferences.Key.indicatorAnimationStyle)
+    var indicatorAnimationStyle = IndicatorAnimationStyle.pop
+
+    @CodableUserDefault(Preferences.Key.indicatorCapsLockGlassStyle)
+    var indicatorCapsLockGlassStyle = IndicatorCapsLockGlassStyle.connected
 
     @UserDefault(Preferences.Key.isAutoAppearanceMode)
     var isAutoAppearanceMode = true
@@ -801,6 +813,7 @@ struct Preferences {
 
     @CodableUserDefault(Preferences.Key.indicatorCaretPosition)
     var indicatorCaretPosition = IndicatorPosition.CaretPosition.above
+
     var effectiveIndicatorSizeHeight: Double {
         indicatorCustomSize > 0 ? indicatorCustomSize : (indicatorSize ?? .medium).baseHeight
     }

@@ -1,4 +1,6 @@
 import AppKit
+import CoreText
+import SnapKit
 
 enum IndicatorKind {
     case icon
@@ -33,6 +35,44 @@ enum IndicatorGlassStyle: String, CaseIterable, Codable, Equatable, Identifiable
     }
 }
 
+enum IndicatorAnimationStyle: String, CaseIterable, Codable, Equatable, Identifiable {
+    case none
+    case fade
+    case pop
+    case slide
+
+    var id: Self { self }
+
+    var name: String {
+        switch self {
+        case .none:
+            return "Animation None".i18n()
+        case .fade:
+            return "Animation Fade".i18n()
+        case .pop:
+            return "Animation Pop".i18n()
+        case .slide:
+            return "Animation Slide".i18n()
+        }
+    }
+}
+
+enum IndicatorCapsLockGlassStyle: String, CaseIterable, Codable, Equatable, Identifiable {
+    case connected
+    case separated
+
+    var id: Self { self }
+
+    var name: String {
+        switch self {
+        case .connected:
+            return "Connected".i18n()
+        case .separated:
+            return "Separated".i18n()
+        }
+    }
+}
+
 @MainActor
 struct IndicatorViewConfig {
     /// A generic icon + title badge that isn't backed by an `InputSource`
@@ -60,6 +100,7 @@ struct IndicatorViewConfig {
     var glassTint: Double = 0.5
     var glassCornerRoundness: Double = 0.5
     var alwaysActiveGlass: Bool = true
+    var capsLockGlassStyle: IndicatorCapsLockGlassStyle = .connected
 
     private var resolvedAlpha: CGFloat {
         CGFloat(min(max(opacity, 0.1), 1.0))
@@ -235,19 +276,71 @@ struct IndicatorViewConfig {
     }
 
     private func withCapsLockPrefix(_ content: [NSView]) -> [NSView] {
+        if #available(macOS 26.0, *) {
+            return content
+        }
         guard let marker = capsLockMarker() else { return content }
 
         let divider = NSView()
         divider.wantsLayer = true
         divider.layer?.backgroundColor = textColor?.cgColor
-        divider.alphaValue = 0.15
         divider.setAccessibilityElement(false)
+        divider.alphaValue = 0.15
         divider.snp.makeConstraints {
             $0.width.equalTo(0.5)
             $0.height.equalTo(leadingIconWidth * 0.75)
         }
-
         return [marker, divider] + content
+    }
+
+    @available(macOS 26.0, *)
+    private func withTrailingCapsLockPill(_ mainView: NSView) -> NSView {
+        guard showsCapsLock, badge == nil else { return mainView }
+        let mainHeight = mainView.fittingSize.height
+        let diameter = mainHeight > 0 ? mainHeight : scaledMetric(small: 18, medium: 24, large: 36)
+        guard let capsLockPill = makeCircularCapsLockPill(diameter: diameter) else { return mainView }
+
+        return LiquidGlassIndicatorGroupView(
+            mainPill: mainView,
+            capsLockPill: capsLockPill,
+            spacing: scaledMetric(small: 4, medium: 5, large: 7),
+            capsLockDiameter: diameter,
+            capsLockGlassStyle: capsLockGlassStyle
+        )
+    }
+
+    @available(macOS 26.0, *)
+    private func makeCircularCapsLockPill(diameter: CGFloat) -> NSView? {
+        let pointSize = scaledMetric(small: 10.5, medium: 13.5, large: 20)
+        let configuration = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)
+        guard let image = NSImage(
+            systemSymbolName: "capslock",
+            accessibilityDescription: "Caps Lock On".i18n()
+        )?.withSymbolConfiguration(configuration)
+        else { return nil }
+
+        let imageView = NSImageView(image: image)
+        imageView.contentTintColor = textColor
+        imageView.setAccessibilityLabel("Caps Lock On".i18n())
+
+        let wrapper = NSView()
+        wrapper.addSubview(imageView)
+        wrapper.snp.makeConstraints { make in
+            make.size.equalTo(CGSize(width: diameter, height: diameter))
+        }
+        imageView.snp.makeConstraints { make in
+            make.center.equalToSuperview()
+        }
+
+        return makeIndicatorContainer(
+            cornerRadius: resolvedGlassCornerRadius(
+                compact: scaledMetric(small: 4, medium: 5.5, large: 8),
+                standard: scaledMetric(small: 6.5, medium: 8.5, large: 12.5),
+                capsule: diameter / 2
+            ),
+            content: wrapper,
+            insets: NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
+        )
     }
 
     /// A filled dark mini-badge (foreground color) holding the glyph in the
@@ -392,17 +485,18 @@ struct IndicatorViewConfig {
     /// macOS 26+ standalone icon-only capsule popup: crisp glyph directly inside the
     /// Liquid Glass capsule without an inner icon box or extra border.
     @available(macOS 26.0, *)
-    private func renderCapsuleGlyphPill(_ labelName: String) -> NSView {
+    func renderCapsuleGlyphPill(_ labelName: String) -> NSView {
         let fontSize = labelName.count > 1
             ? scaledMetric(small: 9.5, medium: 11.5, large: 17)
             : scaledMetric(small: 11, medium: 14, large: 21)
 
-        let labelView = NSTextField(labelWithString: labelName)
-        labelView.font = .systemFont(ofSize: fontSize, weight: .medium)
-        labelView.textColor = textColor
-        labelView.alignment = .center
+        let glyphView = OpticalGlyphView(
+            text: labelName,
+            font: .systemFont(ofSize: fontSize, weight: .medium),
+            textColor: textColor ?? .labelColor
+        )
 
-        return renderCapsulePill(glyphView: labelView)
+        return renderCapsulePill(glyphView: glyphView)
     }
 
     @available(macOS 26.0, *)
@@ -425,7 +519,7 @@ struct IndicatorViewConfig {
     private func renderCapsulePill(glyphView: NSView) -> NSView {
         let pillHeight = scaledMetric(small: 18, medium: 24, large: 36)
         let minWidth = scaledMetric(small: 24, medium: 32, large: 48)
-        let horizontalInset = scaledMetric(small: 6, medium: 8, large: 12)
+        let horizontalInset = scaledMetric(small: 4, medium: 5, large: 7)
 
         let content: NSView
         if showsCapsLock {
@@ -720,12 +814,24 @@ private final class CutoutGlyphBadgeView: NSView {
                 .foregroundColor: NSColor.black,
             ]
             let attrString = NSAttributedString(string: text, attributes: attributes)
-            let textSize = attrString.size()
-            let drawOrigin = CGPoint(
-                x: (bounds.width - textSize.width) / 2,
-                y: (bounds.height - textSize.height) / 2
-            )
-            attrString.draw(at: drawOrigin)
+            let line = CTLineCreateWithAttributedString(attrString)
+            let imageBounds = CTLineGetImageBounds(line, context)
+            let drawOrigin: CGPoint
+            if !imageBounds.isEmpty {
+                drawOrigin = CGPoint(
+                    x: bounds.midX - imageBounds.midX,
+                    y: bounds.midY - imageBounds.midY
+                )
+            } else {
+                let textSize = attrString.size()
+                drawOrigin = CGPoint(
+                    x: (bounds.width - textSize.width) / 2,
+                    y: (bounds.height - textSize.height) / 2
+                )
+            }
+            context.textMatrix = .identity
+            context.textPosition = drawOrigin
+            CTLineDraw(line, context)
         case let .image(image):
             let maxWidth = bounds.width * 0.68
             let maxHeight = bounds.height * 0.68
@@ -749,5 +855,205 @@ private final class CutoutGlyphBadgeView: NSView {
 
         context.endTransparencyLayer()
         context.restoreGState()
+    }
+}
+
+/// Draws text optically centered using CoreText ink bounds, eliminating the
+/// descender offset and extra horizontal padding introduced by `NSTextField`.
+private final class OpticalGlyphView: NSView {
+    private let text: String
+    private let font: NSFont
+    private let textColor: NSColor
+
+    init(text: String, font: NSFont, textColor: NSColor) {
+        self.text = text
+        self.font = font
+        self.textColor = textColor
+        super.init(frame: .zero)
+        wantsLayer = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var isOpaque: Bool { false }
+
+    override var intrinsicContentSize: NSSize {
+        let attrString = NSAttributedString(
+            string: text,
+            attributes: [
+                .font: font,
+                .foregroundColor: textColor,
+            ]
+        )
+        let line = CTLineCreateWithAttributedString(attrString)
+        let glyphBounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        if !glyphBounds.isEmpty {
+            return NSSize(width: ceil(glyphBounds.width), height: ceil(glyphBounds.height))
+        }
+        let fallback = attrString.size()
+        return NSSize(width: ceil(fallback.width), height: ceil(fallback.height))
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard bounds.width > 0, bounds.height > 0,
+              let context = NSGraphicsContext.current?.cgContext
+        else { return }
+
+        let attrString = NSAttributedString(
+            string: text,
+            attributes: [
+                .font: font,
+                .foregroundColor: textColor,
+            ]
+        )
+        let line = CTLineCreateWithAttributedString(attrString)
+        let imageBounds = CTLineGetImageBounds(line, context)
+        let drawOrigin: CGPoint
+        if !imageBounds.isEmpty {
+            drawOrigin = CGPoint(
+                x: bounds.midX - imageBounds.midX,
+                y: bounds.midY - imageBounds.midY
+            )
+        } else {
+            let textSize = attrString.size()
+            drawOrigin = CGPoint(
+                x: (bounds.width - textSize.width) / 2,
+                y: (bounds.height - textSize.height) / 2
+            )
+        }
+
+        context.saveGState()
+        context.textMatrix = .identity
+        context.textPosition = drawOrigin
+        CTLineDraw(line, context)
+        context.restoreGState()
+    }
+}
+
+/// Groups the main input source glass pill and a trailing circular Caps Lock glass pill
+/// inside `NSGlassEffectContainerView` so Caps Lock can smoothly separate and merge with the main pill.
+@available(macOS 26.0, *)
+final class LiquidGlassIndicatorGroupView: NSView {
+    let glassContainer = NSGlassEffectContainerView()
+    let mainPill: NSView
+    let capsLockPill: NSView
+
+    private var capsLockLeadingConstraint: NSLayoutConstraint!
+    private let pillSpacing: CGFloat
+    private let capsLockDiameter: CGFloat
+    private let restingContainerSpacing: CGFloat
+    private let mergeContainerSpacing: CGFloat
+    private(set) var isCapsLockMerged = false
+
+    init(
+        mainPill: NSView,
+        capsLockPill: NSView,
+        spacing: CGFloat,
+        capsLockDiameter: CGFloat,
+        capsLockGlassStyle: IndicatorCapsLockGlassStyle
+    ) {
+        self.mainPill = mainPill
+        self.capsLockPill = capsLockPill
+        self.pillSpacing = spacing
+        self.capsLockDiameter = capsLockDiameter
+        let mergeSpacing = max(16, capsLockDiameter * 0.75)
+        self.mergeContainerSpacing = mergeSpacing
+        self.restingContainerSpacing = capsLockGlassStyle == .connected ? mergeSpacing : 0
+        super.init(frame: .zero)
+
+        glassContainer.spacing = restingContainerSpacing
+
+        let contentView = NSView()
+        contentView.addSubview(capsLockPill)
+        contentView.addSubview(mainPill)
+
+        mainPill.translatesAutoresizingMaskIntoConstraints = false
+        capsLockPill.translatesAutoresizingMaskIntoConstraints = false
+
+        capsLockLeadingConstraint = capsLockPill.leadingAnchor.constraint(
+            equalTo: mainPill.trailingAnchor,
+            constant: spacing
+        )
+
+        NSLayoutConstraint.activate([
+            mainPill.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            mainPill.topAnchor.constraint(equalTo: contentView.topAnchor),
+            mainPill.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            mainPill.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor),
+
+            capsLockPill.centerYAnchor.constraint(equalTo: mainPill.centerYAnchor),
+            capsLockLeadingConstraint,
+            capsLockPill.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor),
+        ])
+
+        glassContainer.contentView = contentView
+        addSubview(glassContainer)
+        glassContainer.snp.makeConstraints { make in
+            make.edges.equalToSuperview()
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var isOpaque: Bool { false }
+
+    override var fittingSize: NSSize {
+        let mainSize = mainPill.fittingSize
+        let capsSize = capsLockPill.fittingSize
+        let width = mainSize.width + pillSpacing + capsSize.width
+        let height = max(mainSize.height, capsSize.height)
+        return NSSize(width: width, height: height)
+    }
+
+    func animateSeparateCapsLockIn() {
+        isCapsLockMerged = false
+        if glassContainer.spacing < mergeContainerSpacing {
+            glassContainer.spacing = mergeContainerSpacing
+        }
+        capsLockPill.isHidden = false
+        capsLockLeadingConstraint.constant = -capsLockDiameter
+        (capsLockPill as? NSGlassEffectView)?.contentView?.alphaValue = 0
+        layoutSubtreeIfNeeded()
+
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.28
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+            context.allowsImplicitAnimation = true
+            self.capsLockLeadingConstraint.animator().constant = self.pillSpacing
+            (self.capsLockPill as? NSGlassEffectView)?.contentView?.animator().alphaValue = 1
+        }, completionHandler: { [weak self] in
+            guard let self else { return }
+            if self.glassContainer.spacing != self.restingContainerSpacing {
+                self.glassContainer.spacing = self.restingContainerSpacing
+            }
+        })
+    }
+
+    func animateMergeCapsLockOut(completion: @escaping () -> Void) {
+        guard !isCapsLockMerged else {
+            completion()
+            return
+        }
+        isCapsLockMerged = true
+        if glassContainer.spacing < mergeContainerSpacing {
+            glassContainer.spacing = mergeContainerSpacing
+        }
+
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.24
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, 0.0, 0.2, 1.0)
+            context.allowsImplicitAnimation = true
+            self.capsLockLeadingConstraint.animator().constant = -self.capsLockDiameter
+            (self.capsLockPill as? NSGlassEffectView)?.contentView?.animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            self?.capsLockPill.isHidden = true
+            completion()
+        })
     }
 }

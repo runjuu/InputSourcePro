@@ -277,9 +277,19 @@
 // Caps Lock
 "Caps Lock" = "Caps Lock";
 "Display When Caps Lock Changes" = "Display When Caps Lock Changes";
+"Keep Caps Lock Indicator Visible" = "Keep Visible While Caps Lock Is On";
 "Cursor Position" = "Position Relative to Cursor";
 "Above Cursor" = "Above Cursor";
 "Below Cursor" = "Below Cursor";
+"Animation" = "Animation";
+"Indicator Animation" = "Indicator Animation";
+"Animation None" = "None";
+"Animation Fade" = "Fade";
+"Animation Pop" = "Pop";
+"Animation Slide" = "Slide";
+"Caps Lock Style" = "Caps Lock Style";
+"Connected" = "Connected";
+"Separated" = "Separated";
 "Display the input source when Caps Lock changes, with a symbol while it is on." = "Display the input source when Caps Lock changes, with a symbol while it is on.";
 "Caps Lock On" = "Caps Lock On";
 

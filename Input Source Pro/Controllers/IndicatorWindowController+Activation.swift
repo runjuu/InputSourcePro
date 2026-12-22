@@ -200,16 +200,18 @@ extension IndicatorWindowController {
                 glassStyle: preferences.indicatorGlassStyle ?? .clear,
                 glassTint: preferences.indicatorGlassTint,
                 glassCornerRoundness: preferences.effectiveIndicatorGlassCornerRoundness(for: .alwaysOn),
-                alwaysActiveGlass: preferences.isIndicatorAlwaysActiveGlass
+                alwaysActiveGlass: preferences.isIndicatorAlwaysActiveGlass,
+                capsLockGlassStyle: preferences.indicatorCapsLockGlassStyle ?? .connected
             )
         }
         .eraseToAnyPublisher()
 
         let positions = Self.alwaysOnPositionPublisher(
-            context: Publishers.CombineLatest3(
+            context: Publishers.CombineLatest4(
                 applicationVM.$appKind,
                 preferencesVM.$preferences,
-                indicatorVM.indicatorIsSuspendedPublisher
+                indicatorVM.indicatorIsSuspendedPublisher,
+                indicatorVM.$isCapsLockOn
             ).eraseToAnyPublisher(),
             isAppAllowed: { [weak self] appKind in
                 guard let self = self else { return false }
@@ -242,12 +244,33 @@ extension IndicatorWindowController {
         isAppAllowed: @escaping (AppKind) -> Bool,
         getPosition: @escaping (NSRunningApplication) -> AnyPublisher<AlwaysNearMouse.Placement, Never>
     ) -> AnyPublisher<CGPoint?, Never> {
+        let expandedContext = context
+            .map { appKind, preferences, isSuspended in
+                (appKind, preferences, isSuspended, false)
+            }
+            .eraseToAnyPublisher()
+        return alwaysOnPositionPublisher(
+            context: expandedContext,
+            isAppAllowed: isAppAllowed,
+            getPosition: getPosition
+        )
+    }
+
+    static func alwaysOnPositionPublisher(
+        context: AnyPublisher<(AppKind?, Preferences, Bool, Bool), Never>,
+        isAppAllowed: @escaping (AppKind) -> Bool,
+        getPosition: @escaping (NSRunningApplication) -> AnyPublisher<AlwaysNearMouse.Placement, Never>
+    ) -> AnyPublisher<CGPoint?, Never> {
         context
             .receive(on: DispatchQueue.main)
-            .flatMapLatest { appKind, preferences, isSuspended -> AnyPublisher<CGPoint?, Never> in
+            .flatMapLatest { appKind, preferences, isSuspended, isCapsLockOn -> AnyPublisher<CGPoint?, Never> in
+                let shouldShowCapsLock = preferences.isEnhancedModeEnabled
+                    && preferences.isShowCapsLockStatus
+                    && preferences.isKeepCapsLockIndicatorVisible
+                    && isCapsLockOn
                 guard let appKind = appKind,
                       !isSuspended,
-                      preferences.isAlwaysOnIndicatorEnabled,
+                      preferences.isAlwaysOnIndicatorEnabled || shouldShowCapsLock,
                       !preferences.isAlwaysDisplayIndicatorNearMouseEnabled,
                       isAppAllowed(appKind)
                 else { return Just(nil).eraseToAnyPublisher() }

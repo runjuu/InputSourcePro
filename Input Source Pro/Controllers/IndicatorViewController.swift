@@ -14,6 +14,9 @@ class IndicatorViewController: NSViewController {
     private let layout: Layout
     private var displayMode: DisplayMode = .normal
     private var caretContentOffset = CGPoint.zero
+    private var isAnimatingCapsLockMerge = false
+    private var shouldAnimateCapsLockSeparate = false
+    private var lastRefreshPoint: CGPoint?
     let hoverableView = NSViewHoverable(frame: .zero)
 
     var glassWindowInset: CGFloat {
@@ -28,6 +31,38 @@ class IndicatorViewController: NSViewController {
             nextAlwaysOnView = (layout == .floatingWindow) ? config?.renderAlwaysOn() : nil
             nextNormalView = config?.render()
 
+            if #available(macOS 26.0, *),
+               layout == .floatingWindow,
+               let oldConfig = oldValue,
+               let newConfig = config,
+               oldConfig.inputSource == newConfig.inputSource,
+               oldConfig.kind == newConfig.kind,
+               oldConfig.badge == nil, newConfig.badge == nil
+            {
+                if oldConfig.showsCapsLock, !newConfig.showsCapsLock,
+                   let groupView = normalView as? LiquidGlassIndicatorGroupView,
+                   !groupView.isCapsLockMerged
+                {
+                    isAnimatingCapsLockMerge = true
+                    groupView.animateMergeCapsLockOut { [weak self] in
+                        guard let self else { return }
+                        self.isAnimatingCapsLockMerge = false
+                        if self.config?.showsCapsLock == false {
+                            if let lastRefreshPoint = self.lastRefreshPoint {
+                                self.refresh(at: lastRefreshPoint, displayMode: self.displayMode)
+                            } else {
+                                self.refresh()
+                            }
+                        }
+                    }
+                    return
+                }
+
+                if !oldConfig.showsCapsLock, newConfig.showsCapsLock, normalView != nil {
+                    shouldAnimateCapsLockSeparate = true
+                }
+            }
+
             if normalView == nil || (layout == .floatingWindow && alwaysOnView == nil) {
                 refresh()
             }
@@ -35,7 +70,8 @@ class IndicatorViewController: NSViewController {
     }
 
     var fittingSize: CGSize? {
-        guard let base = nextNormalView?.fittingSize ?? normalView?.fittingSize else { return nil }
+        let baseView = isAnimatingCapsLockMerge ? (normalView ?? nextNormalView) : (nextNormalView ?? normalView)
+        guard let base = baseView?.fittingSize else { return nil }
         return CGSize(width: base.width + glassWindowInset * 2, height: base.height + glassWindowInset * 2)
     }
 
@@ -101,9 +137,19 @@ class IndicatorViewController: NSViewController {
 
     func refresh() {
         IndicatorDiagnostics.record("view.refresh normalPending=\(nextNormalView != nil) alwaysOnPending=\(nextAlwaysOnView != nil) frame=\(view.frame)")
-        if let nextNormalView = nextNormalView {
+        if !isAnimatingCapsLockMerge, let nextNormalView = nextNormalView {
             normalView = nextNormalView
             self.nextNormalView = nil
+            if #available(macOS 26.0, *),
+               shouldAnimateCapsLockSeparate,
+               let groupView = normalView as? LiquidGlassIndicatorGroupView
+            {
+                shouldAnimateCapsLockSeparate = false
+                view.layoutSubtreeIfNeeded()
+                groupView.animateSeparateCapsLockIn()
+            } else {
+                shouldAnimateCapsLockSeparate = false
+            }
         }
 
         if let nextAlwaysOnView = nextAlwaysOnView {
@@ -127,6 +173,7 @@ class IndicatorViewController: NSViewController {
     /// Keep the displayed content unchanged while an asynchronous position query
     /// runs, then commit its replacement and frame in the same AppKit transaction.
     func refresh(at point: CGPoint, displayMode: DisplayMode = .normal) {
+        lastRefreshPoint = point
         guard let window = view.window, let size = fittingSize else { return }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0
@@ -176,19 +223,26 @@ class IndicatorViewController: NSViewController {
         let targetAlpha = CGFloat(min(max(config?.opacity ?? 1.0, 0.1), 1.0))
         IndicatorDiagnostics.record("view.mode requested=\(displayMode) compact=\(showsAlwaysOn)")
 
-        if #available(macOS 26.0, *), let glassNormal = normalView as? NSGlassEffectView {
-            glassNormal.alphaValue = showsAlwaysOn ? 0 : 1
-            glassNormal.isHidden = showsAlwaysOn
+        if #available(macOS 26.0, *), let normalView, Self.containsGlassEffectView(normalView) {
+            normalView.alphaValue = showsAlwaysOn ? 0 : 1
+            normalView.isHidden = showsAlwaysOn
         } else {
             normalView?.alphaValue = showsAlwaysOn ? 0 : targetAlpha
         }
 
-        if #available(macOS 26.0, *), let glassAlwaysOn = alwaysOnView as? NSGlassEffectView {
-            glassAlwaysOn.alphaValue = showsAlwaysOn ? 1 : 0
-            glassAlwaysOn.isHidden = !showsAlwaysOn
+        if #available(macOS 26.0, *), let alwaysOnView, Self.containsGlassEffectView(alwaysOnView) {
+            alwaysOnView.alphaValue = showsAlwaysOn ? 1 : 0
+            alwaysOnView.isHidden = !showsAlwaysOn
         } else {
             alwaysOnView?.alphaValue = showsAlwaysOn ? targetAlpha : 0
         }
+    }
+
+    @available(macOS 26.0, *)
+    private static func containsGlassEffectView(_ view: NSView) -> Bool {
+        view is NSGlassEffectView
+            || view is NSGlassEffectContainerView
+            || view.subviews.contains(where: { containsGlassEffectView($0) })
     }
 
     override func viewDidLayout() {

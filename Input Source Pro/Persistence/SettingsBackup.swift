@@ -143,6 +143,7 @@ struct SettingsBackupPreferences: Codable, Equatable {
     var terminalRules: [TerminalRule]?
     var enabledTerminals: [String]?
     var isShowCapsLockStatus: Bool?
+    var isKeepCapsLockIndicatorVisible: Bool?
     var indicatorInfo: IndicatorInfo?
     var indicatorSize: IndicatorSize?
     var indicatorCustomSize: Double?
@@ -152,6 +153,8 @@ struct SettingsBackupPreferences: Codable, Equatable {
     var indicatorGlassCornerRoundness: Double?
     var indicatorIconGlassCornerRoundness: Double?
     var isIndicatorAlwaysActiveGlass: Bool?
+    var indicatorAnimationStyle: IndicatorAnimationStyle?
+    var indicatorCapsLockGlassStyle: IndicatorCapsLockGlassStyle?
     var isAutoAppearanceMode: Bool?
     var appearanceMode: Preferences.AppearanceMode?
     var indicatorBackground: IndicatorColor?
@@ -217,6 +220,7 @@ struct SettingsBackupPreferences: Codable, Equatable {
         terminalRules = preferences.terminalRules
         enabledTerminals = preferences.enabledTerminals
         isShowCapsLockStatus = preferences.isShowCapsLockStatus
+        isKeepCapsLockIndicatorVisible = preferences.isKeepCapsLockIndicatorVisible
         indicatorInfo = preferences.indicatorInfo
         indicatorSize = preferences.indicatorSize
         indicatorCustomSize = preferences.indicatorCustomSize
@@ -226,6 +230,8 @@ struct SettingsBackupPreferences: Codable, Equatable {
         indicatorGlassCornerRoundness = preferences.indicatorGlassCornerRoundness
         indicatorIconGlassCornerRoundness = preferences.indicatorIconGlassCornerRoundness
         isIndicatorAlwaysActiveGlass = preferences.isIndicatorAlwaysActiveGlass
+        indicatorAnimationStyle = preferences.indicatorAnimationStyle
+        indicatorCapsLockGlassStyle = preferences.indicatorCapsLockGlassStyle
         isAutoAppearanceMode = preferences.isAutoAppearanceMode
         appearanceMode = preferences.appearanceMode
         indicatorBackground = preferences.indicatorBackground
@@ -320,6 +326,9 @@ struct SettingsBackupPreferences: Codable, Equatable {
         if let terminalRules { preferences.terminalRules = terminalRules }
         if let enabledTerminals { preferences.enabledTerminals = enabledTerminals }
         if let isShowCapsLockStatus { preferences.isShowCapsLockStatus = isShowCapsLockStatus }
+        if let isKeepCapsLockIndicatorVisible {
+            preferences.isKeepCapsLockIndicatorVisible = isKeepCapsLockIndicatorVisible
+        }
         if let indicatorInfo { preferences.indicatorInfo = indicatorInfo }
         if let indicatorSize {
             preferences.indicatorSize = indicatorSize
@@ -339,6 +348,12 @@ struct SettingsBackupPreferences: Codable, Equatable {
         }
         if let isIndicatorAlwaysActiveGlass {
             preferences.isIndicatorAlwaysActiveGlass = isIndicatorAlwaysActiveGlass
+        }
+        if let indicatorAnimationStyle {
+            preferences.indicatorAnimationStyle = indicatorAnimationStyle
+        }
+        if let indicatorCapsLockGlassStyle {
+            preferences.indicatorCapsLockGlassStyle = indicatorCapsLockGlassStyle
         }
         if let isAutoAppearanceMode { preferences.isAutoAppearanceMode = isAutoAppearanceMode }
         if let appearanceMode { preferences.appearanceMode = appearanceMode }

@@ -46,7 +46,8 @@ extension IndicatorWindowController {
             glassStyle: preferences.indicatorGlassStyle ?? .clear,
             glassTint: preferences.indicatorGlassTint,
             glassCornerRoundness: preferences.effectiveIndicatorGlassCornerRoundness,
-            alwaysActiveGlass: preferences.isIndicatorAlwaysActiveGlass
+            alwaysActiveGlass: preferences.isIndicatorAlwaysActiveGlass,
+            capsLockGlassStyle: preferences.indicatorCapsLockGlassStyle ?? .connected
         ))
     }
 
@@ -59,6 +60,7 @@ extension IndicatorWindowController {
         position: PreferencesVM.IndicatorPositionInfo,
         displayMode: IndicatorViewController.DisplayMode = .normal
     ) {
+        lastMovePositionKind = position.kind
         IndicatorDiagnostics.record("indicator.move kind=\(position.kind) point=\(position.point) before=\(String(describing: window?.frame)) fitting=\(String(describing: getAppSize()))")
         indicatorVC.refresh(at: position.point, displayMode: displayMode)
         IndicatorDiagnostics.record("indicator.moved frame=\(String(describing: window?.frame))")

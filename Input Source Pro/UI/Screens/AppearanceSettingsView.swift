@@ -10,6 +10,10 @@ struct AppearanceSettingsView: View {
 
     @State private var width = CGFloat.zero
     @State private var expandedInputSourceID: String? = nil
+    @State private var previewOpacity: Double = 1.0
+    @State private var previewScale: CGFloat = 1.0
+    @State private var previewOffsetY: CGFloat = 0
+    @State private var previewReplayGeneration = 0
 
     var body: some View {
         let infoBinding = Binding(
@@ -106,10 +110,17 @@ struct AppearanceSettingsView: View {
             }
         )
 
-        let indicatorPickerFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
-        let indicatorPickerTitleWidth = (IndicatorInfo.allCases.map(\.name) + IndicatorGlassStyle.allCases.map(\.name))
-            .map { ($0 as NSString).size(withAttributes: [.font: indicatorPickerFont]).width }
-            .max() ?? 0
+        let indicatorPickerTitleWidth: CGFloat = {
+            let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+            var titles: [String] = []
+            titles.append(contentsOf: IndicatorInfo.allCases.map(\.name))
+            titles.append(contentsOf: IndicatorGlassStyle.allCases.map(\.name))
+            titles.append(contentsOf: IndicatorAnimationStyle.allCases.map(\.name))
+            titles.append(contentsOf: IndicatorCapsLockGlassStyle.allCases.map(\.name))
+            return titles
+                .map { ($0 as NSString).size(withAttributes: [.font: font]).width }
+                .max() ?? 0
+        }()
         let indicatorPickerWidth = max(140, ceil(indicatorPickerTitleWidth) + 44)
 
         let appearanceModeBinding = Binding(
@@ -137,6 +148,9 @@ struct AppearanceSettingsView: View {
                 ItemSection {
                     IndicatorView()
                         .fixedSize()
+                        .opacity(previewOpacity)
+                        .scaleEffect(previewScale)
+                        .offset(y: previewOffsetY)
                 }
                 .frame(height: 116)
                 .environment(\.colorScheme, preferencesVM.preferences.appearanceMode == .dark ? .dark : .light)
@@ -354,8 +368,68 @@ struct AppearanceSettingsView: View {
                             ) {
                                 ExperimentalBadge(description: "Always Active Glass Description".i18n())
                             }
+
+                            SettingsRowDivider()
+
+                            HStack(spacing: 12) {
+                                Text("Caps Lock Style".i18n())
+
+                                Spacer(minLength: 12)
+
+                                PopUpButtonPicker<IndicatorCapsLockGlassStyle>(
+                                    items: IndicatorCapsLockGlassStyle.allCases,
+                                    width: indicatorPickerWidth,
+                                    isItemSelected: { $0 == (preferencesVM.preferences.indicatorCapsLockGlassStyle ?? .connected) },
+                                    getTitle: { $0.name },
+                                    getToolTip: { _ in nil },
+                                    onSelect: { index in
+                                        let selected = IndicatorCapsLockGlassStyle.allCases[index]
+                                        preferencesVM.update {
+                                            $0.indicatorCapsLockGlassStyle = selected
+                                        }
+                                    }
+                                )
+                                .fixedSize()
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
                         }
                     }
+                }
+
+                SettingsSection(title: "Animation") {
+                    HStack(spacing: 12) {
+                        Text("Indicator Animation".i18n())
+
+                        Spacer(minLength: 12)
+
+                        Button {
+                            replayPreviewAnimation(for: preferencesVM.preferences.indicatorAnimationStyle ?? .pop)
+                        } label: {
+                            SwiftUI.Image(systemName: "play.fill")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Indicator Animation".i18n())
+
+                        PopUpButtonPicker<IndicatorAnimationStyle>(
+                            items: IndicatorAnimationStyle.allCases,
+                            width: indicatorPickerWidth,
+                            isItemSelected: { $0 == (preferencesVM.preferences.indicatorAnimationStyle ?? .pop) },
+                            getTitle: { $0.name },
+                            getToolTip: { _ in nil },
+                            onSelect: { index in
+                                let selected = IndicatorAnimationStyle.allCases[index]
+                                preferencesVM.update {
+                                    $0.indicatorAnimationStyle = selected
+                                }
+                                replayPreviewAnimation(for: selected)
+                            }
+                        )
+                        .fixedSize()
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
                 }
 
                 SettingsSection(title: "Color Scheme") {
@@ -467,6 +541,55 @@ struct AppearanceSettingsView: View {
         if preferencesVM.preferences.appearanceMode == .dark {
             preferencesVM.preferences.indicatorForgegroundColor = IndicatorColor.forgeground.dark
             preferencesVM.preferences.indicatorBackgroundColor = IndicatorColor.background.dark
+        }
+    }
+
+    private func replayPreviewAnimation(for style: IndicatorAnimationStyle) {
+        previewReplayGeneration += 1
+        let generation = previewReplayGeneration
+
+        guard !reduceMotion, style != .none else {
+            previewOpacity = 1.0
+            previewScale = 1.0
+            previewOffsetY = 0
+            return
+        }
+
+        switch style {
+        case .none:
+            previewOpacity = 1.0
+            previewScale = 1.0
+            previewOffsetY = 0
+        case .fade:
+            previewOpacity = 0
+            previewScale = 1.0
+            previewOffsetY = 0
+        case .pop:
+            previewOpacity = 0
+            previewScale = 0.86
+            previewOffsetY = 0
+        case .slide:
+            previewOpacity = 0
+            previewScale = 1.0
+            previewOffsetY = (preferencesVM.preferences.indicatorCaretPosition ?? .above) == .below ? -8 : 8
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+            guard previewReplayGeneration == generation else { return }
+            let animation: Animation
+            switch style {
+            case .pop:
+                animation = .spring(response: 0.30, dampingFraction: 0.72)
+            case .slide:
+                animation = .timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.24)
+            case .fade, .none:
+                animation = .easeInOut(duration: 0.18)
+            }
+            withAnimation(animation) {
+                previewOpacity = 1.0
+                previewScale = 1.0
+                previewOffsetY = 0
+            }
         }
     }
 }

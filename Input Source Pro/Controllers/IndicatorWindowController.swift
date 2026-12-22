@@ -17,6 +17,8 @@ class IndicatorWindowController: FloatWindowController {
     let alwaysOnIndicator = AlwaysOnIndicatorWindowController()
 
     private var visibility = DefaultIndicatorVisibility()
+    var lastMovePositionKind: IndicatorActuallyPositionKind?
+    private var visibilityAnimationGeneration = 0
 
     var isActive: Bool {
         get { visibility.isActive }
@@ -24,27 +26,145 @@ class IndicatorWindowController: FloatWindowController {
             let oldValue = visibility.isActive
             visibility.setActive(newValue)
             IndicatorDiagnostics.record("indicator.active old=\(oldValue) requested=\(newValue) new=\(isActive) suppressed=\(visibility.isSuppressed) frame=\(String(describing: window?.frame))")
+            visibilityAnimationGeneration += 1
+            let generation = visibilityAnimationGeneration
             let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            let effectiveStyle: IndicatorAnimationStyle = reduceMotion
+                ? .none
+                : (preferencesVM.preferences.indicatorAnimationStyle ?? .pop)
+            let contentView = indicatorVC.view
+            contentView.wantsLayer = true
+
             if isActive {
                 alwaysOnIndicator.isDefaultIndicatorVisible = true
-                if reduceMotion {
-                    indicatorVC.view.alphaValue = 1
+                if effectiveStyle == .none {
+                    contentView.layer?.removeAnimation(forKey: "indicatorTransform")
+                    contentView.layer?.transform = CATransform3DIdentity
+                    contentView.alphaValue = 1
+                    window?.displayIfNeeded()
+                    active()
                 } else {
-                    indicatorVC.view.animator().alphaValue = 1
+                    let startTransform = animationTransform(for: effectiveStyle, isPresenting: true, in: contentView)
+                    if !oldValue {
+                        contentView.layer?.removeAnimation(forKey: "indicatorTransform")
+                        contentView.alphaValue = 0
+                        contentView.layer?.transform = startTransform
+                    }
+                    window?.displayIfNeeded()
+                    active()
+
+                    let alphaDuration: TimeInterval
+                    let alphaCurve: CAMediaTimingFunction
+                    switch effectiveStyle {
+                    case .fade:
+                        alphaDuration = 0.18
+                        alphaCurve = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1.0)
+                    case .pop:
+                        alphaDuration = 0.18
+                        alphaCurve = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+                    case .slide:
+                        alphaDuration = 0.20
+                        alphaCurve = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+                    case .none:
+                        alphaDuration = 0
+                        alphaCurve = CAMediaTimingFunction(name: .linear)
+                    }
+                    NSAnimationContext.runAnimationGroup { context in
+                        context.duration = alphaDuration
+                        context.timingFunction = alphaCurve
+                        contentView.animator().alphaValue = 1
+                    }
+                    if (effectiveStyle == .pop || effectiveStyle == .slide), let layer = contentView.layer {
+                        let spring = CASpringAnimation(keyPath: "transform")
+                        spring.mass = 1.0
+                        spring.stiffness = effectiveStyle == .pop ? 420 : 380
+                        spring.damping = effectiveStyle == .pop ? 28 : 30
+                        spring.initialVelocity = effectiveStyle == .pop ? 2.0 : 1.5
+                        spring.fromValue = oldValue ? (layer.presentation()?.transform ?? layer.transform) : startTransform
+                        spring.toValue = CATransform3DIdentity
+                        spring.duration = spring.settlingDuration
+                        layer.transform = CATransform3DIdentity
+                        layer.add(spring, forKey: "indicatorTransform")
+                    }
                 }
-                window?.displayIfNeeded()
-                active()
             } else {
                 stopMouseFollowSmoothing(resetPosition: true)
-                if reduceMotion {
-                    indicatorVC.view.alphaValue = 0
+                if effectiveStyle == .none || !oldValue {
+                    contentView.layer?.removeAnimation(forKey: "indicatorTransform")
+                    contentView.layer?.transform = CATransform3DIdentity
+                    contentView.alphaValue = 0
+                    deactive()
+                    alwaysOnIndicator.isDefaultIndicatorVisible = false
                 } else {
-                    indicatorVC.view.animator().alphaValue = 0
+                    let endTransform = animationTransform(for: effectiveStyle, isPresenting: false, in: contentView)
+                    let duration: TimeInterval = 0.16
+                    let hideCurve = CAMediaTimingFunction(controlPoints: 0.4, 0.0, 1.0, 1.0)
+                    if (effectiveStyle == .pop || effectiveStyle == .slide), let layer = contentView.layer {
+                        let animation = CABasicAnimation(keyPath: "transform")
+                        animation.fromValue = layer.presentation()?.transform ?? layer.transform
+                        animation.toValue = endTransform
+                        animation.duration = duration
+                        animation.timingFunction = hideCurve
+                        layer.transform = endTransform
+                        layer.add(animation, forKey: "indicatorTransform")
+                    }
+                    NSAnimationContext.runAnimationGroup({ context in
+                        context.duration = duration
+                        context.timingFunction = hideCurve
+                        contentView.animator().alphaValue = 0
+                    }, completionHandler: { [weak self] in
+                        guard let self, self.visibilityAnimationGeneration == generation, !self.isActive else { return }
+                        self.indicatorVC.view.layer?.removeAnimation(forKey: "indicatorTransform")
+                        self.indicatorVC.view.layer?.transform = CATransform3DIdentity
+                        self.deactive()
+                        self.alwaysOnIndicator.isDefaultIndicatorVisible = false
+                    })
                 }
-                deactive()
-                alwaysOnIndicator.isDefaultIndicatorVisible = false
             }
         }
+    }
+
+    private func animationTransform(
+        for style: IndicatorAnimationStyle,
+        isPresenting: Bool,
+        in view: NSView
+    ) -> CATransform3D {
+        switch style {
+        case .none, .fade:
+            return CATransform3DIdentity
+        case .pop:
+            return centeredScaleTransform(isPresenting ? 0.88 : 0.90, in: view)
+        case .slide:
+            return CATransform3DMakeTranslation(0, resolvedSlideOffsetY(), 0)
+        }
+    }
+
+    private func resolvedSlideOffsetY() -> CGFloat {
+        if lastMovePositionKind?.isInputArea == true {
+            return (preferencesVM.preferences.indicatorCaretPosition ?? .above) == .below ? 6 : -6
+        }
+        if lastMovePositionKind == .nearMouse {
+            return 5
+        }
+        if lastMovePositionKind == .windowCorner || lastMovePositionKind == .screenCorner {
+            switch preferencesVM.preferences.indicatorPositionAlignment ?? .bottomRight {
+            case .topLeft, .topCenter, .topRight:
+                return 6
+            default:
+                return -6
+            }
+        }
+        return -6
+    }
+
+    private func centeredScaleTransform(_ scale: CGFloat, in view: NSView) -> CATransform3D {
+        let midX = view.bounds.midX
+        let midY = view.bounds.midY
+        var transform = CATransform3DIdentity
+        transform = CATransform3DTranslate(transform, midX, midY, 0)
+        transform = CATransform3DScale(transform, scale, scale, 1)
+        transform = CATransform3DTranslate(transform, -midX, -midY, 0)
+        return transform
     }
 
     var mouseSmoother = AlwaysNearMouse.MouseFollowSmoother()

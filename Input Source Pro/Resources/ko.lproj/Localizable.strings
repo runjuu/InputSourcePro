@@ -277,9 +277,19 @@
 // Caps Lock
 "Caps Lock" = "Caps Lock";
 "Display When Caps Lock Changes" = "Caps Lock 상태 변경 시 표시";
+"Keep Caps Lock Indicator Visible" = "Caps Lock이 켜져 있는 동안 계속 표시";
 "Cursor Position" = "커서 주변 표시 위치";
 "Above Cursor" = "커서 위";
 "Below Cursor" = "커서 아래";
+"Animation" = "애니메이션";
+"Indicator Animation" = "인디케이터 애니메이션";
+"Animation None" = "없음";
+"Animation Fade" = "페이드";
+"Animation Pop" = "팝";
+"Animation Slide" = "슬라이드";
+"Caps Lock Style" = "Caps Lock 스타일";
+"Connected" = "연결됨";
+"Separated" = "분리됨";
 "Display the input source when Caps Lock changes, with a symbol while it is on." = "Caps Lock 상태가 바뀌면 입력 소스를 표시하고, 켜져 있을 때는 기호를 함께 표시합니다.";
 "Caps Lock On" = "Caps Lock 켜짐";
 

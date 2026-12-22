@@ -277,9 +277,19 @@
 // Caps Lock
 "Caps Lock" = "Caps Lock";
 "Display When Caps Lock Changes" = "نمایش هنگام تغییر Caps Lock";
+"Keep Caps Lock Indicator Visible" = "نگه داشتن نشانگر هنگام روشن بودن Caps Lock";
 "Cursor Position" = "موقعیت نمایش کنار مکان‌نما";
 "Above Cursor" = "بالای مکان‌نما";
 "Below Cursor" = "پایین مکان‌نما";
+"Animation" = "انیمیشن";
+"Indicator Animation" = "انیمیشن نشانگر";
+"Animation None" = "بدون انیمیشن";
+"Animation Fade" = "محو شدن";
+"Animation Pop" = "باز شدن";
+"Animation Slide" = "لغزش";
+"Caps Lock Style" = "سبک Caps Lock";
+"Connected" = "متصل";
+"Separated" = "جدا";
 "Display the input source when Caps Lock changes, with a symbol while it is on." = "نمایش منبع ورودی هنگام تغییر Caps Lock، به همراه نمادی هنگام روشن بودن آن.";
 "Caps Lock On" = "روشن بودن Caps Lock";
 

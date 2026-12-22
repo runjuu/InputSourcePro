@@ -277,9 +277,19 @@
 // Caps Lock
 "Caps Lock" = "大写锁定";
 "Display When Caps Lock Changes" = "大写锁定状态更改时显示";
+"Keep Caps Lock Indicator Visible" = "大写锁定开启时常驻显示";
 "Cursor Position" = "光标旁显示位置";
 "Above Cursor" = "光标上方";
 "Below Cursor" = "光标下方";
+"Animation" = "动画";
+"Indicator Animation" = "指示器动画";
+"Animation None" = "无";
+"Animation Fade" = "淡入淡出";
+"Animation Pop" = "缩放弹入";
+"Animation Slide" = "方向滑入";
+"Caps Lock Style" = "Caps Lock 样式";
+"Connected" = "液态相连";
+"Separated" = "独立分离";
 "Display the input source when Caps Lock changes, with a symbol while it is on." = "大写锁定状态更改时显示输入法，开启时附带大写锁定图标。";
 "Caps Lock On" = "大写锁定已开启";
 
