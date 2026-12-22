@@ -163,6 +163,7 @@ struct SettingsBackupPreferences: Codable, Equatable {
     var indicatorPositionAlignment: IndicatorPosition.Alignment?
     var indicatorPositionSpacing: IndicatorPosition.Spacing?
     var indicatorCustomSpacing: Double?
+    var indicatorCaretPosition: IndicatorPosition.CaretPosition?
 
     init() {}
 
@@ -236,6 +237,7 @@ struct SettingsBackupPreferences: Codable, Equatable {
         indicatorPositionAlignment = preferences.indicatorPositionAlignment
         indicatorPositionSpacing = preferences.indicatorPositionSpacing
         indicatorCustomSpacing = preferences.indicatorCustomSpacing
+        indicatorCaretPosition = preferences.indicatorCaretPosition
     }
 
     func apply(to preferences: inout Preferences) {
@@ -358,6 +360,7 @@ struct SettingsBackupPreferences: Codable, Equatable {
             }
         }
         if let indicatorCustomSpacing { preferences.indicatorCustomSpacing = indicatorCustomSpacing }
+        if let indicatorCaretPosition { preferences.indicatorCaretPosition = indicatorCaretPosition }
     }
 
     func restoreSnapshot(to preferences: inout Preferences) {

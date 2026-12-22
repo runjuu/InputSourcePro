@@ -277,6 +277,9 @@
 // Caps Lock
 "Caps Lock" = "Caps Lock";
 "Display When Caps Lock Changes" = "Display When Caps Lock Changes";
+"Cursor Position" = "Position Relative to Cursor";
+"Above Cursor" = "Above Cursor";
+"Below Cursor" = "Below Cursor";
 "Display the input source when Caps Lock changes, with a symbol while it is on." = "Display the input source when Caps Lock changes, with a symbol while it is on.";
 "Caps Lock On" = "Caps Lock On";
 

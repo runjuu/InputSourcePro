@@ -189,6 +189,35 @@ struct PositionSettingsView: View {
                         }
                         SettingsRowDivider()
 
+                        HStack(spacing: 12) {
+                            Text("Cursor Position".i18n())
+
+                            Spacer(minLength: 12)
+
+                            PopUpButtonPicker<IndicatorPosition.CaretPosition>(
+                                items: IndicatorPosition.CaretPosition.allCases,
+                                width: 160,
+                                isItemSelected: { $0 == (preferencesVM.preferences.indicatorCaretPosition ?? .above) },
+                                getTitle: { $0.name },
+                                getToolTip: { _ in nil },
+                                onSelect: { index in
+                                    let selected = IndicatorPosition.CaretPosition.allCases[index]
+                                    preferencesVM.update {
+                                        $0.indicatorCaretPosition = selected
+                                    }
+                                }
+                            )
+                            .fixedSize()
+                            .disabled(
+                                !preferencesVM.preferences.isEnhancedModeEnabled
+                                    || (!preferencesVM.preferences.tryToDisplayIndicatorNearCursor
+                                        && !preferencesVM.preferences.isEnableAlwaysOnIndicator)
+                            )
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        SettingsRowDivider()
+
                         AdditionalCursorSupportView()
                     }
                 }

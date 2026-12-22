@@ -102,7 +102,14 @@ extension PreferencesVM {
         IndicatorDiagnostics.record("position.waitForAlwaysOn id=\(traceID) pid=\(app.processIdentifier)")
         return Self.positionUnlessCaretAvailablePublisher(
             caret: Self.caretPositionWhenReadyPublisher(
-                query: { self.getPositionAroundInputCursor(app: app, traceID: traceID) },
+                query: {
+                    self.getPositionAroundInputCursor(
+                        app: app,
+                        traceID: traceID,
+                        caretPosition: self.preferences.indicatorCaretPosition ?? .above,
+                        indicatorHeight: appSize.height
+                    )
+                },
                 changes: CaretPalette.shared.changes,
                 awaitingConfirmation: { CaretPalette.shared.isAwaitingConfirmation(for: app) }
             ),
@@ -168,7 +175,14 @@ extension PreferencesVM {
 
                         if self.positionsNearCaret(app: app) {
                             return Self.caretPositionWhenReadyPublisher(
-                                query: { self.getPositionAroundInputCursor(app: app, traceID: traceID) },
+                                query: {
+                                    self.getPositionAroundInputCursor(
+                                        app: app,
+                                        traceID: traceID,
+                                        caretPosition: self.preferences.indicatorCaretPosition ?? .above,
+                                        indicatorHeight: appSize.height
+                                    )
+                                },
                                 changes: CaretPalette.shared.changes,
                                 awaitingConfirmation: { CaretPalette.shared.isAwaitingConfirmation(for: app) }
                             )
@@ -199,7 +213,12 @@ extension PreferencesVM {
 
         let traceID = UUID().uuidString
         IndicatorDiagnostics.record("position.alwaysOn id=\(traceID) pid=\(app.processIdentifier)")
-        return getPositionAroundInputCursor(app: app, traceID: traceID)
+        return getPositionAroundInputCursor(
+            app: app,
+            traceID: traceID,
+            caretPosition: preferences.indicatorCaretPosition ?? .above,
+            indicatorHeight: CGFloat(preferences.effectiveIndicatorSizeHeight)
+        )
             .map { position in
                 position.map { ($0.isContainer ? .inputRect : .inputCursor, $0.point) }
             }
@@ -268,9 +287,20 @@ private extension PreferencesVM {
         .eraseToAnyPublisher()
     }
 
-    func getPositionAroundInputCursor(app: NSRunningApplication, traceID: String) -> AnyPublisher<(point: CGPoint, isContainer: Bool)?, Never> {
+    func getPositionAroundInputCursor(
+        app: NSRunningApplication,
+        traceID: String,
+        caretPosition: IndicatorPosition.CaretPosition = .above,
+        indicatorHeight: CGFloat = 0
+    ) -> AnyPublisher<(point: CGPoint, isContainer: Bool)?, Never> {
         Self.preferredCaretPositionPublisher(
-            palette: { CaretPalette.shared.point(for: app) },
+            palette: {
+                CaretPalette.shared.point(
+                    for: app,
+                    caretPosition: caretPosition,
+                    indicatorHeight: indicatorHeight
+                )
+            },
             accessibility: {
                 Future<(point: CGPoint, isContainer: Bool)?, Never> { promise in
                     DispatchQueue.global().async {
@@ -293,7 +323,11 @@ private extension PreferencesVM {
                             return promise(.success(nil))
                         }
 
-                        guard let point = rectInfo.indicatorPoint(on: NSScreen.screens.map(\.frame)) else {
+                        guard let point = rectInfo.indicatorPoint(
+                            on: NSScreen.screens.map(\.frame),
+                            caretPosition: caretPosition,
+                            indicatorHeight: indicatorHeight
+                        ) else {
                             IndicatorDiagnostics.record("AX.rejected id=\(traceID) reason=offscreen-point point=\(rectInfo.indicatorPoint)")
                             return promise(.success(nil))
                         }

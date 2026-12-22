@@ -535,6 +535,7 @@ struct Preferences {
         static let indicatorPositionAlignment = "indicatorPositionAlignment"
         static let indicatorPositionSpacing = "indicatorPositionSpacing"
         static let indicatorCustomSpacing = "indicatorCustomSpacing"
+        static let indicatorCaretPosition = "indicatorCaretPosition"
 
         static let indicatorSize = "indicatorSize"
         static let indicatorCustomSize = "indicatorCustomSize"
@@ -798,6 +799,8 @@ struct Preferences {
     @UserDefault(Preferences.Key.indicatorCustomSpacing)
     var indicatorCustomSpacing: Double = -1
 
+    @CodableUserDefault(Preferences.Key.indicatorCaretPosition)
+    var indicatorCaretPosition = IndicatorPosition.CaretPosition.above
     var effectiveIndicatorSizeHeight: Double {
         indicatorCustomSize > 0 ? indicatorCustomSize : (indicatorSize ?? .medium).baseHeight
     }

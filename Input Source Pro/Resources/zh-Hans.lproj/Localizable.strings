@@ -277,6 +277,9 @@
 // Caps Lock
 "Caps Lock" = "大写锁定";
 "Display When Caps Lock Changes" = "大写锁定状态更改时显示";
+"Cursor Position" = "光标旁显示位置";
+"Above Cursor" = "光标上方";
+"Below Cursor" = "光标下方";
 "Display the input source when Caps Lock changes, with a symbol while it is on." = "大写锁定状态更改时显示输入法，开启时附带大写锁定图标。";
 "Caps Lock On" = "大写锁定已开启";
 

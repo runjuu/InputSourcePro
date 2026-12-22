@@ -40,6 +40,22 @@ enum IndicatorPosition: Int32, CaseIterable, Identifiable {
         case l = 4
         case xl = 5
     }
+
+    enum CaretPosition: Int32, CaseIterable, Identifiable, Codable {
+        case above = 0
+        case below = 1
+
+        var id: Self { self }
+
+        var name: String {
+            switch self {
+            case .above:
+                return "Above Cursor".i18n()
+            case .below:
+                return "Below Cursor".i18n()
+            }
+        }
+    }
 }
 
 extension IndicatorPosition {
