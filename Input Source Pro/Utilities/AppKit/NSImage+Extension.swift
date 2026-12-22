@@ -217,11 +217,11 @@ extension NSImage {
         let cutoutRatio = Double(cutoutCount) / Double(nonExteriorCount)
         guard (0.02 ... 0.65).contains(cutoutRatio) else { return nil }
 
-        func isAdjacentToExterior(_ x: Int, _ y: Int) -> Bool {
-            let xStart = max(0, x - 1)
-            let xEnd = min(bufWidth - 1, x + 1)
-            let yStart = max(0, y - 1)
-            let yEnd = min(bufHeight - 1, y + 1)
+        func isNearExterior(_ x: Int, _ y: Int, radius: Int = 2) -> Bool {
+            let xStart = max(0, x - radius)
+            let xEnd = min(bufWidth - 1, x + radius)
+            let yStart = max(0, y - radius)
+            let yEnd = min(bufHeight - 1, y + radius)
             for ny in yStart ... yEnd {
                 let nRow = ny * bufWidth
                 for nx in xStart ... xEnd {
@@ -249,8 +249,8 @@ extension NSImage {
             let rowOffset = y * bufWidth
             for x in badgeMinX ... badgeMaxX {
                 let idx = rowOffset + x
-                guard !exterior[idx], !isAdjacentToExterior(x, y) else { continue }
-                if invertedNormalizedAlpha(at: idx) >= 8 {
+                guard !exterior[idx], !isNearExterior(x, y) else { continue }
+                if invertedNormalizedAlpha(at: idx) >= 32 {
                     if x < cutoutMinX { cutoutMinX = x }
                     if x > cutoutMaxX { cutoutMaxX = x }
                     if y < cutoutMinY { cutoutMinY = y }
@@ -301,7 +301,7 @@ extension NSImage {
                 outPixels[dstBase] = 0
                 outPixels[dstBase + 1] = 0
                 outPixels[dstBase + 2] = 0
-                if !exterior[srcIdx], !isAdjacentToExterior(srcX, srcY) {
+                if !exterior[srcIdx], !isNearExterior(srcX, srcY) {
                     outPixels[dstBase + 3] = invertedNormalizedAlpha(at: srcIdx)
                 } else {
                     outPixels[dstBase + 3] = 0
