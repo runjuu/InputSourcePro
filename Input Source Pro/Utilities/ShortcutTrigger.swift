@@ -68,6 +68,33 @@ enum SingleModifierKey: String, CaseIterable, Identifiable, Codable {
         }
     }
 
+    var symbol: String {
+        switch self {
+        case .leftShift, .rightShift:
+            return "⇧"
+        case .leftControl, .rightControl:
+            return "⌃"
+        case .leftOption, .rightOption:
+            return "⌥"
+        case .leftCommand, .rightCommand:
+            return "⌘"
+        }
+    }
+
+    var isLeft: Bool {
+        switch self {
+        case .leftShift, .leftControl, .leftOption, .leftCommand:
+            return true
+        case .rightShift, .rightControl, .rightOption, .rightCommand:
+            return false
+        }
+    }
+
+    var shortName: String {
+        let side = isLeft ? "Modifier Left".i18n() : "Modifier Right".i18n()
+        return "\(side) \(symbol)"
+    }
+
     var sortOrder: Int {
         switch self {
         case .leftShift:
@@ -164,6 +191,10 @@ struct ModifierCombo: Hashable, Codable, Identifiable {
 
     var displayName: String {
         orderedKeys.map(\.name).joined(separator: " + ")
+    }
+
+    var symbolDisplayName: String {
+        orderedKeys.map(\.shortName).joined(separator: " + ")
     }
 
     var isSingle: Bool {

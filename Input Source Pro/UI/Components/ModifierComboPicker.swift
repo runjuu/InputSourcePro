@@ -1,10 +1,15 @@
+import AppKit
 import SwiftUI
 
 struct ModifierComboPicker: View {
     @Binding var selection: ModifierCombo?
 
     @State private var isPresented = false
-    @State private var draftKeys: Set<SingleModifierKey> = []
+
+    private let columns: [GridItem] = [
+        GridItem(.flexible(), alignment: .leading),
+        GridItem(.flexible(), alignment: .leading),
+    ]
 
     private func modifierGroup(for key: SingleModifierKey) -> Int {
         switch key {
@@ -53,78 +58,115 @@ struct ModifierComboPicker: View {
         return normalized
     }
 
+    private var selectedKeys: Set<SingleModifierKey> {
+        normalizedKeys(selection?.keys ?? [])
+    }
+
     private func isDisabled(_ key: SingleModifierKey) -> Bool {
-        !draftKeys.contains(key) && draftKeys.contains(counterpart(for: key))
+        !selectedKeys.contains(key) && selectedKeys.contains(counterpart(for: key))
+    }
+
+    private func binding(for item: SingleModifierKey) -> Binding<Bool> {
+        Binding(
+            get: { selectedKeys.contains(item) },
+            set: { isOn in
+                var next = selectedKeys
+                if isOn {
+                    next.remove(counterpart(for: item))
+                    next.insert(item)
+                } else {
+                    next.remove(item)
+                }
+                let normalized = normalizedKeys(next)
+                selection = normalized.isEmpty ? nil : ModifierCombo(keys: normalized)
+            }
+        )
     }
 
     private var selectionLabel: String {
-        selection?.displayName ?? "None".i18n()
+        selection?.symbolDisplayName ?? "None".i18n()
     }
 
     var body: some View {
-        Button(action: { isPresented.toggle() }) {
-            HStack(spacing: 6) {
-                Text(selectionLabel)
-                Spacer()
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
+        PopUpPopoverTriggerButton(
+            title: selectionLabel,
+            toolTip: selection?.displayName
+        ) {
+            isPresented.toggle()
         }
-        .buttonStyle(.bordered)
-        .flexibleButtonSizing()
+        .frame(maxWidth: .infinity)
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Choose modifier combination".i18n())
                     .font(.headline)
 
-                VStack(alignment: .leading, spacing: 6) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
                     ForEach(SingleModifierKey.allCases, id: \.self) { item in
-                        Toggle(
-                            item.name,
-                            isOn: Binding(
-                                get: { draftKeys.contains(item) },
-                                set: { isOn in
-                                    if isOn {
-                                        draftKeys.remove(counterpart(for: item))
-                                        draftKeys.insert(item)
-                                    } else {
-                                        draftKeys.remove(item)
-                                    }
-                                }
-                            )
-                        )
-                        .disabled(isDisabled(item))
+                        Toggle(item.shortName, isOn: binding(for: item))
+                            .toggleStyle(.checkbox)
+                            .disabled(isDisabled(item))
+                            .help(item.name)
                     }
                 }
 
                 Divider()
 
                 HStack {
-                    Button("Reset".i18n()) {
-                        draftKeys.removeAll()
-                    }
-
                     Spacer()
 
-                    Button("Save".i18n()) {
-                        let normalized = normalizedKeys(draftKeys)
-                        selection = normalized.isEmpty ? nil : ModifierCombo(keys: normalized)
-                        isPresented = false
+                    Button("Clear Shortcut".i18n()) {
+                        selection = nil
                     }
-                    .keyboardShortcut(.defaultAction)
+                    .controlSize(.small)
+                    .disabled(selection == nil)
                 }
             }
-            .padding()
-            .frame(minWidth: 220)
-            .onAppear {
-                draftKeys = normalizedKeys(selection?.keys ?? [])
-            }
+            .padding(14)
+            .frame(minWidth: 210, alignment: .leading)
         }
-        .onChange(of: isPresented) { newValue in
-            if newValue {
-                draftKeys = normalizedKeys(selection?.keys ?? [])
-            }
+    }
+}
+
+private struct PopUpPopoverTriggerButton: NSViewRepresentable {
+    let title: String
+    let toolTip: String?
+    let onTrigger: () -> Void
+
+    func makeNSView(context: Context) -> PopoverTriggerPopUpButton {
+        let button = PopoverTriggerPopUpButton(frame: .zero, pullsDown: false)
+        button.addItem(withTitle: title)
+        button.setContentHuggingPriority(.required, for: .vertical)
+        button.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        button.lineBreakMode = .byTruncatingTail
+        button.isEnabled = context.environment.isEnabled
+        button.toolTip = toolTip
+        button.onTrigger = onTrigger
+        return button
+    }
+
+    func updateNSView(_ button: PopoverTriggerPopUpButton, context: Context) {
+        button.isEnabled = context.environment.isEnabled
+        button.toolTip = toolTip
+        button.onTrigger = onTrigger
+
+        if button.itemTitle(at: 0) != title {
+            button.item(at: 0)?.title = title
+            button.selectItem(at: 0)
         }
+    }
+}
+
+private final class PopoverTriggerPopUpButton: NSPopUpButton {
+    var onTrigger: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        onTrigger?()
+    }
+
+    override func performClick(_ sender: Any?) {
+        guard isEnabled else { return }
+        onTrigger?()
     }
 }

@@ -1,3 +1,4 @@
+import AppKit
 import KeyboardShortcuts
 import SwiftUI
 
@@ -10,11 +11,21 @@ struct KeyboardsSettingsView: View {
     @EnvironmentObject var permissionsVM: PermissionsVM
 
     @State private var groupPendingDeletion: HotKeyGroup? = nil
+    @State private var editingGroupId: String? = nil
 
     let imgSize: CGFloat = 16
+    private static let shortcutControlWidth: CGFloat = {
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let titles = ShortcutTriggerMode.allCases.map(\.name) + SingleModifierTrigger.allCases.map(\.name)
+        let maxTextWidth = titles
+            .map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) }
+            .max() ?? 140
+        return min(max(maxTextWidth + 44, 190), 240)
+    }()
+
     let shortcutControlColumns: [GridItem] = [
         GridItem(.fixed(120), spacing: 8, alignment: .trailing),
-        GridItem(.fixed(160), spacing: 8, alignment: .trailing)
+        GridItem(.fixed(Self.shortcutControlWidth), spacing: 8, alignment: .trailing)
     ]
     
     /// Check if any single modifier shortcuts are configured
@@ -171,9 +182,10 @@ struct KeyboardsSettingsView: View {
                         opacity: preferencesVM.preferences.indicatorOpacity,
                         glassStyle: preferencesVM.preferences.indicatorGlassStyle ?? .clear,
                         glassTint: preferencesVM.preferences.indicatorGlassTint,
-                        glassCornerRoundness: preferencesVM.preferences.effectiveIndicatorGlassCornerRoundness(for: .iconAndTitle),
+                        glassCornerRoundness: preferencesVM.preferences.effectiveIndicatorGlassCornerRoundness,
                         alwaysActiveGlass: preferencesVM.preferences.isIndicatorAlwaysActiveGlass
                     ))
+                    .fixedSize()
 
                     QuestionMark {
                         Text("Toggle Function Keys Description".i18n())
@@ -270,9 +282,38 @@ struct KeyboardsSettingsView: View {
                 
                 Divider()
                 
-                HStack {
+                HStack(spacing: 8) {
                     Spacer()
-                    
+
+                    Button("Edit".i18n()) {
+                        editingGroupId = group.id
+                    }
+                    .popover(
+                        isPresented: Binding(
+                            get: { editingGroupId == group.id && group.id != nil },
+                            set: { isPresented in
+                                if !isPresented {
+                                    editingGroupId = nil
+                                }
+                            }
+                        ),
+                        arrowEdge: .bottom
+                    ) {
+                        SwitchGroupEditorPopover(
+                            title: "Edit Switch Group".i18n(),
+                            confirmTitle: "Save".i18n(),
+                            initialSelections: Set(group.inputSources.map(\.persistentIdentifier)),
+                            onConfirm: { selected in
+                                preferencesVM.updateHotKeyGroup(group, inputSources: selected)
+                                indicatorVM.refreshShortcut()
+                                editingGroupId = nil
+                            },
+                            onCancel: {
+                                editingGroupId = nil
+                            }
+                        )
+                    }
+
                     Button("Delete".i18n(), role: .destructive) {
                         groupPendingDeletion = group
                     }

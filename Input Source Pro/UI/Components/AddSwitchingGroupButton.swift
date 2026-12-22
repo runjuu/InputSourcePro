@@ -2,7 +2,6 @@ import SwiftUI
 
 struct AddSwitchingGroupButton: View {
     @State private var isActive = false
-    @State private var selections = Set<String>()
 
     let onSelect: ([InputSource]) -> Void
 
@@ -10,152 +9,121 @@ struct AddSwitchingGroupButton: View {
         Button("Add Switch Group".i18n(), systemImage: "plus.circle") {
             isActive = true
         }
-        .sheet(isPresented: $isActive) {
-            let sources = InputSource.sources
-            let listHeight = min(CGFloat(max(sources.count, 1)) * 38, 260)
-
-            VStack(alignment: .leading, spacing: 18) {
-                header
-
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(Array(sources.enumerated()), id: \.element.persistentIdentifier) { index, inputSource in
-                            let isSelected = selections.contains(inputSource.persistentIdentifier)
-
-                            SwitchGroupInputSourceRow(
-                                inputSource: inputSource,
-                                isSelected: isSelected
-                            ) {
-                                toggleSelection(for: inputSource)
-                            }
-
-                            if index < sources.count - 1 {
-                                SettingsRowDivider()
-                            }
-                        }
-                    }
+        .popover(isPresented: $isActive, arrowEdge: .top) {
+            SwitchGroupEditorPopover(
+                title: "Add Switch Group".i18n(),
+                confirmTitle: "Add".i18n(),
+                initialSelections: [],
+                onConfirm: { selected in
+                    onSelect(selected)
+                    isActive = false
+                },
+                onCancel: {
+                    isActive = false
                 }
-                .scrollBounceBehaviorBasedOnSize()
-                .frame(height: listHeight)
-                .background(Color.settingsCardBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(Color.settingsCardBorder, lineWidth: 1)
-                )
-
-                footer
-            }
-            .padding(24)
-            .frame(width: 440)
-            .onChange(of: isActive) { active in
-                if !active {
-                    selections.removeAll()
-                }
-            }
+            )
         }
-    }
-
-    private var header: some View {
-        HStack(alignment: .top, spacing: 12) {
-            SwiftUI.Image(systemName: "arrow.left.arrow.right")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundColor(.accentColor)
-                .frame(width: 40, height: 40)
-                .background(
-                    Circle()
-                        .fill(Color.accentColor.opacity(0.12))
-                )
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Select Input Sources".i18n())
-                    .font(.title3.weight(.semibold))
-
-                Text("Add a switch group to allow switching between multiple input sources using the same hotkey. Select at least two input sources.".i18n())
-                    .font(.callout)
-                    .foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private var footer: some View {
-        HStack {
-            Text(String(format: "%@ Selected".i18n(), "\(selections.count)"))
-                .font(.callout.monospacedDigit())
-                .foregroundColor(.secondary)
-
-            Spacer()
-
-            Button("Cancel".i18n()) {
-                hide()
-            }
-            .keyboardShortcut(.cancelAction)
-
-            Button("Add".i18n()) {
-                add()
-            }
-            .keyboardShortcut(.defaultAction)
-            .buttonStyle(.borderedProminent)
-            .disabled(selections.count < 2)
-        }
-    }
-
-    private func toggleSelection(for inputSource: InputSource) {
-        let id = inputSource.persistentIdentifier
-        if selections.contains(id) {
-            selections.remove(id)
-        } else {
-            selections.insert(id)
-        }
-    }
-
-    func add() {
-        onSelect(InputSource.sources.filter { selections.contains($0.persistentIdentifier) })
-        hide()
-    }
-
-    func hide() {
-        isActive = false
-        selections.removeAll()
     }
 }
 
-private struct SwitchGroupInputSourceRow: View {
-    let inputSource: InputSource
-    let isSelected: Bool
-    let action: () -> Void
+struct SwitchGroupEditorPopover: View {
+    let title: String
+    let confirmTitle: String
+    let onConfirm: ([InputSource]) -> Void
+    let onCancel: () -> Void
 
-    @State private var isHovered = false
+    @State private var selections: Set<String>
+
+    init(
+        title: String,
+        confirmTitle: String,
+        initialSelections: Set<String>,
+        onConfirm: @escaping ([InputSource]) -> Void,
+        onCancel: @escaping () -> Void
+    ) {
+        self.title = title
+        self.confirmTitle = confirmTitle
+        self.onConfirm = onConfirm
+        self.onCancel = onCancel
+        self._selections = State(initialValue: initialSelections)
+    }
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Toggle("", isOn: .constant(isSelected))
-                    .toggleStyle(.checkbox)
-                    .labelsHidden()
-                    .allowsHitTesting(false)
+        let sources = InputSource.sources
 
-                InputSourceIconView(inputSource: inputSource, height: 16)
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.headline)
 
-                Text(inputSource.name)
-                    .foregroundColor(.primary)
-                    .lineLimit(1)
+                Text("Select at least two input sources.".i18n())
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if sources.count > 8 {
+                ScrollView {
+                    checkboxList(for: sources)
+                }
+                .scrollBounceBehaviorBasedOnSize()
+                .frame(height: 220)
+            } else {
+                checkboxList(for: sources)
+            }
+
+            Divider()
+
+            HStack(spacing: 8) {
+                Text(String(format: "%@ Selected".i18n(), "\(selections.count)"))
+                    .font(.caption.monospacedDigit())
+                    .foregroundColor(.secondary)
 
                 Spacer(minLength: 8)
+
+                Button("Cancel".i18n()) {
+                    onCancel()
+                }
+                .controlSize(.small)
+                .keyboardShortcut(.cancelAction)
+
+                Button(confirmTitle) {
+                    onConfirm(sources.filter { selections.contains($0.persistentIdentifier) })
+                }
+                .controlSize(.small)
+                .keyboardShortcut(.defaultAction)
+                .buttonStyle(.borderedProminent)
+                .disabled(selections.count < 2)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                isSelected
-                    ? Color.accentColor.opacity(0.08)
-                    : (isHovered ? Color.primary.opacity(0.035) : Color.clear)
-            )
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .padding(14)
+        .frame(minWidth: 240, maxWidth: 300, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func checkboxList(for sources: [InputSource]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(sources, id: \.persistentIdentifier) { inputSource in
+                Toggle(
+                    isOn: Binding(
+                        get: { selections.contains(inputSource.persistentIdentifier) },
+                        set: { isOn in
+                            if isOn {
+                                selections.insert(inputSource.persistentIdentifier)
+                            } else {
+                                selections.remove(inputSource.persistentIdentifier)
+                            }
+                        }
+                    )
+                ) {
+                    HStack(spacing: 6) {
+                        InputSourceIconView(inputSource: inputSource, height: 16)
+                        Text(inputSource.name)
+                            .lineLimit(1)
+                    }
+                }
+                .toggleStyle(.checkbox)
+            }
+        }
     }
 }
