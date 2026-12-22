@@ -453,6 +453,7 @@ struct ShortcutControlsRow: View {
                 if mode == .keyboardShortcut {
                     Text("Shortcut".i18n())
                     LiveShortcutRecorder(name: .init(recorderId), onChange: handleKeyboardShortcutChange)
+                        .frame(maxWidth: .infinity)
                 } else {
                     Text("Shortcut".i18n())
                     ModifierComboPicker(
@@ -595,14 +596,25 @@ private struct LiveShortcutRecorder: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> KeyboardShortcuts.RecorderCocoa {
-        KeyboardShortcuts.RecorderCocoa(for: name) { shortcut in
+        let recorder = KeyboardShortcuts.RecorderCocoa(for: name) { shortcut in
             context.coordinator.onChange(shortcut)
         }
+        recorder.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        recorder.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return recorder
     }
 
     func updateNSView(_ nsView: KeyboardShortcuts.RecorderCocoa, context: Context) {
         nsView.shortcutName = name
         context.coordinator.onChange = onChange
+    }
+
+    @available(macOS 13.0, *)
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: KeyboardShortcuts.RecorderCocoa, context: Context) -> CGSize? {
+        let intrinsic = nsView.intrinsicContentSize
+        let width = proposal.width ?? intrinsic.width
+        let height = intrinsic.height > 0 ? intrinsic.height : (proposal.height ?? 24)
+        return CGSize(width: width, height: height)
     }
 
     final class Coordinator {
