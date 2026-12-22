@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import SwiftUI
 
 struct PickerItem: Equatable, Identifiable {
@@ -49,6 +50,7 @@ struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
 
     func makeNSView(context: Self.Context) -> NSPopUpButton {
         let popUpButton = NSPopUpButton(frame: .zero, pullsDown: false)
+        popUpButton.cell = SpacedPopUpButtonCell(textCell: "", pullsDown: false)
         popUpButton.autoenablesItems = false
         popUpButton.isEnabled = context.environment.isEnabled
         popUpButton.target = context.coordinator
@@ -185,11 +187,24 @@ extension InputSource {
                         .foregroundColor: NSColor.black,
                     ]
                 )
-                let textSize = attrString.size()
-                attrString.draw(at: NSPoint(
-                    x: (bounds.width - textSize.width) / 2,
-                    y: (bounds.height - textSize.height) / 2
-                ))
+                let line = CTLineCreateWithAttributedString(attrString)
+                let imageBounds = CTLineGetImageBounds(line, context)
+                let drawOrigin: CGPoint
+                if !imageBounds.isEmpty {
+                    drawOrigin = CGPoint(
+                        x: bounds.midX - imageBounds.midX,
+                        y: bounds.midY - imageBounds.midY
+                    )
+                } else {
+                    let textSize = attrString.size()
+                    drawOrigin = CGPoint(
+                        x: (bounds.width - textSize.width) / 2,
+                        y: (bounds.height - textSize.height) / 2
+                    )
+                }
+                context.textMatrix = .identity
+                context.textPosition = drawOrigin
+                CTLineDraw(line, context)
 
                 context.endTransparencyLayer()
                 context.restoreGState()
@@ -267,5 +282,28 @@ extension InputSource {
         resized.isTemplate = icon.isTemplate
         menuIconCache[cacheKey] = resized
         return resized
+    }
+}
+
+private final class SpacedPopUpButtonCell: NSPopUpButtonCell {
+    private let extraImageTitleSpacing: CGFloat = 3.5
+
+    override func drawTitle(_ title: NSAttributedString, withFrame frame: NSRect, in controlView: NSView) -> NSRect {
+        guard image != nil else {
+            return super.drawTitle(title, withFrame: frame, in: controlView)
+        }
+        var adjustedFrame = frame
+        adjustedFrame.origin.x += extraImageTitleSpacing
+        let maxAvailableWidth = max(0, controlView.bounds.maxX - adjustedFrame.origin.x - 24)
+        adjustedFrame.size.width = min(frame.width, maxAvailableWidth)
+        return super.drawTitle(title, withFrame: adjustedFrame, in: controlView)
+    }
+
+    override func cellSize(forBounds rect: NSRect) -> NSSize {
+        var size = super.cellSize(forBounds: rect)
+        if image != nil {
+            size.width += extraImageTitleSpacing
+        }
+        return size
     }
 }
