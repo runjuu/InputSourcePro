@@ -298,6 +298,7 @@ struct EditableSliderValueBadge: View {
     let value: Double
     let range: ClosedRange<Double>
     let unit: String
+    var decimalPlaces: Int = 0
     var minWidth: CGFloat = 54
     let onCommit: (Double) -> Void
 
@@ -307,9 +308,15 @@ struct EditableSliderValueBadge: View {
     @State private var draftText = ""
     @FocusState private var isFocused: Bool
 
-    private var displayIntValue: Int {
+    private var formattedValue: String {
         let safeValue = value.isFinite ? value : range.lowerBound
-        return Int(safeValue.rounded())
+        if decimalPlaces <= 0 {
+            return "\(Int(safeValue.rounded()))"
+        }
+        let clamped = min(max(safeValue, range.lowerBound), range.upperBound)
+        let scale = pow(10.0, Double(decimalPlaces))
+        let rounded = (clamped * scale).rounded() / scale
+        return String(format: "%.\(decimalPlaces)f", locale: Locale(identifier: "en_US_POSIX"), rounded)
     }
 
     var body: some View {
@@ -344,7 +351,7 @@ struct EditableSliderValueBadge: View {
                 )
             } else {
                 Button(action: beginEdit) {
-                    Text("\(displayIntValue)\(unit)")
+                    Text("\(formattedValue)\(unit)")
                         .font(.callout.monospacedDigit())
                         .foregroundColor(.primary)
                         .padding(.horizontal, 8)
@@ -386,7 +393,7 @@ struct EditableSliderValueBadge: View {
     private func beginEdit() {
         updateCursor(pushed: false)
         isHovered = false
-        draftText = "\(displayIntValue)"
+        draftText = formattedValue
         isEditing = true
         DispatchQueue.main.async {
             isFocused = true
