@@ -21,6 +21,7 @@ struct TerminalRuleRow: View {
             Text(displayProgram.isEmpty ? "New Rule".i18n() : displayProgram)
                 .foregroundColor(displayProgram.isEmpty ? (isSelected ? .primary.opacity(0.7) : .secondary) : .primary)
                 .lineLimit(1)
+                .opacity(rule.disabled ? 0.45 : 1.0)
 
             Spacer()
 
@@ -30,8 +31,13 @@ struct TerminalRuleRow: View {
                     || rule.forceEnglishPunctuation
                     || rule.keyboardRestoreStrategy != nil
                     || rule.functionKeyMode != nil
-                let hasMissingKeyboard = rule.inputSourceId != nil && rule.forcedKeyboard == nil
-                let hasWarning = displayProgram.isEmpty || hasMissingKeyboard || !hasAnyAction
+                let hasMissingKeyboard = !(rule.inputSourceId ?? "").isEmpty && rule.forcedKeyboard == nil
+                let warningMessage = RuleWarningReason.terminalRuleWarning(
+                    program: rule.program,
+                    hasConfiguredAction: hasAnyAction,
+                    hasMissingKeyboard: hasMissingKeyboard
+                )
+                let hasWarning = warningMessage != nil
 
                 RuleIconSlot(isVisible: rule.hideIndicator, aligned: alignIcons && activeColumns.hideIndicator) {
                     RuleSettingIcon(
@@ -39,6 +45,7 @@ struct TerminalRuleRow: View {
                         color: isSelected ? .primary : RuleSettingIconStyle.indicatorColor
                     )
                     .opacity(isSelected ? 0.92 : 0.85)
+                    .help("Hide Indicator".i18n())
                 }
 
                 RuleIconSlot(isVisible: rule.forceEnglishPunctuation, aligned: alignIcons && activeColumns.forceEnglishPunctuation) {
@@ -47,6 +54,7 @@ struct TerminalRuleRow: View {
                         color: isSelected ? .primary : RuleSettingIconStyle.punctuationColor
                     )
                     .opacity(isSelected ? 0.92 : 0.85)
+                    .help("Force English Punctuation".i18n())
                 }
 
                 RuleIconSlot(isVisible: rule.keyboardRestoreStrategy != nil, aligned: alignIcons && activeColumns.restoreStrategy) {
@@ -56,6 +64,7 @@ struct TerminalRuleRow: View {
                             color: isSelected ? .primary : RuleSettingIconStyle.restoreStrategyColor
                         )
                         .opacity(isSelected ? 0.92 : 0.85)
+                        .help(keyboardRestoreStrategy.name)
                     }
                 }
 
@@ -67,12 +76,14 @@ struct TerminalRuleRow: View {
                                 color: isSelected ? .primary : RuleSettingIconStyle.functionKeysColor
                             )
                             .opacity(isSelected ? 0.92 : 0.85)
+                            .help("Use Function Keys".i18n())
                         } else {
                             RuleSettingIcon(
-                                systemName: "play.circle.fill",
+                                circledSystemName: "sun.max",
                                 color: isSelected ? .primary : RuleSettingIconStyle.functionKeysColor
                             )
                             .opacity(isSelected ? 0.92 : 0.85)
+                            .help("Use Media Keys".i18n())
                         }
                     }
                 }
@@ -81,7 +92,7 @@ struct TerminalRuleRow: View {
                     isVisible: hasWarning && rule.forcedKeyboard != nil,
                     aligned: alignIcons && activeColumns.warningBeforeKeyboard
                 ) {
-                    RuleWarningIcon()
+                    RuleWarningIcon(toolTip: warningMessage)
                 }
 
                 if let forcedKeyboard = rule.forcedKeyboard {
@@ -89,8 +100,9 @@ struct TerminalRuleRow: View {
                         .foregroundColor(.primary)
                         .opacity(isSelected ? 0.92 : 0.85)
                         .frame(width: 22, height: RuleSettingIconStyle.size, alignment: .center)
+                        .help(forcedKeyboard.name)
                 } else if hasWarning {
-                    RuleWarningIcon()
+                    RuleWarningIcon(toolTip: warningMessage)
                         .frame(
                             width: alignIcons ? activeColumns.trailingSlotWidth : RuleSettingIconStyle.size,
                             height: RuleSettingIconStyle.size,
@@ -102,6 +114,7 @@ struct TerminalRuleRow: View {
                 }
             }
             .fixedSize()
+            .opacity(rule.disabled ? 0.45 : 1.0)
         }
     }
 

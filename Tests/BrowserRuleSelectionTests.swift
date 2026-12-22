@@ -75,6 +75,36 @@ final class BrowserRuleSelectionTests: XCTestCase {
         )
     }
 
+    func testRuleWarningReasonForBrowserRules() {
+        XCTAssertNotNil(
+            RuleWarningReason.browserRuleWarning(value: "   ", hasConfiguredAction: true, hasMissingKeyboard: false)
+        )
+        XCTAssertNotNil(
+            RuleWarningReason.browserRuleWarning(value: "example.com", hasConfiguredAction: false, hasMissingKeyboard: false)
+        )
+        XCTAssertNotNil(
+            RuleWarningReason.browserRuleWarning(value: "example.com", hasConfiguredAction: true, hasMissingKeyboard: true)
+        )
+        XCTAssertNil(
+            RuleWarningReason.browserRuleWarning(value: "example.com", hasConfiguredAction: true, hasMissingKeyboard: false)
+        )
+    }
+
+    func testRuleWarningReasonForTerminalRules() {
+        XCTAssertNotNil(
+            RuleWarningReason.terminalRuleWarning(program: "  ", hasConfiguredAction: true, hasMissingKeyboard: false)
+        )
+        XCTAssertNotNil(
+            RuleWarningReason.terminalRuleWarning(program: "nvim", hasConfiguredAction: false, hasMissingKeyboard: false)
+        )
+        XCTAssertNotNil(
+            RuleWarningReason.terminalRuleWarning(program: "nvim", hasConfiguredAction: true, hasMissingKeyboard: true)
+        )
+        XCTAssertNil(
+            RuleWarningReason.terminalRuleWarning(program: "nvim", hasConfiguredAction: true, hasMissingKeyboard: false)
+        )
+    }
+
     private func makeRule(
         type: BrowserRuleType,
         value: String,

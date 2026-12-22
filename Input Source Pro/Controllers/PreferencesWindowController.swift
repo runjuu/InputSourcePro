@@ -195,6 +195,29 @@ class PreferencesWindowController: NSWindowController {
                 self?.activePopover?.performClose(nil)
             }
             .store(in: cancelBag)
+
+        rulesSelection.$openBrowserTogglesNonce
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.presentToolbarPopover(for: .browserToggles)
+            }
+            .store(in: cancelBag)
+
+        rulesSelection.$openTerminalTogglesNonce
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.presentToolbarPopover(for: .terminalToggles)
+            }
+            .store(in: cancelBag)
+
+        preferencesVM.$preferences
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.updateRulesToolbarToolTips()
+            }
+            .store(in: cancelBag)
     }
 
     private func updateLayout(for nav: NavigationVM.Nav) {

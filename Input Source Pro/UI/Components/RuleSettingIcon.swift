@@ -4,10 +4,10 @@ import SwiftUI
 enum RuleSettingIconStyle {
     static let size: CGFloat = 16
     static let customFnCircleSymbolName = "custom.fn.circle.fill"
-    static let indicatorColor: Color = .gray
+    static let indicatorColor: Color = .secondary
     static let punctuationColor: Color = .orange
-    static let restoreStrategyColor: Color = .blue
-    static let functionKeysColor: Color = .purple
+    static let restoreStrategyColor: Color = .teal
+    static let functionKeysColor: Color = .indigo
     static let warningPrimaryColor: Color = Color.black.opacity(0.85)
     static let warningSecondaryColor: Color = .yellow
     static var imageFont: Font { .system(size: size) }
@@ -81,8 +81,10 @@ struct RuleSettingIcon: View {
 }
 
 struct RuleWarningIcon: View {
+    var toolTip: String? = nil
+
     var body: some View {
-        SwiftUI.Image(systemName: "exclamationmark.triangle.fill")
+        let icon = SwiftUI.Image(systemName: "exclamationmark.triangle.fill")
             .font(RuleSettingIconStyle.imageFont)
             .symbolRenderingMode(.palette)
             .foregroundStyle(
@@ -94,6 +96,49 @@ struct RuleWarningIcon: View {
                 height: RuleSettingIconStyle.size,
                 alignment: .center
             )
+        if let toolTip, !toolTip.isEmpty {
+            icon.help(toolTip)
+        } else {
+            icon
+        }
+    }
+}
+
+enum RuleWarningReason {
+    static func browserRuleWarning(
+        value: String?,
+        hasConfiguredAction: Bool,
+        hasMissingKeyboard: Bool
+    ) -> String? {
+        let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return "Match pattern is empty.".i18n()
+        }
+        if hasMissingKeyboard {
+            return "Selected input source is unavailable.".i18n()
+        }
+        if !hasConfiguredAction {
+            return "No actions configured for this rule.".i18n()
+        }
+        return nil
+    }
+
+    static func terminalRuleWarning(
+        program: String,
+        hasConfiguredAction: Bool,
+        hasMissingKeyboard: Bool
+    ) -> String? {
+        let trimmed = program.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return "Process name is empty.".i18n()
+        }
+        if hasMissingKeyboard {
+            return "Selected input source is unavailable.".i18n()
+        }
+        if !hasConfiguredAction {
+            return "No actions configured for this rule.".i18n()
+        }
+        return nil
     }
 }
 
@@ -143,6 +188,9 @@ final class RulesSelectionState: ObservableObject {
     @Published var appSearchQuery = ""
     @Published var browserSearchQuery = ""
     @Published var terminalSearchQuery = ""
+    @Published var focusPrimaryFieldNonce: Int = 0
+    @Published var openBrowserTogglesNonce: Int = 0
+    @Published var openTerminalTogglesNonce: Int = 0
 }
 
 enum RuleSearchFilter {
@@ -382,10 +430,145 @@ struct RuleListBottomBar<TrailingContent: View>: View {
 
             trailingContent()
 
-            Spacer(minLength: 0)
+            Spacer(minLength: 4)
         }
         .padding(.horizontal, 10)
         .frame(height: RuleSplitMetrics.bottomBarHeight)
+    }
+}
+
+struct RuleDetailContextHeader<Icon: View, Subtitle: View>: View {
+    let title: String
+    var isDisabled: Bool = false
+    var iconSize: CGFloat = 32
+    @ViewBuilder let icon: () -> Icon
+    @ViewBuilder let subtitle: () -> Subtitle
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            icon()
+                .frame(width: iconSize, height: iconSize)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.headline)
+                    .lineLimit(1)
+
+                subtitle()
+            }
+
+            Spacer(minLength: 8)
+
+            if isDisabled {
+                Text("Disabled".i18n())
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.secondary.opacity(0.14))
+                    .clipShape(Capsule())
+                    .fixedSize()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 2)
+    }
+}
+
+struct RuleDetailMultiSelectHeader: View {
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.14))
+                SwiftUI.Image(systemName: "square.stack.3d.up.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+            }
+            .frame(width: 32, height: 32)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.headline.monospacedDigit())
+                    .lineLimit(1)
+
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 2)
+    }
+}
+
+struct RuleWarningBanner<TrailingContent: View>: View {
+    let message: String
+    @ViewBuilder let trailingContent: () -> TrailingContent
+
+    init(
+        message: String,
+        @ViewBuilder trailingContent: @escaping () -> TrailingContent = { EmptyView() }
+    ) {
+        self.message = message
+        self.trailingContent = trailingContent
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            SwiftUI.Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundColor(.orange)
+
+            Text(message)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 4)
+
+            trailingContent()
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.1))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(Color.orange.opacity(0.3), lineWidth: 1)
+        )
+    }
+}
+
+struct RulePrerequisiteBanner<TrailingContent: View>: View {
+    let message: String
+    @ViewBuilder let trailingContent: () -> TrailingContent
+
+    var body: some View {
+        HStack(spacing: 6) {
+            SwiftUI.Image(systemName: "exclamationmark.triangle.fill")
+                .font(.caption)
+                .foregroundColor(.orange)
+
+            Text(message)
+                .font(.caption)
+                .foregroundColor(.primary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 4)
+
+            trailingContent()
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.1))
+        .border(width: 1, edges: [.bottom], color: Color.orange.opacity(0.25))
     }
 }
 

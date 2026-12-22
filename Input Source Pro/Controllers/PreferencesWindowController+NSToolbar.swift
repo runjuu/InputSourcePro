@@ -132,7 +132,7 @@ extension PreferencesWindowController: NSToolbarDelegate {
                 systemSymbolName: "safari",
                 accessibilityDescription: title
             )
-            item.toolTip = title
+            item.toolTip = browserTogglesToolTip()
             item.target = self
             item.action = #selector(toggleBrowserTogglesPopover(_:))
             return item
@@ -148,7 +148,7 @@ extension PreferencesWindowController: NSToolbarDelegate {
                 systemSymbolName: "terminal",
                 accessibilityDescription: title
             )
-            item.toolTip = title
+            item.toolTip = terminalTogglesToolTip()
             item.target = self
             item.action = #selector(toggleTerminalTogglesPopover(_:))
             return item
@@ -171,6 +171,48 @@ extension PreferencesWindowController: NSToolbarDelegate {
         }
 
         return nil
+    }
+
+    func browserTogglesToolTip() -> String {
+        let base = "Supported Browsers".i18n()
+        let count = Browser.allCases.filter {
+            NSApplication.isBrowserInstalled($0.rawValue) && preferencesVM.isBrowserEnabled($0)
+        }.count
+        return count > 0 ? "\(base) (\(count))" : base
+    }
+
+    func terminalTogglesToolTip() -> String {
+        let base = "Supported Terminals".i18n()
+        let count = Terminal.allCases.filter {
+            $0.isInstalled && preferencesVM.isTerminalEnabled($0)
+        }.count
+        return count > 0 ? "\(base) (\(count))" : base
+    }
+
+    func updateRulesToolbarToolTips() {
+        guard let items = window?.toolbar?.items else { return }
+        for item in items {
+            if item.itemIdentifier == .browserToggles {
+                item.toolTip = browserTogglesToolTip()
+            } else if item.itemIdentifier == .terminalToggles {
+                item.toolTip = terminalTogglesToolTip()
+            }
+        }
+    }
+
+    func presentToolbarPopover(for identifier: NSToolbarItem.Identifier) {
+        guard let item = window?.toolbar?.items.first(where: { $0.itemIdentifier == identifier }) else { return }
+        if activePopover?.isShown == true, activePopoverIdentifier == identifier {
+            return
+        }
+        switch identifier {
+        case .browserToggles:
+            toggleBrowserTogglesPopover(item)
+        case .terminalToggles:
+            toggleTerminalTogglesPopover(item)
+        default:
+            break
+        }
     }
 
     @objc private func toggleBrowserAddressBarPopover(_ sender: NSToolbarItem) {

@@ -99,110 +99,146 @@ struct ApplicationDetail: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading) {
-                Text(String(format: "%@ App(s) Selected".i18n(), "\(selectedApp.count)"))
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 5)
+                        if selectedApp.count == 1, let app = selectedApp.first {
+                            RuleDetailContextHeader(
+                                title: app.displayName,
+                                isDisabled: app.disabled,
+                                iconSize: 36,
+                                icon: {
+                                    if let image = app.image {
+                                        SwiftUI.Image(nsImage: image)
+                                            .resizable()
+                                            .aspectRatio(contentMode: .fit)
+                                    } else {
+                                        SwiftUI.Image(systemName: "app.dashed")
+                                            .resizable()
+                                            .aspectRatio(contentMode: .fit)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                },
+                                subtitle: {
+                                    if let bundleId = app.bundleId, !bundleId.isEmpty {
+                                        Text(bundleId)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                            .textSelection(.enabled)
+                                    }
+                                }
+                            )
+                        } else {
+                            RuleDetailMultiSelectHeader(
+                                title: String(format: "%@ App(s) Selected".i18n(), "\(selectedApp.count)"),
+                                subtitle: "Changes below apply to all selected apps.".i18n()
+                            )
+                        }
 
-                VStack(alignment: .leading) {
-                    Text("Default Keyboard".i18n())
-                        .fontWeight(.medium)
+                        if selectedApp.contains(where: { preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: $0.bundleId) }) {
+                            RuleWarningBanner(message: "Enhanced Mode is required for this app rule.".i18n()) {
+                                EnhancedModeRequiredBadge()
+                            }
+                            .padding(.top, 4)
+                        }
 
-                    PopUpButtonPicker<PickerItem?>(
-                        items: items,
-                        isItemEnabled: { $0?.id != "mixed" },
-                        isItemSelected: { $0 == forceKeyboard },
-                        getTitle: { $0?.title ?? "" },
-                        getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
-                        getToolTip: { $0?.toolTip },
-                        onSelect: handleSelect
-                    )
-                }
+                        Divider()
+                            .padding(.vertical, 4)
 
-                Divider()
-                    .padding(.vertical, 4)
+                        VStack(alignment: .leading) {
+                            Text("Default Keyboard".i18n())
+                                .fontWeight(.medium)
 
-                VStack(alignment: .leading) {
-                    Text("Function Keys".i18n())
-                        .fontWeight(.medium)
+                            PopUpButtonPicker<PickerItem?>(
+                                items: items,
+                                isItemEnabled: { $0?.id != "mixed" },
+                                isItemSelected: { $0 == forceKeyboard },
+                                getTitle: { $0?.title ?? "" },
+                                getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
+                                getToolTip: { $0?.toolTip },
+                                onSelect: handleSelect
+                            )
+                        }
 
-                    PopUpButtonPicker<PickerItem?>(
-                        items: functionKeyItems,
-                        isItemEnabled: { $0?.id != "mixed" },
-                        isItemSelected: { $0 == functionKeyModeItem },
-                        getTitle: { $0?.title ?? "" },
-                        getToolTip: { $0?.toolTip },
-                        onSelect: handleSelectFunctionKeyMode
-                    )
-                }
+                        Divider()
+                            .padding(.vertical, 4)
 
-                Divider()
-                    .padding(.vertical, 4)
+                        VStack(alignment: .leading) {
+                            Text("Function Keys".i18n())
+                                .fontWeight(.medium)
 
-                VStack(alignment: .leading) {
-                    Text("Keyboard Restore Strategy".i18n())
-                        .fontWeight(.medium)
+                            PopUpButtonPicker<PickerItem?>(
+                                items: functionKeyItems,
+                                isItemEnabled: { $0?.id != "mixed" },
+                                isItemSelected: { $0 == functionKeyModeItem },
+                                getTitle: { $0?.title ?? "" },
+                                getToolTip: { $0?.toolTip },
+                                onSelect: handleSelectFunctionKeyMode
+                            )
+                        }
 
-                    PopUpButtonPicker<PickerItem?>(
-                        items: restoreStrategyItems,
-                        isItemEnabled: { $0?.id != "mixed" },
-                        isItemSelected: { $0 == restoreStrategyItem },
-                        getTitle: { $0?.title ?? "" },
-                        getToolTip: { $0?.toolTip },
-                        onSelect: handleSelectRestoreStrategy
-                    )
-                }
+                        Divider()
+                            .padding(.vertical, 4)
 
-                Divider()
-                    .padding(.vertical, 4)
+                        VStack(alignment: .leading) {
+                            Text("Keyboard Restore Strategy".i18n())
+                                .fontWeight(.medium)
 
-                VStack(alignment: .leading) {
-                    Text("Indicator".i18n())
-                        .fontWeight(.medium)
-                    NSToggleView(
-                        label: "Hide Indicator".i18n(),
-                        state: hideIndicator,
-                        onStateUpdate: handleToggleHideIndicator
-                    )
-                    .fixedSize()
-                }
+                            PopUpButtonPicker<PickerItem?>(
+                                items: restoreStrategyItems,
+                                isItemEnabled: { $0?.id != "mixed" },
+                                isItemSelected: { $0 == restoreStrategyItem },
+                                getTitle: { $0?.title ?? "" },
+                                getToolTip: { $0?.toolTip },
+                                onSelect: handleSelectRestoreStrategy
+                            )
+                        }
 
-                Divider()
-                    .padding(.vertical, 4)
+                        Divider()
+                            .padding(.vertical, 4)
 
-                VStack(alignment: .leading) {
-                    HStack {
-                        Text("Punctuation".i18n())
-                            .fontWeight(.medium)
-                            .lineLimit(1)
+                        VStack(alignment: .leading) {
+                            Text("Indicator".i18n())
+                                .fontWeight(.medium)
+
+                            NSToggleView(
+                                label: "Hide Indicator".i18n(),
+                                state: hideIndicator,
+                                onStateUpdate: handleToggleHideIndicator
+                            )
                             .fixedSize()
-                        Spacer(minLength: 8)
-                        EnhancedModeRequiredBadge()
+                        }
+
+                        Divider()
+                            .padding(.vertical, 4)
+
+                        VStack(alignment: .leading) {
+                            HStack {
+                                Text("Punctuation".i18n())
+                                    .fontWeight(.medium)
+                                    .lineLimit(1)
+                                    .fixedSize()
+                                Spacer(minLength: 8)
+                                EnhancedModeRequiredBadge()
+                            }
+
+                            NSToggleView(
+                                label: "Force English Punctuation".i18n(),
+                                state: forceEnglishPunctuation,
+                                onStateUpdate: handleToggleForceEnglishPunctuation
+                            )
+                            .fixedSize()
+                            .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
+
+                            if selectedApp.contains(where: { $0.forceEnglishPunctuation }) && !PermissionsVM.checkInputMonitoring(prompt: false) {
+                                InputMonitoringPermissionBanner()
+                            }
+                        }
+
+                        Spacer()
                     }
-
-                    NSToggleView(
-                        label: "Force English Punctuation".i18n(),
-                        state: forceEnglishPunctuation,
-                        onStateUpdate: handleToggleForceEnglishPunctuation
-                    )
-                    .fixedSize()
-                    .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
-                
-                if selectedApp.contains(where: { $0.forceEnglishPunctuation }) && !PermissionsVM.checkInputMonitoring(prompt: false) {
-                    InputMonitoringPermissionBanner()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
                 }
-            }
-
-                if selectedApp.contains(where: { preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: $0.bundleId) }) {
-                    Divider().padding(.vertical, 4)
-
-                    EnhancedModeRequiredBadge()
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-        }
-        .scrollBounceBehaviorBasedOnSize()
+                .scrollBounceBehaviorBasedOnSize()
             }
         }
         .onAppear(perform: syncFromSelection)

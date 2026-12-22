@@ -30,11 +30,18 @@ struct BrowserRuleRow: View {
                 || rule.forceEnglishPunctuation
                 || rule.keyboardRestoreStrategy != nil
                 || rule.functionKeyMode != nil
+            let hasMissingKeyboard = !(rule.inputSourceId ?? "").isEmpty && rule.forcedKeyboard == nil
+            let warningMessage = RuleWarningReason.browserRuleWarning(
+                value: rule.value,
+                hasConfiguredAction: hasAnyAction,
+                hasMissingKeyboard: hasMissingKeyboard
+            )
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(displayTitle.isEmpty ? "New Rule".i18n() : displayTitle)
                     .foregroundColor(displayTitle.isEmpty ? (isSelected ? .primary.opacity(0.7) : .secondary) : .primary)
                     .lineLimit(1)
+                    .help(rule.type == .urlRegex && !rule.trimmedFriendlyName.isEmpty ? matchValue : "")
 
                 Text(rule.type.name)
                     .font(.system(size: 10, weight: .medium))
@@ -48,9 +55,10 @@ struct BrowserRuleRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .layoutPriority(1)
+            .opacity(rule.disabled ? 0.45 : 1.0)
 
             HStack(spacing: 6) {
-                let hasWarning = matchValue.isEmpty || !hasAnyAction
+                let hasWarning = warningMessage != nil
 
                 RuleIconSlot(isVisible: rule.hideIndicator == true, aligned: alignIcons && activeColumns.hideIndicator) {
                     RuleSettingIcon(
@@ -58,6 +66,7 @@ struct BrowserRuleRow: View {
                         color: isSelected ? .primary : RuleSettingIconStyle.indicatorColor
                     )
                     .opacity(isSelected ? 0.92 : 0.85)
+                    .help("Hide Indicator".i18n())
                 }
 
                 RuleIconSlot(isVisible: rule.forceEnglishPunctuation == true, aligned: alignIcons && activeColumns.forceEnglishPunctuation) {
@@ -66,6 +75,7 @@ struct BrowserRuleRow: View {
                         color: isSelected ? .primary : RuleSettingIconStyle.punctuationColor
                     )
                     .opacity(isSelected ? 0.92 : 0.85)
+                    .help("Force English Punctuation".i18n())
                 }
 
                 RuleIconSlot(isVisible: rule.keyboardRestoreStrategy != nil, aligned: alignIcons && activeColumns.restoreStrategy) {
@@ -75,6 +85,7 @@ struct BrowserRuleRow: View {
                             color: isSelected ? .primary : RuleSettingIconStyle.restoreStrategyColor
                         )
                         .opacity(isSelected ? 0.92 : 0.85)
+                        .help(keyboardRestoreStrategy.name)
                     }
                 }
 
@@ -86,12 +97,14 @@ struct BrowserRuleRow: View {
                                 color: isSelected ? .primary : RuleSettingIconStyle.functionKeysColor
                             )
                             .opacity(isSelected ? 0.92 : 0.85)
+                            .help("Use Function Keys".i18n())
                         } else {
                             RuleSettingIcon(
-                                systemName: "play.circle.fill",
+                                circledSystemName: "sun.max",
                                 color: isSelected ? .primary : RuleSettingIconStyle.functionKeysColor
                             )
                             .opacity(isSelected ? 0.92 : 0.85)
+                            .help("Use Media Keys".i18n())
                         }
                     }
                 }
@@ -100,7 +113,7 @@ struct BrowserRuleRow: View {
                     isVisible: hasWarning && rule.forcedKeyboard != nil,
                     aligned: alignIcons && activeColumns.warningBeforeKeyboard
                 ) {
-                    RuleWarningIcon()
+                    RuleWarningIcon(toolTip: warningMessage)
                 }
 
                 if let forcedKeyboard = rule.forcedKeyboard {
@@ -108,8 +121,9 @@ struct BrowserRuleRow: View {
                         .foregroundColor(.primary)
                         .opacity(isSelected ? 0.92 : 0.85)
                         .frame(width: 22, height: RuleSettingIconStyle.size, alignment: .center)
+                        .help(forcedKeyboard.name)
                 } else if hasWarning {
-                    RuleWarningIcon()
+                    RuleWarningIcon(toolTip: warningMessage)
                         .frame(
                             width: alignIcons ? activeColumns.trailingSlotWidth : RuleSettingIconStyle.size,
                             height: RuleSettingIconStyle.size,
@@ -121,6 +135,7 @@ struct BrowserRuleRow: View {
                 }
             }
             .fixedSize()
+            .opacity(rule.disabled ? 0.45 : 1.0)
         }
         .padding(.vertical, 2)
     }

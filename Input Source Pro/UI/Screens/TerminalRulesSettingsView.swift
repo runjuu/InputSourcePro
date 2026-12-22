@@ -6,15 +6,24 @@ struct TerminalRulesListColumn: View {
     @EnvironmentObject var rulesLayout: RulesLayoutState
     @State private var showBulkDeleteConfirmation = false
 
+    private var hasEnabledTerminal: Bool {
+        Terminal.allCases
+            .filter(\.isInstalled)
+            .contains(where: preferencesVM.isTerminalEnabled)
+    }
+
     private func ruleHasWarning(_ rule: TerminalRule) -> Bool {
-        let displayProgram = rule.program.trimmingCharacters(in: .whitespacesAndNewlines)
         let hasAnyAction = rule.forcedKeyboard != nil
             || rule.hideIndicator
             || rule.forceEnglishPunctuation
             || rule.keyboardRestoreStrategy != nil
             || rule.functionKeyMode != nil
-        let hasMissingKeyboard = rule.inputSourceId != nil && rule.forcedKeyboard == nil
-        return displayProgram.isEmpty || hasMissingKeyboard || !hasAnyAction
+        let hasMissingKeyboard = !(rule.inputSourceId ?? "").isEmpty && rule.forcedKeyboard == nil
+        return RuleWarningReason.terminalRuleWarning(
+            program: rule.program,
+            hasConfiguredAction: hasAnyAction,
+            hasMissingKeyboard: hasMissingKeyboard
+        ) != nil
     }
 
     var body: some View {
@@ -36,6 +45,15 @@ struct TerminalRulesListColumn: View {
         let alignIcons = activeColumns.shouldAlign(inListWidth: rulesLayout.rulesListWidth)
 
         VStack(alignment: .leading, spacing: 0) {
+            if !hasEnabledTerminal {
+                RulePrerequisiteBanner(message: "No terminals enabled".i18n()) {
+                    Button("Configure".i18n()) {
+                        rulesSelection.openTerminalTogglesNonce &+= 1
+                    }
+                    .controlSize(.small)
+                }
+            }
+
             VStack(spacing: 0) {
                 if preferencesVM.terminalRules.isEmpty {
                     RuleListEmptyState(
@@ -66,6 +84,12 @@ struct TerminalRulesListColumn: View {
                                 var updated = rule
                                 updated.disabled.toggle()
                                 preferencesVM.saveTerminalRule(updated)
+                            }
+                            Button("Duplicate".i18n()) {
+                                duplicateRule(rule)
+                            }
+                            Button("Reset Settings".i18n()) {
+                                resetRuleSettings(rule)
                             }
                             Divider()
                             Button("Delete".i18n(), role: .destructive) {
@@ -122,6 +146,26 @@ struct TerminalRulesListColumn: View {
         )
         preferencesVM.saveTerminalRule(rule)
         rulesSelection.selectedTerminalRuleIds = [rule.id]
+        rulesSelection.focusPrimaryFieldNonce &+= 1
+    }
+
+    func duplicateRule(_ rule: TerminalRule) {
+        var copy = rule
+        copy.id = UUID()
+        copy.createdAt = Date()
+        preferencesVM.saveTerminalRule(copy)
+        rulesSelection.terminalSearchQuery = ""
+        rulesSelection.selectedTerminalRuleIds = [copy.id]
+    }
+
+    func resetRuleSettings(_ rule: TerminalRule) {
+        var updated = rule
+        updated.inputSourceId = nil
+        updated.hideIndicator = false
+        updated.forceEnglishPunctuation = false
+        updated.functionKeyMode = nil
+        updated.keyboardRestoreStrategyRaw = nil
+        preferencesVM.saveTerminalRule(updated)
     }
 
     func addRule() {
@@ -174,14 +218,26 @@ struct TerminalTogglesPopoverView: View {
                     .foregroundColor(.secondary)
             } else {
                 ForEach(installedTerminals, id: \.rawValue) { terminal in
-                    Toggle(isOn: isEnableFor(terminal)) {
+                    HStack(spacing: 8) {
+                        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: terminal.rawValue) {
+                            SwiftUI.Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                                .resizable()
+                                .frame(width: 18, height: 18)
+                        }
                         Text(terminal.displayName)
+                            .lineLimit(1)
+                        Spacer(minLength: 12)
+                        Toggle("", isOn: isEnableFor(terminal))
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                            .controlSize(.small)
+                            .accessibilityLabel(terminal.displayName)
                     }
                 }
             }
         }
         .padding(14)
-        .frame(minWidth: 200, alignment: .leading)
+        .frame(minWidth: 220, alignment: .leading)
     }
 
     func isEnableFor(_ terminal: Terminal) -> Binding<Bool> {
@@ -232,7 +288,9 @@ struct TerminalRuleDetailPane: View {
     var onAdd: (() -> Void)? = nil
 
     @EnvironmentObject var preferencesVM: PreferencesVM
+    @EnvironmentObject var rulesSelection: RulesSelectionState
 
+    @FocusState private var isProgramFocused: Bool
     @State private var program: String = ""
     @State private var inputSourceItem: PickerItem? = PickerItem.empty
     @State private var functionKeyModeItem: PickerItem? = nil
@@ -311,127 +369,179 @@ struct TerminalRuleDetailPane: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading) {
-                Text(String(format: "%@ Rule(s) Selected".i18n(), "\(selectedRules.count)"))
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 5)
+                        if let rule = singleRule {
+                            let trimmedProgram = rule.program.trimmingCharacters(in: .whitespacesAndNewlines)
+                            let displayTitle = trimmedProgram.isEmpty ? "New Rule".i18n() : trimmedProgram
+                            RuleDetailContextHeader(
+                                title: displayTitle,
+                                isDisabled: rule.disabled,
+                                iconSize: 32,
+                                icon: {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                            .fill(Color.secondary.opacity(0.16))
+                                        SwiftUI.Image(systemName: "terminal")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(.primary)
+                                    }
+                                },
+                                subtitle: {
+                                    Text("Terminal Process".i18n())
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            )
 
-                VStack(alignment: .leading) {
-                    Text("Process Name".i18n())
-                        .fontWeight(.medium)
-
-                    TextField("Process Name".i18n(), text: $program)
-                        .textFieldStyle(.roundedBorder)
-                        .onChange(of: program) { _ in
-                            saveProgramName()
+                            let hasAnyAction = rule.forcedKeyboard != nil
+                                || rule.hideIndicator
+                                || rule.forceEnglishPunctuation
+                                || rule.keyboardRestoreStrategy != nil
+                                || rule.functionKeyMode != nil
+                            let hasMissingKeyboard = !(rule.inputSourceId ?? "").isEmpty && rule.forcedKeyboard == nil
+                            if let warning = RuleWarningReason.terminalRuleWarning(
+                                program: rule.program,
+                                hasConfiguredAction: hasAnyAction,
+                                hasMissingKeyboard: hasMissingKeyboard
+                            ) {
+                                RuleWarningBanner(message: warning)
+                                    .padding(.top, 4)
+                            }
+                        } else {
+                            RuleDetailMultiSelectHeader(
+                                title: String(format: "%@ Rule(s) Selected".i18n(), "\(selectedRules.count)"),
+                                subtitle: "Changes below apply to all selected rules.".i18n()
+                            )
                         }
-                }
-                .disabled(singleRule == nil)
 
-                Divider()
-                    .padding(.vertical, 4)
+                        if singleRule != nil {
+                            Divider()
+                                .padding(.vertical, 4)
 
-                VStack(alignment: .leading) {
-                    Text("Default Keyboard".i18n())
-                        .fontWeight(.medium)
+                            VStack(alignment: .leading) {
+                                Text("Process Name".i18n())
+                                    .fontWeight(.medium)
 
-                    PopUpButtonPicker<PickerItem?>(
-                        items: inputSourceItems,
-                        isItemEnabled: { $0?.id != "mixed" },
-                        isItemSelected: { $0 == inputSourceItem },
-                        getTitle: { $0?.title ?? "" },
-                        getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
-                        getToolTip: { $0?.toolTip },
-                        onSelect: handleSelectKeyboard
-                    )
-                }
+                                TextField("Process Name".i18n(), text: $program)
+                                    .textFieldStyle(.roundedBorder)
+                                    .focused($isProgramFocused)
+                                    .onChange(of: program) { _ in
+                                        saveProgramName()
+                                    }
+                            }
+                        }
 
-                Divider()
-                    .padding(.vertical, 4)
+                        Divider()
+                            .padding(.vertical, 4)
 
-                VStack(alignment: .leading) {
-                    Text("Function Keys".i18n())
-                        .fontWeight(.medium)
+                        VStack(alignment: .leading) {
+                            Text("Default Keyboard".i18n())
+                                .fontWeight(.medium)
 
-                    PopUpButtonPicker<PickerItem?>(
-                        items: functionKeyItems,
-                        isItemEnabled: { $0?.id != "mixed" },
-                        isItemSelected: { $0 == functionKeyModeItem },
-                        getTitle: { $0?.title ?? "" },
-                        getToolTip: { $0?.toolTip },
-                        onSelect: handleSelectFunctionKeyMode
-                    )
-                }
+                            PopUpButtonPicker<PickerItem?>(
+                                items: inputSourceItems,
+                                isItemEnabled: { $0?.id != "mixed" },
+                                isItemSelected: { $0 == inputSourceItem },
+                                getTitle: { $0?.title ?? "" },
+                                getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
+                                getToolTip: { $0?.toolTip },
+                                onSelect: handleSelectKeyboard
+                            )
+                        }
 
-                Divider()
-                    .padding(.vertical, 4)
+                        Divider()
+                            .padding(.vertical, 4)
 
-                VStack(alignment: .leading) {
-                    Text("Keyboard Restore Strategy".i18n())
-                        .fontWeight(.medium)
+                        VStack(alignment: .leading) {
+                            Text("Function Keys".i18n())
+                                .fontWeight(.medium)
 
-                    PopUpButtonPicker<PickerItem?>(
-                        items: restoreStrategyItems,
-                        isItemEnabled: { $0?.id != "mixed" },
-                        isItemSelected: { $0 == restoreStrategyItem },
-                        getTitle: { $0?.title ?? "" },
-                        getToolTip: { $0?.toolTip },
-                        onSelect: handleSelectRestoreStrategy
-                    )
-                }
+                            PopUpButtonPicker<PickerItem?>(
+                                items: functionKeyItems,
+                                isItemEnabled: { $0?.id != "mixed" },
+                                isItemSelected: { $0 == functionKeyModeItem },
+                                getTitle: { $0?.title ?? "" },
+                                getToolTip: { $0?.toolTip },
+                                onSelect: handleSelectFunctionKeyMode
+                            )
+                        }
 
-                Divider()
-                    .padding(.vertical, 4)
+                        Divider()
+                            .padding(.vertical, 4)
 
-                VStack(alignment: .leading) {
-                    Text("Indicator".i18n())
-                        .fontWeight(.medium)
+                        VStack(alignment: .leading) {
+                            Text("Keyboard Restore Strategy".i18n())
+                                .fontWeight(.medium)
 
-                    NSToggleView(
-                        label: "Hide Indicator".i18n(),
-                        state: hideIndicatorState,
-                        onStateUpdate: handleToggleHideIndicator
-                    )
-                    .fixedSize()
-                }
+                            PopUpButtonPicker<PickerItem?>(
+                                items: restoreStrategyItems,
+                                isItemEnabled: { $0?.id != "mixed" },
+                                isItemSelected: { $0 == restoreStrategyItem },
+                                getTitle: { $0?.title ?? "" },
+                                getToolTip: { $0?.toolTip },
+                                onSelect: handleSelectRestoreStrategy
+                            )
+                        }
 
-                Divider()
-                    .padding(.vertical, 4)
+                        Divider()
+                            .padding(.vertical, 4)
 
-                VStack(alignment: .leading) {
-                    HStack {
-                        Text("Punctuation".i18n())
-                            .fontWeight(.medium)
-                            .lineLimit(1)
+                        VStack(alignment: .leading) {
+                            Text("Indicator".i18n())
+                                .fontWeight(.medium)
+
+                            NSToggleView(
+                                label: "Hide Indicator".i18n(),
+                                state: hideIndicatorState,
+                                onStateUpdate: handleToggleHideIndicator
+                            )
                             .fixedSize()
-                        Spacer(minLength: 8)
-                        EnhancedModeRequiredBadge()
-                    }
+                        }
 
-                    NSToggleView(
-                        label: "Force English Punctuation".i18n(),
-                        state: forceEnglishPunctuationState,
-                        onStateUpdate: handleToggleForceEnglishPunctuation
-                    )
-                    .fixedSize()
-                    .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
+                        Divider()
+                            .padding(.vertical, 4)
 
-                    if selectedRules.contains(where: \.forceEnglishPunctuation) && !PermissionsVM.checkInputMonitoring(prompt: false) {
-                        InputMonitoringPermissionBanner()
+                        VStack(alignment: .leading) {
+                            HStack {
+                                Text("Punctuation".i18n())
+                                    .fontWeight(.medium)
+                                    .lineLimit(1)
+                                    .fixedSize()
+                                Spacer(minLength: 8)
+                                EnhancedModeRequiredBadge()
+                            }
+
+                            NSToggleView(
+                                label: "Force English Punctuation".i18n(),
+                                state: forceEnglishPunctuationState,
+                                onStateUpdate: handleToggleForceEnglishPunctuation
+                            )
+                            .fixedSize()
+                            .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
+
+                            if selectedRules.contains(where: \.forceEnglishPunctuation) && !PermissionsVM.checkInputMonitoring(prompt: false) {
+                                InputMonitoringPermissionBanner()
+                            }
+                        }
+
+                        Spacer()
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
                 }
-
-                Spacer()
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-        }
-        .scrollBounceBehaviorBasedOnSize()
+                .scrollBounceBehaviorBasedOnSize()
             }
         }
         .onAppear(perform: syncFromSelection)
         .onChange(of: selectedRuleIds) { _ in
             syncFromSelection()
+        }
+        .onChange(of: rulesSelection.focusPrimaryFieldNonce) { _ in
+            if singleRule != nil {
+                DispatchQueue.main.async {
+                    isProgramFocused = true
+                }
+            }
         }
         .onReceive(preferencesVM.undoRedoChanges) { _ in
             syncFromSelection()

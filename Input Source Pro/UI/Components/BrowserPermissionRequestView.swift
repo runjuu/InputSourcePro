@@ -1,4 +1,3 @@
-import Combine
 import SwiftUI
 
 struct BrowserPermissionRequestView: View {
@@ -11,46 +10,19 @@ struct BrowserPermissionRequestView: View {
 
     var onSuccess: () -> Void
 
-    let timer = Timer
-        .interval(seconds: 1)
-        .mapToVoid()
-        .ignoreFailure()
-        .eraseToAnyPublisher()
-
-    let fakeTimer = Empty(outputType: Void.self, failureType: Never.self)
-        .eraseToAnyPublisher()
-
     var body: some View {
-        VStack {
-            Text("Permission Required")
-                .font(.title)
-                .fontWeight(.medium)
-                .padding(.vertical, 10)
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Permission Required".i18n())
+                .font(.headline)
 
-            VStack(alignment: .leading) {
-                Text("Browser Rules Accessibility Permission Description")
+            Text("Browser Rules Accessibility Permission Description".i18n())
+                .foregroundColor(.secondary)
+                .lineSpacing(3)
 
-                HStack {
-                    Spacer()
-
-                    if permissionsVM.isAccessibilityEnabled {
-                        SwiftUI.Image(systemName: "checkmark.circle.fill")
-                            .resizable()
-                            .frame(width: 16, height: 16)
-                            .foregroundColor(.green)
-
-                        Button("Authorized".i18n(), action: openAccessibilityPreferences)
-                            .disabled(true)
-                    } else {
-                        Button("Open Accessibility Settings".i18n(), action: openAccessibilityPreferences)
-                            .keyboardShortcut(.defaultAction)
-                    }
-                }
-                .padding(.top, 5)
+            if permissionsVM.isAccessibilityEnabled {
+                Label("Authorized".i18n(), systemImage: "checkmark.circle.fill")
+                    .foregroundColor(.green)
             }
-
-            Divider()
-                .padding(.vertical, 10)
 
             HStack {
                 Button(action: URL.howToEnableBrowserRule.open) {
@@ -64,21 +36,31 @@ struct BrowserPermissionRequestView: View {
 
                 Spacer()
 
-                Button("Close".i18n(), action: close)
+                Button("Cancel".i18n(), action: close)
                     .keyboardShortcut(.cancelAction)
+
+                if permissionsVM.isAccessibilityEnabled {
+                    Button("Done".i18n(), action: close)
+                        .keyboardShortcut(.defaultAction)
+                } else {
+                    Button("Open Accessibility Settings".i18n(), action: openAccessibilityPreferences)
+                        .keyboardShortcut(.defaultAction)
+                }
             }
         }
-        .lineLimit(nil)
         .fixedSize(horizontal: false, vertical: true)
-        .padding()
-        .frame(width: 400)
+        .padding(24)
+        .frame(width: 440)
+        .settingsModalBackground()
         .onAppear {
             DispatchQueue.main.async {
                 isDisableTips = false
             }
         }
-        .onChange(of: permissionsVM.isAccessibilityEnabled) { _ in
-            onAuthorizeSuccess()
+        .onChange(of: permissionsVM.isAccessibilityEnabled) { isEnabled in
+            if isEnabled {
+                onAuthorizeSuccess()
+            }
         }
     }
 
@@ -88,10 +70,6 @@ struct BrowserPermissionRequestView: View {
 
     func openAccessibilityPreferences() {
         NSWorkspace.shared.openAccessibilityPreferences()
-    }
-
-    func openAutomationPreferences() {
-        NSWorkspace.shared.openAutomationPreferences()
     }
 
     func onAuthorizeSuccess() {

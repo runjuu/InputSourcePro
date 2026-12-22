@@ -7,19 +7,30 @@ struct BrowserRulesListColumn: View {
     var browserRules: FetchedResults<BrowserRule>
 
     @EnvironmentObject var preferencesVM: PreferencesVM
+    @EnvironmentObject var permissionsVM: PermissionsVM
     @EnvironmentObject var rulesSelection: RulesSelectionState
     @EnvironmentObject var rulesLayout: RulesLayoutState
     @State private var ruleChangeVersion = 0
     @State private var showBulkDeleteConfirmation = false
 
+    private var hasEnabledBrowser: Bool {
+        Browser.allCases
+            .filter { NSApplication.isBrowserInstalled($0.rawValue) }
+            .contains(where: preferencesVM.isBrowserEnabled)
+    }
+
     private func ruleHasWarning(_ rule: BrowserRule) -> Bool {
-        let displayValue = (rule.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let hasAnyAction = rule.forcedKeyboard != nil
             || rule.hideIndicator
             || rule.forceEnglishPunctuation
             || rule.keyboardRestoreStrategy != nil
             || rule.functionKeyMode != nil
-        return displayValue.isEmpty || !hasAnyAction
+        let hasMissingKeyboard = !(rule.inputSourceId ?? "").isEmpty && rule.forcedKeyboard == nil
+        return RuleWarningReason.browserRuleWarning(
+            value: rule.value,
+            hasConfiguredAction: hasAnyAction,
+            hasMissingKeyboard: hasMissingKeyboard
+        ) != nil
     }
 
     var body: some View {
@@ -42,6 +53,15 @@ struct BrowserRulesListColumn: View {
         let alignIcons = activeColumns.shouldAlign(inListWidth: rulesLayout.rulesListWidth)
 
         VStack(alignment: .leading, spacing: 0) {
+            if !hasEnabledBrowser {
+                RulePrerequisiteBanner(message: "No browsers enabled".i18n()) {
+                    Button("Configure".i18n()) {
+                        rulesSelection.openBrowserTogglesNonce &+= 1
+                    }
+                    .controlSize(.small)
+                }
+            }
+
             VStack(spacing: 0) {
                 if browserRules.isEmpty {
                     RuleListEmptyState(
@@ -70,6 +90,12 @@ struct BrowserRulesListColumn: View {
                         .contextMenu {
                             Button(rule.disabled ? "Enable".i18n() : "Disable".i18n()) {
                                 preferencesVM.setBrowserRuleDisabled(rule, !rule.disabled)
+                            }
+                            Button("Duplicate".i18n()) {
+                                duplicateRule(rule)
+                            }
+                            Button("Reset Settings".i18n()) {
+                                resetRuleSettings(rule)
                             }
                             Divider()
                             Button("Delete".i18n(), role: .destructive) {
@@ -132,6 +158,46 @@ struct BrowserRulesListColumn: View {
             keyboardRestoreStrategy: nil
         )
         rulesSelection.selectedBrowserRules = [rule]
+        rulesSelection.focusPrimaryFieldNonce &+= 1
+    }
+
+    func duplicateRule(_ rule: BrowserRule) {
+        let copy = preferencesVM.addBrowserRule(
+            type: rule.type,
+            value: rule.value ?? "",
+            sample: rule.sample ?? "",
+            inputSourceId: rule.inputSourceId ?? PickerItem.empty.id,
+            hideIndicator: rule.hideIndicator,
+            keyboardRestoreStrategy: rule.keyboardRestoreStrategy
+        )
+        if let friendlyName = rule.friendlyName, !friendlyName.isEmpty {
+            preferencesVM.setBrowserRuleFriendlyName(copy, friendlyName)
+        }
+        if rule.forceEnglishPunctuation {
+            preferencesVM.setBrowserRuleForceEnglishPunctuation(copy, true)
+        }
+        if let mode = rule.functionKeyMode {
+            preferencesVM.setBrowserRuleFunctionKeyMode(copy, mode)
+        }
+        if rule.disabled {
+            preferencesVM.setBrowserRuleDisabled(copy, true)
+        }
+        rulesSelection.browserSearchQuery = ""
+        rulesSelection.selectedBrowserRules = [copy]
+    }
+
+    func resetRuleSettings(_ rule: BrowserRule) {
+        preferencesVM.updateBrowserRule(
+            rule,
+            type: rule.type,
+            value: rule.value ?? "",
+            sample: rule.sample ?? "",
+            inputSourceId: PickerItem.empty.id,
+            hideIndicator: false,
+            keyboardRestoreStrategy: nil
+        )
+        preferencesVM.setBrowserRuleForceEnglishPunctuation(rule, false)
+        preferencesVM.setBrowserRuleFunctionKeyMode(rule, nil)
     }
 
     func addRule() {
@@ -234,14 +300,26 @@ struct BrowserTogglesPopoverView: View {
                     .foregroundColor(.secondary)
             } else {
                 ForEach(installedBrowsers, id: \.rawValue) { browser in
-                    Toggle(isOn: isEnableFor(browser)) {
+                    HStack(spacing: 8) {
+                        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: browser.rawValue) {
+                            SwiftUI.Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                                .resizable()
+                                .frame(width: 18, height: 18)
+                        }
                         Text(browser.displayName)
+                            .lineLimit(1)
+                        Spacer(minLength: 12)
+                        Toggle("", isOn: isEnableFor(browser))
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                            .controlSize(.small)
+                            .accessibilityLabel(browser.displayName)
                     }
                 }
             }
         }
         .padding(14)
-        .frame(minWidth: 200, alignment: .leading)
+        .frame(minWidth: 220, alignment: .leading)
     }
 
     func isEnableFor(_ browser: Browser) -> Binding<Bool> {
@@ -322,7 +400,9 @@ struct BrowserRuleDetailPane: View {
     var onAdd: (() -> Void)? = nil
 
     @EnvironmentObject var preferencesVM: PreferencesVM
+    @EnvironmentObject var rulesSelection: RulesSelectionState
 
+    @FocusState private var isValueFocused: Bool
     @State private var value: String = ""
     @State private var friendlyName: String = ""
     @State private var sampleValue: String = ""
@@ -412,222 +492,273 @@ struct BrowserRuleDetailPane: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading) {
-                Text(String(format: "%@ Rule(s) Selected".i18n(), "\(selectedRules.count)"))
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 5)
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Match".i18n())
-                        .fontWeight(.medium)
-
-                    HStack {
-                        Text("Rule Type".i18n() + ":")
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                            .fixedSize()
-
-                        PopUpButtonPicker<BrowserRuleType>(
-                            items: ruleTypes,
-                            allowCompression: false,
-                            isItemSelected: { $0 == ruleType },
-                            getTitle: { $0.name },
-                            getToolTip: { $0.explanation },
-                            onSelect: { index in
-                                ruleType = ruleTypes[index]
-                                saveMatchFields()
-                            }
-                        )
-                        .frame(maxWidth: .infinity)
-
-                        QuestionButton(
-                            content: {
-                                SwiftUI.Image(systemName: "questionmark")
-                                    .font(.system(size: 11, weight: .bold))
-                            },
-                            popover: { _ in
-                                Text(.init(ruleType.explanation))
-                                    .font(.body)
-                                    .lineSpacing(3)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .padding(14)
-                            }
-                        )
-                        .fixedSize()
-                    }
-
-                    HStack {
-                        TextField(ruleType.placeholder, text: $value)
-                            .textFieldStyle(.roundedBorder)
-                            .onChange(of: value) { _ in
-                                saveMatchFields()
-                            }
-
-                        QuestionButton(
-                            helpText: "Validate".i18n(),
-                            content: {
-                                if let url = sampleURL, !value.isEmpty {
-                                    let isValid = BrowserRule.validate(type: ruleType, url: url, value: value)
-                                    SwiftUI.Image(systemName: isValid ? "checkmark" : "xmark")
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundColor(isValid ? .green : .red)
-                                } else {
-                                    SwiftUI.Image(systemName: "checkmark.shield")
-                                        .font(.system(size: 11, weight: .semibold))
+                        if let rule = singleRule {
+                            let displayTitle = rule.displayTitle.isEmpty ? "New Rule".i18n() : rule.displayTitle
+                            RuleDetailContextHeader(
+                                title: displayTitle,
+                                isDisabled: rule.disabled,
+                                iconSize: 32,
+                                icon: {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                            .fill(Color.accentColor.opacity(0.14))
+                                        SwiftUI.Image(systemName: "safari")
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundStyle(Color.accentColor)
+                                    }
+                                },
+                                subtitle: {
+                                    Text(rule.type.name)
+                                        .font(.system(size: 10, weight: .medium))
+                                        .lineLimit(1)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .foregroundColor(.accentColor)
+                                        .background(Color.accentColor.opacity(0.14))
+                                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                        .fixedSize()
                                 }
-                            },
-                            popover: { _ in
-                                VStack(alignment: .leading, spacing: 10) {
-                                    Text("Validate".i18n())
-                                        .font(.headline)
+                            )
 
-                                    TextField("Sample URL".i18n(), text: $sampleValue)
+                            let hasMissingKeyboard = !(rule.inputSourceId ?? "").isEmpty && rule.forcedKeyboard == nil
+                            if let warning = RuleWarningReason.browserRuleWarning(
+                                value: rule.value,
+                                hasConfiguredAction: rule.hasConfiguredAction,
+                                hasMissingKeyboard: hasMissingKeyboard
+                            ) {
+                                RuleWarningBanner(message: warning)
+                                    .padding(.top, 4)
+                            }
+                        } else {
+                            RuleDetailMultiSelectHeader(
+                                title: String(format: "%@ Rule(s) Selected".i18n(), "\(selectedRules.count)"),
+                                subtitle: "Changes below apply to all selected rules.".i18n()
+                            )
+                        }
+
+                        if singleRule != nil {
+                            Divider()
+                                .padding(.vertical, 4)
+
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Match".i18n())
+                                    .fontWeight(.medium)
+
+                                HStack {
+                                    Text("Rule Type".i18n() + ":")
+                                        .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                        .fixedSize()
+
+                                    PopUpButtonPicker<BrowserRuleType>(
+                                        items: ruleTypes,
+                                        allowCompression: false,
+                                        isItemSelected: { $0 == ruleType },
+                                        getTitle: { $0.name },
+                                        getToolTip: { $0.explanation },
+                                        onSelect: { index in
+                                            ruleType = ruleTypes[index]
+                                            saveMatchFields()
+                                        }
+                                    )
+                                    .frame(maxWidth: .infinity)
+
+                                    QuestionButton(
+                                        content: {
+                                            SwiftUI.Image(systemName: "questionmark")
+                                                .font(.system(size: 11, weight: .bold))
+                                        },
+                                        popover: { _ in
+                                            Text(.init(ruleType.explanation))
+                                                .font(.body)
+                                                .lineSpacing(3)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                                .padding(14)
+                                        }
+                                    )
+                                    .fixedSize()
+                                }
+
+                                HStack {
+                                    TextField(ruleType.placeholder, text: $value)
                                         .textFieldStyle(.roundedBorder)
-                                        .onChange(of: sampleValue) { _ in
+                                        .focused($isValueFocused)
+                                        .onChange(of: value) { _ in
                                             saveMatchFields()
                                         }
 
-                                    if !sampleValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                        if let url = sampleURL, !value.isEmpty {
-                                            let isValid = BrowserRule.validate(type: ruleType, url: url, value: value)
-                                            HStack(spacing: 6) {
-                                                SwiftUI.Image(systemName: isValid ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                    QuestionButton(
+                                        helpText: "Validate".i18n(),
+                                        content: {
+                                            if let url = sampleURL, !value.isEmpty {
+                                                let isValid = BrowserRule.validate(type: ruleType, url: url, value: value)
+                                                SwiftUI.Image(systemName: isValid ? "checkmark" : "xmark")
+                                                    .font(.system(size: 11, weight: .bold))
                                                     .foregroundColor(isValid ? .green : .red)
-                                                Text((isValid ? "Matched" : "Not Matched").i18n())
-                                                    .font(.callout)
-                                                    .foregroundColor(isValid ? .green : .red)
+                                            } else {
+                                                SwiftUI.Image(systemName: "checkmark.shield")
+                                                    .font(.system(size: 11, weight: .semibold))
                                             }
-                                        } else if sampleURL == nil {
-                                            HStack(spacing: 6) {
-                                                SwiftUI.Image(systemName: "exclamationmark.triangle.fill")
-                                                    .foregroundColor(.orange)
-                                                Text("Invalid URL".i18n())
-                                                    .font(.callout)
-                                                    .foregroundColor(.secondary)
+                                        },
+                                        popover: { _ in
+                                            VStack(alignment: .leading, spacing: 10) {
+                                                Text("Validate".i18n())
+                                                    .font(.headline)
+
+                                                TextField("Sample URL".i18n(), text: $sampleValue)
+                                                    .textFieldStyle(.roundedBorder)
+                                                    .onChange(of: sampleValue) { _ in
+                                                        saveMatchFields()
+                                                    }
+
+                                                if !sampleValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                                    if let url = sampleURL, !value.isEmpty {
+                                                        let isValid = BrowserRule.validate(type: ruleType, url: url, value: value)
+                                                        HStack(spacing: 6) {
+                                                            SwiftUI.Image(systemName: isValid ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                                                .foregroundColor(isValid ? .green : .red)
+                                                            Text((isValid ? "Matched" : "Not Matched").i18n())
+                                                                .font(.callout)
+                                                                .foregroundColor(isValid ? .green : .red)
+                                                        }
+                                                    } else if sampleURL == nil {
+                                                        HStack(spacing: 6) {
+                                                            SwiftUI.Image(systemName: "exclamationmark.triangle.fill")
+                                                                .foregroundColor(.orange)
+                                                            Text("Invalid URL".i18n())
+                                                                .font(.callout)
+                                                                .foregroundColor(.secondary)
+                                                        }
+                                                    }
+                                                }
                                             }
+                                            .padding(14)
                                         }
-                                    }
+                                    )
+                                    .fixedSize()
                                 }
-                                .padding(14)
+
+                                if ruleType == .urlRegex {
+                                    TextField("Friendly Name".i18n(), text: $friendlyName)
+                                        .textFieldStyle(.roundedBorder)
+                                        .onChange(of: friendlyName) { _ in
+                                            saveFriendlyName()
+                                        }
+                                }
                             }
-                        )
-                        .fixedSize()
-                    }
+                        }
 
-                    if ruleType == .urlRegex {
-                        TextField("Friendly Name".i18n(), text: $friendlyName)
-                            .textFieldStyle(.roundedBorder)
-                            .onChange(of: friendlyName) { _ in
-                                saveFriendlyName()
-                            }
-                    }
-                }
-                .disabled(singleRule == nil)
+                        Divider()
+                            .padding(.vertical, 4)
 
-                Divider()
-                    .padding(.vertical, 4)
+                        VStack(alignment: .leading) {
+                            Text("Default Keyboard".i18n())
+                                .fontWeight(.medium)
 
-                VStack(alignment: .leading) {
-                    Text("Default Keyboard".i18n())
-                        .fontWeight(.medium)
+                            PopUpButtonPicker<PickerItem?>(
+                                items: inputSourceItems,
+                                isItemEnabled: { $0?.id != "mixed" },
+                                isItemSelected: { $0 == inputSourceItem },
+                                getTitle: { $0?.title ?? "" },
+                                getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
+                                getToolTip: { $0?.toolTip },
+                                onSelect: handleSelectKeyboard
+                            )
+                        }
 
-                    PopUpButtonPicker<PickerItem?>(
-                        items: inputSourceItems,
-                        isItemEnabled: { $0?.id != "mixed" },
-                        isItemSelected: { $0 == inputSourceItem },
-                        getTitle: { $0?.title ?? "" },
-                        getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
-                        getToolTip: { $0?.toolTip },
-                        onSelect: handleSelectKeyboard
-                    )
-                }
+                        Divider()
+                            .padding(.vertical, 4)
 
-                Divider()
-                    .padding(.vertical, 4)
+                        VStack(alignment: .leading) {
+                            Text("Function Keys".i18n())
+                                .fontWeight(.medium)
 
-                VStack(alignment: .leading) {
-                    Text("Function Keys".i18n())
-                        .fontWeight(.medium)
+                            PopUpButtonPicker<PickerItem?>(
+                                items: functionKeyItems,
+                                isItemEnabled: { $0?.id != "mixed" },
+                                isItemSelected: { $0 == functionKeyModeItem },
+                                getTitle: { $0?.title ?? "" },
+                                getToolTip: { $0?.toolTip },
+                                onSelect: handleSelectFunctionKeyMode
+                            )
+                        }
 
-                    PopUpButtonPicker<PickerItem?>(
-                        items: functionKeyItems,
-                        isItemEnabled: { $0?.id != "mixed" },
-                        isItemSelected: { $0 == functionKeyModeItem },
-                        getTitle: { $0?.title ?? "" },
-                        getToolTip: { $0?.toolTip },
-                        onSelect: handleSelectFunctionKeyMode
-                    )
-                }
+                        Divider()
+                            .padding(.vertical, 4)
 
-                Divider()
-                    .padding(.vertical, 4)
+                        VStack(alignment: .leading) {
+                            Text("Keyboard Restore Strategy".i18n())
+                                .fontWeight(.medium)
 
-                VStack(alignment: .leading) {
-                    Text("Keyboard Restore Strategy".i18n())
-                        .fontWeight(.medium)
+                            PopUpButtonPicker<PickerItem?>(
+                                items: restoreStrategyItems,
+                                isItemEnabled: { $0?.id != "mixed" },
+                                isItemSelected: { $0 == restoreStrategyItem },
+                                getTitle: { $0?.title ?? "" },
+                                getToolTip: { $0?.toolTip },
+                                onSelect: handleSelectRestoreStrategy
+                            )
+                        }
 
-                    PopUpButtonPicker<PickerItem?>(
-                        items: restoreStrategyItems,
-                        isItemEnabled: { $0?.id != "mixed" },
-                        isItemSelected: { $0 == restoreStrategyItem },
-                        getTitle: { $0?.title ?? "" },
-                        getToolTip: { $0?.toolTip },
-                        onSelect: handleSelectRestoreStrategy
-                    )
-                }
+                        Divider()
+                            .padding(.vertical, 4)
 
-                Divider()
-                    .padding(.vertical, 4)
+                        VStack(alignment: .leading) {
+                            Text("Indicator".i18n())
+                                .fontWeight(.medium)
 
-                VStack(alignment: .leading) {
-                    Text("Indicator".i18n())
-                        .fontWeight(.medium)
-
-                    NSToggleView(
-                        label: "Hide Indicator".i18n(),
-                        state: hideIndicatorState,
-                        onStateUpdate: handleToggleHideIndicator
-                    )
-                    .fixedSize()
-                }
-
-                Divider()
-                    .padding(.vertical, 4)
-
-                VStack(alignment: .leading) {
-                    HStack {
-                        Text("Punctuation".i18n())
-                            .fontWeight(.medium)
-                            .lineLimit(1)
+                            NSToggleView(
+                                label: "Hide Indicator".i18n(),
+                                state: hideIndicatorState,
+                                onStateUpdate: handleToggleHideIndicator
+                            )
                             .fixedSize()
-                        Spacer(minLength: 8)
-                        EnhancedModeRequiredBadge()
-                    }
+                        }
 
-                    NSToggleView(
-                        label: "Force English Punctuation".i18n(),
-                        state: forceEnglishPunctuationState,
-                        onStateUpdate: handleToggleForceEnglishPunctuation
-                    )
-                    .fixedSize()
-                    .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
+                        Divider()
+                            .padding(.vertical, 4)
 
-                    if selectedRules.contains(where: { $0.forceEnglishPunctuation }) && !PermissionsVM.checkInputMonitoring(prompt: false) {
-                        InputMonitoringPermissionBanner()
+                        VStack(alignment: .leading) {
+                            HStack {
+                                Text("Punctuation".i18n())
+                                    .fontWeight(.medium)
+                                    .lineLimit(1)
+                                    .fixedSize()
+                                Spacer(minLength: 8)
+                                EnhancedModeRequiredBadge()
+                            }
+
+                            NSToggleView(
+                                label: "Force English Punctuation".i18n(),
+                                state: forceEnglishPunctuationState,
+                                onStateUpdate: handleToggleForceEnglishPunctuation
+                            )
+                            .fixedSize()
+                            .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
+
+                            if selectedRules.contains(where: { $0.forceEnglishPunctuation }) && !PermissionsVM.checkInputMonitoring(prompt: false) {
+                                InputMonitoringPermissionBanner()
+                            }
+                        }
+
+                        Spacer()
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
                 }
-
-                Spacer()
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-        }
-        .scrollBounceBehaviorBasedOnSize()
+                .scrollBounceBehaviorBasedOnSize()
             }
         }
         .onAppear(perform: syncFromSelection)
         .onChange(of: selectedRules) { _ in
             syncFromSelection()
+        }
+        .onChange(of: rulesSelection.focusPrimaryFieldNonce) { _ in
+            if singleRule != nil {
+                DispatchQueue.main.async {
+                    isValueFocused = true
+                }
+            }
         }
         .onReceive(preferencesVM.undoRedoChanges) { _ in
             syncFromSelection()
