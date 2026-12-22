@@ -146,6 +146,9 @@ struct InputSourceIconView: View {
             let width = round(height * 1.35)
             let radius = height * 0.32
             let fontSize = label.count > 1 ? height * 0.58 : height * 0.7
+            let fontWidth: Font.Width = label.count >= 3
+                ? .compressed
+                : (label.count > 1 ? .condensed : .standard)
 
             ZStack {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -153,6 +156,11 @@ struct InputSourceIconView: View {
 
                 Text(label)
                     .font(.system(size: fontSize, weight: .semibold))
+                    .fontWidth(fontWidth)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .padding(.horizontal, 1.5)
+                    .scaleEffect(x: label.condensedHorizontalScale, y: 1.0)
                     .foregroundColor(.black)
                     .blendMode(.destinationOut)
             }

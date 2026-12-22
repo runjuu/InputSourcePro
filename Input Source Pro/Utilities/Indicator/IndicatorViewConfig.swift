@@ -486,14 +486,24 @@ struct IndicatorViewConfig {
     /// Liquid Glass capsule without an inner icon box or extra border.
     @available(macOS 26.0, *)
     func renderCapsuleGlyphPill(_ labelName: String) -> NSView {
-        let fontSize = labelName.count > 1
-            ? scaledMetric(small: 9.5, medium: 11.5, large: 17)
-            : scaledMetric(small: 11, medium: 14, large: 21)
+        let fontSize: CGFloat
+        let fontWidth: NSFont.Width
+        if labelName.count >= 3 {
+            fontSize = scaledMetric(small: 8.5, medium: 10.5, large: 15.5)
+            fontWidth = .compressed
+        } else if labelName.count > 1 {
+            fontSize = scaledMetric(small: 9.5, medium: 12, large: 17.5)
+            fontWidth = .condensed
+        } else {
+            fontSize = scaledMetric(small: 11, medium: 14, large: 21)
+            fontWidth = .standard
+        }
 
         let glyphView = OpticalGlyphView(
             text: labelName,
-            font: .systemFont(ofSize: fontSize, weight: .medium),
-            textColor: textColor ?? .labelColor
+            font: .systemFont(ofSize: fontSize, weight: .medium, width: fontWidth),
+            textColor: textColor ?? .labelColor,
+            horizontalScale: labelName.condensedHorizontalScale
         )
 
         return renderCapsulePill(glyphView: glyphView)
@@ -564,9 +574,14 @@ struct IndicatorViewConfig {
             ? scaledMetric(small: 8.5, medium: 10, large: 14)
             : scaledMetric(small: 10, medium: 12, large: 17)
 
+        let fontWidth: NSFont.Width = labelName.count >= 3
+            ? .compressed
+            : (labelName.count > 1 ? .condensed : .standard)
+
         let badgeView = CutoutGlyphBadgeView(
             text: labelName,
-            font: .systemFont(ofSize: fontSize, weight: .semibold),
+            font: .systemFont(ofSize: fontSize, weight: .semibold, width: fontWidth),
+            horizontalScale: labelName.condensedHorizontalScale,
             fillColor: textColor ?? .labelColor,
             cornerRadius: leadingIconCornerRadius
         )
@@ -755,7 +770,7 @@ struct IndicatorViewConfig {
 /// `.destinationOut` so the character stays truly transparent over Liquid Glass.
 private final class CutoutGlyphBadgeView: NSView {
     private enum Content {
-        case text(String, NSFont)
+        case text(String, NSFont, CGFloat)
         case image(NSImage)
     }
 
@@ -763,8 +778,8 @@ private final class CutoutGlyphBadgeView: NSView {
     private let fillColor: NSColor
     private let cornerRadius: CGFloat
 
-    init(text: String, font: NSFont, fillColor: NSColor, cornerRadius: CGFloat) {
-        self.content = .text(text, font)
+    init(text: String, font: NSFont, horizontalScale: CGFloat = 1.0, fillColor: NSColor, cornerRadius: CGFloat) {
+        self.content = .text(text, font, horizontalScale)
         self.fillColor = fillColor
         self.cornerRadius = cornerRadius
         super.init(frame: .zero)
@@ -808,14 +823,31 @@ private final class CutoutGlyphBadgeView: NSView {
         context.setBlendMode(.destinationOut)
 
         switch content {
-        case let .text(text, font):
+        case let .text(text, font, horizontalScale):
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: font,
                 .foregroundColor: NSColor.black,
             ]
-            let attrString = NSAttributedString(string: text, attributes: attributes)
-            let line = CTLineCreateWithAttributedString(attrString)
-            let imageBounds = CTLineGetImageBounds(line, context)
+            context.textMatrix = .identity
+            var attrString = NSAttributedString(string: text, attributes: attributes)
+            var line = CTLineCreateWithAttributedString(attrString)
+            var imageBounds = CTLineGetImageBounds(line, context)
+            let maxWidth = bounds.width * 0.84
+            let renderedWidth = imageBounds.width * horizontalScale
+            if !imageBounds.isEmpty, renderedWidth > maxWidth {
+                let scaledSize = max(5, font.pointSize * (maxWidth / renderedWidth))
+                let scaledFont = NSFont(descriptor: font.fontDescriptor, size: scaledSize)
+                    ?? NSFont.systemFont(ofSize: scaledSize, weight: .semibold)
+                attrString = NSAttributedString(
+                    string: text,
+                    attributes: [
+                        .font: scaledFont,
+                        .foregroundColor: NSColor.black,
+                    ]
+                )
+                line = CTLineCreateWithAttributedString(attrString)
+                imageBounds = CTLineGetImageBounds(line, context)
+            }
             let drawOrigin: CGPoint
             if !imageBounds.isEmpty {
                 drawOrigin = CGPoint(
@@ -829,9 +861,16 @@ private final class CutoutGlyphBadgeView: NSView {
                     y: (bounds.height - textSize.height) / 2
                 )
             }
+            context.saveGState()
+            if horizontalScale != 1.0 {
+                context.translateBy(x: bounds.midX, y: 0)
+                context.scaleBy(x: horizontalScale, y: 1.0)
+                context.translateBy(x: -bounds.midX, y: 0)
+            }
             context.textMatrix = .identity
             context.textPosition = drawOrigin
             CTLineDraw(line, context)
+            context.restoreGState()
         case let .image(image):
             let maxWidth = bounds.width * 0.68
             let maxHeight = bounds.height * 0.68
@@ -864,11 +903,13 @@ private final class OpticalGlyphView: NSView {
     private let text: String
     private let font: NSFont
     private let textColor: NSColor
+    private let horizontalScale: CGFloat
 
-    init(text: String, font: NSFont, textColor: NSColor) {
+    init(text: String, font: NSFont, textColor: NSColor, horizontalScale: CGFloat = 1.0) {
         self.text = text
         self.font = font
         self.textColor = textColor
+        self.horizontalScale = horizontalScale
         super.init(frame: .zero)
         wantsLayer = true
     }
@@ -891,10 +932,10 @@ private final class OpticalGlyphView: NSView {
         let line = CTLineCreateWithAttributedString(attrString)
         let glyphBounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
         if !glyphBounds.isEmpty {
-            return NSSize(width: ceil(glyphBounds.width), height: ceil(glyphBounds.height))
+            return NSSize(width: ceil(glyphBounds.width * horizontalScale), height: ceil(glyphBounds.height))
         }
         let fallback = attrString.size()
-        return NSSize(width: ceil(fallback.width), height: ceil(fallback.height))
+        return NSSize(width: ceil(fallback.width * horizontalScale), height: ceil(fallback.height))
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -910,6 +951,7 @@ private final class OpticalGlyphView: NSView {
             ]
         )
         let line = CTLineCreateWithAttributedString(attrString)
+        context.textMatrix = .identity
         let imageBounds = CTLineGetImageBounds(line, context)
         let drawOrigin: CGPoint
         if !imageBounds.isEmpty {
@@ -926,6 +968,11 @@ private final class OpticalGlyphView: NSView {
         }
 
         context.saveGState()
+        if horizontalScale != 1.0 {
+            context.translateBy(x: bounds.midX, y: 0)
+            context.scaleBy(x: horizontalScale, y: 1.0)
+            context.translateBy(x: -bounds.midX, y: 0)
+        }
         context.textMatrix = .identity
         context.textPosition = drawOrigin
         CTLineDraw(line, context)

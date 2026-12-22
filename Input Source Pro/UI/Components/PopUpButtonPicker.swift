@@ -179,16 +179,35 @@ extension InputSource {
 
                 context.setBlendMode(.destinationOut)
 
-                let fontSize = label.count > 1 ? height * 0.58 : height * 0.7
-                let attrString = NSAttributedString(
+                var fontSize = label.count > 1 ? height * 0.58 : height * 0.7
+                let fontWidth: NSFont.Width = label.count >= 3
+                    ? .compressed
+                    : (label.count > 1 ? .condensed : .standard)
+                let horizontalScale = label.condensedHorizontalScale
+                context.textMatrix = .identity
+                var attrString = NSAttributedString(
                     string: label,
                     attributes: [
-                        .font: NSFont.systemFont(ofSize: fontSize, weight: .semibold),
+                        .font: NSFont.systemFont(ofSize: fontSize, weight: .semibold, width: fontWidth),
                         .foregroundColor: NSColor.black,
                     ]
                 )
-                let line = CTLineCreateWithAttributedString(attrString)
-                let imageBounds = CTLineGetImageBounds(line, context)
+                var line = CTLineCreateWithAttributedString(attrString)
+                var imageBounds = CTLineGetImageBounds(line, context)
+                let maxWidth = bounds.width * 0.84
+                let renderedWidth = imageBounds.width * horizontalScale
+                if !imageBounds.isEmpty, renderedWidth > maxWidth {
+                    fontSize = max(5, fontSize * (maxWidth / renderedWidth))
+                    attrString = NSAttributedString(
+                        string: label,
+                        attributes: [
+                            .font: NSFont.systemFont(ofSize: fontSize, weight: .semibold, width: fontWidth),
+                            .foregroundColor: NSColor.black,
+                        ]
+                    )
+                    line = CTLineCreateWithAttributedString(attrString)
+                    imageBounds = CTLineGetImageBounds(line, context)
+                }
                 let drawOrigin: CGPoint
                 if !imageBounds.isEmpty {
                     drawOrigin = CGPoint(
@@ -202,9 +221,16 @@ extension InputSource {
                         y: (bounds.height - textSize.height) / 2
                     )
                 }
+                context.saveGState()
+                if horizontalScale != 1.0 {
+                    context.translateBy(x: bounds.midX, y: 0)
+                    context.scaleBy(x: horizontalScale, y: 1.0)
+                    context.translateBy(x: -bounds.midX, y: 0)
+                }
                 context.textMatrix = .identity
                 context.textPosition = drawOrigin
                 CTLineDraw(line, context)
+                context.restoreGState()
 
                 context.endTransparencyLayer()
                 context.restoreGState()
