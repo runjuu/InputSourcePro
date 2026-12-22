@@ -52,6 +52,7 @@
 "isActiveWhenSwitchInputSource" = "키보드 전환 시 표시";
 "isActiveWhenLongpressLeftMouse" = "마우스 왼쪽 버튼을 길게 누를 때 표시";
 "isHideWhenSwitchAppWithForceKeyboard" = "기본 키보드 규칙이 적용될 때 숨기기";
+"Display Current Input Source" = "현재 입력 소스 표시";
 
 "Advanced" = "고급 설정";
 "Troubleshooting" = "문제 해결";

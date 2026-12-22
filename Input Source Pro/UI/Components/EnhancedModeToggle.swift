@@ -36,6 +36,8 @@ struct EnhancedModeToggle: View {
             } else {
                 HStack(alignment: .firstTextBaseline) {
                     Toggle("", isOn: isDetectSpotlightLikeAppBinding)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
 
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Enhanced Mode".i18n())

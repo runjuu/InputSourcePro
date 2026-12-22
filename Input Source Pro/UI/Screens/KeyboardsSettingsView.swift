@@ -14,19 +14,8 @@ struct KeyboardsSettingsView: View {
     @State private var editingGroupId: String? = nil
 
     let imgSize: CGFloat = 16
-    private static let shortcutControlWidth: CGFloat = {
-        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
-        let titles = ShortcutTriggerMode.allCases.map(\.name) + SingleModifierTrigger.allCases.map(\.name)
-        let maxTextWidth = titles
-            .map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) }
-            .max() ?? 140
-        return min(max(maxTextWidth + 44, 190), 240)
-    }()
 
-    let shortcutControlColumns: [GridItem] = [
-        GridItem(.fixed(120), spacing: 8, alignment: .trailing),
-        GridItem(.fixed(Self.shortcutControlWidth), spacing: 8, alignment: .trailing)
-    ]
+    let shortcutControlColumns: [GridItem] = ShortcutControlsRow.defaultColumns
     
     /// Check if any single modifier shortcuts are configured
     private var hasSingleModifierShortcuts: Bool {
@@ -413,7 +402,21 @@ struct KeyboardsSettingsView: View {
     }
 }
 
-private struct ShortcutControlsRow: View {
+struct ShortcutControlsRow: View {
+    static let defaultWidth: CGFloat = {
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let titles = ShortcutTriggerMode.allCases.map(\.name) + SingleModifierTrigger.allCases.map(\.name)
+        let maxTextWidth = titles
+            .map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) }
+            .max() ?? 140
+        return min(max(maxTextWidth + 44, 190), 240)
+    }()
+
+    static let defaultColumns: [GridItem] = [
+        GridItem(.fixed(120), spacing: 8, alignment: .trailing),
+        GridItem(.fixed(defaultWidth), spacing: 8, alignment: .trailing)
+    ]
+
     @EnvironmentObject var indicatorVM: IndicatorVM
     @EnvironmentObject var preferencesVM: PreferencesVM
 
@@ -425,7 +428,7 @@ private struct ShortcutControlsRow: View {
     let groups: [HotKeyGroup]
     let needsAccessibilityPermission: Bool
     let needsInputMonitoringPermission: Bool
-    let shortcutControlColumns: [GridItem]
+    var shortcutControlColumns: [GridItem] = ShortcutControlsRow.defaultColumns
 
     @State private var lastAcceptedKeyboardShortcut: KeyboardShortcuts.Shortcut?
     @State private var conflictOwnerName: String?

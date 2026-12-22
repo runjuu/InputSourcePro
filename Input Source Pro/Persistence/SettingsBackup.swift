@@ -117,6 +117,9 @@ struct SettingsBackupPreferences: Codable, Equatable {
     var functionKeysToggleShortcutMode: ShortcutTriggerMode?
     var functionKeysToggleSingleModifierTrigger: SingleModifierTrigger?
     var functionKeysToggleModifierCombo: ModifierCombo?
+    var showCurrentInputSourceShortcutMode: ShortcutTriggerMode?
+    var showCurrentInputSourceSingleModifierTrigger: SingleModifierTrigger?
+    var showCurrentInputSourceModifierCombo: ModifierCombo?
     var systemWideDefaultKeyboardId: String?
     var browserAddressDefaultKeyboardId: String?
     var isEnableURLSwitchForSafari: Bool?
@@ -196,6 +199,9 @@ struct SettingsBackupPreferences: Codable, Equatable {
         functionKeysToggleShortcutMode = preferences.functionKeysToggleShortcutMode
         functionKeysToggleSingleModifierTrigger = preferences.functionKeysToggleSingleModifierTrigger
         functionKeysToggleModifierCombo = preferences.functionKeysToggleModifierCombo
+        showCurrentInputSourceShortcutMode = preferences.showCurrentInputSourceShortcutMode
+        showCurrentInputSourceSingleModifierTrigger = preferences.showCurrentInputSourceSingleModifierTrigger
+        showCurrentInputSourceModifierCombo = preferences.showCurrentInputSourceModifierCombo
         systemWideDefaultKeyboardId = preferences.systemWideDefaultKeyboardId
         browserAddressDefaultKeyboardId = preferences.browserAddressDefaultKeyboardId
         isEnableURLSwitchForSafari = preferences.isEnableURLSwitchForSafari
@@ -293,6 +299,15 @@ struct SettingsBackupPreferences: Codable, Equatable {
         }
         if let functionKeysToggleModifierCombo {
             preferences.functionKeysToggleModifierCombo = functionKeysToggleModifierCombo
+        }
+        if let showCurrentInputSourceShortcutMode {
+            preferences.showCurrentInputSourceShortcutMode = showCurrentInputSourceShortcutMode
+        }
+        if let showCurrentInputSourceSingleModifierTrigger {
+            preferences.showCurrentInputSourceSingleModifierTrigger = showCurrentInputSourceSingleModifierTrigger
+        }
+        if let showCurrentInputSourceModifierCombo {
+            preferences.showCurrentInputSourceModifierCombo = showCurrentInputSourceModifierCombo
         }
         if let systemWideDefaultKeyboardId { preferences.systemWideDefaultKeyboardId = systemWideDefaultKeyboardId }
         if let browserAddressDefaultKeyboardId {
@@ -412,6 +427,9 @@ struct SettingsBackupPreferences: Codable, Equatable {
         preferences.indicatorPositionAlignment = indicatorPositionAlignment
         preferences.indicatorPositionSpacing = indicatorPositionSpacing
         preferences.indicatorCustomSpacing = indicatorCustomSpacing ?? -1
+        preferences.showCurrentInputSourceShortcutMode = showCurrentInputSourceShortcutMode ?? .keyboardShortcut
+        preferences.showCurrentInputSourceSingleModifierTrigger = showCurrentInputSourceSingleModifierTrigger ?? .singlePress
+        preferences.showCurrentInputSourceModifierCombo = showCurrentInputSourceModifierCombo ?? ModifierCombo(keys: [])
     }
 }
 
@@ -752,7 +770,10 @@ private extension PreferencesVM {
     func keyboardShortcuts(for hotKeyGroups: [HotKeyGroup]) -> [String: KeyboardShortcuts.Shortcut] {
         currentInputSourceShortcutNames()
             .union(hotKeyGroups.compactMap(\.id))
-            .union([PreferencesVM.functionKeysToggleShortcutId])
+            .union([
+                PreferencesVM.functionKeysToggleShortcutId,
+                PreferencesVM.showCurrentInputSourceShortcutId,
+            ])
             .reduce(into: [:]) { result, name in
                 guard let shortcut = KeyboardShortcuts.getShortcut(for: KeyboardShortcuts.Name(name)) else { return }
                 result[name] = shortcut
@@ -762,7 +783,10 @@ private extension PreferencesVM {
     func currentSettingsBackupShortcutNames() -> Set<String> {
         currentInputSourceShortcutNames()
             .union(getHotKeyGroups().compactMap(\.id))
-            .union([PreferencesVM.functionKeysToggleShortcutId])
+            .union([
+                PreferencesVM.functionKeysToggleShortcutId,
+                PreferencesVM.showCurrentInputSourceShortcutId,
+            ])
     }
 
     func currentInputSourceShortcutNames() -> Set<String> {
@@ -784,7 +808,10 @@ private extension SettingsBackup {
     var settingsBackupShortcutNames: Set<String> {
         Set(keyboardShortcuts.keys)
             .union(hotKeyGroups.compactMap(\.id))
-            .union([PreferencesVM.functionKeysToggleShortcutId])
+            .union([
+                PreferencesVM.functionKeysToggleShortcutId,
+                PreferencesVM.showCurrentInputSourceShortcutId,
+            ])
     }
 }
 

@@ -521,6 +521,10 @@ struct Preferences {
         static let functionKeysToggleSingleModifierTrigger = "functionKeysToggleSingleModifierTrigger"
         static let functionKeysToggleModifierCombo = "functionKeysToggleModifierCombo"
 
+        static let showCurrentInputSourceShortcutMode = "showCurrentInputSourceShortcutMode"
+        static let showCurrentInputSourceSingleModifierTrigger = "showCurrentInputSourceSingleModifierTrigger"
+        static let showCurrentInputSourceModifierCombo = "showCurrentInputSourceModifierCombo"
+
         static let isAutoAppearanceMode = "isAutoAppearanceMode"
         static let appearanceMode = "appearanceMode"
         static let isShowInputSourcesLabel = "isShowInputSourcesLabel"
@@ -652,6 +656,17 @@ struct Preferences {
 
     @CodableUserDefault(Preferences.Key.functionKeysToggleModifierCombo)
     var functionKeysToggleModifierCombo = ModifierCombo(keys: [])
+
+    // MARK: - Show Current Input Source Shortcut
+
+    @CodableUserDefault(Preferences.Key.showCurrentInputSourceShortcutMode)
+    var showCurrentInputSourceShortcutMode = ShortcutTriggerMode.keyboardShortcut
+
+    @CodableUserDefault(Preferences.Key.showCurrentInputSourceSingleModifierTrigger)
+    var showCurrentInputSourceSingleModifierTrigger = SingleModifierTrigger.singlePress
+
+    @CodableUserDefault(Preferences.Key.showCurrentInputSourceModifierCombo)
+    var showCurrentInputSourceModifierCombo = ModifierCombo(keys: [])
 
     // MARK: - App Rules
 

@@ -52,6 +52,7 @@
 "isActiveWhenSwitchInputSource" = "キーボード切り替え時に表示";
 "isActiveWhenLongpressLeftMouse" = "左マウスを長押し時に表示";
 "isHideWhenSwitchAppWithForceKeyboard" = "デフォルトキーボードルールが適用された場合に非表示にする";
+"Display Current Input Source" = "現在の入力ソースを表示";
 
 "Advanced" = "詳細設定";
 "Troubleshooting" = "トラブルシューティング";

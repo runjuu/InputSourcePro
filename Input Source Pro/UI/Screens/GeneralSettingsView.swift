@@ -2,6 +2,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct GeneralSettingsView: View {
+    @FetchRequest(sortDescriptors: [NSSortDescriptor(key: "createdAt", ascending: true)])
+    var hotKeyGroups: FetchedResults<HotKeyGroup>
+
     @EnvironmentObject var preferencesVM: PreferencesVM
     @EnvironmentObject var permissionsVM: PermissionsVM
     @EnvironmentObject var indicatorVM: IndicatorVM
@@ -171,6 +174,34 @@ struct GeneralSettingsView: View {
                         ) {
                             EnhancedModeRequiredBadge()
                         }
+                    }
+
+                    SettingsSection(title: "") {
+                        HStack(alignment: .top, spacing: 12) {
+                            Text("Display Current Input Source".i18n())
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            Spacer(minLength: 12)
+
+                            ShortcutControlsRow(
+                                mode: showCurrentInputSourceModeBinding(),
+                                trigger: showCurrentInputSourceTriggerBinding(),
+                                modifierSelection: preferencesVM.showCurrentInputSourceCombo(),
+                                onModifierSelect: { selection in
+                                    preferencesVM.updateShowCurrentInputSourceCombo(selection)
+                                    if let selection, selection.keys.count > 1 {
+                                        preferencesVM.updateShowCurrentInputSourceTrigger(.singlePress)
+                                    }
+                                    indicatorVM.refreshShortcut()
+                                },
+                                recorderId: PreferencesVM.showCurrentInputSourceShortcutId,
+                                groups: Array(hotKeyGroups),
+                                needsAccessibilityPermission: !permissionsVM.isAccessibilityEnabled,
+                                needsInputMonitoringPermission: !permissionsVM.isInputMonitoringEnabled
+                            )
+                            .id(PreferencesVM.showCurrentInputSourceShortcutId)
+                        }
+                        .padding()
                     }
 
                     SettingsSection(title: "") {
@@ -356,8 +387,6 @@ struct GeneralSettingsView: View {
             }
             .padding()
         }
-        .labelsHidden()
-        .toggleStyle(.switch)
         .settingsScrollBackground()
         .onAppear(perform: disableIsDetectSpotlightLikeAppIfNeed)
     }
@@ -368,6 +397,26 @@ struct GeneralSettingsView: View {
                 $0.isEnhancedModeEnabled = false
             }
         }
+    }
+
+    func showCurrentInputSourceModeBinding() -> Binding<ShortcutTriggerMode> {
+        Binding(
+            get: { preferencesVM.showCurrentInputSourceMode() },
+            set: { newValue in
+                preferencesVM.updateShowCurrentInputSourceMode(newValue)
+                indicatorVM.refreshShortcut()
+            }
+        )
+    }
+
+    func showCurrentInputSourceTriggerBinding() -> Binding<SingleModifierTrigger> {
+        Binding(
+            get: { preferencesVM.showCurrentInputSourceTrigger() },
+            set: { newValue in
+                preferencesVM.updateShowCurrentInputSourceTrigger(newValue)
+                indicatorVM.refreshShortcut()
+            }
+        )
     }
 
     func handleSystemWideDefaultKeyboardSelect(_ index: Int) {

@@ -52,6 +52,7 @@
 "isActiveWhenSwitchInputSource" = "切換輸入法時顯示";
 "isActiveWhenLongpressLeftMouse" = "長按滑鼠左鍵時顯示";
 "isHideWhenSwitchAppWithForceKeyboard" = "當預設輸入法生效時隱藏";
+"Display Current Input Source" = "顯示目前輸入法";
 
 "Advanced" = "進階設定";
 "Troubleshooting" = "故障排除";

@@ -28,6 +28,10 @@ final class IndicatorVM: ObservableObject {
     /// indicator can show the new mode the same way it shows input-source changes.
     let functionKeyModeChangeSubject = PassthroughSubject<FKeyMode, Never>()
 
+    /// Fires when the user triggers the "Display Current Input Source" shortcut
+    /// without switching input sources.
+    let showCurrentInputSourceSubject = PassthroughSubject<Void, Never>()
+
     @Published
     private(set) var state: State
 
@@ -41,6 +45,7 @@ final class IndicatorVM: ObservableObject {
 
     private(set) lazy var activateEventPublisher = Publishers.MergeMany([
         longMouseDownPublisher(),
+        showCurrentInputSourcePublisher(),
         stateChangesPublisher(),
         functionKeyModeChangesPublisher(),
         capsLockChangesPublisher(),
@@ -355,6 +360,12 @@ extension IndicatorVM {
             }
             .store(in: cancelBag)
 
+        preferencesVM.undoRedoChanges
+            .sink { [weak self] _ in
+                self?.refreshShortcut()
+            }
+            .store(in: cancelBag)
+
         refreshShortcut()
         send(.start)
     }
@@ -408,6 +419,18 @@ extension IndicatorVM {
                 singleModifierTrigger: preferencesVM.functionKeysToggleTrigger(),
                 onTrigger: { [weak self] in
                     self?.toggleFunctionKeyMode()
+                }
+            )
+        )
+
+        bindings.append(
+            ShortcutBinding(
+                id: PreferencesVM.showCurrentInputSourceShortcutId,
+                mode: preferencesVM.showCurrentInputSourceMode(),
+                modifierCombo: preferencesVM.showCurrentInputSourceCombo(),
+                singleModifierTrigger: preferencesVM.showCurrentInputSourceTrigger(),
+                onTrigger: { [weak self] in
+                    self?.showCurrentInputSourceSubject.send(())
                 }
             )
         )

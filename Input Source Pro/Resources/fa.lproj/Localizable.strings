@@ -52,6 +52,7 @@
 "isActiveWhenSwitchInputSource" = "نمایش هنگام تعویض صفحه‌کلید";
 "isActiveWhenLongpressLeftMouse" = "نمایش هنگام فشردن طولانی کلیک چپ ماوس";
 "isHideWhenSwitchAppWithForceKeyboard" = "پنهان کردن هنگام اعمال قانون صفحه‌کلید پیش‌فرض";
+"Display Current Input Source" = "نمایش منبع ورودی فعلی";
 
 "Advanced" = "پیشرفته";
 "Troubleshooting" = "عیب‌یابی";

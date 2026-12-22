@@ -52,6 +52,7 @@
 "isActiveWhenSwitchInputSource" = "Display When Switch Keyboard";
 "isActiveWhenLongpressLeftMouse" = "Display When Longpress Left Mouse";
 "isHideWhenSwitchAppWithForceKeyboard" = "Hide When Default Keyboard Rule Is Applied";
+"Display Current Input Source" = "Display Current Input Source";
 
 "Advanced" = "Advanced";
 "Troubleshooting" = "Troubleshooting";

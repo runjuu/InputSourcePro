@@ -111,6 +111,17 @@ enum ShortcutConflict {
             ))
         }
 
+        let showCurrentId = PreferencesVM.showCurrentInputSourceShortcutId
+        if preferencesVM.showCurrentInputSourceMode() == .keyboardShortcut,
+           let shortcut = KeyboardShortcuts.getShortcut(for: .init(showCurrentId))
+        {
+            assignments.append(.init(
+                id: showCurrentId,
+                displayName: "Display Current Input Source".i18n(),
+                shortcut: shortcut
+            ))
+        }
+
         return assignments
     }
 
@@ -146,6 +157,16 @@ enum ShortcutConflict {
             assignments.append(.init(
                 id: PreferencesVM.functionKeysToggleShortcutId,
                 displayName: "Toggle Function Keys".i18n(),
+                shortcut: combo
+            ))
+        }
+
+        if preferencesVM.showCurrentInputSourceMode() == .singleModifier,
+           let combo = preferencesVM.showCurrentInputSourceCombo()
+        {
+            assignments.append(.init(
+                id: PreferencesVM.showCurrentInputSourceShortcutId,
+                displayName: "Display Current Input Source".i18n(),
                 shortcut: combo
             ))
         }
