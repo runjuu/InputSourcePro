@@ -5,6 +5,8 @@ struct IndicatorView: NSViewControllerRepresentable {
     @EnvironmentObject var indicatorVM: IndicatorVM
     @EnvironmentObject var inputSourceVM: InputSourceVM
 
+    var previewCapsLockOverride: Bool? = nil
+
     func makeNSViewController(context _: Context) -> IndicatorViewController {
         return IndicatorViewController(layout: .preview)
     }
@@ -20,7 +22,7 @@ struct IndicatorView: NSViewControllerRepresentable {
             size: preferencesVM.preferences.indicatorSize ?? .medium,
             bgColor: NSColor(preferencesVM.preferences.indicatorBackgroundColor),
             textColor: NSColor(preferencesVM.preferences.indicatorForgegroundColor),
-            showsCapsLock: preferencesVM.preferences.isShowCapsLockStatus && indicatorVM.isCapsLockOn,
+            showsCapsLock: previewCapsLockOverride ?? (preferencesVM.preferences.isShowCapsLockStatus && indicatorVM.isCapsLockOn),
             appearanceMode: mode,
             customSize: CGFloat(preferencesVM.preferences.effectiveIndicatorSizeHeight),
             opacity: preferencesVM.preferences.indicatorOpacity,

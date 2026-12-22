@@ -32,11 +32,11 @@ class IndicatorViewController: NSViewController {
             nextNormalView = config?.render()
 
             if #available(macOS 26.0, *),
-               layout == .floatingWindow,
                let oldConfig = oldValue,
                let newConfig = config,
                oldConfig.inputSource == newConfig.inputSource,
                oldConfig.kind == newConfig.kind,
+               oldConfig.capsLockGlassStyle == newConfig.capsLockGlassStyle,
                oldConfig.badge == nil, newConfig.badge == nil
             {
                 if oldConfig.showsCapsLock, !newConfig.showsCapsLock,

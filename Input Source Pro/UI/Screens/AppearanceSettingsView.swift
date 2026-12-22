@@ -14,6 +14,9 @@ struct AppearanceSettingsView: View {
     @State private var previewScale: CGFloat = 1.0
     @State private var previewOffsetY: CGFloat = 0
     @State private var previewReplayGeneration = 0
+    @State private var previewCapsLockOverride: Bool? = nil
+    @State private var previewCapsLockGeneration = 0
+    @State private var previewBaseWidth: CGFloat? = nil
 
     var body: some View {
         let infoBinding = Binding(
@@ -146,8 +149,27 @@ struct AppearanceSettingsView: View {
                 )
 
                 ItemSection {
-                    IndicatorView()
+                    IndicatorView(previewCapsLockOverride: previewCapsLockOverride)
                         .fixedSize()
+                        .background(
+                            GeometryReader { proxy in
+                                Color.clear
+                                    .onAppear {
+                                        if previewCapsLockOverride == nil {
+                                            previewBaseWidth = proxy.size.width
+                                        }
+                                    }
+                                    .onChange(of: proxy.size.width) { newWidth in
+                                        if previewCapsLockOverride == nil {
+                                            previewBaseWidth = newWidth
+                                        }
+                                    }
+                            }
+                        )
+                        .frame(
+                            width: previewCapsLockOverride != nil ? previewBaseWidth : nil,
+                            alignment: .leading
+                        )
                         .opacity(previewOpacity)
                         .scaleEffect(previewScale)
                         .offset(y: previewOffsetY)
@@ -326,6 +348,43 @@ struct AppearanceSettingsView: View {
 
                             SettingsRowDivider()
 
+                            HStack(spacing: 12) {
+                                Text("Caps Lock Style".i18n())
+
+                                Spacer(minLength: 12)
+
+                                Button {
+                                    previewCapsLockAnimation()
+                                } label: {
+                                    SwiftUI.Image(systemName: "play.fill")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .offset(x: 0.5)
+                                }
+                                .buttonStyle(QuestionButtonStyle())
+                                .accessibilityLabel("Caps Lock Style".i18n())
+                                .help("Caps Lock Style".i18n())
+
+                                PopUpButtonPicker<IndicatorCapsLockGlassStyle>(
+                                    items: IndicatorCapsLockGlassStyle.allCases,
+                                    width: indicatorPickerWidth,
+                                    isItemSelected: { $0 == (preferencesVM.preferences.indicatorCapsLockGlassStyle ?? .connected) },
+                                    getTitle: { $0.name },
+                                    getToolTip: { _ in nil },
+                                    onSelect: { index in
+                                        let selected = IndicatorCapsLockGlassStyle.allCases[index]
+                                        preferencesVM.update {
+                                            $0.indicatorCapsLockGlassStyle = selected
+                                        }
+                                        previewCapsLockAnimation()
+                                    }
+                                )
+                                .fixedSize()
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+
+                            SettingsRowDivider()
+
                             HStack(alignment: .top, spacing: 12) {
                                 Text("Glass Tint".i18n())
                                     .padding(.top, 3)
@@ -368,31 +427,6 @@ struct AppearanceSettingsView: View {
                             ) {
                                 ExperimentalBadge(description: "Always Active Glass Description".i18n())
                             }
-
-                            SettingsRowDivider()
-
-                            HStack(spacing: 12) {
-                                Text("Caps Lock Style".i18n())
-
-                                Spacer(minLength: 12)
-
-                                PopUpButtonPicker<IndicatorCapsLockGlassStyle>(
-                                    items: IndicatorCapsLockGlassStyle.allCases,
-                                    width: indicatorPickerWidth,
-                                    isItemSelected: { $0 == (preferencesVM.preferences.indicatorCapsLockGlassStyle ?? .connected) },
-                                    getTitle: { $0.name },
-                                    getToolTip: { _ in nil },
-                                    onSelect: { index in
-                                        let selected = IndicatorCapsLockGlassStyle.allCases[index]
-                                        preferencesVM.update {
-                                            $0.indicatorCapsLockGlassStyle = selected
-                                        }
-                                    }
-                                )
-                                .fixedSize()
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
                         }
                     }
                 }
@@ -407,9 +441,11 @@ struct AppearanceSettingsView: View {
                             replayPreviewAnimation(for: preferencesVM.preferences.indicatorAnimationStyle ?? .pop)
                         } label: {
                             SwiftUI.Image(systemName: "play.fill")
-                                .font(.system(size: 11, weight: .semibold))
+                                .font(.system(size: 10, weight: .semibold))
+                                .offset(x: 0.5)
                         }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(QuestionButtonStyle())
+                        .accessibilityLabel("Indicator Animation".i18n())
                         .help("Indicator Animation".i18n())
 
                         PopUpButtonPicker<IndicatorAnimationStyle>(
@@ -541,6 +577,28 @@ struct AppearanceSettingsView: View {
         if preferencesVM.preferences.appearanceMode == .dark {
             preferencesVM.preferences.indicatorForgegroundColor = IndicatorColor.forgeground.dark
             preferencesVM.preferences.indicatorBackgroundColor = IndicatorColor.background.dark
+        }
+    }
+
+    private func previewCapsLockAnimation() {
+        previewCapsLockGeneration += 1
+        let generation = previewCapsLockGeneration
+
+        previewCapsLockOverride = false
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+            guard previewCapsLockGeneration == generation else { return }
+            previewCapsLockOverride = true
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+            guard previewCapsLockGeneration == generation else { return }
+            previewCapsLockOverride = false
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
+            guard previewCapsLockGeneration == generation else { return }
+            previewCapsLockOverride = nil
         }
     }
 
