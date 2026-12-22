@@ -154,6 +154,7 @@ struct SettingsBackupPreferences: Codable, Equatable {
     var indicatorIconGlassCornerRoundness: Double?
     var isIndicatorAlwaysActiveGlass: Bool?
     var indicatorAnimationStyle: IndicatorAnimationStyle?
+    var indicatorHideDelay: Double?
     var indicatorCapsLockGlassStyle: IndicatorCapsLockGlassStyle?
     var isAutoAppearanceMode: Bool?
     var appearanceMode: Preferences.AppearanceMode?
@@ -231,6 +232,7 @@ struct SettingsBackupPreferences: Codable, Equatable {
         indicatorIconGlassCornerRoundness = preferences.indicatorIconGlassCornerRoundness
         isIndicatorAlwaysActiveGlass = preferences.isIndicatorAlwaysActiveGlass
         indicatorAnimationStyle = preferences.indicatorAnimationStyle
+        indicatorHideDelay = preferences.indicatorHideDelay
         indicatorCapsLockGlassStyle = preferences.indicatorCapsLockGlassStyle
         isAutoAppearanceMode = preferences.isAutoAppearanceMode
         appearanceMode = preferences.appearanceMode
@@ -352,6 +354,9 @@ struct SettingsBackupPreferences: Codable, Equatable {
         if let indicatorAnimationStyle {
             preferences.indicatorAnimationStyle = indicatorAnimationStyle
         }
+        if let indicatorHideDelay {
+            preferences.indicatorHideDelay = Preferences.clampedIndicatorHideDelay(indicatorHideDelay)
+        }
         if let indicatorCapsLockGlassStyle {
             preferences.indicatorCapsLockGlassStyle = indicatorCapsLockGlassStyle
         }
@@ -385,6 +390,9 @@ struct SettingsBackupPreferences: Codable, Equatable {
         preferences.terminalRules = terminalRules
         preferences.indicatorInfo = indicatorInfo
         preferences.indicatorCustomSize = indicatorCustomSize ?? 0
+        preferences.indicatorHideDelay = Preferences.clampedIndicatorHideDelay(
+            indicatorHideDelay ?? Preferences.defaultIndicatorHideDelay
+        )
         preferences.indicatorGlassStyle = indicatorGlassStyle ?? .clear
         preferences.indicatorGlassCornerRoundness = indicatorGlassCornerRoundness ?? 0.5
         preferences.indicatorIconGlassCornerRoundness = indicatorIconGlassCornerRoundness ?? 1.0

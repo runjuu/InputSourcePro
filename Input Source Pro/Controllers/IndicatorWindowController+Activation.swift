@@ -32,19 +32,11 @@ extension IndicatorWindowController {
                         self.moveIndicator(position: $0)
                     }
                     .flatMapLatest { _ -> AnyPublisher<Bool, Never> in
-                        let hidden = Publishers.Merge(
-                            Timer.delay(seconds: 1).handleEvents(receiveOutput: { _ in IndicatorDiagnostics.record("show.hide id=\(traceID) reason=timeout") }).mapToVoid(),
-                            // hover event
-                            self.indicatorVC.hoverableView.hoverdPublisher
-                                .filter { $0 }
-                                .first()
-                                .flatMapLatest { _ in
-                                    Timer.delay(seconds: 0.15)
-                                        .handleEvents(receiveOutput: { _ in IndicatorDiagnostics.record("show.hide id=\(traceID) reason=hover") })
-                                }
-                                .mapToVoid()
+                        let hidden = Self.autoHideSignalPublisher(
+                            hideDelay: self.preferencesVM.preferences.effectiveIndicatorHideDelay,
+                            traceID: traceID,
+                            hoverPublisher: self.indicatorVC.hoverableView.hoverdPublisher
                         )
-                        .first()
                         .share()
                         let visibility = hidden
                             .mapTo(false)
@@ -82,6 +74,33 @@ extension IndicatorWindowController {
                 receiveCancel: { IndicatorDiagnostics.record("show.cancel id=\(traceID)") }
             )
             .eraseToAnyPublisher()
+    }
+
+    static func autoHideSignalPublisher(
+        hideDelay: TimeInterval,
+        traceID: String = "",
+        hoverPublisher: AnyPublisher<Bool, Never>,
+        delay: @escaping (TimeInterval) -> AnyPublisher<Void, Never> = {
+            Timer.delay(seconds: $0).mapToVoid().eraseToAnyPublisher()
+        }
+    ) -> AnyPublisher<Void, Never> {
+        Publishers.Merge(
+            delay(hideDelay)
+                .handleEvents(receiveOutput: { _ in
+                    IndicatorDiagnostics.record("show.hide id=\(traceID) reason=timeout")
+                }),
+            hoverPublisher
+                .filter { $0 }
+                .first()
+                .flatMapLatest { _ in
+                    delay(0.15)
+                        .handleEvents(receiveOutput: { _ in
+                            IndicatorDiagnostics.record("show.hide id=\(traceID) reason=hover")
+                        })
+                }
+        )
+        .first()
+        .eraseToAnyPublisher()
     }
 }
 
@@ -455,8 +474,9 @@ extension IndicatorWindowController {
             .removeDuplicates()
 
         let badge = indicatorVM.functionKeyModeChangesPublisher()
-            .flatMapLatest { event -> AnyPublisher<IndicatorVM.ActivateEvent?, Never> in
-                Timer.delay(seconds: 1)
+            .flatMapLatest { [weak self] event -> AnyPublisher<IndicatorVM.ActivateEvent?, Never> in
+                let hideDelay = self?.preferencesVM.preferences.effectiveIndicatorHideDelay ?? Preferences.defaultIndicatorHideDelay
+                return Timer.delay(seconds: hideDelay)
                     .map { _ -> IndicatorVM.ActivateEvent? in nil }
                     .prepend(.some(event))
                     .eraseToAnyPublisher()

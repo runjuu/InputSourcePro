@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import XCTest
 @testable import Input_Source_Pro
 
@@ -539,7 +540,116 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         XCTAssertEqual(imageSize.height, 24, accuracy: 0.5)
     }
 
-    private func withRestoredPreferences(_ body: () -> Void) {
+    func testDefaultAndClampedIndicatorHideDelay() {
+        withRestoredPreferences {
+            let defaults = UserDefaults.standard
+            defaults.removeObject(forKey: "indicatorHideDelay")
+
+            let prefs = Preferences()
+            XCTAssertEqual(prefs.indicatorHideDelay, 1.0, accuracy: 0.001)
+            XCTAssertEqual(prefs.effectiveIndicatorHideDelay, 1.0, accuracy: 0.001)
+
+            prefs.indicatorHideDelay = 2.3
+            XCTAssertEqual(prefs.effectiveIndicatorHideDelay, 2.3, accuracy: 0.001)
+
+            prefs.indicatorHideDelay = 0.1
+            XCTAssertEqual(prefs.effectiveIndicatorHideDelay, 0.5, accuracy: 0.001)
+
+            prefs.indicatorHideDelay = 9.9
+            XCTAssertEqual(prefs.effectiveIndicatorHideDelay, 3.0, accuracy: 0.001)
+
+            prefs.indicatorHideDelay = .nan
+            XCTAssertEqual(prefs.effectiveIndicatorHideDelay, 1.0, accuracy: 0.001)
+
+            prefs.indicatorHideDelay = .infinity
+            XCTAssertEqual(prefs.effectiveIndicatorHideDelay, 1.0, accuracy: 0.001)
+        }
+    }
+
+    func testSettingsBackupRoundTripsIndicatorHideDelay() throws {
+        try withRestoredPreferences {
+            let source = Preferences()
+            source.indicatorHideDelay = 2.4
+
+            let data = try JSONEncoder().encode(SettingsBackupPreferences(source))
+            let decoded = try JSONDecoder().decode(SettingsBackupPreferences.self, from: data)
+            XCTAssertEqual(decoded.indicatorHideDelay, 2.4)
+
+            var restored = Preferences()
+            decoded.apply(to: &restored)
+            XCTAssertEqual(restored.indicatorHideDelay, 2.4, accuracy: 0.001)
+
+            var outOfRangeBackup = SettingsBackupPreferences()
+            outOfRangeBackup.indicatorHideDelay = 12.0
+            outOfRangeBackup.apply(to: &restored)
+            XCTAssertEqual(restored.indicatorHideDelay, 3.0, accuracy: 0.001)
+
+            let legacyBackup = try JSONDecoder().decode(SettingsBackupPreferences.self, from: Data("{}".utf8))
+            var preserved = Preferences()
+            preserved.indicatorHideDelay = 1.8
+            legacyBackup.apply(to: &preserved)
+            XCTAssertEqual(preserved.indicatorHideDelay, 1.8, accuracy: 0.001)
+        }
+    }
+
+    func testAutoHideSignalUsesConfiguredHideDelayAndRespectsHover() {
+        var requestedDelays: [TimeInterval] = []
+        var timeoutSubject = PassthroughSubject<Void, Never>()
+        var hoverDelaySubject = PassthroughSubject<Void, Never>()
+        let hoverSubject = PassthroughSubject<Bool, Never>()
+        var hiddenCount = 0
+
+        let cancellable = IndicatorWindowController.autoHideSignalPublisher(
+            hideDelay: 2.4,
+            traceID: "test-timeout",
+            hoverPublisher: hoverSubject.eraseToAnyPublisher(),
+            delay: { seconds in
+                requestedDelays.append(seconds)
+                if abs(seconds - 0.15) < 0.001 {
+                    return hoverDelaySubject.eraseToAnyPublisher()
+                }
+                return timeoutSubject.eraseToAnyPublisher()
+            }
+        )
+        .sink { hiddenCount += 1 }
+
+        XCTAssertEqual(requestedDelays, [2.4])
+        XCTAssertEqual(hiddenCount, 0)
+
+        timeoutSubject.send(())
+        XCTAssertEqual(hiddenCount, 1)
+        cancellable.cancel()
+
+        // Hover should schedule 0.15s delay and hide before the longer timeout fires.
+        requestedDelays.removeAll()
+        timeoutSubject = PassthroughSubject<Void, Never>()
+        hoverDelaySubject = PassthroughSubject<Void, Never>()
+        hiddenCount = 0
+
+        let hoverCancellable = IndicatorWindowController.autoHideSignalPublisher(
+            hideDelay: 2.4,
+            traceID: "test-hover",
+            hoverPublisher: hoverSubject.eraseToAnyPublisher(),
+            delay: { seconds in
+                requestedDelays.append(seconds)
+                if abs(seconds - 0.15) < 0.001 {
+                    return hoverDelaySubject.eraseToAnyPublisher()
+                }
+                return timeoutSubject.eraseToAnyPublisher()
+            }
+        )
+        .sink { hiddenCount += 1 }
+
+        hoverSubject.send(true)
+        XCTAssertEqual(requestedDelays, [2.4, 0.15])
+        XCTAssertEqual(hiddenCount, 0)
+
+        hoverDelaySubject.send(())
+        XCTAssertEqual(hiddenCount, 1)
+        hoverCancellable.cancel()
+    }
+
+    private func withRestoredPreferences(_ body: () throws -> Void) rethrows {
         let keys = [
             "indicatorInfo",
             "indicatorSize",
@@ -552,6 +662,7 @@ final class IndicatorLiquidGlassTests: XCTestCase {
             "isIndicatorAlwaysActiveGlass",
             "indicatorPositionSpacing",
             "indicatorCustomSpacing",
+            "indicatorHideDelay",
         ]
         let defaults = UserDefaults.standard
         let domain = Bundle.main.bundleIdentifier.flatMap { defaults.persistentDomain(forName: $0) } ?? [:]
@@ -565,6 +676,6 @@ final class IndicatorLiquidGlassTests: XCTestCase {
             }
         }
 
-        body()
+        try body()
     }
 }

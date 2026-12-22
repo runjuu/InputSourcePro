@@ -102,6 +102,21 @@ struct AppearanceSettingsView: View {
         let currentGlassTintPercent = preferencesVM.preferences.indicatorGlassTint * 100.0
         let currentGlassRoundnessPercent = preferencesVM.preferences.effectiveIndicatorGlassCornerRoundness * 100.0
 
+        let hideDelaySliderBinding = Binding(
+            get: {
+                preferencesVM.preferences.effectiveIndicatorHideDelay
+            },
+            set: { newValue in
+                let snapped = snappedSliderValue(newValue, snapPoints: [0.5, 1.0, 1.5, 2.0, 2.5, 3.0], threshold: 0.08)
+                let rounded = (snapped * 10).rounded() / 10.0
+                preferencesVM.update {
+                    $0.indicatorHideDelay = Preferences.clampedIndicatorHideDelay(rounded)
+                }
+            }
+        )
+
+        let currentHideDelay = preferencesVM.preferences.effectiveIndicatorHideDelay
+
         let glassStyleBinding = Binding(
             get: {
                 preferencesVM.preferences.indicatorGlassStyle ?? .clear
@@ -432,40 +447,83 @@ struct AppearanceSettingsView: View {
                 }
 
                 SettingsSection(title: "Animation") {
-                    HStack(spacing: 12) {
-                        Text("Indicator Animation".i18n())
+                    VStack(spacing: 0) {
+                        HStack(spacing: 12) {
+                            Text("Indicator Animation".i18n())
 
-                        Spacer(minLength: 12)
+                            Spacer(minLength: 12)
 
-                        Button {
-                            replayPreviewAnimation(for: preferencesVM.preferences.indicatorAnimationStyle ?? .pop)
-                        } label: {
-                            SwiftUI.Image(systemName: "play.fill")
-                                .font(.system(size: 10, weight: .semibold))
-                                .offset(x: 0.5)
-                        }
-                        .buttonStyle(QuestionButtonStyle())
-                        .accessibilityLabel("Indicator Animation".i18n())
-                        .help("Indicator Animation".i18n())
-
-                        PopUpButtonPicker<IndicatorAnimationStyle>(
-                            items: IndicatorAnimationStyle.allCases,
-                            width: indicatorPickerWidth,
-                            isItemSelected: { $0 == (preferencesVM.preferences.indicatorAnimationStyle ?? .pop) },
-                            getTitle: { $0.name },
-                            getToolTip: { _ in nil },
-                            onSelect: { index in
-                                let selected = IndicatorAnimationStyle.allCases[index]
-                                preferencesVM.update {
-                                    $0.indicatorAnimationStyle = selected
-                                }
-                                replayPreviewAnimation(for: selected)
+                            Button {
+                                replayPreviewAnimation(for: preferencesVM.preferences.indicatorAnimationStyle ?? .pop)
+                            } label: {
+                                SwiftUI.Image(systemName: "play.fill")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .offset(x: 0.5)
                             }
-                        )
-                        .fixedSize()
+                            .buttonStyle(QuestionButtonStyle())
+                            .accessibilityLabel("Indicator Animation".i18n())
+                            .help("Indicator Animation".i18n())
+
+                            PopUpButtonPicker<IndicatorAnimationStyle>(
+                                items: IndicatorAnimationStyle.allCases,
+                                width: indicatorPickerWidth,
+                                isItemSelected: { $0 == (preferencesVM.preferences.indicatorAnimationStyle ?? .pop) },
+                                getTitle: { $0.name },
+                                getToolTip: { _ in nil },
+                                onSelect: { index in
+                                    let selected = IndicatorAnimationStyle.allCases[index]
+                                    preferencesVM.update {
+                                        $0.indicatorAnimationStyle = selected
+                                    }
+                                    replayPreviewAnimation(for: selected)
+                                }
+                            )
+                            .fixedSize()
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+
+                        SettingsRowDivider()
+
+                        HStack(alignment: .top, spacing: 12) {
+                            Text("Hide Delay".i18n())
+                                .padding(.top, 3)
+
+                            Spacer(minLength: 12)
+
+                            HStack(alignment: .top, spacing: 10) {
+                                TickedSlider(
+                                    value: hideDelaySliderBinding,
+                                    range: Preferences.indicatorHideDelayRange,
+                                    ticks: [
+                                        SliderTickPoint(value: 0.5, label: "0.5s"),
+                                        SliderTickPoint(value: 1.0, label: "1s"),
+                                        SliderTickPoint(value: 1.5, label: "1.5s"),
+                                        SliderTickPoint(value: 2.0, label: "2s"),
+                                        SliderTickPoint(value: 2.5, label: "2.5s"),
+                                        SliderTickPoint(value: 3.0, label: "3s"),
+                                    ],
+                                    accessibilityLabelText: "Hide Delay".i18n()
+                                )
+                                .frame(width: 190)
+
+                                EditableSliderValueBadge(
+                                    value: currentHideDelay,
+                                    range: Preferences.indicatorHideDelayRange,
+                                    unit: "s",
+                                    decimalPlaces: 1,
+                                    minWidth: 54
+                                ) { newValue in
+                                    let rounded = (newValue * 10).rounded() / 10.0
+                                    preferencesVM.update {
+                                        $0.indicatorHideDelay = Preferences.clampedIndicatorHideDelay(rounded)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
                 }
 
                 SettingsSection(title: "Color Scheme") {
