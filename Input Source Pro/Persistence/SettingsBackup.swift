@@ -154,6 +154,7 @@ struct SettingsBackupPreferences: Codable, Equatable {
     var indicatorIconGlassCornerRoundness: Double?
     var isIndicatorAlwaysActiveGlass: Bool?
     var indicatorAnimationStyle: IndicatorAnimationStyle?
+    var indicatorAnimationSpeed: Double?
     var indicatorHideDelay: Double?
     var indicatorCapsLockGlassStyle: IndicatorCapsLockGlassStyle?
     var isAutoAppearanceMode: Bool?
@@ -232,6 +233,7 @@ struct SettingsBackupPreferences: Codable, Equatable {
         indicatorIconGlassCornerRoundness = preferences.indicatorIconGlassCornerRoundness
         isIndicatorAlwaysActiveGlass = preferences.isIndicatorAlwaysActiveGlass
         indicatorAnimationStyle = preferences.indicatorAnimationStyle
+        indicatorAnimationSpeed = preferences.indicatorAnimationSpeed
         indicatorHideDelay = preferences.indicatorHideDelay
         indicatorCapsLockGlassStyle = preferences.indicatorCapsLockGlassStyle
         isAutoAppearanceMode = preferences.isAutoAppearanceMode
@@ -354,6 +356,9 @@ struct SettingsBackupPreferences: Codable, Equatable {
         if let indicatorAnimationStyle {
             preferences.indicatorAnimationStyle = indicatorAnimationStyle
         }
+        if let indicatorAnimationSpeed {
+            preferences.indicatorAnimationSpeed = Preferences.clampedIndicatorAnimationSpeed(indicatorAnimationSpeed)
+        }
         if let indicatorHideDelay {
             preferences.indicatorHideDelay = Preferences.clampedIndicatorHideDelay(indicatorHideDelay)
         }
@@ -390,6 +395,9 @@ struct SettingsBackupPreferences: Codable, Equatable {
         preferences.terminalRules = terminalRules
         preferences.indicatorInfo = indicatorInfo
         preferences.indicatorCustomSize = indicatorCustomSize ?? 0
+        preferences.indicatorAnimationSpeed = Preferences.clampedIndicatorAnimationSpeed(
+            indicatorAnimationSpeed ?? Preferences.defaultIndicatorAnimationSpeed
+        )
         preferences.indicatorHideDelay = Preferences.clampedIndicatorHideDelay(
             indicatorHideDelay ?? Preferences.defaultIndicatorHideDelay
         )

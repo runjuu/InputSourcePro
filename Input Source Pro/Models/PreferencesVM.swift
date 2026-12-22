@@ -546,6 +546,7 @@ struct Preferences {
         static let indicatorIconGlassCornerRoundness = "indicatorIconGlassCornerRoundness"
         static let isIndicatorAlwaysActiveGlass = "isIndicatorAlwaysActiveGlass"
         static let indicatorAnimationStyle = "indicatorAnimationStyle"
+        static let indicatorAnimationSpeed = "indicatorAnimationSpeed"
         static let indicatorHideDelay = "indicatorHideDelay"
         static let indicatorCapsLockGlassStyle = "indicatorCapsLockGlassStyle"
         static let isShowCapsLockStatus = "isShowCapsLockStatus"
@@ -776,6 +777,12 @@ struct Preferences {
     @CodableUserDefault(Preferences.Key.indicatorAnimationStyle)
     var indicatorAnimationStyle = IndicatorAnimationStyle.pop
 
+    static let defaultIndicatorAnimationSpeed: Double = 1.0
+    static let indicatorAnimationSpeedRange: ClosedRange<Double> = 0.5 ... 2.0
+
+    @UserDefault(Preferences.Key.indicatorAnimationSpeed)
+    var indicatorAnimationSpeed: Double = 1.0
+
     static let defaultIndicatorHideDelay: Double = 1.0
     static let indicatorHideDelayRange: ClosedRange<Double> = 0.5 ... 3.0
 
@@ -827,6 +834,15 @@ struct Preferences {
 
     var effectiveIndicatorSpacingRatio: Double {
         indicatorCustomSpacing >= 0 ? indicatorCustomSpacing : (indicatorPositionSpacing ?? .s).ratio
+    }
+
+    static func clampedIndicatorAnimationSpeed(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultIndicatorAnimationSpeed }
+        return min(max(value, indicatorAnimationSpeedRange.lowerBound), indicatorAnimationSpeedRange.upperBound)
+    }
+
+    var effectiveIndicatorAnimationSpeed: Double {
+        Self.clampedIndicatorAnimationSpeed(indicatorAnimationSpeed)
     }
 
     static func clampedIndicatorHideDelay(_ value: Double) -> Double {

@@ -78,6 +78,7 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
     func testUndoAndRedoForPreferencesAppRuleBrowserRuleAndTerminalRule() throws {
         let keys = [
             "indicatorOpacity",
+            "indicatorAnimationSpeed",
             "indicatorHideDelay",
             "isActiveWhenSwitchApp",
             "terminalRules",
@@ -115,22 +116,27 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
 
         // 1. Preferences undo / redo
         let initialOpacity = vm.preferences.indicatorOpacity
+        let initialAnimationSpeed = vm.preferences.indicatorAnimationSpeed
         let initialHideDelay = vm.preferences.indicatorHideDelay
         vm.update {
             $0.indicatorOpacity = 0.42
+            $0.indicatorAnimationSpeed = 1.6
             $0.indicatorHideDelay = 2.4
         }
         XCTAssertEqual(vm.preferences.indicatorOpacity, 0.42, accuracy: 0.001)
+        XCTAssertEqual(vm.preferences.indicatorAnimationSpeed, 1.6, accuracy: 0.001)
         XCTAssertEqual(vm.preferences.indicatorHideDelay, 2.4, accuracy: 0.001)
         XCTAssertTrue(vm.undoManager.canUndo)
 
         vm.undoManager.undo()
         XCTAssertEqual(vm.preferences.indicatorOpacity, initialOpacity, accuracy: 0.001)
+        XCTAssertEqual(vm.preferences.indicatorAnimationSpeed, initialAnimationSpeed, accuracy: 0.001)
         XCTAssertEqual(vm.preferences.indicatorHideDelay, initialHideDelay, accuracy: 0.001)
         XCTAssertTrue(vm.undoManager.canRedo)
 
         vm.undoManager.redo()
         XCTAssertEqual(vm.preferences.indicatorOpacity, 0.42, accuracy: 0.001)
+        XCTAssertEqual(vm.preferences.indicatorAnimationSpeed, 1.6, accuracy: 0.001)
         XCTAssertEqual(vm.preferences.indicatorHideDelay, 2.4, accuracy: 0.001)
 
         // 2. AppRule undo / redo

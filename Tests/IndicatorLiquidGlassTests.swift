@@ -649,6 +649,79 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         hoverCancellable.cancel()
     }
 
+    func testDefaultAndClampedIndicatorAnimationSpeed() {
+        withRestoredPreferences {
+            let defaults = UserDefaults.standard
+            defaults.removeObject(forKey: "indicatorAnimationSpeed")
+
+            let prefs = Preferences()
+            XCTAssertEqual(prefs.indicatorAnimationSpeed, 1.0, accuracy: 0.001)
+            XCTAssertEqual(prefs.effectiveIndicatorAnimationSpeed, 1.0, accuracy: 0.001)
+
+            prefs.indicatorAnimationSpeed = 1.6
+            XCTAssertEqual(prefs.effectiveIndicatorAnimationSpeed, 1.6, accuracy: 0.001)
+
+            prefs.indicatorAnimationSpeed = 0.1
+            XCTAssertEqual(prefs.effectiveIndicatorAnimationSpeed, 0.5, accuracy: 0.001)
+
+            prefs.indicatorAnimationSpeed = 5.0
+            XCTAssertEqual(prefs.effectiveIndicatorAnimationSpeed, 2.0, accuracy: 0.001)
+
+            prefs.indicatorAnimationSpeed = .nan
+            XCTAssertEqual(prefs.effectiveIndicatorAnimationSpeed, 1.0, accuracy: 0.001)
+
+            prefs.indicatorAnimationSpeed = .infinity
+            XCTAssertEqual(prefs.effectiveIndicatorAnimationSpeed, 1.0, accuracy: 0.001)
+        }
+    }
+
+    func testSettingsBackupRoundTripsIndicatorAnimationSpeed() throws {
+        try withRestoredPreferences {
+            let source = Preferences()
+            source.indicatorAnimationSpeed = 1.5
+
+            let data = try JSONEncoder().encode(SettingsBackupPreferences(source))
+            let decoded = try JSONDecoder().decode(SettingsBackupPreferences.self, from: data)
+            XCTAssertEqual(decoded.indicatorAnimationSpeed, 1.5)
+
+            var restored = Preferences()
+            decoded.apply(to: &restored)
+            XCTAssertEqual(restored.indicatorAnimationSpeed, 1.5, accuracy: 0.001)
+
+            var outOfRangeBackup = SettingsBackupPreferences()
+            outOfRangeBackup.indicatorAnimationSpeed = 4.0
+            outOfRangeBackup.apply(to: &restored)
+            XCTAssertEqual(restored.indicatorAnimationSpeed, 2.0, accuracy: 0.001)
+
+            let legacyBackup = try JSONDecoder().decode(SettingsBackupPreferences.self, from: Data("{}".utf8))
+            var preserved = Preferences()
+            preserved.indicatorAnimationSpeed = 0.8
+            legacyBackup.apply(to: &preserved)
+            XCTAssertEqual(preserved.indicatorAnimationSpeed, 0.8, accuracy: 0.001)
+        }
+    }
+
+    func testIndicatorAnimationTimingScalesWithSpeed() {
+        XCTAssertEqual(IndicatorWindowController.scaledAnimationDuration(0.20, speed: 1.0), 0.20, accuracy: 0.0001)
+        XCTAssertEqual(IndicatorWindowController.scaledAnimationDuration(0.20, speed: 2.0), 0.10, accuracy: 0.0001)
+        XCTAssertEqual(IndicatorWindowController.scaledAnimationDuration(0.20, speed: 0.5), 0.40, accuracy: 0.0001)
+        XCTAssertEqual(IndicatorWindowController.scaledAnimationDuration(0.20, speed: 10.0), 0.10, accuracy: 0.0001)
+        XCTAssertEqual(IndicatorWindowController.scaledAnimationDuration(0.20, speed: .nan), 0.20, accuracy: 0.0001)
+
+        let baseStiffness: CGFloat = 420
+        let baseDamping: CGFloat = 28
+        let baseRatio = baseDamping / (2 * sqrt(baseStiffness))
+        let fast = IndicatorWindowController.scaledSpringParameters(
+            stiffness: baseStiffness,
+            damping: baseDamping,
+            speed: 2.0
+        )
+        let fastRatio = fast.damping / (2 * sqrt(fast.stiffness))
+        XCTAssertEqual(fast.stiffness, baseStiffness * 4, accuracy: 0.001)
+        XCTAssertEqual(fast.damping, baseDamping * 2, accuracy: 0.001)
+        XCTAssertEqual(fastRatio, baseRatio, accuracy: 0.0001)
+    }
+
     private func withRestoredPreferences(_ body: () throws -> Void) rethrows {
         let keys = [
             "indicatorInfo",
@@ -662,6 +735,7 @@ final class IndicatorLiquidGlassTests: XCTestCase {
             "isIndicatorAlwaysActiveGlass",
             "indicatorPositionSpacing",
             "indicatorCustomSpacing",
+            "indicatorAnimationSpeed",
             "indicatorHideDelay",
         ]
         let defaults = UserDefaults.standard

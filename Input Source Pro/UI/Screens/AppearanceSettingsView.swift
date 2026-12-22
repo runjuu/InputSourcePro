@@ -117,6 +117,22 @@ struct AppearanceSettingsView: View {
 
         let currentHideDelay = preferencesVM.preferences.effectiveIndicatorHideDelay
 
+        let animationSpeedSliderBinding = Binding(
+            get: {
+                preferencesVM.preferences.effectiveIndicatorAnimationSpeed
+            },
+            set: { newValue in
+                let snapped = snappedSliderValue(newValue, snapPoints: [0.5, 1.0, 1.5, 2.0], threshold: 0.06)
+                let rounded = (snapped * 10).rounded() / 10.0
+                preferencesVM.update {
+                    $0.indicatorAnimationSpeed = Preferences.clampedIndicatorAnimationSpeed(rounded)
+                }
+            }
+        )
+
+        let currentAnimationSpeed = preferencesVM.preferences.effectiveIndicatorAnimationSpeed
+        let isAnimationDisabled = (preferencesVM.preferences.indicatorAnimationStyle ?? .pop) == .none
+
         let glassStyleBinding = Binding(
             get: {
                 preferencesVM.preferences.indicatorGlassStyle ?? .clear
@@ -486,6 +502,47 @@ struct AppearanceSettingsView: View {
                         SettingsRowDivider()
 
                         HStack(alignment: .top, spacing: 12) {
+                            Text("Animation Speed".i18n())
+                                .padding(.top, 3)
+
+                            Spacer(minLength: 12)
+
+                            HStack(alignment: .top, spacing: 10) {
+                                TickedSlider(
+                                    value: animationSpeedSliderBinding,
+                                    range: Preferences.indicatorAnimationSpeedRange,
+                                    ticks: [
+                                        SliderTickPoint(value: 0.5, label: "0.5x"),
+                                        SliderTickPoint(value: 1.0, label: "1x"),
+                                        SliderTickPoint(value: 1.5, label: "1.5x"),
+                                        SliderTickPoint(value: 2.0, label: "2x"),
+                                    ],
+                                    accessibilityLabelText: "Animation Speed".i18n()
+                                )
+                                .frame(width: 190)
+
+                                EditableSliderValueBadge(
+                                    value: currentAnimationSpeed,
+                                    range: Preferences.indicatorAnimationSpeedRange,
+                                    unit: "x",
+                                    decimalPlaces: 1,
+                                    minWidth: 54
+                                ) { newValue in
+                                    let rounded = (newValue * 10).rounded() / 10.0
+                                    preferencesVM.update {
+                                        $0.indicatorAnimationSpeed = Preferences.clampedIndicatorAnimationSpeed(rounded)
+                                    }
+                                }
+                            }
+                        }
+                        .disabled(isAnimationDisabled)
+                        .opacity(isAnimationDisabled ? 0.5 : 1.0)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+
+                        SettingsRowDivider()
+
+                        HStack(alignment: .top, spacing: 12) {
                             Text("Hide Delay".i18n())
                                 .padding(.top, 3)
 
@@ -692,14 +749,15 @@ struct AppearanceSettingsView: View {
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
             guard previewReplayGeneration == generation else { return }
+            let speed = preferencesVM.preferences.effectiveIndicatorAnimationSpeed
             let animation: Animation
             switch style {
             case .pop:
-                animation = .spring(response: 0.30, dampingFraction: 0.72)
+                animation = .spring(response: 0.30 / speed, dampingFraction: 0.72)
             case .slide:
-                animation = .timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.24)
+                animation = .timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.24 / speed)
             case .fade, .none:
-                animation = .easeInOut(duration: 0.18)
+                animation = .easeInOut(duration: 0.18 / speed)
             }
             withAnimation(animation) {
                 previewOpacity = 1.0

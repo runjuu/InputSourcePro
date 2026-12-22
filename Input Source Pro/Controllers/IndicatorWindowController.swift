@@ -32,6 +32,7 @@ class IndicatorWindowController: FloatWindowController {
             let effectiveStyle: IndicatorAnimationStyle = reduceMotion
                 ? .none
                 : (preferencesVM.preferences.indicatorAnimationStyle ?? .pop)
+            let animationSpeed = preferencesVM.preferences.effectiveIndicatorAnimationSpeed
             let contentView = indicatorVC.view
             contentView.wantsLayer = true
 
@@ -70,16 +71,23 @@ class IndicatorWindowController: FloatWindowController {
                         alphaCurve = CAMediaTimingFunction(name: .linear)
                     }
                     NSAnimationContext.runAnimationGroup { context in
-                        context.duration = alphaDuration
+                        context.duration = Self.scaledAnimationDuration(alphaDuration, speed: animationSpeed)
                         context.timingFunction = alphaCurve
                         contentView.animator().alphaValue = 1
                     }
                     if (effectiveStyle == .pop || effectiveStyle == .slide), let layer = contentView.layer {
+                        let baseStiffness: CGFloat = effectiveStyle == .pop ? 420 : 380
+                        let baseDamping: CGFloat = effectiveStyle == .pop ? 28 : 30
+                        let springParams = Self.scaledSpringParameters(
+                            stiffness: baseStiffness,
+                            damping: baseDamping,
+                            speed: animationSpeed
+                        )
                         let spring = CASpringAnimation(keyPath: "transform")
                         spring.mass = 1.0
-                        spring.stiffness = effectiveStyle == .pop ? 420 : 380
-                        spring.damping = effectiveStyle == .pop ? 28 : 30
-                        spring.initialVelocity = effectiveStyle == .pop ? 2.0 : 1.5
+                        spring.stiffness = springParams.stiffness
+                        spring.damping = springParams.damping
+                        spring.initialVelocity = (effectiveStyle == .pop ? 2.0 : 1.5) * CGFloat(animationSpeed)
                         spring.fromValue = oldValue ? (layer.presentation()?.transform ?? layer.transform) : startTransform
                         spring.toValue = CATransform3DIdentity
                         spring.duration = spring.settlingDuration
@@ -97,7 +105,7 @@ class IndicatorWindowController: FloatWindowController {
                     alwaysOnIndicator.isDefaultIndicatorVisible = false
                 } else {
                     let endTransform = animationTransform(for: effectiveStyle, isPresenting: false, in: contentView)
-                    let duration: TimeInterval = 0.16
+                    let duration = Self.scaledAnimationDuration(0.16, speed: animationSpeed)
                     let hideCurve = CAMediaTimingFunction(controlPoints: 0.4, 0.0, 1.0, 1.0)
                     if (effectiveStyle == .pop || effectiveStyle == .slide), let layer = contentView.layer {
                         let animation = CABasicAnimation(keyPath: "transform")
@@ -122,6 +130,20 @@ class IndicatorWindowController: FloatWindowController {
                 }
             }
         }
+    }
+
+    static func scaledAnimationDuration(_ baseDuration: TimeInterval, speed: Double) -> TimeInterval {
+        let effectiveSpeed = Preferences.clampedIndicatorAnimationSpeed(speed)
+        return baseDuration / effectiveSpeed
+    }
+
+    static func scaledSpringParameters(
+        stiffness: CGFloat,
+        damping: CGFloat,
+        speed: Double
+    ) -> (stiffness: CGFloat, damping: CGFloat) {
+        let s = CGFloat(Preferences.clampedIndicatorAnimationSpeed(speed))
+        return (stiffness * s * s, damping * s)
     }
 
     private func animationTransform(
