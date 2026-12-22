@@ -32,9 +32,9 @@ enum FKeyMode: String, CaseIterable, Identifiable {
     var badgeGlyph: BadgeGlyph {
         switch self {
         case .functionKeys:
-            return .text("fn")
+            return .symbol("fn")
         case .mediaKeys:
-            return .symbol("sun.max.fill")
+            return .symbol("sun.max")
         }
     }
 

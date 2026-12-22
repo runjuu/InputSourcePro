@@ -125,28 +125,42 @@ struct IndicatorViewConfig {
     }
 
     func render() -> NSView? {
+        let baseView: NSView?
         switch kind {
         case .iconAndTitle:
             if let badge {
                 return renderBadgeWithLabel(badge)
             }
-            return renderWithLabel()
+            baseView = renderWithLabel()
         case .icon:
             if let badge {
                 return renderBadgeWithoutLabel(badge)
             }
-            return renderWithoutLabel()
+            baseView = renderWithoutLabel()
         case .title:
             if let badge {
                 return renderBadgeOnlyLabel(badge)
             }
-            return renderOnlyLabel()
+            baseView = renderOnlyLabel()
         case .alwaysOn:
             return renderAlwaysOn()
         }
+
+        guard let baseView else { return nil }
+        if #available(macOS 26.0, *) {
+            return withTrailingCapsLockPill(baseView)
+        }
+        return baseView
     }
 
     func renderAlwaysOn() -> NSView? {
+        if #available(macOS 26.0, *),
+           showsCapsLock, badge == nil,
+           let pill = makeCircularCapsLockPill(diameter: scaledMetric(small: 18, medium: 24, large: 36))
+        {
+            return pill
+        }
+
         if let marker = capsLockMarker() {
             var config = self
             config.showsCapsLock = false
@@ -166,13 +180,79 @@ struct IndicatorViewConfig {
     }
 
     private func renderBadgeWithLabel(_ badge: Badge) -> NSView? {
-        renderLabeledPill(
+        if #available(macOS 26.0, *) {
+            let leading: NSView?
+            switch badge.glyph {
+            case let .symbol(name):
+                let pointSize = scaledMetric(small: 9.5, medium: 11.5, large: 16.5)
+                let configuration = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)
+                if let symbolImage = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+                    .withSymbolConfiguration(configuration)
+                {
+                    leading = makeModernIconBadge(glyphImage: symbolImage)
+                } else {
+                    leading = nil
+                }
+            case let .text(text):
+                leading = makeModernIconBadge(text)
+            }
+            return renderLabeledPill(
+                leading: leading,
+                label: NSTextField(labelWithString: badge.title)
+            )
+        }
+
+        return renderLabeledPill(
             leading: getGlyphBadgeView(badge.glyph),
             label: NSTextField(labelWithString: badge.title)
         )
     }
 
     private func renderBadgeWithoutLabel(_ badge: Badge) -> NSView? {
+        if #available(macOS 26.0, *) {
+            let pillHeight = scaledMetric(small: 18, medium: 24, large: 36)
+            let glyphView: NSView
+            switch badge.glyph {
+            case let .symbol(name):
+                let pointSize = scaledMetric(small: 10.5, medium: 13.5, large: 20)
+                let configuration = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)
+                guard let symbolImage = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+                    .withSymbolConfiguration(configuration)
+                else { return renderBadgeOnlyLabel(badge) }
+                let imageView = NSImageView(image: symbolImage)
+                imageView.contentTintColor = textColor
+                glyphView = imageView
+            case let .text(text):
+                let fontSize = text.count > 1
+                    ? scaledMetric(small: 9.5, medium: 11.5, large: 17)
+                    : scaledMetric(small: 11, medium: 14, large: 21)
+                let labelView = NSTextField(labelWithString: text)
+                labelView.font = .systemFont(ofSize: fontSize, weight: .medium)
+                labelView.textColor = textColor
+                labelView.alignment = .center
+                glyphView = labelView
+            }
+
+            let wrapper = NSView()
+            wrapper.addSubview(glyphView)
+            wrapper.snp.makeConstraints { make in
+                make.size.equalTo(CGSize(width: pillHeight, height: pillHeight))
+            }
+            glyphView.snp.makeConstraints { make in
+                make.center.equalToSuperview()
+            }
+
+            return makeIndicatorContainer(
+                cornerRadius: resolvedGlassCornerRadius(
+                    compact: scaledMetric(small: 4, medium: 5.5, large: 8),
+                    standard: scaledMetric(small: 6.5, medium: 8.5, large: 12.5),
+                    capsule: pillHeight / 2
+                ),
+                content: wrapper,
+                insets: NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
+            )
+        }
+
         guard let badgeView = getGlyphBadgeView(badge.glyph)
         else { return renderBadgeOnlyLabel(badge) }
 
