@@ -91,7 +91,9 @@ struct KeyboardCustomization: View {
                     : IndicatorColor.background.light,
                 defaultForeground: preferencesVM.preferences.appearanceMode == .dark
                     ? IndicatorColor.forgeground.dark
-                    : IndicatorColor.forgeground.light
+                    : IndicatorColor.forgeground.light,
+                isDefaultOverride: isUsingGlobalColors,
+                onSelectDefault: { preferencesVM.resetKeyboardColors(inputSource) }
             )
         }
         .padding(.vertical, 8)
@@ -128,6 +130,11 @@ struct KeyboardCustomization: View {
             }
         )
         return (background, foreground)
+    }
+
+    private var isUsingGlobalColors: Bool {
+        guard let config = preferencesVM.getKeyboardConfig(inputSource) else { return true }
+        return config.bgColor == nil && config.textColor == nil
     }
 
     private var textColor: Binding<Color> {

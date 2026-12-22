@@ -98,11 +98,16 @@ struct SystemColorSchemeRow: View {
     @Binding var foreground: Color
     let defaultBackground: Color
     let defaultForeground: Color
+    var isDefaultOverride: Bool? = nil
+    var onSelectDefault: (() -> Void)? = nil
 
     @State private var showCustomPicker = false
 
     private var isDefaultSelected: Bool {
-        colorsApproximatelyEqual(background, defaultBackground)
+        if let isDefaultOverride {
+            return isDefaultOverride
+        }
+        return colorsApproximatelyEqual(background, defaultBackground)
             && colorsApproximatelyEqual(foreground, defaultForeground)
     }
 
@@ -155,8 +160,12 @@ struct SystemColorSchemeRow: View {
     private var defaultSwatchButton: some View {
         Button(action: {
             NSColorPanel.shared.close()
-            background = defaultBackground
-            foreground = defaultForeground
+            if let onSelectDefault {
+                onSelectDefault()
+            } else {
+                background = defaultBackground
+                foreground = defaultForeground
+            }
         }) {
             Circle()
                 .fill(
