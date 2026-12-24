@@ -131,6 +131,14 @@ extension Browser {
             return .newtab
         }
 
+        if self == .EgoLite,
+           url.scheme?.lowercased() == "ego",
+           let host = url.host?.lowercased(),
+           host == "newtab" || host == "new-tab-page"
+        {
+            return .newtab
+        }
+
         if [
             "favorites://",
             "edge://newtab/",

@@ -7,6 +7,7 @@ class QueryWebAreaService {
     }
 
     private static let maxVisitedNodes = 2048
+    private static let newTabFooterSchemes: Set<String> = ["chrome", "edge", "ego"]
 
     let windowElement: Element
     private let fetchChildren: (Element) throws -> [Element]?
@@ -114,10 +115,12 @@ class QueryWebAreaService {
             visitedCount += 1
             if element.role == "AXWebArea" {
                 let url = element.url
-                // Chrome keeps this hidden footer in the window after an NTP closes.
-                // Other chrome:// pages, including the real NTP, are still eligible.
-                guard url?.scheme != "chrome-extension",
-                      !(url?.scheme == "chrome" && url?.host == "newtab-footer")
+                let scheme = url?.scheme?.lowercased()
+                let host = url?.host?.lowercased()
+                // Chromium keeps this hidden footer in the window after an NTP closes.
+                // Other internal pages, including the real NTP, are still eligible.
+                guard scheme != "chrome-extension",
+                      !(host == "newtab-footer" && scheme.map(Self.newTabFooterSchemes.contains) == true)
                 else { continue }
 
                 if documentURL == nil || url == documentURL {
