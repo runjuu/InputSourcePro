@@ -171,7 +171,6 @@ enum BrowserThatCanWatchBrowserAddressFocus: CaseIterable {
 
         case .Chromium, .Chrome, .Brave, .BraveBeta, .BraveNightly, .Edge, .Helium, .Comet, .Aside, .Whale, .EgoLite:
             let classList = focusedElement.domClassList()
-            // ego lite subclasses the omnibox view as EgoOmniboxViewViews.
             if classList.contains("OmniboxViewViews")
                 || (self == .EgoLite && classList.contains("EgoOmniboxViewViews"))
             {
