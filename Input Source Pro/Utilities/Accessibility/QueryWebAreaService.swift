@@ -118,7 +118,6 @@ class QueryWebAreaService {
                 let scheme = url?.scheme?.lowercased()
                 let host = url?.host?.lowercased()
                 // Chromium keeps this hidden footer in the window after an NTP closes.
-                // Other internal pages, including the real NTP, are still eligible.
                 guard scheme != "chrome-extension",
                       !(host == "newtab-footer" && scheme.map(Self.newTabFooterSchemes.contains) == true)
                 else { continue }
