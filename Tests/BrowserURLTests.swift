@@ -324,5 +324,12 @@ final class BrowserURLTests: XCTestCase {
         let olderBackup = try JSONDecoder().decode(SettingsBackupPreferences.self, from: Data("{}".utf8))
         olderBackup.apply(to: &preferences)
         XCTAssertTrue(preferences.isEnableURLSwitchForEgoLite)
+
+        preferences.isEnableURLSwitchForEgoLite = false
+        let disabledData = try JSONEncoder().encode(SettingsBackupPreferences(preferences))
+        let disabledBackup = try JSONDecoder().decode(SettingsBackupPreferences.self, from: disabledData)
+        preferences.isEnableURLSwitchForEgoLite = true
+        disabledBackup.apply(to: &preferences)
+        XCTAssertFalse(preferences.isEnableURLSwitchForEgoLite)
     }
 }
