@@ -209,4 +209,120 @@ final class BrowserURLTests: XCTestCase {
         let chromeQueryURL = URL(string: "https://example.com/?next=chrome://newtab/")!
         XCTAssertEqual(Browser.Chrome.normalizedTabURL(chromeQueryURL), chromeQueryURL)
     }
+
+    private final class MockFocusedElement: UIElement {
+        var values: [String: AnyObject] = [:]
+
+        override func attribute<T>(_ attribute: String) throws -> T? {
+            values[attribute] as? T
+        }
+    }
+
+    private func mockElement(
+        classes: [String],
+        description: String? = nil,
+        title: String? = nil
+    ) -> MockFocusedElement {
+        let element = MockFocusedElement(AXUIElementCreateApplication(getpid()))
+        element.values["AXDOMClassList"] = classes as NSArray
+        if let description {
+            element.values[Attribute.description.rawValue] = description as NSString
+        }
+        if let title {
+            element.values[Attribute.title.rawValue] = title as NSString
+        }
+        return element
+    }
+
+    func testEgoLiteMetadataAndAddressFocusLookup() {
+        XCTAssertEqual(Browser(rawValue: "com.citrolabs.ego.lite"), .EgoLite)
+        XCTAssertEqual(Browser.EgoLite.displayName, "ego lite")
+
+        let watcher = BrowserThatCanWatchBrowserAddressFocus.createBy(bundleIdentifier: "com.citrolabs.ego.lite")
+        XCTAssertEqual(watcher, .EgoLite)
+        XCTAssertEqual(watcher?.browser, .EgoLite)
+    }
+
+    func testEgoLiteAddressBarFocusMatchesEgoAndStandardOmniboxClasses() {
+        let zhOmnibox = mockElement(classes: ["EgoOmniboxViewViews"], description: "地址和搜索栏")
+        let enOmnibox = mockElement(classes: ["EgoOmniboxViewViews"], description: "Address and search bar")
+        let titleFallback = mockElement(classes: ["EgoOmniboxViewViews"], title: "Address and search bar")
+        let standardOmnibox = mockElement(classes: ["OmniboxViewViews"], description: "Address and search bar")
+        let unrelatedDescription = mockElement(classes: ["EgoOmniboxViewViews"], description: "Search")
+        let unrelatedClass = mockElement(classes: ["OtherField"], description: "Address and search bar")
+
+        XCTAssertTrue(BrowserThatCanWatchBrowserAddressFocus.EgoLite.isFocusOnBrowserAddress(focusedElement: zhOmnibox))
+        XCTAssertTrue(BrowserThatCanWatchBrowserAddressFocus.EgoLite.isFocusOnBrowserAddress(focusedElement: enOmnibox))
+        XCTAssertTrue(BrowserThatCanWatchBrowserAddressFocus.EgoLite.isFocusOnBrowserAddress(focusedElement: titleFallback))
+        XCTAssertTrue(BrowserThatCanWatchBrowserAddressFocus.EgoLite.isFocusOnBrowserAddress(focusedElement: standardOmnibox))
+
+        XCTAssertFalse(BrowserThatCanWatchBrowserAddressFocus.EgoLite.isFocusOnBrowserAddress(focusedElement: nil))
+        XCTAssertFalse(BrowserThatCanWatchBrowserAddressFocus.EgoLite.isFocusOnBrowserAddress(focusedElement: unrelatedDescription))
+        XCTAssertFalse(BrowserThatCanWatchBrowserAddressFocus.EgoLite.isFocusOnBrowserAddress(focusedElement: unrelatedClass))
+
+        for browser in [BrowserThatCanWatchBrowserAddressFocus.Chrome, .Whale, .Helium] {
+            XCTAssertFalse(
+                browser.isFocusOnBrowserAddress(focusedElement: enOmnibox),
+                "\(browser) should not accept EgoOmniboxViewViews"
+            )
+        }
+    }
+
+    func testEgoLiteNormalizedTabURLHandlesEgoAndChromeNewTabs() {
+        for address in [
+            "ego://newtab/",
+            "ego://newtab",
+            "ego://new-tab-page/",
+            "ego://new-tab-page",
+            "EGO://NewTab/",
+            "chrome://newtab/",
+            "chrome://new-tab-page/",
+        ] {
+            XCTAssertEqual(
+                Browser.EgoLite.normalizedTabURL(URL(string: address)!),
+                .newtab,
+                address
+            )
+        }
+
+        for address in [
+            "ego://crashes",
+            "ego://settings/",
+            "ego://newtab-footer/",
+            "https://example.com/?next=ego://newtab/",
+        ] {
+            let url = URL(string: address)!
+            XCTAssertEqual(Browser.EgoLite.normalizedTabURL(url), url, address)
+        }
+
+        let egoNewTab = URL(string: "ego://newtab/")!
+        XCTAssertEqual(Browser.Chrome.normalizedTabURL(egoNewTab), egoNewTab)
+    }
+
+    func testEgoLitePreferencePersistsAndRoundTripsThroughBackup() throws {
+        let key = "isEnableURLSwitchForEgoLite"
+        let defaults = UserDefaults.standard
+        let saved = Bundle.main.bundleIdentifier
+            .flatMap { defaults.persistentDomain(forName: $0)?[key] }
+        defer {
+            if let saved { defaults.set(saved, forKey: key) }
+            else { defaults.removeObject(forKey: key) }
+        }
+
+        defaults.removeObject(forKey: key)
+        var preferences = Preferences()
+        XCTAssertFalse(preferences.isEnableURLSwitchForEgoLite)
+        preferences.isEnableURLSwitchForEgoLite = true
+        XCTAssertTrue(Preferences().isEnableURLSwitchForEgoLite)
+
+        let data = try JSONEncoder().encode(SettingsBackupPreferences(preferences))
+        let backup = try JSONDecoder().decode(SettingsBackupPreferences.self, from: data)
+        preferences.isEnableURLSwitchForEgoLite = false
+        backup.apply(to: &preferences)
+        XCTAssertTrue(preferences.isEnableURLSwitchForEgoLite)
+
+        let olderBackup = try JSONDecoder().decode(SettingsBackupPreferences.self, from: Data("{}".utf8))
+        olderBackup.apply(to: &preferences)
+        XCTAssertTrue(preferences.isEnableURLSwitchForEgoLite)
+    }
 }

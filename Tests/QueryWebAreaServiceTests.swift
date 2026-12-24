@@ -61,9 +61,26 @@ final class QueryWebAreaServiceTests: XCTestCase {
     }
 
     func testFooterExclusionDoesNotMatchOtherSchemesOrHosts() throws {
-        for address in ["https://newtab-footer/", "chrome://newtab-footer.example/"] {
+        for address in ["https://newtab-footer/", "chrome://newtab-footer.example/", "ego://newtab-footer.example/"] {
             let page = element(address)
             XCTAssertTrue(try query([page]).perform() === page, address)
+        }
+    }
+
+    func testSkipsPersistentNewTabFooterForEgoAndEdgeSchemes() throws {
+        for address in ["ego://newtab-footer/", "edge://newtab-footer/", "EGO://NewTab-Footer/"] {
+            let footer = element(address)
+            let page = element(pageURL.absoluteString)
+
+            XCTAssertTrue(try query([footer, page]).perform() === page, address)
+            XCTAssertTrue(try query([footer, page]).perform(documentURL: footer.url) === page, address)
+        }
+
+        for address in ["ego://newtab/", "ego://new-tab-page/", "ego://settings/"] {
+            let page = element(address)
+            let footer = element("ego://newtab-footer/")
+
+            XCTAssertTrue(try query([footer, page]).perform() === page, address)
         }
     }
 
