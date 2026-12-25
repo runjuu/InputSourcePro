@@ -48,6 +48,7 @@ final class PreferencesVM: ObservableObject {
     @Published private(set) var appIconIssue: AppIconController.Issue?
 
     private let updateChannel = UpdateChannelSettings()
+    let updateUserDriverDelegate = UpdateUserDriverDelegate()
 
     var receivesBetaUpdates: Bool {
         get { updateChannel.receivesBetaUpdates }
@@ -64,6 +65,10 @@ final class PreferencesVM: ObservableObject {
 
     private(set) var isUserInitiatedUpdateSessionInProgress = false
     private(set) var updateCheckGeneration = 0
+
+    var isUpdateUIInProgress: Bool {
+        isUserInitiatedUpdateSessionInProgress || updateUserDriverDelegate.isPresentingUpdateUI
+    }
 
     var cancelBag = CancelBag()
 
@@ -142,6 +147,10 @@ final class PreferencesVM: ObservableObject {
 
         container.viewContext.undoManager = undoManager
         terminalControl.setEnabledTerminals(preferences.enabledTerminals.compactMap(Terminal.init(rawValue:)))
+        updateUserDriverDelegate.onUpdatePresentationStateChanged = { [weak self] isPresenting in
+            guard let self, isPresenting else { return }
+            self.updateCheckGeneration += 1
+        }
         watchKeyboardConfigsChange()
 
         if let appIconController {
@@ -419,14 +428,17 @@ extension PreferencesVM {
         let controller = SPUStandardUpdaterController(
             startingUpdater: startingUpdater,
             updaterDelegate: updateChannel,
-            userDriverDelegate: nil
+            userDriverDelegate: updateUserDriverDelegate
         )
         updaterController = controller
         let updater = controller.updater
 
         updater.publisher(for: \.sessionInProgress)
             .filter { !$0 }
-            .sink { [weak self] _ in self?.isUserInitiatedUpdateSessionInProgress = false }
+            .sink { [weak self] _ in
+                self?.isUserInitiatedUpdateSessionInProgress = false
+                self?.updateUserDriverDelegate.reset()
+            }
             .store(in: cancelBag)
 
         updater.publisher(for: \.automaticallyChecksForUpdates)
@@ -1248,6 +1260,68 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
     func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
         if status == .checking {
             status = .unchecked
+        }
+    }
+}
+
+@MainActor
+final class UpdateUserDriverDelegate: NSObject, SPUStandardUserDriverDelegate {
+    var onUpdatePresentationStateChanged: ((Bool) -> Void)?
+
+    private var isPresentingUpdate = false
+    private var isPresentingModalAlert = false
+
+    var isPresentingUpdateUI: Bool {
+        isPresentingUpdate || isPresentingModalAlert
+    }
+
+    func standardUserDriverWillHandleShowingUpdate(
+        _ handleShowingUpdate: Bool,
+        forUpdate _: SUAppcastItem,
+        state _: SPUUserUpdateState
+    ) {
+        handleShowingUpdatePresentation(handleShowingUpdate)
+    }
+
+    func standardUserDriverWillShowModalAlert() {
+        setPresentingModalAlert(true)
+    }
+
+    func standardUserDriverDidShowModalAlert() {
+        setPresentingModalAlert(false)
+    }
+
+    func standardUserDriverWillFinishUpdateSession() {
+        reset()
+    }
+
+    func handleShowingUpdatePresentation(_ handleShowingUpdate: Bool) {
+        guard handleShowingUpdate else { return }
+        setPresentingUpdate(true)
+    }
+
+    func reset() {
+        let wasPresenting = isPresentingUpdateUI
+        isPresentingUpdate = false
+        isPresentingModalAlert = false
+        if wasPresenting {
+            onUpdatePresentationStateChanged?(false)
+        }
+    }
+
+    private func setPresentingUpdate(_ presenting: Bool) {
+        let wasPresenting = isPresentingUpdateUI
+        isPresentingUpdate = presenting
+        if isPresentingUpdateUI != wasPresenting {
+            onUpdatePresentationStateChanged?(isPresentingUpdateUI)
+        }
+    }
+
+    private func setPresentingModalAlert(_ presenting: Bool) {
+        let wasPresenting = isPresentingUpdateUI
+        isPresentingModalAlert = presenting
+        if isPresentingUpdateUI != wasPresenting {
+            onUpdatePresentationStateChanged?(isPresentingUpdateUI)
         }
     }
 }
