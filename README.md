@@ -97,11 +97,28 @@ Switch input sources or cycle custom **Switch Groups** with standard key combina
 - **Built-in macOS fixes**: Workarounds for CJKV input source switching glitches, macOS 14+ text cursor lag (`CursorUIViewService`), and hiding the macOS system input source indicator.
 - **Backup and restore**: Export and import all settings, rules, color schemes, and shortcuts as JSON, or restore on a new Mac in one command via `inputsourcepro://import`.
 
-<p align="center">
-  <a href="https://inputsource.pro">
-    <img width="892" alt="Input Source Pro features overview" src="https://github.com/user-attachments/assets/351e2ac9-27d8-402e-8739-21c3f604a3c1" />
-  </a>
-</p>
+<table>
+  <tr>
+    <td>
+      <a href="https://inputsource.pro">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="./imgs/settings-general-dark.png">
+          <source media="(prefers-color-scheme: light)" srcset="./imgs/settings-general-light.png">
+          <img src="./imgs/settings-general-light.png" alt="General Settings" width="100%">
+        </picture>
+      </a>
+    </td>
+    <td>
+      <a href="https://inputsource.pro">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="./imgs/settings-appearance-dark.png">
+          <source media="(prefers-color-scheme: light)" srcset="./imgs/settings-appearance-light.png">
+          <img src="./imgs/settings-appearance-light.png" alt="Appearance Settings" width="100%">
+        </picture>
+      </a>
+    </td>
+  </tr>
+</table>
 
 ## Building and contributing
 
