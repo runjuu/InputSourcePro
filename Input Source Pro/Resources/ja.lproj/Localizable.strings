@@ -196,7 +196,7 @@
 "Website" = "ウェブサイト";
 "Email" = "メール";
 "Copy" = "コピー";
-"Twitter" = "X (formerly Twitter)";
+"Twitter" = "X";
 
 "Privacy" = "プライバシー";
 "Privacy Content" = "個人情報を含まない、起動時およびクラッシュ時のデータのみを収集します。";
