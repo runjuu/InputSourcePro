@@ -37,8 +37,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @MainActor
-    var isUserInitiatedUpdateSessionInProgress: Bool {
-        preferencesVM?.isUserInitiatedUpdateSessionInProgress ?? false
+    var isUpdateUIInProgress: Bool {
+        preferencesVM?.isUpdateUIInProgress ?? false
     }
 
     @MainActor
@@ -103,9 +103,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidBecomeActive(_: Notification) {
         guard !InputSourceSwitcher.isHandlingTemporaryInputWindowActivation else { return }
-        // Sparkle activates the app for its dialogs. Check before scheduling so
-        // dismissing an update dialog during the grace period cannot open Settings.
-        guard !isUserInitiatedUpdateSessionInProgress else { return }
+        // Sparkle activates the app for its dialogs, and clicking a scheduled
+        // update window also activates it. Check before scheduling so dismissing
+        // an update dialog during the grace period cannot open Settings.
+        guard !isUpdateUIInProgress else { return }
         let updateCheckGeneration = self.updateCheckGeneration
 
         // URL opens can activate the app before delivering the URL action.
@@ -113,8 +114,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let openPreferences = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.pendingPreferencesOpen = nil
-            guard !self.isUserInitiatedUpdateSessionInProgress else { return }
-            // A check may have started and finished while this activation was pending.
+            guard !self.isUpdateUIInProgress else { return }
+            // An update check or dialog may have started and finished while this activation was pending.
             guard self.updateCheckGeneration == updateCheckGeneration else { return }
             guard !Self.shouldSuppressPreferences(lastURLActionAt: self.lastURLActionAt, now: Date()) else { return }
             self.openPreferences()
