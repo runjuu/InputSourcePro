@@ -23,10 +23,27 @@ struct BrowserRuleEditView: View {
     }
 
     var inputSourceItems: [PickerItem] {
-        [PickerItem.empty]
+        let items = [PickerItem.empty]
             + InputSource.sources.map {
                 PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
             }
+        let saved = savedInputSourceItem
+
+        return items.contains { $0.id == saved.id } ? items : items + [saved]
+    }
+
+    /// Falls back to the identifier while the rule's input source is disabled in the system.
+    var savedInputSourceItem: PickerItem {
+        if let inputSource = rule?.forcedKeyboard {
+            return PickerItem(
+                id: inputSource.persistentIdentifier,
+                title: inputSource.name,
+                toolTip: inputSource.persistentIdentifier
+            )
+        }
+
+        guard let id = rule?.inputSourceId, !id.isEmpty else { return .empty }
+        return PickerItem(id: id, title: id, toolTip: id)
     }
 
     var restoreStrategyItems: [PickerItem] {
@@ -200,13 +217,7 @@ struct BrowserRuleEditView: View {
             ruleType = rule?.type ?? .domainSuffix
             hideIndicator = rule?.hideIndicator ?? false
 
-            if let inputSource = rule?.forcedKeyboard {
-                inputSourceItem = PickerItem(
-                    id: inputSource.persistentIdentifier,
-                    title: inputSource.name,
-                    toolTip: inputSource.persistentIdentifier
-                )
-            }
+            inputSourceItem = savedInputSourceItem
 
             if let keyboardRestoreStrategy = rule?.keyboardRestoreStrategy {
                 restoreStrategyItem = PickerItem(
