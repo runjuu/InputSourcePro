@@ -65,6 +65,11 @@ extension PreferencesVM {
         appKeyboardCache.clear()
     }
 
+    /// Keeps the apps and websites whose own rule restores the previous input source.
+    func removeUnneededKeyboardCache() {
+        appKeyboardCache.removeAll { !appNeedCacheKeyboard($0) }
+    }
+
     enum AppAutoSwitchKeyboardStatus {
         case cached(InputSource), specified(InputSource)
 

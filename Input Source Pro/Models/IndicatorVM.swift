@@ -172,7 +172,7 @@ final class IndicatorVM: ObservableObject {
             .map(\.isRestorePreviouslyUsedInputSource)
             .filter { $0 == false }
             .sink { [weak self] _ in
-                self?.preferencesVM.clearKeyboardCache()
+                self?.preferencesVM.removeUnneededKeyboardCache()
             }
             .store(in: cancelBag)
     }
