@@ -84,3 +84,103 @@ final class BrowserRuleSelectionTests: XCTestCase {
         return context
     }
 }
+
+@MainActor
+final class BrowserRuleMenuItemTests: XCTestCase {
+    private let url = URL(string: "https://docs.google.com/document")!
+    private let otherURL = URL(string: "https://mail.google.com/")!
+
+    func testMenuAddsAWebsiteRuleAndKeepsTheBroaderOne() throws {
+        for (type, value) in [(BrowserRuleType.domainSuffix, "google.com"), (.urlRegex, #"google\.com"#)] {
+            let preferencesVM = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+            let broad = try addRule(preferencesVM, type, value, at: 100)
+            broad.hideIndicator = true
+            broad.keyboardRestoreStrategyRaw = KeyboardRestoreStrategy.UseDefaultKeyboardInstead.rawValue
+
+            chooseDefaultKeyboard(preferencesVM)
+
+            XCTAssertEqual(broad.type, type)
+            XCTAssertEqual(broad.value, value)
+            XCTAssertEqual(broad.inputSourceId, "saved")
+            XCTAssertTrue(preferencesVM.getBrowserRule(url: otherURL) === broad)
+
+            let own = try XCTUnwrap(preferencesVM.getBrowserRule(url: url))
+            XCTAssertEqual(own.type, .domain)
+            XCTAssertEqual(own.value, "docs.google.com")
+            XCTAssertEqual(own.inputSourceId, "")
+            XCTAssertTrue(own.hideIndicator)
+            XCTAssertEqual(own.createdAt, Date(timeIntervalSinceReferenceDate: 99))
+            XCTAssertEqual(own.keyboardRestoreStrategy, .UseDefaultKeyboardInstead)
+        }
+    }
+
+    func testMenuUpdatesTheWebsitesOwnRuleInPlace() throws {
+        let preferencesVM = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+        let own = try addRule(preferencesVM, .domain, "docs.google.com", at: 100)
+
+        chooseDefaultKeyboard(preferencesVM)
+
+        XCTAssertEqual(try rules(preferencesVM), [own])
+        XCTAssertEqual(own.inputSourceId, "")
+        XCTAssertEqual(own.createdAt, Date(timeIntervalSinceReferenceDate: 100))
+    }
+
+    func testMenuMovesAnOverriddenWebsiteRuleAheadOfTheBroaderOne() throws {
+        let preferencesVM = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+        let earlier = try addRule(preferencesVM, .urlRegex, "/inbox$", at: 50)
+        let broad = try addRule(preferencesVM, .domainSuffix, "google.com", at: 100)
+        let own = try addRule(preferencesVM, .domain, "docs.google.com", at: 200)
+
+        chooseDefaultKeyboard(preferencesVM)
+
+        XCTAssertEqual(try rules(preferencesVM), [earlier, own, broad])
+        XCTAssertEqual(broad.inputSourceId, "saved")
+        XCTAssertTrue(preferencesVM.getBrowserRule(url: url) === own)
+        XCTAssertEqual(own.inputSourceId, "")
+    }
+
+    func testEarliestCreatedRuleWinsRegardlessOfInsertionOrder() throws {
+        let preferencesVM = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+        for time in 101...110 {
+            _ = try addRule(preferencesVM, .domainSuffix, "google.com", at: TimeInterval(time))
+        }
+        let earliest = try addRule(preferencesVM, .domain, "docs.google.com", at: 100)
+        for time in 111...120 {
+            _ = try addRule(preferencesVM, .domainSuffix, "google.com", at: TimeInterval(time))
+        }
+
+        XCTAssertTrue(preferencesVM.getBrowserRule(url: url) === earliest)
+    }
+
+    /// Picks the menu's empty item, which changes the rule without switching the real input source.
+    private func chooseDefaultKeyboard(_ preferencesVM: PreferencesVM) {
+        BrowserRuleMenuItem(
+            app: .current,
+            url: url,
+            preferencesVM: preferencesVM,
+            inputSourceVM: InputSourceVM(preferencesVM: preferencesVM),
+            inputSource: nil
+        ).forceKeyboard(self)
+    }
+
+    private func addRule(
+        _ preferencesVM: PreferencesVM,
+        _ type: BrowserRuleType,
+        _ value: String,
+        at time: TimeInterval
+    ) throws -> BrowserRule {
+        let rule = BrowserRule(context: preferencesVM.container.viewContext)
+        rule.createdAt = Date(timeIntervalSinceReferenceDate: time)
+        rule.type = type
+        rule.value = value
+        rule.inputSourceId = "saved"
+        try preferencesVM.container.viewContext.save()
+        return rule
+    }
+
+    private func rules(_ preferencesVM: PreferencesVM) throws -> [BrowserRule] {
+        let request = BrowserRule.fetchRequest()
+        request.sortDescriptors = [NSSortDescriptor(key: "createdAt", ascending: true)]
+        return try preferencesVM.container.viewContext.fetch(request)
+    }
+}
