@@ -434,6 +434,8 @@ extension PreferencesVM {
             guard preferences.isEnableURLSwitchForAside else { return nil }
         case .Whale:
             guard preferences.isEnableURLSwitchForWhale else { return nil }
+        case .EgoLite:
+            guard preferences.isEnableURLSwitchForEgoLite else { return nil }
         }
 
         guard let application,
@@ -504,6 +506,7 @@ struct Preferences {
         static let isEnableURLSwitchForComet = "isEnableURLSwitchForComet"
         static let isEnableURLSwitchForAside = "isEnableURLSwitchForAside"
         static let isEnableURLSwitchForWhale = "isEnableURLSwitchForWhale"
+        static let isEnableURLSwitchForEgoLite = "isEnableURLSwitchForEgoLite"
 
         static let terminalRules = "terminalRules"
         static let enabledTerminals = "enabledTerminals"
@@ -740,6 +743,9 @@ struct Preferences {
 
     @UserDefault(Preferences.Key.isEnableURLSwitchForWhale)
     var isEnableURLSwitchForWhale = false
+
+    @UserDefault(Preferences.Key.isEnableURLSwitchForEgoLite)
+    var isEnableURLSwitchForEgoLite = false
 
     // MARK: - Terminal Rules
 

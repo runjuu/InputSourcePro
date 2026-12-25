@@ -24,6 +24,7 @@ enum Browser: String, CaseIterable {
     case Comet = "ai.perplexity.comet"
     case Aside = "at.studio.AsideBrowser"
     case Whale = "com.naver.Whale"
+    case EgoLite = "com.citrolabs.ego.lite"
 
     var displayName: String {
         switch self {
@@ -69,6 +70,8 @@ enum Browser: String, CaseIterable {
             return "Aside"
         case .Whale:
             return "Whale"
+        case .EgoLite:
+            return "ego lite"
         }
     }
 }
@@ -124,6 +127,14 @@ extension Browser {
            url.scheme == "chrome-extension",
            url.host == "mdppnmkhoflepinhojdkmkanhhlkginn",
            url.path == "/index.html"
+        {
+            return .newtab
+        }
+
+        if self == .EgoLite,
+           url.scheme?.lowercased() == "ego",
+           let host = url.host?.lowercased(),
+           host == "newtab" || host == "new-tab-page"
         {
             return .newtab
         }

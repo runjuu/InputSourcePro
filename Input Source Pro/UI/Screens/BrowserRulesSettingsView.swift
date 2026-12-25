@@ -390,6 +390,8 @@ struct BrowserTogglesPopoverView: View {
                 $0.isEnableURLSwitchForAside = isEnable
             case .Whale:
                 $0.isEnableURLSwitchForWhale = isEnable
+            case .EgoLite:
+                $0.isEnableURLSwitchForEgoLite = isEnable
             }
         }
     }

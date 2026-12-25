@@ -143,6 +143,7 @@ struct SettingsBackupPreferences: Codable, Equatable {
     var isEnableURLSwitchForComet: Bool?
     var isEnableURLSwitchForAside: Bool?
     var isEnableURLSwitchForWhale: Bool?
+    var isEnableURLSwitchForEgoLite: Bool?
     var terminalRules: [TerminalRule]?
     var enabledTerminals: [String]?
     var isShowCapsLockStatus: Bool?
@@ -225,6 +226,7 @@ struct SettingsBackupPreferences: Codable, Equatable {
         isEnableURLSwitchForComet = preferences.isEnableURLSwitchForComet
         isEnableURLSwitchForAside = preferences.isEnableURLSwitchForAside
         isEnableURLSwitchForWhale = preferences.isEnableURLSwitchForWhale
+        isEnableURLSwitchForEgoLite = preferences.isEnableURLSwitchForEgoLite
         terminalRules = preferences.terminalRules
         enabledTerminals = preferences.enabledTerminals
         isShowCapsLockStatus = preferences.isShowCapsLockStatus
@@ -342,6 +344,7 @@ struct SettingsBackupPreferences: Codable, Equatable {
         if let isEnableURLSwitchForComet { preferences.isEnableURLSwitchForComet = isEnableURLSwitchForComet }
         if let isEnableURLSwitchForAside { preferences.isEnableURLSwitchForAside = isEnableURLSwitchForAside }
         if let isEnableURLSwitchForWhale { preferences.isEnableURLSwitchForWhale = isEnableURLSwitchForWhale }
+        if let isEnableURLSwitchForEgoLite { preferences.isEnableURLSwitchForEgoLite = isEnableURLSwitchForEgoLite }
         if let terminalRules { preferences.terminalRules = terminalRules }
         if let enabledTerminals { preferences.enabledTerminals = enabledTerminals }
         if let isShowCapsLockStatus { preferences.isShowCapsLockStatus = isShowCapsLockStatus }

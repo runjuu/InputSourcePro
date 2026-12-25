@@ -172,6 +172,8 @@ extension PreferencesVM {
             return preferences.isEnableURLSwitchForAside
         case .Whale:
             return preferences.isEnableURLSwitchForWhale
+        case .EgoLite:
+            return preferences.isEnableURLSwitchForEgoLite
         }
     }
 
