@@ -81,7 +81,9 @@ Switch input sources based on the foreground CLI program (such as `nvim`, `lazyg
 
 ### On-screen indicator
 
-Display the active input source and Caps Lock changes near the text cursor, following the mouse pointer, anchored relative to the window or screen, or as an always-on badge. Configure triggers, indicator animations, Liquid Glass styling, size, spacing, opacity, and light/dark or per-keyboard color schemes.
+- **Placement & triggers**: Display the active input source and Caps Lock changes near the text cursor, following the mouse pointer, anchored relative to the window or screen, or as an always-on badge with configurable triggers.
+- **Custom styling & Liquid Glass**: Customize content (icon/title), size, spacing, opacity, corner roundness, Liquid Glass style and tint, Caps Lock style, animations, and auto-hide delay.
+- **Color schemes**: Follow the system Light/Dark appearance or assign custom colors per input source.
 
 ### Per-app punctuation and function keys
 
