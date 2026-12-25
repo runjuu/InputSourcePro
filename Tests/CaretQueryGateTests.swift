@@ -205,6 +205,65 @@ final class CaretQueryGateTests: XCTestCase {
         XCTAssertEqual(h.starts, [0, 1])
     }
 
+    func testPollReplacesStaleHelperPositionInSlowAppWithoutSpacing() {
+        let h = Harness()
+        h.gate.receive(.resumed)
+        h.advance(to: 0.2)
+        h.helper = 42
+        h.gate.receive(.helper)
+        h.finish(after: 0.31)
+        h.helper = nil
+        h.advance(to: 1)
+        h.gate.receive(.poll)
+        XCTAssertEqual(h.starts, [0, 1])
+        h.finish(after: 0.002)
+        XCTAssertEqual(h.positions, [42, 2])
+    }
+
+    func testStoppedHelperIsReplacedAtOnceInSlowApp() {
+        let h = Harness()
+        h.gate.receive(.resumed)
+        h.finish(after: 0.35)
+        h.helper = 42
+        h.gate.receive(.helper)
+        h.helper = nil
+        h.advance(to: 0.5)
+        h.gate.receive(.helper)
+        XCTAssertEqual(h.starts, [0, 0.5])
+        h.finish(after: 0.35)
+        h.gate.receive(.helper)
+        XCTAssertEqual(h.starts.count, 2, "Heartbeats without a sample must not look up the caret")
+    }
+
+    func testTypingWithoutPausesRecoversFromOneSlowReply() {
+        let h = Harness()
+        h.gate.receive(.resumed)
+        h.finish(after: 0.026)
+        for tick in 1...100 {
+            h.advance(to: Double(tick) / 10)
+            h.gate.receive(.text)
+            if tick % 10 == 0 { h.gate.receive(.poll) }
+        }
+        XCTAssertEqual(h.starts, [0, 10])
+        h.finish(after: 0.002)
+        XCTAssertEqual(h.positions.last, 2)
+        h.advance(to: 10.1)
+        h.gate.receive(.text)
+        XCTAssertEqual(h.starts, [0, 10, 10.1])
+    }
+
+    func testTypingWithoutPausesIsRarelyInterruptedInVerySlowApp() {
+        let h = Harness()
+        h.gate.receive(.resumed)
+        h.finish(after: 0.5)
+        for tick in 6...500 {
+            h.advance(to: Double(tick) / 10)
+            h.gate.receive(.text)
+            if tick % 10 == 0 { h.gate.receive(.poll) }
+        }
+        XCTAssertEqual(h.starts, [0, 50])
+    }
+
     func testCancellationClearsWaitAndIgnoresLateResultWithoutBlockingNextApp() {
         let h = Harness()
         h.startSlow()

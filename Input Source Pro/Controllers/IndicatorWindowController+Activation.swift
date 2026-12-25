@@ -257,17 +257,17 @@ extension IndicatorWindowController {
     }
 
     private static func caretTrackingEvents(app: NSRunningApplication) -> AnyPublisher<AlwaysNearMouse.Trigger, Never> {
+        // Polling may be seconds apart in a slow app, so a focus change right after activation must not be missed.
         app.watchAX(
             [.selectedTextChanged, .focusedUIElementChanged],
-            [.application, .window] + Role.validInputElms
+            [.application, .window] + Role.validInputElms,
+            attachImmediately: true
         )
         .map { event -> AlwaysNearMouse.Trigger in
             event.notification == .selectedTextChanged ? .text : .focus
         }
         .merge(with: Timer.interval(seconds: 1).mapTo(.poll))
-        .merge(with: CaretPalette.shared.changes
-            .filter { CaretPalette.shared.isEnabled }
-            .mapTo(.helper))
+        .merge(with: CaretPalette.shared.changes.mapTo(.helper))
         .handleEvents(receiveOutput: { IndicatorDiagnostics.record("caret.trigger pid=\(app.processIdentifier) reason=\($0)") })
         .receive(on: DispatchQueue.main)
         .eraseToAnyPublisher()

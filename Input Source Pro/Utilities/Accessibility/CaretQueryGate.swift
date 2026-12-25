@@ -1,6 +1,23 @@
 import Combine
 import Foundation
 
+private enum CaretQueryLimit {
+    /// A reply this slow is noticeable when it lands between two key presses.
+    static let slowReply: TimeInterval = 0.025
+    static let typingPause: TimeInterval = 0.3
+    /// Polling takes about 1/20 of a slow app's main thread, less once the interval reaches its maximum.
+    static let pollSpacing: Double = 20
+    static let maxPollInterval: TimeInterval = 10
+    /// Lookups in the middle of typing that never pauses take at most 1/100.
+    static let recheckSpacing: Double = 100
+}
+
+/// Decides when to ask the frontmost app where its caret is.
+///
+/// The app answers on its main thread, so a slow lookup blocks typing there. Lookups never overlap.
+/// While replies are fast, every change is looked up. After a slow reply, text changes wait for a
+/// pause in typing and polling is spaced by the cost of the last lookup.
+///
 /// One main-queue gate per app subscription. Only an AX fallback occupies the gate.
 final class CaretQueryGate<Position> {
     enum Trigger {
@@ -57,7 +74,7 @@ final class CaretQueryGate<Position> {
         if trigger == .resumed { isScrolling = false }
         guard !isScrolling else { return }
 
-        if trigger == .text { quietUntil = now() + 0.3 }
+        if trigger == .text { quietUntil = now() + CaretQueryLimit.typingPause }
         if trigger == .focus || trigger == .resumed { quietUntil = 0 }
 
         request(trigger)
@@ -74,12 +91,20 @@ final class CaretQueryGate<Position> {
         }
         // The helper also emits a heartbeat every 250 ms, even without a sample.
         guard trigger != .helper || usingHelper else { return }
+        // Whichever event finds the helper's position gone, replace it without the poll spacing.
+        let trigger: Trigger = usingHelper && trigger == .poll ? .helper : trigger
         usingHelper = false
 
         let time = now()
-        let slow = lastDuration >= 0.025
-        if trigger == .poll, slow,
-           time < lastStart + min(10, max(1, 20 * lastDuration)) || time < quietUntil || wait != nil {
+        let elapsed = time - lastStart
+        let slow = lastDuration >= CaretQueryLimit.slowReply
+        let pollInterval = min(CaretQueryLimit.maxPollInterval, max(1, CaretQueryLimit.pollSpacing * lastDuration))
+        // Typing may not pause for a long time (a held arrow key). Check now and then whether the app
+        // is fast again, so that one slow reply does not hide the indicator until the next pause.
+        let recheck = trigger == .poll
+            && elapsed >= max(CaretQueryLimit.maxPollInterval, CaretQueryLimit.recheckSpacing * lastDuration)
+        if trigger == .poll, slow, !recheck,
+           elapsed < pollInterval || time < quietUntil || wait != nil {
             postpone("poll")
             return
         }
@@ -94,7 +119,7 @@ final class CaretQueryGate<Position> {
         }
 
         wait = nil
-        if slow, time < quietUntil, trigger != .focus, trigger != .resumed {
+        if slow, !recheck, time < quietUntil, trigger != .focus, trigger != .resumed {
             postpone("typing")
             wait = delay(quietUntil - time).first().sink { [weak self] _ in
                 self?.request(.text)
