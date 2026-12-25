@@ -1,3 +1,4 @@
+import Carbon
 import Combine
 import XCTest
 @testable import Input_Source_Pro
@@ -819,6 +820,93 @@ final class CJKVSourceReconciliationTests: XCTestCase {
 
         selection.finish(newID)
         XCTAssertEqual(selection.sourceForReconciliation("EN"), "EN")
+    }
+
+    func testHotKeyGroupMovesOnFromTheShortcutWorkaroundTarget() throws {
+        let group = try makeGroup()
+        XCTAssertEqual(IndicatorVM.nextInputSource(in: group), group[1])
+
+        let id = InputSourceSwitcher.temporarySelection.begin(target: group[1], temporary: group[0])
+        defer { InputSourceSwitcher.temporarySelection.cancel() }
+        XCTAssertEqual(IndicatorVM.nextInputSource(in: group), group[2])
+
+        // The switch ended without taking effect: rotate from the actual source again.
+        InputSourceSwitcher.temporarySelection.finish(id)
+        XCTAssertEqual(IndicatorVM.nextInputSource(in: group), group[1])
+    }
+
+    /// A group shortcut pressed during the bounce moves on from its target, without settling or cancelling it.
+    func testNextPressReadsAPendingBounceWithoutAdvancingIt() {
+        var selection = InputSourceSwitcher.TemporarySelection<String>()
+        let id = selection.begin(target: "CH", temporary: "EN", baseline: "FR", pid: 1)
+        for actual in ["FR", "EN", "CH"] {
+            XCTAssertEqual(selection.sourceForNextPress(actual, focusedPID: 1), "CH")
+        }
+        XCTAssertEqual(selection.sourceForNextPress("DE", focusedPID: 1), "DE", "Chosen meanwhile")
+        XCTAssertEqual(selection.sourceForNextPress("EN", focusedPID: 2), "EN", "Another app has the keyboard")
+        XCTAssertTrue(selection.owns(id))
+        XCTAssertEqual(selection.sourceForReconciliation("FR", focusedPID: 1), "CH", "The baseline was not advanced")
+
+        selection.beginReturn(id)
+        XCTAssertEqual(selection.sourceForNextPress("FR", focusedPID: 1), "FR")
+        XCTAssertEqual(selection.sourceForNextPress("EN", focusedPID: 1), "CH")
+        XCTAssertTrue(selection.owns(id))
+    }
+
+    func testNextPressMovesOnFromTheNewestTargetStillOnItsWay() {
+        var queue = InputSourceSwitcher.PrivateSelectionQueue<String>()
+        XCTAssertEqual(queue.sourceForNextPress("A") { _ in true }, "A")
+
+        let request = PrivateInputSourceSelector.Request(pid: 1, data: Data(), deadline: 1)
+        queue.begin(request, target: "B", current: "A", origin: .shortcut)
+        XCTAssertEqual(queue.sourceForNextPress("A") { _ in true }, "B")
+        // B took effect before its reply was handled; the request may have expired meanwhile.
+        XCTAssertEqual(queue.sourceForNextPress("B") { _ in false }, "B")
+        XCTAssertEqual(queue.sourceForNextPress("A") { _ in false }, "A", "An expired request is not on its way")
+        XCTAssertEqual(queue.sourceForNextPress("X") { _ in true }, "X", "Another source was chosen meanwhile")
+
+        // The second press replaces B, which can still land first.
+        queue.discardPending(current: "A")
+        queue.enqueue(target: "C", current: "A", origin: .shortcut) {}
+        for actual in ["A", "B"] { XCTAssertEqual(queue.sourceForNextPress(actual) { _ in true }, "C") }
+
+        XCTAssertNotNil(queue.release(request, current: "A"), "C is applied now")
+        XCTAssertEqual(queue.sourceForNextPress("A") { _ in true }, "A")
+    }
+
+    func testNextPressCountsASwitchWaitingForALateDelivery() {
+        var queue = InputSourceSwitcher.PrivateSelectionQueue<String>()
+        let request = PrivateInputSourceSelector.Request(pid: 1, data: Data(), deadline: 1)
+        queue.begin(request, target: "B", current: "A", origin: .shortcut)
+        var isWaiting = false
+        let next = queue.finish(
+            request, current: "A", result: .failure(.transport(kCFMessagePortReceiveTimeout)),
+            waitForDelivery: { isWaiting = true }, fallback: { _ in XCTFail("The app may still switch") }
+        )
+        next?()
+        XCTAssertTrue(isWaiting)
+        XCTAssertEqual(queue.sourceForReconciliation("A"), "A", "What to remember is still rolled back")
+        XCTAssertEqual(queue.sourceForNextPress("A") { _ in true }, "B")
+        XCTAssertEqual(queue.sourceForNextPress("A") { _ in false }, "A")
+    }
+
+    func testNextPressStartsFromTheActualSourceWhenACancelledSwitchLandsLate() {
+        var queue = InputSourceSwitcher.PrivateSelectionQueue<String>()
+        let request = PrivateInputSourceSelector.Request(pid: 1, data: Data(), deadline: 1)
+        queue.begin(request, target: "B", current: "A", origin: .shortcut)
+        queue.discardPending(current: "A")
+        XCTAssertEqual(queue.sourceForReconciliation("B"), "A")
+        for actual in ["A", "B"] { XCTAssertEqual(queue.sourceForNextPress(actual) { _ in true }, actual) }
+    }
+
+    /// The current source followed by two installed ones. Nothing is selected.
+    private func makeGroup() throws -> [InputSource] {
+        let current = InputSource.getCurrentInputSource()
+        let installed = TISCreateInputSourceList(nil, true).takeRetainedValue() as NSArray as? [TISInputSource] ?? []
+        let group = InputSource.deduplicatedByPersistentIdentifier(
+            [current] + installed.map { InputSource(tisInputSource: $0) }
+        )
+        return Array(try XCTUnwrap(group.count >= 3 ? group : nil).prefix(3))
     }
 
     func testRestorationEndsWhenAnyOtherAppIsFrontmost() {

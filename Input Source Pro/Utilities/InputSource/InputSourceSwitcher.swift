@@ -186,6 +186,18 @@ enum InputSourceSwitcher {
             }
             return actual
         }
+
+        /// Where another press of a group shortcut moves on from: the newest requested source still on its way,
+        /// else the actual one. Unlike `sourceForReconciliation`, which decides what to remember, this counts a
+        /// request still waiting for a late delivery, and ignores one that was cancelled or has expired.
+        func sourceForNextPress(_ actual: Source, isLive: (PrivateInputSourceSelector.Request) -> Bool) -> Source {
+            guard let active else { return actual }
+            if let pending {
+                let isOnTheWay = actual == active.target || actual == active.baseline || actual == pending.previous
+                return isOnTheWay ? pending.target : actual
+            }
+            return active.isCurrent && actual == active.baseline && isLive(active.request) ? active.target : actual
+        }
     }
 
     struct TemporarySelection<Source: Equatable> {
@@ -247,6 +259,13 @@ enum InputSourceSwitcher {
             // Only a target observed after posting confirms the return.
             if postedReturn, actual == pending.target { finish(pending.id) }
             return actual == pending.temporary ? pending.target : actual
+        }
+
+        /// What `sourceForReconciliation` would report, without advancing or cancelling the selection.
+        func sourceForNextPress(_ actual: Source, focusedPID: pid_t?) -> Source {
+            guard let pending, pending.pid == nil || pending.pid == focusedPID else { return actual }
+            let isOnItsWay = actual == pending.temporary || (!postedReturn && actual == pending.attempt.baseline)
+            return isOnItsWay ? pending.target : actual
         }
     }
 
@@ -422,6 +441,15 @@ enum InputSourceSwitcher {
         let source = privateSelectionQueue.sourceForReconciliation(actual)
         let focus = temporarySelection.isPending ? switchFocus(expectedPID: nil).pid : nil
         return temporarySelection.sourceForReconciliation(source, focusedPID: focus)
+    }
+
+    /// Only reads: a press must not cancel or requeue the selection it moves on from.
+    static func sourceForNextPress() -> InputSource {
+        let source = privateSelectionQueue.sourceForNextPress(InputSource.getCurrentInputSource()) {
+            $0.deadline > ProcessInfo.processInfo.systemUptime && PrivateInputSourceSelector.keyFocusPID() == $0.pid
+        }
+        let focus = temporarySelection.isPending ? switchFocus(expectedPID: nil).pid : nil
+        return temporarySelection.sourceForNextPress(source, focusedPID: focus)
     }
 
     static func prepareForContextChange() -> (pending: Bool, confirmedShortcut: InputSource?) {
