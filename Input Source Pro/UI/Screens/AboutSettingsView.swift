@@ -22,7 +22,7 @@ struct AboutSettingsView: View {
                     SettingsRowDivider()
 
                     AboutLinkRow(
-                        title: "Twitter",
+                        title: "Twitter".i18n(),
                         valueText: "@runjuuu",
                         copyValue: URL.twitter.absoluteString,
                         onOpen: { URL.twitter.open() }
@@ -30,10 +30,18 @@ struct AboutSettingsView: View {
                     SettingsRowDivider()
 
                     AboutLinkRow(
-                        title: "Email",
+                        title: "Email".i18n(),
                         valueText: URL.emailString,
                         copyValue: URL.emailString,
                         onOpen: { URL.email.open() }
+                    )
+                    SettingsRowDivider()
+
+                    AboutLinkRow(
+                        title: "Contributors".i18n(),
+                        valueText: "View on GitHub".i18n(),
+                        copyValue: URL.contributors.absoluteString,
+                        onOpen: { URL.contributors.open() }
                     )
                 }
 

@@ -197,6 +197,8 @@
 "Email" = "Email";
 "Copy" = "Copy";
 "Twitter" = "X";
+"Contributors" = "Contributors";
+"View on GitHub" = "View on GitHub";
 
 "Privacy" = "Privacy";
 "Privacy Content" = "We only collect startup and crash data which does not include any personal information.";
