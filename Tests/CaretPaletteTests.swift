@@ -567,6 +567,35 @@ final class CaretPaletteTests: XCTestCase {
         XCTAssertLessThan(CaretPollingSchedule.idleInterval, 0.75)
     }
 
+    func testSlowAnswerPausesQueriesToThatAppOnly() {
+        var backoff = CaretQueryBackoff()
+        XCTAssertTrue(backoff.allowsQuery(to: 42, at: 10))
+        backoff.noteAnswer(from: 42, startedAt: 10, endedAt: 10.24)
+        XCTAssertTrue(backoff.allowsQuery(to: 42, at: 10.24))
+        backoff.noteAnswer(from: 42, startedAt: 11, endedAt: 11.25)
+        XCTAssertFalse(backoff.allowsQuery(to: 42, at: 11.25))
+        XCTAssertTrue(backoff.allowsQuery(to: 43, at: 11.25))
+        // Another app's quick answer says nothing about this one.
+        backoff.noteAnswer(from: 43, startedAt: 12, endedAt: 12.01)
+        XCTAssertFalse(backoff.allowsQuery(to: 42, at: 12.01))
+    }
+
+    func testRepeatedSlowAnswersLengthenThePauseUntilAQuickAnswer() {
+        var backoff = CaretQueryBackoff()
+        var now: TimeInterval = 100
+        for pause: TimeInterval in [5, 15, 60, 60] {
+            // The pause starts when the slow answer arrives, not when it was asked for.
+            backoff.noteAnswer(from: 42, startedAt: now, endedAt: now + 1.5)
+            now += 1.5 + pause
+            XCTAssertFalse(backoff.allowsQuery(to: 42, at: now - 0.01))
+            XCTAssertTrue(backoff.allowsQuery(to: 42, at: now))
+        }
+        backoff.noteAnswer(from: 42, startedAt: now, endedAt: now + 0.01)
+        XCTAssertTrue(backoff.allowsQuery(to: 42, at: now + 0.01))
+        backoff.noteAnswer(from: 42, startedAt: now, endedAt: now + 1.5)
+        XCTAssertTrue(backoff.allowsQuery(to: 42, at: now + 1.5 + 5))
+    }
+
     func testDefaultLabelNeverGetsPlacedWhenPendingCaretBecomesAvailable() {
         for isContainer in [false, true] {
             let updates = PassthroughSubject<Void, Never>()
@@ -764,6 +793,44 @@ final class CaretPaletteTests: XCTestCase {
             XCTAssertTrue(focus.isAwaitingConfirmation(for: 42, now: 12.7, focusedAt: 10.02))
             XCTAssertFalse(focus.isAwaitingConfirmation(for: 42, now: 12.75, focusedAt: 10.02))
         }
+    }
+
+    func testPausedHelperEndsTheWaitSoAccessibilityIsUsedAtOnce() {
+        let updates = PassthroughSubject<Void, Never>()
+        var focus = CaretPalette.FocusReadiness()
+        var results: [PreferencesVM.CursorPosition?] = []
+        focus.begin(pid: 42, at: 10)
+        focus.resolve(.input, pid: 42, at: 10.02)
+        let awaiting = { focus.isAwaitingConfirmation(for: 42, now: 10.05, focusedAt: 10.02) }
+        let subscription = PreferencesVM.caretPositionWhenReadyPublisher(
+            query: {
+                PreferencesVM.preferredCaretPositionPublisher(
+                    palette: { nil },
+                    accessibility: { Just((CGPoint(x: 20, y: 30), false)).eraseToAnyPublisher() },
+                    awaitingConfirmation: awaiting
+                )
+            },
+            changes: updates.eraseToAnyPublisher(),
+            awaitingConfirmation: awaiting,
+            deadline: { Empty(completeImmediately: false).eraseToAnyPublisher() }
+        ).sink { results.append($0) }
+        updates.send(())
+        XCTAssertTrue(results.isEmpty)
+        XCTAssertTrue(focus.receivePause(from: 42, at: 10.04, focusedAt: 10.02, pid: 42))
+        updates.send(())
+        XCTAssertEqual(results.first??.point, CGPoint(x: 20, y: 30))
+        subscription.cancel()
+    }
+
+    func testPauseReportForAnotherAppOrEarlierFocusKeepsWaiting() {
+        var focus = CaretPalette.FocusReadiness()
+        focus.begin(pid: 42, at: 10)
+        // The field is not known yet, so Accessibility could not be used either.
+        XCTAssertFalse(focus.receivePause(from: 42, at: 10.01, focusedAt: 10, pid: 42))
+        focus.resolve(.input, pid: 42, at: 10.02)
+        XCTAssertFalse(focus.receivePause(from: 43, at: 10.03, focusedAt: 10.02, pid: 42))
+        XCTAssertFalse(focus.receivePause(from: 42, at: 10.01, focusedAt: 10.02, pid: 42))
+        XCTAssertTrue(focus.isAwaitingConfirmation(for: 42, now: 10.05, focusedAt: 10.02))
     }
 
     func testMissingCaretOutsideInputDoesNotWait() {
