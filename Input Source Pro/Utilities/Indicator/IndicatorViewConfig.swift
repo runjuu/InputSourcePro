@@ -385,7 +385,8 @@ struct IndicatorViewConfig {
             capsLockPill: capsLockPill,
             spacing: scaledMetric(small: 4, medium: 5, large: 7),
             capsLockDiameter: diameter,
-            capsLockGlassStyle: capsLockGlassStyle
+            capsLockGlassStyle: capsLockGlassStyle,
+            contentAlpha: resolvedAlpha
         )
     }
 
@@ -1081,6 +1082,7 @@ final class LiquidGlassIndicatorGroupView: NSView {
     private let capsLockDiameter: CGFloat
     private let restingContainerSpacing: CGFloat
     private let mergeContainerSpacing: CGFloat
+    private let contentAlpha: CGFloat
     private(set) var isCapsLockMerged = false
 
     init(
@@ -1088,12 +1090,14 @@ final class LiquidGlassIndicatorGroupView: NSView {
         capsLockPill: NSView,
         spacing: CGFloat,
         capsLockDiameter: CGFloat,
-        capsLockGlassStyle: IndicatorCapsLockGlassStyle
+        capsLockGlassStyle: IndicatorCapsLockGlassStyle,
+        contentAlpha: CGFloat = 1.0
     ) {
         self.mainPill = mainPill
         self.capsLockPill = capsLockPill
         self.pillSpacing = spacing
         self.capsLockDiameter = capsLockDiameter
+        self.contentAlpha = contentAlpha
         let mergeSpacing = max(16, capsLockDiameter * 0.75)
         self.mergeContainerSpacing = mergeSpacing
         self.restingContainerSpacing = capsLockGlassStyle == .connected ? mergeSpacing : 0
@@ -1161,7 +1165,7 @@ final class LiquidGlassIndicatorGroupView: NSView {
             context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
             context.allowsImplicitAnimation = true
             self.capsLockLeadingConstraint.animator().constant = self.pillSpacing
-            (self.capsLockPill as? NSGlassEffectView)?.contentView?.animator().alphaValue = 1
+            (self.capsLockPill as? NSGlassEffectView)?.contentView?.animator().alphaValue = self.contentAlpha
         }, completionHandler: { [weak self] in
             guard let self else { return }
             if self.glassContainer.spacing != self.restingContainerSpacing {
