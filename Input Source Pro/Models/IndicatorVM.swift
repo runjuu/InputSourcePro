@@ -340,7 +340,10 @@ extension IndicatorVM {
             .store(in: cancelBag)
 
         inputSourceVM.inputSourceChangesPublisher
-            .sink(receiveValue: { [weak self] in self?.send(.inputSourceChanged($0)) })
+            .sink(receiveValue: { [weak self] in
+                self?.punctuationService.refreshInputSource()
+                self?.send(.inputSourceChanged($0))
+            })
             .store(in: cancelBag)
 
         applicationVM.terminalSwitches

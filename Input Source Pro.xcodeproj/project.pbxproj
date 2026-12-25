@@ -213,6 +213,7 @@
 		D60002222F20000000000222 /* SpotlightIndicatorPosition.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60002212F20000000000221 /* SpotlightIndicatorPosition.swift */; };
 		D60002322F20000000000232 /* SpotlightIndicatorPositionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60002312F20000000000231 /* SpotlightIndicatorPositionTests.swift */; };
 		D60002422F20000000000242 /* SpotlightCompatibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60002412F20000000000241 /* SpotlightCompatibilityTests.swift */; };
+		D60005022F20000000000502 /* PunctuationServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60005012F20000000000501 /* PunctuationServiceTests.swift */; };
 		D60003022F20000000000302 /* ShortcutConflict.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60003012F20000000000301 /* ShortcutConflict.swift */; };
 		D60003042F20000000000304 /* ShortcutConflictTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60003032F20000000000303 /* ShortcutConflictTests.swift */; };
 		D60003122F20000000000312 /* ScreenLockStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60003112F20000000000311 /* ScreenLockStateTests.swift */; };
@@ -465,6 +466,7 @@
 		D60002212F20000000000221 /* SpotlightIndicatorPosition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotlightIndicatorPosition.swift; sourceTree = "<group>"; };
 		D60002312F20000000000231 /* SpotlightIndicatorPositionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotlightIndicatorPositionTests.swift; sourceTree = "<group>"; };
 		D60002412F20000000000241 /* SpotlightCompatibilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotlightCompatibilityTests.swift; sourceTree = "<group>"; };
+		D60005012F20000000000501 /* PunctuationServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PunctuationServiceTests.swift; sourceTree = "<group>"; };
 		D60003012F20000000000301 /* ShortcutConflict.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutConflict.swift; sourceTree = "<group>"; };
 		D60003032F20000000000303 /* ShortcutConflictTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutConflictTests.swift; sourceTree = "<group>"; };
 		D60003112F20000000000311 /* ScreenLockStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenLockStateTests.swift; sourceTree = "<group>"; };
@@ -921,6 +923,7 @@
 				D70000082F20000000000008 /* CaretGeometryFilter.swift */,
 				B60003100000000000000001 /* AlwaysOnIndicatorTests.swift */,
 				D60002412F20000000000241 /* SpotlightCompatibilityTests.swift */,
+				D60005012F20000000000501 /* PunctuationServiceTests.swift */,
 				D60002312F20000000000231 /* SpotlightIndicatorPositionTests.swift */,
 				C32000000000000000000001 /* IndicatorWindowStabilityTests.swift */,
 				D60003032F20000000000303 /* ShortcutConflictTests.swift */,
@@ -1313,6 +1316,7 @@
 				D70000072F20000000000007 /* CaretGeometryFilter.swift in Sources */,
 				B60003100000000000000002 /* AlwaysOnIndicatorTests.swift in Sources */,
 				D60002422F20000000000242 /* SpotlightCompatibilityTests.swift in Sources */,
+				D60005022F20000000000502 /* PunctuationServiceTests.swift in Sources */,
 				D60002322F20000000000232 /* SpotlightIndicatorPositionTests.swift in Sources */,
 				C32000000000000000000002 /* IndicatorWindowStabilityTests.swift in Sources */,
 				C34000000000000000000002 /* KeyboardAppearanceTests.swift in Sources */,
