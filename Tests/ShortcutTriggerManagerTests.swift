@@ -1,4 +1,6 @@
 import AppKit
+import Carbon
+import Combine
 import XCTest
 @testable import Input_Source_Pro
 
@@ -51,6 +53,31 @@ final class ShortcutTriggerManagerTests: XCTestCase {
         permissions.isInputMonitoringEnabled = true
         try tap(.leftOption, at: 5)
         XCTAssertEqual(triggered, [.leftShift, .leftOption, .leftOption])
+    }
+
+    func testShortcutsRefreshOnceAfterEnabledInputSourcesChange() async {
+        let notificationCenter = NotificationCenter()
+        let manual = PassthroughSubject<Void, Never>()
+        let refreshed = expectation(description: "Shortcuts refreshed")
+        var count = 0
+        let subscription = IndicatorVM.shortcutRefreshes(manual: manual, notificationCenter: notificationCenter)
+            .sink {
+                count += 1
+                if count == 2 { refreshed.fulfill() }
+            }
+        defer { subscription.cancel() }
+
+        manual.send(())
+        XCTAssertEqual(count, 1)
+
+        for _ in 0..<3 {
+            notificationCenter.post(
+                name: Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String), object: nil
+            )
+        }
+        XCTAssertEqual(count, 1)
+        await fulfillment(of: [refreshed], timeout: 2)
+        XCTAssertEqual(count, 2)
     }
 
     func testManagerCanBeReleased() {
