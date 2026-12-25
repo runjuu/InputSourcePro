@@ -178,20 +178,32 @@ final class IndicatorVM: ObservableObject {
     }
 
     private func watchPunctuationRules() {
-        applicationVM.$appKind
-            .compactMap { $0 }
-            .sink { [weak self] appKind in
-                guard let self = self else { return }
-                
-                let app = appKind.getApp()
-                if self.punctuationService.shouldEnableForApp(app) {
-                    self.logger.debug { "Enabling English punctuation for app: \(app.localizedName ?? app.bundleIdentifier ?? "Unknown")" }
-                    self.punctuationService.enable()
-                } else {
-                    self.punctuationService.disable()
-                }
+        Self.englishPunctuationPublisher(
+            app: applicationVM.$appKind.compactMap { $0?.getApp() }.eraseToAnyPublisher(),
+            isEnhancedModeEnabled: preferencesVM.$preferences.map(\.isEnhancedModeEnabled).eraseToAnyPublisher(),
+            hasRule: { [weak self] in self?.punctuationService.shouldEnableForApp($0) == true }
+        )
+        .sink { [weak self] app, isOn in
+            guard let self = self else { return }
+
+            if isOn {
+                self.logger.debug { "Enabling English punctuation for app: \(app.localizedName ?? app.bundleIdentifier ?? "Unknown")" }
+                self.punctuationService.enable()
+            } else {
+                self.punctuationService.disable()
             }
-            .store(in: cancelBag)
+        }
+        .store(in: cancelBag)
+    }
+
+    static func englishPunctuationPublisher(
+        app: AnyPublisher<NSRunningApplication, Never>,
+        isEnhancedModeEnabled: AnyPublisher<Bool, Never>,
+        hasRule: @escaping (NSRunningApplication) -> Bool
+    ) -> AnyPublisher<(app: NSRunningApplication, isOn: Bool), Never> {
+        app.combineLatest(isEnhancedModeEnabled.removeDuplicates())
+            .map { app, isEnhanced in (app: app, isOn: isEnhanced && hasRule(app)) }
+            .eraseToAnyPublisher()
     }
 
     private func watchFunctionKeyMode() {
