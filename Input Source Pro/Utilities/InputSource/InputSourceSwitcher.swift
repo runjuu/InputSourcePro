@@ -147,10 +147,10 @@ enum InputSourceSwitcher {
     }
 
     private static let logger = ISPLogger(category: String(describing: InputSourceSwitcher.self))
-    private static var temporarySelection = TemporarySelection<InputSource>()
+    static var temporarySelection = TemporarySelection<InputSource>()
     private static var pendingWorkItems: [DispatchWorkItem] = []
     private static var pendingPrivateSelection: PrivateInputSourceSelector.Request?
-    private static var privateSelectionQueue = PrivateSelectionQueue<InputSource>()
+    static var privateSelectionQueue = PrivateSelectionQueue<InputSource>()
     static var hasSupersededPrivateSelection: Bool { privateSelectionQueue.hasSupersededSelection }
     private static var privateSelectionActivationObserver: NSObjectProtocol?
     private static var temporaryInputWindow: NSWindow?

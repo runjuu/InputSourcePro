@@ -1,3 +1,4 @@
+import Carbon
 import Combine
 import XCTest
 @testable import Input_Source_Pro
@@ -96,6 +97,43 @@ final class CJKVSourceReconciliationTests: XCTestCase {
 
         selection.finish(newID)
         XCTAssertEqual(selection.sourceForReconciliation("EN"), "EN")
+    }
+
+    func testHotKeyGroupMovesOnFromTheShortcutWorkaroundTarget() throws {
+        let group = try makeGroup()
+        XCTAssertEqual(IndicatorVM.nextInputSource(in: group), group[1])
+
+        let id = InputSourceSwitcher.temporarySelection.begin(target: group[1], temporary: group[0])
+        defer { InputSourceSwitcher.temporarySelection.cancel() }
+        XCTAssertEqual(IndicatorVM.nextInputSource(in: group), group[2])
+
+        // The switch ended without taking effect: rotate from the actual source again.
+        InputSourceSwitcher.temporarySelection.finish(id)
+        XCTAssertEqual(IndicatorVM.nextInputSource(in: group), group[1])
+    }
+
+    func testHotKeyGroupMovesOnFromTheDirectActivationTarget() throws {
+        let group = try makeGroup()
+        let id = InputSourceSwitcher.privateSelectionQueue.begin(target: group[1], current: group[0])
+        defer { _ = InputSourceSwitcher.privateSelectionQueue.finish(id, current: group[0]) }
+        XCTAssertEqual(IndicatorVM.nextInputSource(in: group), group[2])
+
+        InputSourceSwitcher.privateSelectionQueue.enqueue(target: group[2], current: group[0]) {}
+        XCTAssertEqual(IndicatorVM.nextInputSource(in: group), group[0])
+
+        // The activation timed out: rotate from the actual source again.
+        _ = InputSourceSwitcher.privateSelectionQueue.finish(id, current: group[0])
+        XCTAssertEqual(IndicatorVM.nextInputSource(in: group), group[1])
+    }
+
+    /// The current source followed by two installed ones. Nothing is selected.
+    private func makeGroup() throws -> [InputSource] {
+        let current = InputSource.getCurrentInputSource()
+        let installed = TISCreateInputSourceList(nil, true).takeRetainedValue() as NSArray as? [TISInputSource] ?? []
+        let group = InputSource.deduplicatedByPersistentIdentifier(
+            [current] + installed.map { InputSource(tisInputSource: $0) }
+        )
+        return Array(try XCTUnwrap(group.count >= 3 ? group : nil).prefix(3))
     }
 
     func testRestorationEndsWhenAnyOtherAppIsFrontmost() {

@@ -439,16 +439,22 @@ extension IndicatorVM {
     }
 
     private func triggerHotKeyGroup(_ group: HotKeyGroup) {
-        let inputSources = group.inputSources
-        guard inputSources.count > 0 else { return }
+        guard let next = Self.nextInputSource(in: group.inputSources) else { return }
 
-        let currentInputSource = InputSource.getCurrentInputSource()
+        send(.switchInputSourceByShortcut(next))
+    }
+
+    static func nextInputSource(in inputSources: [InputSource]) -> InputSource? {
+        guard inputSources.count > 0 else { return nil }
+
+        // A switch still in progress counts as current, so a quick second press moves on from its target.
+        let currentInputSource = InputSourceSwitcher.inputSourceForReconciliation()
         let nextIndex = (
             (inputSources.firstIndex {
                 currentInputSource.persistentIdentifier == $0.persistentIdentifier
             } ?? -1) + 1
         ) % inputSources.count
 
-        send(.switchInputSourceByShortcut(inputSources[nextIndex]))
+        return inputSources[nextIndex]
     }
 }
