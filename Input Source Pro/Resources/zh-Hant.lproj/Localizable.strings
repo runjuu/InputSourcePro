@@ -262,6 +262,11 @@
 "Display the input source when Caps Lock changes, with a symbol while it is on." = "大寫鎖定狀態變更時顯示輸入法，開啟時附帶大寫鎖定圖示。";
 "Caps Lock On" = "大寫鎖定已開啟";
 
+"Automatically check for updates" = "自動檢查更新";
+"Automatically download and install updates" = "自動下載並安裝更新";
+"Download updates in the background and install them when the app quits." = "在背景自動下載更新，並在結束應用程式時安裝。";
+"Automatically restart after installing" = "安裝後自動重新啟動";
+"When an automatic update is ready, restart silently in the background once idle without opening Settings." = "自動更新就緒且閒置時，在背景靜默重新啟動以完成更新，且不會彈出設定視窗。";
 "Receive beta updates" = "接收測試版更新";
 "Stable updates resume when a newer stable build is available." = "當有更新的穩定版組建可用時，將恢復穩定版更新。";
 
