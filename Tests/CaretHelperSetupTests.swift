@@ -166,13 +166,244 @@ final class CaretHelperSetupTests: XCTestCase {
     @MainActor
     private func makeManager(command: @escaping ([String]) async throws -> String,
                              start: @escaping () async -> Bool = { true },
-                             connected: @escaping () -> Bool = { true }) throws -> CaretHelperManager {
+                             connected: @escaping () -> Bool = { true },
+                             stop: @escaping () -> Void = {},
+                             retries: RetryGate? = nil) throws -> CaretHelperManager {
         try bundle(at: destination, version: "current")
+        let retries = retries ?? RetryGate()
         let manager = CaretHelperManager(command: command,
                                          helperURL: destination, installedURL: destination,
-                                         startTracking: start, isTrackingConnected: connected, stopTracking: {})
+                                         startTracking: start, isTrackingConnected: connected, stopTracking: stop,
+                                         retrySleep: { await retries.wait($0) }, uptime: { retries.uptime })
         manager.updateAvailability(enhanced: true, allowed: true)
         return manager
+    }
+
+    /// Holds automatic retries until the test lets their delay pass.
+    private final class RetryGate {
+        var uptime: TimeInterval = 0
+        private(set) var delays: [TimeInterval] = []
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+
+        @MainActor
+        func wait(_ delay: TimeInterval) async {
+            delays.append(delay)
+            await withCheckedContinuation { waiting.append($0) }
+        }
+
+        func fire() {
+            let ready = waiting
+            waiting = []
+            ready.forEach { $0.resume() }
+        }
+    }
+
+    /// An installed helper; `connects` decides whether starting it works.
+    private final class FakeHelper {
+        var connects = false
+        var connected = false
+        var installed = true
+        var enabled = true
+        var selected = false
+        var failsUninstall = false
+        var starts = 0
+        var commands: [String] = []
+
+        func run(_ arguments: [String]) throws -> String {
+            commands.append(arguments[0])
+            switch arguments[0] {
+            case "uninstall" where failsUninstall: throw CocoaError(.fileWriteNoPermission)
+            case "start": selected = true
+            case "stop": selected = false
+            default: break
+            }
+            return "{\"installed\":\(installed),\"registered\":\(installed),\"enabled\":\(enabled),\"selected\":\(selected)}"
+        }
+    }
+
+    @MainActor
+    private func makeManager(_ helper: FakeHelper, _ retries: RetryGate) throws -> CaretHelperManager {
+        try makeManager(command: { try helper.run($0) }, start: {
+            helper.starts += 1
+            helper.connected = helper.connects
+            return helper.connects
+        }, connected: { helper.connected }, retries: retries)
+    }
+
+    @MainActor
+    private func waitUntil(_ message: String, line: UInt = #line, _ condition: () -> Bool) async {
+        for _ in 0..<400 where !condition() { try? await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertTrue(condition(), message, line: line)
+    }
+
+    @MainActor
+    func testFailedStartIsRetriedAfterDelay() async throws {
+        let helper = FakeHelper(), retries = RetryGate()
+        let manager = try makeManager(helper, retries)
+        await manager.restore()
+        XCTAssertNotNil(manager.error)
+        await waitUntil("The failure schedules a retry") { retries.delays == [5] }
+        await manager.refresh()
+        XCTAssertEqual(helper.starts, 1, "A refresh must not bypass the delay")
+
+        helper.connects = true
+        retries.fire()
+        await waitUntil("The retry starts the helper") { manager.isActive }
+        XCTAssertEqual(helper.starts, 2)
+        XCTAssertNil(manager.error)
+    }
+
+    @MainActor
+    func testLostHelperIsRestartedAfterDelay() async throws {
+        let helper = FakeHelper(), retries = RetryGate()
+        helper.connects = true
+        let manager = try makeManager(helper, retries)
+        await manager.restore()
+        manager.checkConnection()
+        XCTAssertTrue(manager.isActive)
+
+        helper.connected = false
+        manager.checkConnection()
+        manager.checkConnection()
+        XCTAssertFalse(manager.isActive)
+        XCTAssertNotNil(manager.error)
+        await waitUntil("The loss schedules one retry") { retries.delays == [5] }
+        retries.fire()
+        await waitUntil("The retry restores tracking") { manager.isActive }
+        XCTAssertEqual(helper.commands.filter { $0 == "start" }.count, 2)
+        XCTAssertNil(manager.error)
+    }
+
+    @MainActor
+    func testRetriesBackOffAndStopUntilWake() async throws {
+        let helper = FakeHelper(), retries = RetryGate()
+        let manager = try makeManager(helper, retries)
+        await manager.restore()
+        let expected: [TimeInterval] = [5, 10, 20, 40, 80]
+        for attempt in 1...expected.count {
+            await waitUntil("Retry \(attempt) is scheduled") { retries.delays == Array(expected.prefix(attempt)) }
+            retries.fire()
+            await waitUntil("Retry \(attempt) ran") { helper.starts == attempt + 1 && !manager.isBusy }
+        }
+        await manager.refresh()
+        XCTAssertEqual(helper.starts, 6)
+        XCTAssertEqual(retries.delays, expected)
+        XCTAssertNotNil(manager.error)
+
+        helper.connects = true
+        await manager.retryAfterWake()
+        XCTAssertEqual(helper.starts, 7)
+        XCTAssertTrue(manager.isActive)
+        XCTAssertNil(manager.error)
+    }
+
+    @MainActor
+    func testOnlyAStableConnectionRestartsTheBackoff() async throws {
+        let helper = FakeHelper(), retries = RetryGate()
+        helper.connects = true
+        let manager = try makeManager(helper, retries)
+        await manager.restore()
+        for (lasted, delays) in [(1, [5]), (1, [5, 10]), (60, [5, 10, 5])] as [(TimeInterval, [TimeInterval])] {
+            retries.uptime += lasted
+            helper.connected = false
+            manager.checkConnection()
+            await waitUntil("Delays after a connection of \(lasted) s") { retries.delays == delays }
+            retries.fire()
+            await waitUntil("The retry restores tracking") { manager.isActive }
+        }
+    }
+
+    @MainActor
+    func testRetryNeitherRequestsPermissionNorReinstalls() async throws {
+        for removed in [false, true] {
+            let helper = FakeHelper(), retries = RetryGate()
+            let manager = try makeManager(helper, retries)
+            await manager.restore()
+            await waitUntil("The failure schedules a retry") { retries.delays == [5] }
+            helper.enabled = false
+            helper.installed = !removed
+            helper.connects = true
+            helper.commands = []
+            retries.fire()
+            await waitUntil("The retry checks the status") { !helper.commands.isEmpty }
+            await manager.refresh()
+            XCTAssertEqual(Set(helper.commands), ["status"])
+            XCTAssertFalse(manager.isActive)
+        }
+    }
+
+    @MainActor
+    func testDisablingEnhancedModeCancelsRetryAndReenablingStartsAgain() async throws {
+        let helper = FakeHelper(), retries = RetryGate()
+        let manager = try makeManager(helper, retries)
+        await manager.restore()
+        await waitUntil("The failure schedules a retry") { retries.delays == [5] }
+        helper.connects = true
+        manager.updateAvailability(enhanced: false, allowed: true)
+        await manager.refresh()
+        XCTAssertEqual(helper.starts, 1)
+
+        manager.updateAvailability(enhanced: true, allowed: true)
+        await manager.restore()
+        XCTAssertEqual(helper.starts, 2)
+        XCTAssertTrue(manager.isActive)
+        XCTAssertNil(manager.error)
+    }
+
+    @MainActor
+    func testFailedUninstallIsNotUndoneByRetry() async throws {
+        let helper = FakeHelper(), retries = RetryGate()
+        helper.failsUninstall = true
+        let manager = try makeManager(helper, retries)
+        await manager.restore()
+        await waitUntil("The failure schedules a retry") { retries.delays == [5] }
+        helper.connects = true
+        await manager.uninstall()
+        XCTAssertNotNil(manager.error)
+        helper.commands = []
+        retries.fire()
+        await waitUntil("The retry checks the status") { !helper.commands.isEmpty }
+        await manager.retryAfterWake()
+        XCTAssertEqual(helper.starts, 1)
+        XCTAssertFalse(manager.isActive)
+
+        await manager.setup()
+        XCTAssertTrue(manager.isActive, "The user can still turn it back on")
+    }
+
+    @MainActor
+    func testResumeClearsPreviousError() async throws {
+        let helper = FakeHelper(), retries = RetryGate()
+        let manager = try makeManager(helper, retries)
+        await manager.restore()
+        XCTAssertNotNil(manager.error)
+        helper.connects = true
+        await manager.resume()
+        XCTAssertTrue(manager.isActive)
+        XCTAssertNil(manager.error)
+    }
+
+    @MainActor
+    func testStoppingDeselectedHelperIsNotReportedAsDisconnect() async throws {
+        var manager: CaretHelperManager!
+        let helper = FakeHelper(), retries = RetryGate()
+        manager = try makeManager(command: { try helper.run($0) }, start: {
+            helper.connected = true
+            return true
+        }, connected: { helper.connected }, stop: {
+            // CaretPalette.stop() publishes the disconnect before it returns.
+            helper.connected = false
+            manager?.checkConnection()
+            XCTAssertNil(manager?.error)
+        }, retries: retries)
+        defer { manager = nil }
+        await manager.restore()
+        XCTAssertTrue(manager.isActive)
+        helper.selected = false
+        await manager.refresh()
+        XCTAssertTrue(manager.isActive)
+        XCTAssertNil(manager.error)
+        XCTAssertEqual(retries.delays, [])
     }
 
     @MainActor
