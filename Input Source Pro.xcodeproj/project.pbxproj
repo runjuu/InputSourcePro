@@ -27,6 +27,7 @@
 		4A09307F286359F800232089 /* Accessibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A09307E286359F800232089 /* Accessibility.swift */; };
 		4A0930812866BC4A00232089 /* AXSwift.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A0930802866BC4A00232089 /* AXSwift.swift */; };
 		DA1000050000000000000005 /* AXWatchRetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1000060000000000000006 /* AXWatchRetry.swift */; };
+		DA2000050000000000000005 /* CaretQueryGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2000060000000000000006 /* CaretQueryGate.swift */; };
 		4A0930892867E91100232089 /* AppsDiff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A0930882867E91100232089 /* AppsDiff.swift */; };
 		4A09308B28680A3200232089 /* NSViewHoverable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A09308A28680A3200232089 /* NSViewHoverable.swift */; };
 		4A0930952868780600232089 /* ApplicationVM+AXNotification.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A0930942868780600232089 /* ApplicationVM+AXNotification.swift */; };
@@ -222,6 +223,7 @@
 		D70000032F20000000000003 /* CaretPaletteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70000042F20000000000004 /* CaretPaletteTests.swift */; };
 		DA1000010000000000000001 /* CaretFocusObserverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1000020000000000000002 /* CaretFocusObserverTests.swift */; };
 		DA1000030000000000000003 /* AXWatchRetryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1000040000000000000004 /* AXWatchRetryTests.swift */; };
+		DA2000030000000000000003 /* CaretQueryGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2000040000000000000004 /* CaretQueryGateTests.swift */; };
 		AC1000030000000000000003 /* TerminalWatcherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC1000040000000000000004 /* TerminalWatcherTests.swift */; };
 		AC1000070000000000000007 /* TerminalPanelFocusTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC1000080000000000000008 /* TerminalPanelFocusTests.swift */; };
 		D70000052F20000000000005 /* CaretPollingSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70000062F20000000000006 /* CaretPollingSchedule.swift */; };
@@ -281,6 +283,7 @@
 		4A09307E286359F800232089 /* Accessibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Accessibility.swift; sourceTree = "<group>"; };
 		4A0930802866BC4A00232089 /* AXSwift.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AXSwift.swift; sourceTree = "<group>"; };
 		DA1000060000000000000006 /* AXWatchRetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AXWatchRetry.swift; sourceTree = "<group>"; };
+		DA2000060000000000000006 /* CaretQueryGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaretQueryGate.swift; sourceTree = "<group>"; };
 		4A0930882867E91100232089 /* AppsDiff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppsDiff.swift; sourceTree = "<group>"; };
 		4A09308A28680A3200232089 /* NSViewHoverable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NSViewHoverable.swift; sourceTree = "<group>"; };
 		4A0930942868780600232089 /* ApplicationVM+AXNotification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ApplicationVM+AXNotification.swift"; sourceTree = "<group>"; };
@@ -474,6 +477,7 @@
 		D70000042F20000000000004 /* CaretPaletteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaretPaletteTests.swift; sourceTree = "<group>"; };
 		DA1000020000000000000002 /* CaretFocusObserverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaretFocusObserverTests.swift; sourceTree = "<group>"; };
 		DA1000040000000000000004 /* AXWatchRetryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AXWatchRetryTests.swift; sourceTree = "<group>"; };
+		DA2000040000000000000004 /* CaretQueryGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaretQueryGateTests.swift; sourceTree = "<group>"; };
 		AC1000040000000000000004 /* TerminalWatcherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalWatcherTests.swift; sourceTree = "<group>"; };
 		AC1000080000000000000008 /* TerminalPanelFocusTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalPanelFocusTests.swift; sourceTree = "<group>"; };
 		D70000062F20000000000006 /* CaretPollingSchedule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CaretPollingSchedule.swift; path = Tools/CaretPalette/CaretPollingSchedule.swift; sourceTree = SOURCE_ROOT; };
@@ -810,6 +814,7 @@
 				4A0930802866BC4A00232089 /* AXSwift.swift */,
 				D56A7CFB28A4D5C0002F356A /* AXSwift+Browser.swift */,
 				DA1000060000000000000006 /* AXWatchRetry.swift */,
+				DA2000060000000000000006 /* CaretQueryGate.swift */,
 				D51625FD2A2077AE00BB8735 /* QueryWebAreaService.swift */,
 				D51625FF2A2077FC00BB8735 /* Element.swift */,
 			);
@@ -912,6 +917,7 @@
 				D70000042F20000000000004 /* CaretPaletteTests.swift */,
 				DA1000020000000000000002 /* CaretFocusObserverTests.swift */,
 				DA1000040000000000000004 /* AXWatchRetryTests.swift */,
+				DA2000040000000000000004 /* CaretQueryGateTests.swift */,
 				AC1000040000000000000004 /* TerminalWatcherTests.swift */,
 				AC1000080000000000000008 /* TerminalPanelFocusTests.swift */,
 				D71000082F20000000000001 /* CaretHelperSetupTests.swift */,
@@ -1114,6 +1120,7 @@
 				D525609E29B58448009EB7BA /* LoadingView.swift in Sources */,
 				4A0930812866BC4A00232089 /* AXSwift.swift in Sources */,
 				DA1000050000000000000005 /* AXWatchRetry.swift in Sources */,
+				DA2000050000000000000005 /* CaretQueryGate.swift in Sources */,
 				4A2A177F280BA7FA00E13249 /* StatusItemController.swift in Sources */,
 				4A1F25222830C3E400001BAB /* Bundle+Version.swift in Sources */,
 				4AC5738528411B33000BF10B /* AppKeyboardCache.swift in Sources */,
@@ -1304,6 +1311,7 @@
 				D70000032F20000000000003 /* CaretPaletteTests.swift in Sources */,
 				DA1000010000000000000001 /* CaretFocusObserverTests.swift in Sources */,
 				DA1000030000000000000003 /* AXWatchRetryTests.swift in Sources */,
+				DA2000030000000000000003 /* CaretQueryGateTests.swift in Sources */,
 				AC1000030000000000000003 /* TerminalWatcherTests.swift in Sources */,
 				AC1000070000000000000007 /* TerminalPanelFocusTests.swift in Sources */,
 				D71000072F20000000000001 /* CaretHelperSetupTests.swift in Sources */,

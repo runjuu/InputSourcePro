@@ -118,6 +118,8 @@ Request IDs connect `show`, `position`, `caret`, and `AX` entries. An AX query
 may finish after cancellation; `caret.delivered` and `show.position` distinguish
 results that reached the UI. `first()` also cancels upstream after accepting a
 position, so a cancellation alone does not mean a result was discarded.
+`caret.postponed` says why a lookup was put off (`typing`, `poll` or `in-flight`)
+and how long the last one took.
 
 Writes run on a serial background queue. The current file rotates at 5 MiB and
 keeps one previous segment (about 10 MiB total). Copy logs soon after reproducing.
