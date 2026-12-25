@@ -262,6 +262,11 @@
 "Display the input source when Caps Lock changes, with a symbol while it is on." = "大写锁定状态更改时显示输入法，开启时附带大写锁定图标。";
 "Caps Lock On" = "大写锁定已开启";
 
+"Automatically check for updates" = "自动检查更新";
+"Automatically download and install updates" = "自动下载并安装更新";
+"Download updates in the background and install them when the app quits." = "在后台自动下载更新，并在退出应用时安装。";
+"Automatically restart after installing" = "安装后自动重新启动";
+"When an automatic update is ready, restart silently in the background once idle without opening Settings." = "自动更新就绪且空闲时，在后台静默重启以完成更新，且不会弹出设置窗口。";
 "Receive beta updates" = "接收测试版更新";
 "Stable updates resume when a newer stable build is available." = "当有更新的稳定版构建可用时，将恢复稳定版更新。";
 

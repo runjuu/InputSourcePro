@@ -186,6 +186,36 @@ struct GeneralSettingsView: View {
 
                     SettingsSection(title: "") {
                         HStack {
+                            Toggle("Automatically check for updates".i18n(), isOn: $preferencesVM.automaticallyChecksForUpdates)
+                            Text("Automatically check for updates".i18n())
+                            Spacer()
+                        }
+                        .padding()
+                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
+
+                        HStack {
+                            Toggle("Automatically download and install updates".i18n(), isOn: $preferencesVM.automaticallyDownloadsUpdates)
+                                .disabled(!preferencesVM.automaticallyChecksForUpdates)
+                            Text("Automatically download and install updates".i18n())
+                                .opacity(preferencesVM.automaticallyChecksForUpdates ? 1 : 0.5)
+                            Spacer()
+                        }
+                        .help("Download updates in the background and install them when the app quits.".i18n())
+                        .padding()
+                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
+
+                        HStack {
+                            Toggle("Automatically restart after installing".i18n(), isOn: $preferencesVM.automaticallyRestartsAfterUpdate)
+                                .disabled(!preferencesVM.canAutomaticallyRestartAfterUpdate)
+                            Text("Automatically restart after installing".i18n())
+                                .opacity(preferencesVM.canAutomaticallyRestartAfterUpdate ? 1 : 0.5)
+                            Spacer()
+                        }
+                        .help("When an automatic update is ready, restart silently in the background once idle without opening Settings.".i18n())
+                        .padding()
+                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
+
+                        HStack {
                             Toggle("Receive beta updates".i18n(), isOn: $preferencesVM.receivesBetaUpdates)
                             Text("Receive beta updates".i18n())
                             Spacer()
