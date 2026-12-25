@@ -207,6 +207,7 @@
 		D60000822F20000000000082 /* AppLaunchBehaviorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60000812F20000000000081 /* AppLaunchBehaviorTests.swift */; };
 		D60001022F20000000000102 /* AppKindComparisonTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60001012F20000000000101 /* AppKindComparisonTests.swift */; };
 		D60001122F20000000000112 /* FeedbackVMTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60001112F20000000000111 /* FeedbackVMTests.swift */; };
+		D60008022F20000000000802 /* PunctuationRuleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60008012F20000000000801 /* PunctuationRuleTests.swift */; };
 		D60001922F20000000000192 /* ActivateEventInputSourceChangeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60001912F20000000000191 /* ActivateEventInputSourceChangeTests.swift */; };
 		D60002022F20000000000202 /* IndicatorNearMousePointTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60002012F20000000000201 /* IndicatorNearMousePointTests.swift */; };
 		D60002122F20000000000212 /* AlwaysNearMousePlacementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60002112F20000000000211 /* AlwaysNearMousePlacementTests.swift */; };
@@ -459,6 +460,7 @@
 		D60000812F20000000000081 /* AppLaunchBehaviorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLaunchBehaviorTests.swift; sourceTree = "<group>"; };
 		D60001012F20000000000101 /* AppKindComparisonTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppKindComparisonTests.swift; sourceTree = "<group>"; };
 		D60001112F20000000000111 /* FeedbackVMTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackVMTests.swift; sourceTree = "<group>"; };
+		D60008012F20000000000801 /* PunctuationRuleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PunctuationRuleTests.swift; sourceTree = "<group>"; };
 		D60001912F20000000000191 /* ActivateEventInputSourceChangeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivateEventInputSourceChangeTests.swift; sourceTree = "<group>"; };
 		D60002012F20000000000201 /* IndicatorNearMousePointTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndicatorNearMousePointTests.swift; sourceTree = "<group>"; };
 		D60002112F20000000000211 /* AlwaysNearMousePlacementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlwaysNearMousePlacementTests.swift; sourceTree = "<group>"; };
@@ -888,6 +890,7 @@
 				C36000000000000000000001 /* CodableUserDefaultTests.swift */,
 				D60001012F20000000000101 /* AppKindComparisonTests.swift */,
 				D60001112F20000000000111 /* FeedbackVMTests.swift */,
+				D60008012F20000000000801 /* PunctuationRuleTests.swift */,
 				C33000000000000000000001 /* BrowserURLTests.swift */,
 				C35000000000000000000001 /* QueryWebAreaServiceTests.swift */,
 				D60000512F20000000000051 /* InputSourceDeduplicationTests.swift */,
@@ -1280,6 +1283,7 @@
 			files = (
 				D60001022F20000000000102 /* AppKindComparisonTests.swift in Sources */,
 				D60001122F20000000000112 /* FeedbackVMTests.swift in Sources */,
+				D60008022F20000000000802 /* PunctuationRuleTests.swift in Sources */,
 				C33000000000000000000002 /* BrowserURLTests.swift in Sources */,
 				C35000000000000000000002 /* QueryWebAreaServiceTests.swift in Sources */,
 				D60000522F20000000000052 /* InputSourceDeduplicationTests.swift in Sources */,
