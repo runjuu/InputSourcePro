@@ -4,7 +4,7 @@ import os
 
 @MainActor
 class AppKeyboardCache {
-    private var cache = [String: String]()
+    private var cache = [String: (kind: AppKind, keyboardId: String)]()
 
     let logger = ISPLogger(category: String(describing: AppKeyboardCache.self))
 
@@ -20,13 +20,13 @@ class AppKeyboardCache {
 
         if let keyboardId = keyboard?.persistentIdentifier {
             logger.debug { "Save \(id)#\(keyboardId)" }
-            cache[id] = keyboardId
+            cache[id] = (kind, keyboardId)
         }
     }
 
     func retrieve(_ kind: AppKind) -> InputSource? {
         guard let id = kind.getId(),
-              let keyboardId = cache[id]
+              let keyboardId = cache[id]?.keyboardId
         else { return nil }
 
         logger.debug { "Retrieve \(id)#\(keyboardId)" }
@@ -35,9 +35,12 @@ class AppKeyboardCache {
     }
 
     func clear() {
-        // FIXME: - Some apps/websites where 'restore' is selected should be ignored
         logger.debug { "Clear All" }
         cache.removeAll()
+    }
+
+    func removeAll(where shouldRemove: (AppKind) -> Bool) {
+        cache = cache.filter { !shouldRemove($0.value.kind) }
     }
 
     func remove(byBundleId bundleId: String) {

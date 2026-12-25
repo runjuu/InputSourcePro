@@ -141,6 +141,60 @@ final class AppKindComparisonTests: XCTestCase {
         XCTAssertNil(cache.retrieve(scoped))
     }
 
+    func testTurningOffGlobalRestoreKeepsAppsAndWebsitesThatRestoreOnTheirOwn() throws {
+        let preferencesVM = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+        let context = preferencesVM.container.viewContext
+        let wasRestoring = preferencesVM.preferences.isRestorePreviouslyUsedInputSource
+        defer { preferencesVM.update { $0.isRestorePreviouslyUsedInputSource = wasRestoring } }
+        preferencesVM.update { $0.isRestorePreviouslyUsedInputSource = true }
+
+        let restoringApp = ApplicationVMTerminalTests.FakeApp(bundleIdentifier: "example.restoring", pid: 999_801)
+        preferencesVM.setDoRestoreKeyboard(
+            preferencesVM.addAppCustomization(URL(fileURLWithPath: "/"), bundleId: "example.restoring"),
+            true
+        )
+        let plainApp = ApplicationVMTerminalTests.FakeApp(bundleIdentifier: "example.plain", pid: 999_802)
+        let rule = BrowserRule(context: context)
+        rule.type = .domain
+        rule.value = "example.com"
+        rule.keyboardRestoreStrategyRaw = KeyboardRestoreStrategy.RestorePreviouslyUsedOne.rawValue
+        try context.save()
+
+        let url = URL(string: "https://example.com")!
+        let restoringKind = AppKind.normal(app: restoringApp, info: (nil, true))
+        let restoringSite = AppKind.browser(app: plainApp, info: (nil, true, url, rule, false))
+        let plainKind = AppKind.normal(app: plainApp, info: (nil, true))
+        let plainSite = AppKind.browser(app: plainApp, info: (nil, true, url, nil, false))
+        let source = InputSource.getCurrentInputSource()
+        let cache = preferencesVM.appKeyboardCache
+        for kind in [restoringKind, restoringSite, plainKind, plainSite] {
+            cache.save(kind, keyboard: source)
+            XCTAssertNotNil(cache.retrieve(kind))
+        }
+
+        // Same trigger as IndicatorVM: $preferences emits before the property itself changes.
+        let cleanup = preferencesVM.$preferences
+            .filter { !$0.isRestorePreviouslyUsedInputSource }
+            .sink { _ in preferencesVM.removeUnneededKeyboardCache() }
+        defer { cleanup.cancel() }
+
+        preferencesVM.update { $0.isRestorePreviouslyUsedInputSource = false }
+        XCTAssertNotNil(cache.retrieve(restoringKind))
+        XCTAssertNotNil(cache.retrieve(restoringSite))
+        XCTAssertNil(cache.retrieve(plainKind))
+        XCTAssertNil(cache.retrieve(plainSite))
+
+        // Any later settings change emits again.
+        preferencesVM.update { _ in }
+        XCTAssertNotNil(cache.retrieve(restoringKind))
+        XCTAssertNotNil(cache.retrieve(restoringSite))
+
+        // Remembered websites can outlive their rule.
+        preferencesVM.deleteBrowserRule(rule)
+        preferencesVM.update { _ in }
+        XCTAssertNotNil(cache.retrieve(restoringKind))
+    }
+
     func testNSImageIsGrayScaleHandlesNon32BitAndPaddedBitmaps() {
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         let width = 3
