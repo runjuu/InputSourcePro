@@ -40,6 +40,22 @@ enum IndicatorPosition: Int32, CaseIterable, Identifiable {
         case l = 4
         case xl = 5
     }
+
+    enum CaretPosition: Int32, CaseIterable, Identifiable, Codable {
+        case above = 0
+        case below = 1
+
+        var id: Self { self }
+
+        var name: String {
+            switch self {
+            case .above:
+                return "Above Cursor".i18n()
+            case .below:
+                return "Below Cursor".i18n()
+            }
+        }
+    }
 }
 
 extension IndicatorPosition {
@@ -126,6 +142,44 @@ extension IndicatorPosition.Spacing {
         case .xl:
             return "XL".i18n()
         }
+    }
+
+    var percentageLabel: String {
+        switch self {
+        case .none:
+            return "0%"
+        case .xs:
+            return "2%"
+        case .s:
+            return "5%"
+        case .m:
+            return "8%"
+        case .l:
+            return "13%"
+        case .xl:
+            return "21%"
+        }
+    }
+
+    var ratio: Double {
+        switch self {
+        case .none:
+            return 0
+        case .xs:
+            return 0.02
+        case .s:
+            return 0.05
+        case .m:
+            return 0.08
+        case .l:
+            return 0.13
+        case .xl:
+            return 0.21
+        }
+    }
+
+    var displayWithValue: String {
+        "\(name) (\(percentageLabel))"
     }
 }
 

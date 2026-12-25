@@ -190,4 +190,46 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
             }
         }
     }
+
+    func testMouseFollowSmootherSnapsAndInterpolatesMonotonically() {
+        var smoother = IndicatorWindowController.AlwaysNearMouse.MouseFollowSmoother()
+
+        // First target snaps immediately.
+        let initial = CGPoint(x: 100, y: 100)
+        XCTAssertEqual(smoother.updateTarget(initial, immediate: false), initial)
+        XCTAssertEqual(smoother.current, initial)
+
+        // Normal move starts smoothing without snapping.
+        let target = CGPoint(x: 200, y: 150)
+        XCTAssertNil(smoother.updateTarget(target, immediate: false))
+
+        var previousX = initial.x
+        var finished = false
+        for _ in 0 ..< 60 {
+            guard let step = smoother.step(dt: 1.0 / 120.0) else { break }
+            XCTAssertGreaterThanOrEqual(step.point.x, previousX)
+            XCTAssertLessThanOrEqual(step.point.x, target.x)
+            previousX = step.point.x
+            if step.finished {
+                finished = true
+                XCTAssertEqual(step.point, target)
+                break
+            }
+        }
+        XCTAssertTrue(finished)
+
+        // Large jump (> teleportDistance) snaps immediately.
+        let farTarget = CGPoint(x: 1200, y: 150)
+        XCTAssertEqual(smoother.updateTarget(farTarget, immediate: false), farTarget)
+
+        // Immediate flag snaps even for small deltas.
+        let nearby = CGPoint(x: 1210, y: 155)
+        XCTAssertEqual(smoother.updateTarget(nearby, immediate: true), nearby)
+
+        // Reset clears current state so next target snaps again.
+        smoother.reset()
+        XCTAssertNil(smoother.current)
+        let afterReset = CGPoint(x: 40, y: 40)
+        XCTAssertEqual(smoother.updateTarget(afterReset, immediate: false), afterReset)
+    }
 }

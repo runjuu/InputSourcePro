@@ -18,6 +18,48 @@ struct CursorRectInfo {
         Self.isTopOnScreen(CGPoint(x: indicatorPoint.x, y: rect.maxY), screens: screens) ? indicatorPoint : nil
     }
 
+    func indicatorPoint(
+        on screens: [CGRect],
+        caretPosition: IndicatorPosition.CaretPosition,
+        indicatorHeight: CGFloat
+    ) -> CGPoint? {
+        let x = indicatorPoint.x
+        guard Self.isTopOnScreen(CGPoint(x: x, y: rect.maxY), screens: screens) else { return nil }
+        return Self.resolvedPoint(
+            for: rect,
+            x: x,
+            screens: screens,
+            caretPosition: caretPosition,
+            indicatorHeight: indicatorHeight
+        )
+    }
+
+    static func resolvedPoint(
+        for rect: CGRect,
+        x: CGFloat,
+        screens: [CGRect],
+        caretPosition: IndicatorPosition.CaretPosition,
+        indicatorHeight: CGFloat
+    ) -> CGPoint {
+        let spacing: CGFloat = 6
+        let aboveY = rect.maxY + spacing
+        let belowY = rect.minY - indicatorHeight - spacing
+        let screen = screens.first { $0.insetBy(dx: -1, dy: -1).contains(CGPoint(x: x, y: rect.maxY)) }
+
+        switch caretPosition {
+        case .above:
+            if let screen, aboveY + indicatorHeight > screen.maxY, belowY >= screen.minY {
+                return CGPoint(x: x, y: belowY)
+            }
+            return CGPoint(x: x, y: aboveY)
+        case .below:
+            if let screen, belowY < screen.minY, aboveY + indicatorHeight <= screen.maxY {
+                return CGPoint(x: x, y: aboveY)
+            }
+            return CGPoint(x: x, y: belowY)
+        }
+    }
+
     /// Whether `top`, a point on a rect's top edge in AppKit screen coordinates, is on a
     /// screen. The edge is tested rather than the indicator point 6pt above it: a caret on
     /// the first row of a full-screen window sits within those 6pt of the screen's top.

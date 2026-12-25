@@ -17,6 +17,6 @@ struct InputSourcesAppearanceSettingsView: View {
             .padding()
             .padding(.bottom)
         }
-        .background(NSColor.background1.color)
+        .settingsScrollBackground()
     }
 }

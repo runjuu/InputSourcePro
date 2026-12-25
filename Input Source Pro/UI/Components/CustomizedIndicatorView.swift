@@ -16,8 +16,16 @@ struct CustomizedIndicatorView: View {
                 kind: preferencesVM.preferences.indicatorKind,
                 size: preferencesVM.preferences.indicatorSize ?? .medium,
                 bgColor: NSColor(preferencesVM.getBgColor(inputSource)),
-                textColor: NSColor(preferencesVM.getTextColor(inputSource))
+                textColor: NSColor(preferencesVM.getTextColor(inputSource)),
+                appearanceMode: preferencesVM.preferences.appearanceMode,
+                customSize: CGFloat(preferencesVM.preferences.effectiveIndicatorSizeHeight),
+                opacity: preferencesVM.preferences.indicatorOpacity,
+                glassStyle: preferencesVM.preferences.indicatorGlassStyle ?? .clear,
+                glassTint: preferencesVM.preferences.indicatorGlassTint,
+                glassCornerRoundness: preferencesVM.preferences.effectiveIndicatorGlassCornerRoundness,
+                alwaysActiveGlass: preferencesVM.preferences.isIndicatorAlwaysActiveGlass
             ))
+            .fixedSize()
         }
     }
 }

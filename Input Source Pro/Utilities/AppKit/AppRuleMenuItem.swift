@@ -42,6 +42,9 @@ class AppRuleMenuItem: NSMenuItem {
 
         if let appCustomization = appCustomization {
             preferencesVM.setForceKeyboard(appCustomization, inputSourceId)
+            if appCustomization.disabled {
+                preferencesVM.setDisabled(appCustomization, false)
+            }
         } else {
             preferencesVM.setForceKeyboard(
                 preferencesVM.addAppCustomization(app),
@@ -62,9 +65,14 @@ class AppRuleMenuItem: NSMenuItem {
         appCustomization?.publisher(for: \.inputSourceId)
             .sink { [weak self] _ in self?.updateState() }
             .store(in: cancelBag)
+
+        appCustomization?.publisher(for: \.disabled)
+            .sink { [weak self] _ in self?.updateState() }
+            .store(in: cancelBag)
     }
 
     func updateState() {
-        state = appCustomization?.forcedKeyboard?.persistentIdentifier == inputSource?.persistentIdentifier ? .on : .off
+        let activeRule = preferencesVM.getActiveAppCustomization(app: app)
+        state = activeRule?.forcedKeyboard?.persistentIdentifier == inputSource?.persistentIdentifier ? .on : .off
     }
 }

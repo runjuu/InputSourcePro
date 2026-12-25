@@ -56,7 +56,7 @@ struct BrowserRuleEditView: View {
                     HStack {
                         Text("Sample URL".i18n() + ":")
                             .alignedView(width: $width, alignment: .trailing)
-                        TextField("https://www.twitter.com/runjuuu", text: $sampleValue)
+                        TextField("Sample URL".i18n(), text: $sampleValue)
                     }
 
                     HStack {
@@ -73,20 +73,21 @@ struct BrowserRuleEditView: View {
 
                             Button(action: { isPopover.toggle() }) {
                                 SwiftUI.Image(systemName: "questionmark")
+                                    .font(.system(size: 11, weight: .bold))
                             }
-                            .font(.system(size: 10).weight(.bold))
-                            .frame(width: 18, height: 18)
-                            .clipShape(RoundedRectangle(cornerRadius: 99))
+                            .buttonStyle(QuestionButtonStyle())
                             .popover(
                                 isPresented: self.$isPopover,
                                 arrowEdge: .bottom
                             ) {
-                                VStack {
+                                VStack(alignment: .leading, spacing: 0) {
                                     Text(.init(ruleType.explanation))
+                                        .font(.body)
                                         .lineSpacing(3)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
-                                .frame(width: 280)
-                                .padding()
+                                .frame(width: 280, alignment: .leading)
+                                .padding(14)
                             }
                         }
                     }
@@ -95,17 +96,13 @@ struct BrowserRuleEditView: View {
                         Text("Domain".i18n() + ":")
                             .alignedView(width: $width, alignment: .trailing)
                         HStack {
-                            TextField("twitter.com", text: $value)
+                            TextField(ruleType.placeholder, text: $value)
                             if let url = sampleURL, !value.isEmpty {
-                                if BrowserRule.validate(type: ruleType, url: url, value: value) {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundColor(.green)
-                                        .frame(width: 18, height: 18)
-                                } else {
-                                    Image(systemName: "x.circle.fill")
-                                        .foregroundColor(.red)
-                                        .frame(width: 18, height: 18)
-                                }
+                                let isValid = BrowserRule.validate(type: ruleType, url: url, value: value)
+                                RuleSettingIcon(
+                                    systemName: isValid ? "checkmark.diamond.fill" : "xmark.diamond.fill",
+                                    color: isValid ? .green : .red
+                                )
                             }
                         }
                     }
@@ -130,6 +127,7 @@ struct BrowserRuleEditView: View {
                             items: inputSourceItems,
                             isItemSelected: { $0 == inputSourceItem },
                             getTitle: { $0?.title ?? "" },
+                            getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
                             getToolTip: { $0?.toolTip },
                             onSelect: handleSelectInputSource
                         )

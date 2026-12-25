@@ -8,6 +8,7 @@ extension IndicatorVM {
     enum ActivateEvent {
         case justHide
         case longMouseDown
+        case showCurrentInputSource
         case appChanges(current: AppKind?, prev: AppKind?, inputSourceDidChange: Bool)
         case inputSourceChanges(InputSource, InputSourceChangeReason)
         case functionKeyModeChanges(FKeyMode)
@@ -21,7 +22,7 @@ extension IndicatorVM {
                 return false
             case .functionKeyModeChanges, .capsLockChanges:
                 return false
-            case .longMouseDown:
+            case .longMouseDown, .showCurrentInputSource:
                 return false
             case .justHide:
                 return false
@@ -50,7 +51,7 @@ extension IndicatorVM {
             isInputFocused: @autoclosure () -> Bool
         ) -> Bool {
             switch self {
-            case .inputSourceChanges, .longMouseDown, .functionKeyModeChanges, .capsLockChanges:
+            case .inputSourceChanges, .longMouseDown, .showCurrentInputSource, .functionKeyModeChanges, .capsLockChanges:
                 // These events have already passed their own trigger preferences.
                 return true
             case let .appChanges(_, _, inputSourceDidChange):
@@ -94,6 +95,12 @@ extension IndicatorVM {
                     .mapTo(.longMouseDown)
                     .eraseToAnyPublisher()
             }
+            .eraseToAnyPublisher()
+    }
+
+    func showCurrentInputSourcePublisher() -> AnyPublisher<ActivateEvent, Never> {
+        showCurrentInputSourceSubject
+            .mapTo(.showCurrentInputSource)
             .eraseToAnyPublisher()
     }
 
@@ -209,6 +216,8 @@ extension IndicatorVM.ActivateEvent: @preconcurrency CustomStringConvertible {
             return "capsLockChanges(\(isOn))"
         case .longMouseDown:
             return "longMouseDown"
+        case .showCurrentInputSource:
+            return "showCurrentInputSource"
         case .justHide:
             return "justHide"
         }

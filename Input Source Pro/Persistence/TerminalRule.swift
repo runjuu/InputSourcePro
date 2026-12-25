@@ -7,11 +7,35 @@ struct TerminalRule: Codable, Equatable, Identifiable {
     var program: String
     var inputSourceId: String?
     var disabled = false
+    var hideIndicator = false
+    var forceEnglishPunctuation = false
+    var functionKeyModeRaw: String? = nil
+    var keyboardRestoreStrategyRaw: String? = nil
     var createdAt = Date()
 
     @MainActor
     var forcedKeyboard: InputSource? {
         InputSource.resolvePersistedIdentifier(inputSourceId)
+    }
+
+    var functionKeyMode: FKeyMode? {
+        get {
+            guard let rawValue = functionKeyModeRaw else { return nil }
+            return FKeyMode(rawValue: rawValue)
+        }
+        set {
+            functionKeyModeRaw = newValue?.rawValue
+        }
+    }
+
+    var keyboardRestoreStrategy: KeyboardRestoreStrategy? {
+        get {
+            guard let rawValue = keyboardRestoreStrategyRaw else { return nil }
+            return KeyboardRestoreStrategy(rawValue: rawValue)
+        }
+        set {
+            keyboardRestoreStrategyRaw = newValue?.rawValue
+        }
     }
 
     /// Exact match against the program's key or name, ignoring case and
@@ -47,6 +71,10 @@ extension TerminalRule {
             program: try container.decode(String.self, forKey: .program),
             inputSourceId: try container.decodeIfPresent(String.self, forKey: .inputSourceId),
             disabled: try container.decodeIfPresent(Bool.self, forKey: .disabled) ?? false,
+            hideIndicator: try container.decodeIfPresent(Bool.self, forKey: .hideIndicator) ?? false,
+            forceEnglishPunctuation: try container.decodeIfPresent(Bool.self, forKey: .forceEnglishPunctuation) ?? false,
+            functionKeyModeRaw: try container.decodeIfPresent(String.self, forKey: .functionKeyModeRaw),
+            keyboardRestoreStrategyRaw: try container.decodeIfPresent(String.self, forKey: .keyboardRestoreStrategyRaw),
             createdAt: try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
         )
     }

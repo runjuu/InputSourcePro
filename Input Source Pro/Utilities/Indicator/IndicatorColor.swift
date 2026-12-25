@@ -30,6 +30,12 @@ extension IndicatorColor {
     )
 }
 
+extension IndicatorColor: Equatable {
+    static func == (lhs: IndicatorColor, rhs: IndicatorColor) -> Bool {
+        lhs.light.hexWithAlpha == rhs.light.hexWithAlpha && lhs.dark.hexWithAlpha == rhs.dark.hexWithAlpha
+    }
+}
+
 extension IndicatorColor: Codable {
     private enum CodingKeys: String, CodingKey { case light, dark }
 

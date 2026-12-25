@@ -1,3 +1,4 @@
+import AppKit
 import KeyboardShortcuts
 import SwiftUI
 
@@ -9,11 +10,12 @@ struct KeyboardsSettingsView: View {
     @EnvironmentObject var indicatorVM: IndicatorVM
     @EnvironmentObject var permissionsVM: PermissionsVM
 
+    @State private var groupPendingDeletion: HotKeyGroup? = nil
+    @State private var editingGroupId: String? = nil
+
     let imgSize: CGFloat = 16
-    let shortcutControlColumns: [GridItem] = [
-        GridItem(.fixed(120), spacing: 8, alignment: .trailing),
-        GridItem(.fixed(160), spacing: 8, alignment: .trailing)
-    ]
+
+    let shortcutControlColumns: [GridItem] = ShortcutControlsRow.defaultColumns
     
     /// Check if any single modifier shortcuts are configured
     private var hasSingleModifierShortcuts: Bool {
@@ -64,7 +66,29 @@ struct KeyboardsSettingsView: View {
             }
             .padding()
         }
-        .background(NSColor.background1.color)
+        .settingsScrollBackground()
+        .alert(
+            "Delete Switch Group?".i18n(),
+            isPresented: Binding(
+                get: { groupPendingDeletion != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        groupPendingDeletion = nil
+                    }
+                }
+            ),
+            presenting: groupPendingDeletion
+        ) { group in
+            Button("Cancel".i18n(), role: .cancel) {
+                groupPendingDeletion = nil
+            }
+            Button("Delete".i18n(), role: .destructive) {
+                deleteGroup(group: group)
+                groupPendingDeletion = nil
+            }
+        } message: { _ in
+            Text("Delete Switch Group Message".i18n())
+        }
     }
     
     @ViewBuilder
@@ -142,16 +166,23 @@ struct KeyboardsSettingsView: View {
                         badge: .init(
                             glyph: currentFunctionKeyMode.badgeGlyph,
                             title: currentFunctionKeyMode.displayName
-                        )
+                        ),
+                        customSize: CGFloat(preferencesVM.preferences.effectiveIndicatorSizeHeight),
+                        opacity: preferencesVM.preferences.indicatorOpacity,
+                        glassStyle: preferencesVM.preferences.indicatorGlassStyle ?? .clear,
+                        glassTint: preferencesVM.preferences.indicatorGlassTint,
+                        glassCornerRoundness: preferencesVM.preferences.effectiveIndicatorGlassCornerRoundness,
+                        alwaysActiveGlass: preferencesVM.preferences.isIndicatorAlwaysActiveGlass
                     ))
+                    .fixedSize()
 
                     QuestionMark {
                         Text("Toggle Function Keys Description".i18n())
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .font(.body)
+                            .lineSpacing(3)
                             .fixedSize(horizontal: false, vertical: true)
-                            .frame(width: 220, alignment: .leading)
-                            .padding(12)
+                            .frame(width: 280, alignment: .leading)
+                            .padding(14)
                     }
                 }
 
@@ -240,11 +271,40 @@ struct KeyboardsSettingsView: View {
                 
                 Divider()
                 
-                HStack {
+                HStack(spacing: 8) {
                     Spacer()
-                    
-                    Button("Delete".i18n()) {
-                        deleteGroup(group: group)
+
+                    Button("Edit".i18n()) {
+                        editingGroupId = group.id
+                    }
+                    .popover(
+                        isPresented: Binding(
+                            get: { editingGroupId == group.id && group.id != nil },
+                            set: { isPresented in
+                                if !isPresented {
+                                    editingGroupId = nil
+                                }
+                            }
+                        ),
+                        arrowEdge: .bottom
+                    ) {
+                        SwitchGroupEditorPopover(
+                            title: "Edit Switch Group".i18n(),
+                            confirmTitle: "Save".i18n(),
+                            initialSelections: Set(group.inputSources.map(\.persistentIdentifier)),
+                            onConfirm: { selected in
+                                preferencesVM.updateHotKeyGroup(group, inputSources: selected)
+                                indicatorVM.refreshShortcut()
+                                editingGroupId = nil
+                            },
+                            onCancel: {
+                                editingGroupId = nil
+                            }
+                        )
+                    }
+
+                    Button("Delete".i18n(), role: .destructive) {
+                        groupPendingDeletion = group
                     }
                 }
                 .padding(.horizontal)
@@ -342,7 +402,21 @@ struct KeyboardsSettingsView: View {
     }
 }
 
-private struct ShortcutControlsRow: View {
+struct ShortcutControlsRow: View {
+    static let defaultWidth: CGFloat = {
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let titles = ShortcutTriggerMode.allCases.map(\.name) + SingleModifierTrigger.allCases.map(\.name)
+        let maxTextWidth = titles
+            .map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) }
+            .max() ?? 140
+        return min(max(maxTextWidth + 44, 190), 240)
+    }()
+
+    static let defaultColumns: [GridItem] = [
+        GridItem(.fixed(120), spacing: 8, alignment: .trailing),
+        GridItem(.fixed(defaultWidth), spacing: 8, alignment: .trailing)
+    ]
+
     @EnvironmentObject var indicatorVM: IndicatorVM
     @EnvironmentObject var preferencesVM: PreferencesVM
 
@@ -354,7 +428,7 @@ private struct ShortcutControlsRow: View {
     let groups: [HotKeyGroup]
     let needsAccessibilityPermission: Bool
     let needsInputMonitoringPermission: Bool
-    let shortcutControlColumns: [GridItem]
+    var shortcutControlColumns: [GridItem] = ShortcutControlsRow.defaultColumns
 
     @State private var lastAcceptedKeyboardShortcut: KeyboardShortcuts.Shortcut?
     @State private var conflictOwnerName: String?
@@ -379,6 +453,7 @@ private struct ShortcutControlsRow: View {
                 if mode == .keyboardShortcut {
                     Text("Shortcut".i18n())
                     LiveShortcutRecorder(name: .init(recorderId), onChange: handleKeyboardShortcutChange)
+                        .frame(maxWidth: .infinity)
                 } else {
                     Text("Shortcut".i18n())
                     ModifierComboPicker(
@@ -521,14 +596,25 @@ private struct LiveShortcutRecorder: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> KeyboardShortcuts.RecorderCocoa {
-        KeyboardShortcuts.RecorderCocoa(for: name) { shortcut in
+        let recorder = KeyboardShortcuts.RecorderCocoa(for: name) { shortcut in
             context.coordinator.onChange(shortcut)
         }
+        recorder.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        recorder.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return recorder
     }
 
     func updateNSView(_ nsView: KeyboardShortcuts.RecorderCocoa, context: Context) {
         nsView.shortcutName = name
         context.coordinator.onChange = onChange
+    }
+
+    @available(macOS 13.0, *)
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: KeyboardShortcuts.RecorderCocoa, context: Context) -> CGSize? {
+        let intrinsic = nsView.intrinsicContentSize
+        let width = proposal.width ?? intrinsic.width
+        let height = intrinsic.height > 0 ? intrinsic.height : (proposal.height ?? 24)
+        return CGSize(width: width, height: height)
     }
 
     final class Coordinator {

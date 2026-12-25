@@ -1187,6 +1187,59 @@ final class ApplicationVMTerminalTests: XCTestCase {
         XCTAssertTrue(preferencesVM.isTerminalEnabled(.iterm))
     }
 
+    func testTerminalRuleWithoutForcedKeyboardFallsBackToRestoreSetting() throws {
+        let preferencesVM = try Self.inMemoryPreferencesVM()
+        preferencesVM.update { $0.isRestorePreviouslyUsedInputSource = true }
+
+        let ghostty = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_010)
+        let ruleWithoutKeyboard = TerminalRule(
+            program: "claude",
+            inputSourceId: nil,
+            hideIndicator: true
+        )
+        let terminalKind = AppKind.terminal(
+            app: ghostty,
+            info: (focusedElement: nil, isFocusOnInputContainer: true, program: TerminalProgram(key: "claude"), rule: ruleWithoutKeyboard)
+        )
+        XCTAssertTrue(
+            preferencesVM.appNeedCacheKeyboard(terminalKind),
+            "Terminal rule with no forcedKeyboard and no restoreStrategy should fall back to global/app restore setting"
+        )
+
+        let ruleWithKeyboard = TerminalRule(
+            program: "claude",
+            inputSourceId: InputSource.getCurrentInputSource().persistentIdentifier
+        )
+        let forcedKind = AppKind.terminal(
+            app: ghostty,
+            info: (focusedElement: nil, isFocusOnInputContainer: true, program: TerminalProgram(key: "claude"), rule: ruleWithKeyboard)
+        )
+        XCTAssertFalse(
+            preferencesVM.appNeedCacheKeyboard(forcedKind),
+            "Terminal rule with forcedKeyboard and no restoreStrategy should not restore cached keyboard"
+        )
+    }
+
+    func testPunctuationServiceSupportsTerminalBrowserAndActiveAppRules() throws {
+        let preferencesVM = try Self.inMemoryPreferencesVM()
+        let service = PunctuationService(preferencesVM: preferencesVM)
+
+        let ghostty = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_011)
+        let terminalRule = TerminalRule(program: "claude", forceEnglishPunctuation: true)
+        let terminalKind = AppKind.terminal(
+            app: ghostty,
+            info: (focusedElement: nil, isFocusOnInputContainer: true, program: TerminalProgram(key: "claude"), rule: terminalRule)
+        )
+        XCTAssertTrue(service.shouldEnable(for: terminalKind))
+
+        let disabledAppRule = preferencesVM.addAppCustomization(ghostty)
+        if let disabledAppRule {
+            preferencesVM.setForceEnglishPunctuation(disabledAppRule, true)
+            preferencesVM.setDisabled(disabledAppRule, true)
+        }
+        XCTAssertFalse(service.shouldEnable(for: .normal(app: ghostty, info: (focusedElement: nil, isFocusOnInputContainer: true))))
+    }
+
     private static var standardTerminalWindow: TerminalPanelFocus.Environment {
         .init(
             read: { _, _ in AnyCancellable {} },

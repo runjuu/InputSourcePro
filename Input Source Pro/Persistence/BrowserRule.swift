@@ -19,6 +19,17 @@ enum BrowserRuleType: Int32, CaseIterable {
     var explanation: String {
         return "\(name) Explanation".i18n()
     }
+
+    var placeholder: String {
+        switch self {
+        case .domainSuffix:
+            return "Domain".i18n()
+        case .domain:
+            return "Exact Host".i18n()
+        case .urlRegex:
+            return "Regular Expression".i18n()
+        }
+    }
 }
 
 extension BrowserRule {
@@ -37,6 +48,26 @@ extension BrowserRule {
         }
     }
 
+    @MainActor
+    var hasConfiguredAction: Bool {
+        forcedKeyboard != nil
+            || hideIndicator
+            || forceEnglishPunctuation
+            || functionKeyMode != nil
+            || keyboardRestoreStrategy != nil
+    }
+
+    var trimmedFriendlyName: String {
+        (friendlyName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var displayTitle: String {
+        if type == .urlRegex, !trimmedFriendlyName.isEmpty {
+            return trimmedFriendlyName
+        }
+        return (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     func validate(url: URL) -> Bool {
         return Self.validate(type: type, url: url, value: value)
     }
@@ -47,8 +78,9 @@ extension BrowserRule {
 }
 
 extension BrowserRule {
+    @MainActor
     static func firstEnabledRule(matching url: URL, in rules: [BrowserRule]) -> BrowserRule? {
-        return rules.first { !$0.disabled && $0.validate(url: url) }
+        return rules.first { !$0.disabled && $0.hasConfiguredAction && $0.validate(url: url) }
     }
 
     static func validate(type: BrowserRuleType, url: URL, value: String?) -> Bool {
@@ -66,7 +98,10 @@ extension BrowserRule {
 
             return host == domain
         case .urlRegex:
-            if let regex = try? NSRegularExpression(pattern: value ?? "", options: .caseInsensitive) {
+            guard let pattern = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !pattern.isEmpty
+            else { return false }
+            if let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) {
                 return regex.matches(url.absoluteString)
             }
             return false
@@ -90,5 +125,15 @@ extension BrowserRule {
         else { return nil }
 
         return KeyboardRestoreStrategy(rawValue: rawValue)
+    }
+
+    var functionKeyMode: FKeyMode? {
+        get {
+            guard let rawValue = functionKeyModeRaw else { return nil }
+            return FKeyMode(rawValue: rawValue)
+        }
+        set {
+            functionKeyModeRaw = newValue?.rawValue
+        }
     }
 }

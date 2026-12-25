@@ -38,6 +38,10 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
     func testNonAppChangeEventsAreNotFlagged() {
         XCTAssertFalse(IndicatorVM.ActivateEvent.justHide.isAppChangesWithUnchangedInputSource)
         XCTAssertFalse(IndicatorVM.ActivateEvent.longMouseDown.isAppChangesWithUnchangedInputSource)
+        XCTAssertFalse(IndicatorVM.ActivateEvent.showCurrentInputSource.isAppChangesWithUnchangedInputSource)
+        XCTAssertFalse(IndicatorVM.ActivateEvent.showCurrentInputSource.isAppChangesWithSameAppOrWebsite())
+        XCTAssertFalse(IndicatorVM.ActivateEvent.showCurrentInputSource.isJustHide)
+        XCTAssertEqual(IndicatorVM.ActivateEvent.showCurrentInputSource.description, "showCurrentInputSource")
     }
 
     func testJustHideIsFlaggedAndNotAppChange() {
@@ -81,10 +85,23 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
         }
     }
 
+    func testShowCurrentInputSourceActivationModeAndBadge() {
+        XCTAssertEqual(
+            IndicatorWindowController.activationMode(event: .showCurrentInputSource, focusedField: false),
+            .autoHide
+        )
+        XCTAssertEqual(
+            IndicatorWindowController.activationMode(event: .showCurrentInputSource, focusedField: true),
+            .autoShow
+        )
+        XCTAssertNil(IndicatorWindowController.statusBadge(for: .showCurrentInputSource))
+    }
+
     func testIndependentTriggersActivateWithoutAppSwitchTriggerOrTextFocus() {
         let events: [IndicatorVM.ActivateEvent] = [
             .inputSourceChanges(InputSource.getCurrentInputSource(), .system),
             .longMouseDown,
+            .showCurrentInputSource,
         ]
 
         for event in events {
@@ -256,6 +273,7 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
         let events: [IndicatorVM.ActivateEvent] = [
             .inputSourceChanges(InputSource.getCurrentInputSource(), .system),
             .longMouseDown,
+            .showCurrentInputSource,
         ]
 
         for event in events {

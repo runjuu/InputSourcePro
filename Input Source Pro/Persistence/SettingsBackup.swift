@@ -93,7 +93,7 @@ struct SettingsBackupApp: Codable {
     )
 }
 
-struct SettingsBackupPreferences: Codable {
+struct SettingsBackupPreferences: Codable, Equatable {
     var isLaunchAtLogin: Bool?
     var isShowIconInMenuBar: Bool?
     var isEnhancedModeEnabled: Bool?
@@ -117,6 +117,9 @@ struct SettingsBackupPreferences: Codable {
     var functionKeysToggleShortcutMode: ShortcutTriggerMode?
     var functionKeysToggleSingleModifierTrigger: SingleModifierTrigger?
     var functionKeysToggleModifierCombo: ModifierCombo?
+    var showCurrentInputSourceShortcutMode: ShortcutTriggerMode?
+    var showCurrentInputSourceSingleModifierTrigger: SingleModifierTrigger?
+    var showCurrentInputSourceModifierCombo: ModifierCombo?
     var systemWideDefaultKeyboardId: String?
     var browserAddressDefaultKeyboardId: String?
     var isEnableURLSwitchForSafari: Bool?
@@ -144,8 +147,20 @@ struct SettingsBackupPreferences: Codable {
     var terminalRules: [TerminalRule]?
     var enabledTerminals: [String]?
     var isShowCapsLockStatus: Bool?
+    var isKeepCapsLockIndicatorVisible: Bool?
     var indicatorInfo: IndicatorInfo?
     var indicatorSize: IndicatorSize?
+    var indicatorCustomSize: Double?
+    var indicatorOpacity: Double?
+    var indicatorGlassStyle: IndicatorGlassStyle?
+    var indicatorGlassTint: Double?
+    var indicatorGlassCornerRoundness: Double?
+    var indicatorIconGlassCornerRoundness: Double?
+    var isIndicatorAlwaysActiveGlass: Bool?
+    var indicatorAnimationStyle: IndicatorAnimationStyle?
+    var indicatorAnimationSpeed: Double?
+    var indicatorHideDelay: Double?
+    var indicatorCapsLockGlassStyle: IndicatorCapsLockGlassStyle?
     var isAutoAppearanceMode: Bool?
     var appearanceMode: Preferences.AppearanceMode?
     var indicatorBackground: IndicatorColor?
@@ -156,6 +171,8 @@ struct SettingsBackupPreferences: Codable {
     var indicatorPosition: IndicatorPosition?
     var indicatorPositionAlignment: IndicatorPosition.Alignment?
     var indicatorPositionSpacing: IndicatorPosition.Spacing?
+    var indicatorCustomSpacing: Double?
+    var indicatorCaretPosition: IndicatorPosition.CaretPosition?
 
     init() {}
 
@@ -183,6 +200,9 @@ struct SettingsBackupPreferences: Codable {
         functionKeysToggleShortcutMode = preferences.functionKeysToggleShortcutMode
         functionKeysToggleSingleModifierTrigger = preferences.functionKeysToggleSingleModifierTrigger
         functionKeysToggleModifierCombo = preferences.functionKeysToggleModifierCombo
+        showCurrentInputSourceShortcutMode = preferences.showCurrentInputSourceShortcutMode
+        showCurrentInputSourceSingleModifierTrigger = preferences.showCurrentInputSourceSingleModifierTrigger
+        showCurrentInputSourceModifierCombo = preferences.showCurrentInputSourceModifierCombo
         systemWideDefaultKeyboardId = preferences.systemWideDefaultKeyboardId
         browserAddressDefaultKeyboardId = preferences.browserAddressDefaultKeyboardId
         isEnableURLSwitchForSafari = preferences.isEnableURLSwitchForSafari
@@ -210,8 +230,20 @@ struct SettingsBackupPreferences: Codable {
         terminalRules = preferences.terminalRules
         enabledTerminals = preferences.enabledTerminals
         isShowCapsLockStatus = preferences.isShowCapsLockStatus
+        isKeepCapsLockIndicatorVisible = preferences.isKeepCapsLockIndicatorVisible
         indicatorInfo = preferences.indicatorInfo
         indicatorSize = preferences.indicatorSize
+        indicatorCustomSize = preferences.indicatorCustomSize
+        indicatorOpacity = preferences.indicatorOpacity
+        indicatorGlassStyle = preferences.indicatorGlassStyle
+        indicatorGlassTint = preferences.indicatorGlassTint
+        indicatorGlassCornerRoundness = preferences.indicatorGlassCornerRoundness
+        indicatorIconGlassCornerRoundness = preferences.indicatorIconGlassCornerRoundness
+        isIndicatorAlwaysActiveGlass = preferences.isIndicatorAlwaysActiveGlass
+        indicatorAnimationStyle = preferences.indicatorAnimationStyle
+        indicatorAnimationSpeed = preferences.indicatorAnimationSpeed
+        indicatorHideDelay = preferences.indicatorHideDelay
+        indicatorCapsLockGlassStyle = preferences.indicatorCapsLockGlassStyle
         isAutoAppearanceMode = preferences.isAutoAppearanceMode
         appearanceMode = preferences.appearanceMode
         indicatorBackground = preferences.indicatorBackground
@@ -222,6 +254,8 @@ struct SettingsBackupPreferences: Codable {
         indicatorPosition = preferences.indicatorPosition
         indicatorPositionAlignment = preferences.indicatorPositionAlignment
         indicatorPositionSpacing = preferences.indicatorPositionSpacing
+        indicatorCustomSpacing = preferences.indicatorCustomSpacing
+        indicatorCaretPosition = preferences.indicatorCaretPosition
     }
 
     func apply(to preferences: inout Preferences) {
@@ -268,6 +302,15 @@ struct SettingsBackupPreferences: Codable {
         if let functionKeysToggleModifierCombo {
             preferences.functionKeysToggleModifierCombo = functionKeysToggleModifierCombo
         }
+        if let showCurrentInputSourceShortcutMode {
+            preferences.showCurrentInputSourceShortcutMode = showCurrentInputSourceShortcutMode
+        }
+        if let showCurrentInputSourceSingleModifierTrigger {
+            preferences.showCurrentInputSourceSingleModifierTrigger = showCurrentInputSourceSingleModifierTrigger
+        }
+        if let showCurrentInputSourceModifierCombo {
+            preferences.showCurrentInputSourceModifierCombo = showCurrentInputSourceModifierCombo
+        }
         if let systemWideDefaultKeyboardId { preferences.systemWideDefaultKeyboardId = systemWideDefaultKeyboardId }
         if let browserAddressDefaultKeyboardId {
             preferences.browserAddressDefaultKeyboardId = browserAddressDefaultKeyboardId
@@ -305,8 +348,41 @@ struct SettingsBackupPreferences: Codable {
         if let terminalRules { preferences.terminalRules = terminalRules }
         if let enabledTerminals { preferences.enabledTerminals = enabledTerminals }
         if let isShowCapsLockStatus { preferences.isShowCapsLockStatus = isShowCapsLockStatus }
+        if let isKeepCapsLockIndicatorVisible {
+            preferences.isKeepCapsLockIndicatorVisible = isKeepCapsLockIndicatorVisible
+        }
         if let indicatorInfo { preferences.indicatorInfo = indicatorInfo }
-        if let indicatorSize { preferences.indicatorSize = indicatorSize }
+        if let indicatorSize {
+            preferences.indicatorSize = indicatorSize
+            if indicatorCustomSize == nil {
+                preferences.indicatorCustomSize = 0
+            }
+        }
+        if let indicatorCustomSize { preferences.indicatorCustomSize = indicatorCustomSize }
+        if let indicatorOpacity { preferences.indicatorOpacity = indicatorOpacity }
+        if let indicatorGlassStyle { preferences.indicatorGlassStyle = indicatorGlassStyle }
+        if let indicatorGlassTint { preferences.indicatorGlassTint = indicatorGlassTint }
+        if let indicatorGlassCornerRoundness {
+            preferences.indicatorGlassCornerRoundness = indicatorGlassCornerRoundness
+        }
+        if let indicatorIconGlassCornerRoundness {
+            preferences.indicatorIconGlassCornerRoundness = indicatorIconGlassCornerRoundness
+        }
+        if let isIndicatorAlwaysActiveGlass {
+            preferences.isIndicatorAlwaysActiveGlass = isIndicatorAlwaysActiveGlass
+        }
+        if let indicatorAnimationStyle {
+            preferences.indicatorAnimationStyle = indicatorAnimationStyle
+        }
+        if let indicatorAnimationSpeed {
+            preferences.indicatorAnimationSpeed = Preferences.clampedIndicatorAnimationSpeed(indicatorAnimationSpeed)
+        }
+        if let indicatorHideDelay {
+            preferences.indicatorHideDelay = Preferences.clampedIndicatorHideDelay(indicatorHideDelay)
+        }
+        if let indicatorCapsLockGlassStyle {
+            preferences.indicatorCapsLockGlassStyle = indicatorCapsLockGlassStyle
+        }
         if let isAutoAppearanceMode { preferences.isAutoAppearanceMode = isAutoAppearanceMode }
         if let appearanceMode { preferences.appearanceMode = appearanceMode }
         if let indicatorBackground { preferences.indicatorBackground = indicatorBackground }
@@ -320,7 +396,43 @@ struct SettingsBackupPreferences: Codable {
         }
         if let indicatorPosition { preferences.indicatorPosition = indicatorPosition }
         if let indicatorPositionAlignment { preferences.indicatorPositionAlignment = indicatorPositionAlignment }
-        if let indicatorPositionSpacing { preferences.indicatorPositionSpacing = indicatorPositionSpacing }
+        if let indicatorPositionSpacing {
+            preferences.indicatorPositionSpacing = indicatorPositionSpacing
+            if indicatorCustomSpacing == nil {
+                preferences.indicatorCustomSpacing = -1
+            }
+        }
+        if let indicatorCustomSpacing { preferences.indicatorCustomSpacing = indicatorCustomSpacing }
+        if let indicatorCaretPosition { preferences.indicatorCaretPosition = indicatorCaretPosition }
+    }
+
+    func restoreSnapshot(to preferences: inout Preferences) {
+        apply(to: &preferences)
+        preferences.systemWideDefaultKeyboardId = systemWideDefaultKeyboardId ?? ""
+        preferences.browserAddressDefaultKeyboardId = browserAddressDefaultKeyboardId ?? ""
+        preferences.terminalRules = terminalRules
+        preferences.indicatorInfo = indicatorInfo
+        preferences.indicatorCustomSize = indicatorCustomSize ?? 0
+        preferences.indicatorAnimationSpeed = Preferences.clampedIndicatorAnimationSpeed(
+            indicatorAnimationSpeed ?? Preferences.defaultIndicatorAnimationSpeed
+        )
+        preferences.indicatorHideDelay = Preferences.clampedIndicatorHideDelay(
+            indicatorHideDelay ?? Preferences.defaultIndicatorHideDelay
+        )
+        preferences.indicatorGlassStyle = indicatorGlassStyle ?? .clear
+        preferences.indicatorGlassCornerRoundness = indicatorGlassCornerRoundness ?? 0.5
+        preferences.indicatorIconGlassCornerRoundness = indicatorIconGlassCornerRoundness ?? 1.0
+        preferences.isIndicatorAlwaysActiveGlass = isIndicatorAlwaysActiveGlass ?? true
+        preferences.appearanceMode = appearanceMode
+        preferences.indicatorBackground = indicatorBackground
+        preferences.indicatorForgeground = indicatorForgeground
+        preferences.indicatorPosition = indicatorPosition
+        preferences.indicatorPositionAlignment = indicatorPositionAlignment
+        preferences.indicatorPositionSpacing = indicatorPositionSpacing
+        preferences.indicatorCustomSpacing = indicatorCustomSpacing ?? -1
+        preferences.showCurrentInputSourceShortcutMode = showCurrentInputSourceShortcutMode ?? .keyboardShortcut
+        preferences.showCurrentInputSourceSingleModifierTrigger = showCurrentInputSourceSingleModifierTrigger ?? .singlePress
+        preferences.showCurrentInputSourceModifierCombo = showCurrentInputSourceModifierCombo ?? ModifierCombo(keys: [])
     }
 }
 
@@ -328,6 +440,7 @@ struct SettingsBackupAppRule: Codable {
     let bundleId: String?
     let bundleName: String?
     let createdAt: Date?
+    let disabled: Bool?
     let doNotRestoreKeyboard: Bool?
     let doRestoreKeyboard: Bool?
     let forceEnglishPunctuation: Bool?
@@ -341,6 +454,7 @@ struct SettingsBackupAppRule: Codable {
         bundleId = rule.bundleId
         bundleName = rule.bundleName
         createdAt = rule.createdAt
+        disabled = rule.disabled
         doNotRestoreKeyboard = rule.doNotRestoreKeyboard
         doRestoreKeyboard = rule.doRestoreKeyboard
         forceEnglishPunctuation = rule.forceEnglishPunctuation
@@ -357,6 +471,7 @@ struct SettingsBackupAppRule: Codable {
         bundleId = try container.decodeIfPresent(String.self, forKey: .bundleId)
         bundleName = try container.decodeIfPresent(String.self, forKey: .bundleName)
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
+        disabled = try container.decodeIfPresent(Bool.self, forKey: .disabled)
         forceEnglishPunctuation = try container.decodeIfPresent(Bool.self, forKey: .forceEnglishPunctuation)
         functionKeyModeRaw = try container.decodeIfPresent(String.self, forKey: .functionKeyModeRaw)
         hideIndicator = try container.decodeIfPresent(Bool.self, forKey: .hideIndicator)
@@ -385,6 +500,7 @@ struct SettingsBackupAppRule: Codable {
         try container.encodeIfPresent(bundleId, forKey: .bundleId)
         try container.encodeIfPresent(bundleName, forKey: .bundleName)
         try container.encodeIfPresent(createdAt, forKey: .createdAt)
+        try container.encodeIfPresent(disabled, forKey: .disabled)
         try container.encodeIfPresent(doNotRestoreKeyboard, forKey: .doNotRestoreKeyboard)
         try container.encodeIfPresent(doRestoreKeyboard, forKey: .doRestoreKeyboard)
         try container.encodeIfPresent(forceEnglishPunctuation, forKey: .forceEnglishPunctuation)
@@ -400,6 +516,7 @@ struct SettingsBackupAppRule: Codable {
         rule.bundleId = bundleId
         rule.bundleName = bundleName
         rule.createdAt = createdAt
+        rule.disabled = disabled ?? false
         rule.forceEnglishPunctuation = forceEnglishPunctuation ?? false
         rule.functionKeyModeRaw = functionKeyModeRaw
         rule.hideIndicator = hideIndicator ?? false
@@ -414,6 +531,7 @@ struct SettingsBackupAppRule: Codable {
         case bundleId
         case bundleName
         case createdAt
+        case disabled
         case doNotRestoreKeyboard
         case doRestoreKeyboard
         case forceEnglishPunctuation
@@ -429,6 +547,9 @@ struct SettingsBackupAppRule: Codable {
 struct SettingsBackupBrowserRule: Codable {
     let createdAt: Date?
     let disabled: Bool?
+    let forceEnglishPunctuation: Bool?
+    let friendlyName: String?
+    let functionKeyModeRaw: String?
     let hideIndicator: Bool?
     let inputSourceId: String?
     let keyboardRestoreStrategyRaw: String?
@@ -439,6 +560,9 @@ struct SettingsBackupBrowserRule: Codable {
     init(_ rule: BrowserRule) {
         createdAt = rule.createdAt
         disabled = rule.disabled
+        forceEnglishPunctuation = rule.forceEnglishPunctuation
+        friendlyName = rule.friendlyName
+        functionKeyModeRaw = rule.functionKeyModeRaw
         hideIndicator = rule.hideIndicator
         inputSourceId = rule.inputSourceId
         keyboardRestoreStrategyRaw = rule.keyboardRestoreStrategyRaw
@@ -451,6 +575,8 @@ struct SettingsBackupBrowserRule: Codable {
         let rule = BrowserRule(context: context)
         rule.createdAt = createdAt
         rule.disabled = disabled ?? false
+        rule.forceEnglishPunctuation = forceEnglishPunctuation ?? false
+        rule.functionKeyModeRaw = functionKeyModeRaw
         rule.hideIndicator = hideIndicator ?? false
         rule.inputSourceId = inputSourceId
         rule.keyboardRestoreStrategyRaw = keyboardRestoreStrategyRaw
@@ -541,6 +667,12 @@ extension PreferencesVM {
 
     func importSettingsBackup(_ backup: SettingsBackup) throws {
         try backup.validate()
+
+        undoManager.disableUndoRegistration()
+        defer {
+            undoManager.enableUndoRegistration()
+            resetUndoHistory()
+        }
 
         let shortcutNamesToReset = currentSettingsBackupShortcutNames()
             .union(backup.settingsBackupShortcutNames)
@@ -641,7 +773,10 @@ private extension PreferencesVM {
     func keyboardShortcuts(for hotKeyGroups: [HotKeyGroup]) -> [String: KeyboardShortcuts.Shortcut] {
         currentInputSourceShortcutNames()
             .union(hotKeyGroups.compactMap(\.id))
-            .union([PreferencesVM.functionKeysToggleShortcutId])
+            .union([
+                PreferencesVM.functionKeysToggleShortcutId,
+                PreferencesVM.showCurrentInputSourceShortcutId,
+            ])
             .reduce(into: [:]) { result, name in
                 guard let shortcut = KeyboardShortcuts.getShortcut(for: KeyboardShortcuts.Name(name)) else { return }
                 result[name] = shortcut
@@ -651,7 +786,10 @@ private extension PreferencesVM {
     func currentSettingsBackupShortcutNames() -> Set<String> {
         currentInputSourceShortcutNames()
             .union(getHotKeyGroups().compactMap(\.id))
-            .union([PreferencesVM.functionKeysToggleShortcutId])
+            .union([
+                PreferencesVM.functionKeysToggleShortcutId,
+                PreferencesVM.showCurrentInputSourceShortcutId,
+            ])
     }
 
     func currentInputSourceShortcutNames() -> Set<String> {
@@ -673,7 +811,10 @@ private extension SettingsBackup {
     var settingsBackupShortcutNames: Set<String> {
         Set(keyboardShortcuts.keys)
             .union(hotKeyGroups.compactMap(\.id))
-            .union([PreferencesVM.functionKeysToggleShortcutId])
+            .union([
+                PreferencesVM.functionKeysToggleShortcutId,
+                PreferencesVM.showCurrentInputSourceShortcutId,
+            ])
     }
 }
 

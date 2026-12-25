@@ -411,3 +411,47 @@ extension PreferencesVM {
         }
     }
 }
+
+// MARK: - Show Current Input Source Shortcut
+
+extension PreferencesVM {
+    /// Stable identifier used both for the `KeyboardShortcuts.Recorder`/`KeyboardShortcuts.Name`
+    /// and for the `ShortcutBinding` that shows the current input source indicator without switching.
+    nonisolated static let showCurrentInputSourceShortcutId = "com.runjuu.isp.show-current-input-source"
+
+    func showCurrentInputSourceMode() -> ShortcutTriggerMode {
+        preferences.showCurrentInputSourceShortcutMode ?? .keyboardShortcut
+    }
+
+    func showCurrentInputSourceTrigger() -> SingleModifierTrigger {
+        preferences.showCurrentInputSourceSingleModifierTrigger ?? .singlePress
+    }
+
+    func showCurrentInputSourceCombo() -> ModifierCombo? {
+        guard let combo = preferences.showCurrentInputSourceModifierCombo, !combo.keys.isEmpty
+        else { return nil }
+        return combo
+    }
+
+    func updateShowCurrentInputSourceMode(_ mode: ShortcutTriggerMode) {
+        update { preferences in
+            preferences.showCurrentInputSourceShortcutMode = mode
+
+            if mode != .singleModifier {
+                preferences.showCurrentInputSourceModifierCombo = ModifierCombo(keys: [])
+            }
+        }
+    }
+
+    func updateShowCurrentInputSourceTrigger(_ trigger: SingleModifierTrigger) {
+        update { preferences in
+            preferences.showCurrentInputSourceSingleModifierTrigger = trigger
+        }
+    }
+
+    func updateShowCurrentInputSourceCombo(_ combo: ModifierCombo?) {
+        update { preferences in
+            preferences.showCurrentInputSourceModifierCombo = combo ?? ModifierCombo(keys: [])
+        }
+    }
+}

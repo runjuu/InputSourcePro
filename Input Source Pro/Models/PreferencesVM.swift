@@ -28,7 +28,11 @@ final class PreferencesVM: ObservableObject {
     static let managedObjectModel = NSPersistentContainer(name: "Main").managedObjectModel
 
     @Published
-    var preferences = Preferences()
+    var preferences = Preferences() {
+        didSet {
+            recordPreferencesUndoIfNeeded()
+        }
+    }
 
     @Published
     var keyboardConfigs: [KeyboardConfig] = []
@@ -64,6 +68,12 @@ final class PreferencesVM: ObservableObject {
     var terminalControl = TerminalControlTracker<InputSource>()
 
     let runtimeRuleChangeNotifier = RuntimeRuleChangeNotifier()
+    let undoManager = UndoManager()
+    let undoRedoChanges = PassthroughSubject<Void, Never>()
+
+    private var lastPreferencesSnapshot = SettingsBackupPreferences()
+    private var isApplyingUndoRedo = false
+    private var lastPreferencesUndoTimestamp: TimeInterval = 0
 
     var runtimeRuleChanges: AnyPublisher<Void, Never> {
         runtimeRuleChangeNotifier.changes
@@ -82,12 +92,35 @@ final class PreferencesVM: ObservableObject {
     @Published
     var canChecksForUpdates = false
 
+    @Published
+    var availableUpdateVersion: String? = nil
+
+    @Published
+    var updateCheckFrequency: UpdateCheckFrequency = .daily
+
     init(permissionsVM: PermissionsVM, container: NSPersistentContainer) {
         self.permissionsVM = permissionsVM
         self.container = container
         mainStorage = MainStorage(container: container)
+        lastPreferencesSnapshot = SettingsBackupPreferences(preferences)
+        container.viewContext.undoManager = undoManager
         terminalControl.setEnabledTerminals(preferences.enabledTerminals.compactMap(Terminal.init(rawValue:)))
         watchKeyboardConfigsChange()
+
+        Publishers.Merge(
+            NotificationCenter.default.publisher(for: .NSUndoManagerDidUndoChange, object: undoManager),
+            NotificationCenter.default.publisher(for: .NSUndoManagerDidRedoChange, object: undoManager)
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _ in
+            guard let self else { return }
+            if self.container.viewContext.hasChanges {
+                self.saveContext()
+            }
+            self.notifyRuntimeRulesChanged()
+            self.undoRedoChanges.send(())
+        }
+        .store(in: cancelBag)
     }
 
     convenience init(permissionsVM: PermissionsVM) {
@@ -104,9 +137,12 @@ final class PreferencesVM: ObservableObject {
             if let error = error {
                 print("Core Data 'Main' failed to load: \(error.localizedDescription)")
             } else {
+                self.undoManager.disableUndoRegistration()
                 self.migrateHotKeyGroupsIfNeed()
                 self.migrateKeyboardConfigIdentifiersIfNeed()
                 self.mainStorage.refresh()
+                self.undoManager.enableUndoRegistration()
+                self.resetUndoHistory()
             }
         }
 
@@ -116,6 +152,7 @@ final class PreferencesVM: ObservableObject {
             .sink { LaunchAtLogin.isEnabled = $0 }
             .store(in: cancelBag)
 
+        undoManager.disableUndoRegistration()
         if preferences.prevInstalledBuildVersion == 0 {
             for filterApp in filterApps(NSWorkspace.shared.runningApplications) {
                 addAppCustomization(filterApp)
@@ -125,6 +162,8 @@ final class PreferencesVM: ObservableObject {
         cleanRemovedAppCustomizationIfNeed()
         migratePreferncesIfNeed()
         migrateShortcutPreferencesIfNeed()
+        undoManager.enableUndoRegistration()
+        resetUndoHistory()
     }
 
     func update(_ change: (inout Preferences) -> Void) {
@@ -134,6 +173,47 @@ final class PreferencesVM: ObservableObject {
 
         terminalControl.setEnabledTerminals(draft.enabledTerminals.compactMap(Terminal.init(rawValue:)))
         preferences = draft
+    }
+
+    func resetUndoHistory() {
+        undoManager.removeAllActions()
+        lastPreferencesSnapshot = SettingsBackupPreferences(preferences)
+        lastPreferencesUndoTimestamp = 0
+    }
+
+    private func recordPreferencesUndoIfNeeded() {
+        guard !isApplyingUndoRedo else { return }
+        let newSnapshot = SettingsBackupPreferences(preferences)
+        guard newSnapshot != lastPreferencesSnapshot else { return }
+
+        let oldSnapshot = lastPreferencesSnapshot
+        lastPreferencesSnapshot = newSnapshot
+
+        let now = Date().timeIntervalSinceReferenceDate
+        if now - lastPreferencesUndoTimestamp >= 0.35 || !undoManager.canUndo {
+            registerPreferencesUndo(restoring: oldSnapshot)
+        }
+        lastPreferencesUndoTimestamp = now
+    }
+
+    private func registerPreferencesUndo(restoring targetSnapshot: SettingsBackupPreferences) {
+        undoManager.registerUndo(withTarget: self) { vm in
+            let currentSnapshot = vm.lastPreferencesSnapshot
+            vm.applyPreferencesSnapshotFromUndo(targetSnapshot)
+            vm.registerPreferencesUndo(restoring: currentSnapshot)
+        }
+    }
+
+    private func applyPreferencesSnapshotFromUndo(_ snapshot: SettingsBackupPreferences) {
+        isApplyingUndoRedo = true
+        defer { isApplyingUndoRedo = false }
+
+        var draft = preferences
+        snapshot.restoreSnapshot(to: &draft)
+        terminalControl.setEnabledTerminals(draft.enabledTerminals.compactMap(Terminal.init(rawValue:)))
+        preferences = draft
+        lastPreferencesSnapshot = snapshot
+        lastPreferencesUndoTimestamp = 0
     }
 
     func notifyRuntimeRulesChanged() {
@@ -201,11 +281,25 @@ extension PreferencesVM {
 
 extension PreferencesVM {
     private func setupAutoUpdate() {
+        updateChannel.onValidUpdateFound = { [weak self] version in
+            self?.availableUpdateVersion = version
+        }
+        updateChannel.onNoUpdateFound = { [weak self] in
+            self?.availableUpdateVersion = nil
+        }
+
         updaterController = SPUStandardUpdaterController(
             startingUpdater: true,
             updaterDelegate: updateChannel,
             userDriverDelegate: nil
         )
+
+        if let updater = updaterController?.updater {
+            updateCheckFrequency = UpdateCheckFrequency.from(
+                automaticallyChecks: updater.automaticallyChecksForUpdates,
+                interval: updater.updateCheckInterval
+            )
+        }
 
         updaterController?.updater
             .publisher(for: \.sessionInProgress)
@@ -216,7 +310,17 @@ extension PreferencesVM {
         updaterController?.updater
             .publisher(for: \.automaticallyChecksForUpdates)
             .removeDuplicates()
-            .assign(to: &$automaticallyChecksForUpdates)
+            .sink { [weak self] autoChecks in
+                guard let self else { return }
+                self.automaticallyChecksForUpdates = autoChecks
+                if let interval = self.updaterController?.updater.updateCheckInterval {
+                    self.updateCheckFrequency = UpdateCheckFrequency.from(
+                        automaticallyChecks: autoChecks,
+                        interval: interval
+                    )
+                }
+            }
+            .store(in: cancelBag)
 
         $automaticallyChecksForUpdates
             .dropFirst()
@@ -237,6 +341,45 @@ extension PreferencesVM {
         if !updater.sessionInProgress {
             isUserInitiatedUpdateSessionInProgress = false
         }
+    }
+
+    func setUpdateCheckFrequency(_ frequency: UpdateCheckFrequency) {
+        updateCheckFrequency = frequency
+        guard let updater = updaterController?.updater else { return }
+        updater.automaticallyChecksForUpdates = (frequency != .manual)
+        if frequency != .manual {
+            updater.updateCheckInterval = TimeInterval(frequency.rawValue)
+        }
+    }
+}
+
+enum UpdateCheckFrequency: Int, CaseIterable, Identifiable {
+    case manual = 0
+    case daily = 86400
+    case weekly = 604800
+    case monthly = 2592000
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .manual:
+            return "Manually".i18n()
+        case .daily:
+            return "Daily".i18n()
+        case .weekly:
+            return "Weekly".i18n()
+        case .monthly:
+            return "Monthly".i18n()
+        }
+    }
+
+    static func from(automaticallyChecks: Bool, interval: TimeInterval) -> UpdateCheckFrequency {
+        guard automaticallyChecks else { return .manual }
+        let candidates: [UpdateCheckFrequency] = [.daily, .weekly, .monthly]
+        return candidates.min {
+            abs(Double($0.rawValue) - interval) < abs(Double($1.rawValue) - interval)
+        } ?? .daily
     }
 }
 
@@ -381,6 +524,10 @@ struct Preferences {
         static let functionKeysToggleSingleModifierTrigger = "functionKeysToggleSingleModifierTrigger"
         static let functionKeysToggleModifierCombo = "functionKeysToggleModifierCombo"
 
+        static let showCurrentInputSourceShortcutMode = "showCurrentInputSourceShortcutMode"
+        static let showCurrentInputSourceSingleModifierTrigger = "showCurrentInputSourceSingleModifierTrigger"
+        static let showCurrentInputSourceModifierCombo = "showCurrentInputSourceModifierCombo"
+
         static let isAutoAppearanceMode = "isAutoAppearanceMode"
         static let appearanceMode = "appearanceMode"
         static let isShowInputSourcesLabel = "isShowInputSourcesLabel"
@@ -394,9 +541,23 @@ struct Preferences {
         static let indicatorPosition = "indicatorPosition"
         static let indicatorPositionAlignment = "indicatorPositionAlignment"
         static let indicatorPositionSpacing = "indicatorPositionSpacing"
+        static let indicatorCustomSpacing = "indicatorCustomSpacing"
+        static let indicatorCaretPosition = "indicatorCaretPosition"
 
         static let indicatorSize = "indicatorSize"
+        static let indicatorCustomSize = "indicatorCustomSize"
+        static let indicatorOpacity = "indicatorOpacity"
+        static let indicatorGlassStyle = "indicatorGlassStyle"
+        static let indicatorGlassTint = "indicatorGlassTint"
+        static let indicatorGlassCornerRoundness = "indicatorGlassCornerRoundness"
+        static let indicatorIconGlassCornerRoundness = "indicatorIconGlassCornerRoundness"
+        static let isIndicatorAlwaysActiveGlass = "isIndicatorAlwaysActiveGlass"
+        static let indicatorAnimationStyle = "indicatorAnimationStyle"
+        static let indicatorAnimationSpeed = "indicatorAnimationSpeed"
+        static let indicatorHideDelay = "indicatorHideDelay"
+        static let indicatorCapsLockGlassStyle = "indicatorCapsLockGlassStyle"
         static let isShowCapsLockStatus = "isShowCapsLockStatus"
+        static let isKeepCapsLockIndicatorVisible = "isKeepCapsLockIndicatorVisible"
         static let indicatorInfo = "indicatorInfo"
     }
 
@@ -499,6 +660,17 @@ struct Preferences {
     @CodableUserDefault(Preferences.Key.functionKeysToggleModifierCombo)
     var functionKeysToggleModifierCombo = ModifierCombo(keys: [])
 
+    // MARK: - Show Current Input Source Shortcut
+
+    @CodableUserDefault(Preferences.Key.showCurrentInputSourceShortcutMode)
+    var showCurrentInputSourceShortcutMode = ShortcutTriggerMode.keyboardShortcut
+
+    @CodableUserDefault(Preferences.Key.showCurrentInputSourceSingleModifierTrigger)
+    var showCurrentInputSourceSingleModifierTrigger = SingleModifierTrigger.singlePress
+
+    @CodableUserDefault(Preferences.Key.showCurrentInputSourceModifierCombo)
+    var showCurrentInputSourceModifierCombo = ModifierCombo(keys: [])
+
     // MARK: - App Rules
 
     @UserDefault(Preferences.Key.systemWideDefaultKeyboardId)
@@ -593,11 +765,53 @@ struct Preferences {
     @UserDefault(Preferences.Key.isShowCapsLockStatus)
     var isShowCapsLockStatus = true
 
+    @UserDefault(Preferences.Key.isKeepCapsLockIndicatorVisible)
+    var isKeepCapsLockIndicatorVisible = false
+
     @CodableUserDefault(Preferences.Key.indicatorInfo)
     var indicatorInfo = IndicatorInfo.iconAndTitle
 
     @CodableUserDefault(Preferences.Key.indicatorSize)
     var indicatorSize = IndicatorSize.medium
+
+    @UserDefault(Preferences.Key.indicatorCustomSize)
+    var indicatorCustomSize: Double = 0
+
+    @UserDefault(Preferences.Key.indicatorOpacity)
+    var indicatorOpacity: Double = 1.0
+
+    @CodableUserDefault(Preferences.Key.indicatorGlassStyle)
+    var indicatorGlassStyle = IndicatorGlassStyle.clear
+
+    @UserDefault(Preferences.Key.indicatorGlassTint)
+    var indicatorGlassTint: Double = 0.5
+
+    @UserDefault(Preferences.Key.indicatorGlassCornerRoundness)
+    var indicatorGlassCornerRoundness: Double = 0.5
+
+    @UserDefault(Preferences.Key.indicatorIconGlassCornerRoundness)
+    var indicatorIconGlassCornerRoundness: Double = 1.0
+
+    @UserDefault(Preferences.Key.isIndicatorAlwaysActiveGlass)
+    var isIndicatorAlwaysActiveGlass = true
+
+    @CodableUserDefault(Preferences.Key.indicatorAnimationStyle)
+    var indicatorAnimationStyle = IndicatorAnimationStyle.pop
+
+    static let defaultIndicatorAnimationSpeed: Double = 1.0
+    static let indicatorAnimationSpeedRange: ClosedRange<Double> = 0.5 ... 2.0
+
+    @UserDefault(Preferences.Key.indicatorAnimationSpeed)
+    var indicatorAnimationSpeed: Double = 1.0
+
+    static let defaultIndicatorHideDelay: Double = 1.0
+    static let indicatorHideDelayRange: ClosedRange<Double> = 0.5 ... 3.0
+
+    @UserDefault(Preferences.Key.indicatorHideDelay)
+    var indicatorHideDelay: Double = 1.0
+
+    @CodableUserDefault(Preferences.Key.indicatorCapsLockGlassStyle)
+    var indicatorCapsLockGlassStyle = IndicatorCapsLockGlassStyle.connected
 
     @UserDefault(Preferences.Key.isAutoAppearanceMode)
     var isAutoAppearanceMode = true
@@ -628,6 +842,49 @@ struct Preferences {
 
     @CodableUserDefault(Preferences.Key.indicatorPositionSpacing)
     var indicatorPositionSpacing = IndicatorPosition.Spacing.s
+
+    @UserDefault(Preferences.Key.indicatorCustomSpacing)
+    var indicatorCustomSpacing: Double = -1
+
+    @CodableUserDefault(Preferences.Key.indicatorCaretPosition)
+    var indicatorCaretPosition = IndicatorPosition.CaretPosition.above
+
+    var effectiveIndicatorSizeHeight: Double {
+        indicatorCustomSize > 0 ? indicatorCustomSize : (indicatorSize ?? .medium).baseHeight
+    }
+
+    var effectiveIndicatorSpacingRatio: Double {
+        indicatorCustomSpacing >= 0 ? indicatorCustomSpacing : (indicatorPositionSpacing ?? .s).ratio
+    }
+
+    static func clampedIndicatorAnimationSpeed(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultIndicatorAnimationSpeed }
+        return min(max(value, indicatorAnimationSpeedRange.lowerBound), indicatorAnimationSpeedRange.upperBound)
+    }
+
+    var effectiveIndicatorAnimationSpeed: Double {
+        Self.clampedIndicatorAnimationSpeed(indicatorAnimationSpeed)
+    }
+
+    static func clampedIndicatorHideDelay(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultIndicatorHideDelay }
+        return min(max(value, indicatorHideDelayRange.lowerBound), indicatorHideDelayRange.upperBound)
+    }
+
+    var effectiveIndicatorHideDelay: Double {
+        Self.clampedIndicatorHideDelay(indicatorHideDelay)
+    }
+
+    func effectiveIndicatorGlassCornerRoundness(for kind: IndicatorKind) -> Double {
+        if kind == .icon {
+            return indicatorIconGlassCornerRoundness >= 0 ? indicatorIconGlassCornerRoundness : 1.0
+        }
+        return indicatorGlassCornerRoundness >= 0 ? indicatorGlassCornerRoundness : 0.5
+    }
+
+    var effectiveIndicatorGlassCornerRoundness: Double {
+        effectiveIndicatorGlassCornerRoundness(for: indicatorKind)
+    }
 }
 
 extension Preferences {
@@ -757,7 +1014,15 @@ extension PreferencesVM {
 
 extension PreferencesVM {
     func functionKeyMode(for appKind: AppKind) -> FKeyMode {
-        if let appMode = getAppCustomization(app: appKind.getApp())?.functionKeyMode {
+        if let browserMode = appKind.getBrowserInfo()?.rule?.functionKeyMode {
+            return browserMode
+        }
+
+        if let terminalMode = appKind.getTerminalInfo()?.rule?.functionKeyMode {
+            return terminalMode
+        }
+
+        if let appMode = getActiveAppCustomization(app: appKind.getApp())?.functionKeyMode {
             return appMode
         }
 
@@ -809,7 +1074,13 @@ extension PreferencesVM {
             return true
         }
 
-        return getAppCustomization(app: appKind.getApp())?.hideIndicator == true
+        if let terminalRule = appKind.getTerminalInfo()?.rule,
+           terminalRule.hideIndicator
+        {
+            return true
+        }
+
+        return getActiveAppCustomization(app: appKind.getApp())?.hideIndicator == true
     }
 
     func needDisplayEnhancedModePrompt(bundleIdentifier: String?) -> Bool {
@@ -821,6 +1092,8 @@ extension PreferencesVM {
 final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
     static let preferenceKey = "receivesBetaUpdates"
     private let defaults: UserDefaults
+    var onValidUpdateFound: ((String) -> Void)?
+    var onNoUpdateFound: (() -> Void)?
 
     init(defaults: UserDefaults = .standard, isBetaBuild: Bool = Bundle.main.isBetaBuild) {
         self.defaults = defaults
@@ -841,5 +1114,18 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
 
     func feedURLString(for updater: SPUUpdater) -> String? {
         feedURL
+    }
+
+    nonisolated func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        let version = item.displayVersionString
+        Task { @MainActor [weak self] in
+            self?.onValidUpdateFound?(version)
+        }
+    }
+
+    nonisolated func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
+        Task { @MainActor [weak self] in
+            self?.onNoUpdateFound?()
+        }
     }
 }

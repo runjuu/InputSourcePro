@@ -5,6 +5,7 @@ import CryptoKit
 @MainActor
 class InputSource {
     private static let persistentIdentifierSeparator = "::"
+    private static var extractedBadgeGlyphCache: [String: NSImage?] = [:]
 
     static let logger = ISPLogger(
         category: "🤖 " + String(describing: InputSource.self),
@@ -65,6 +66,21 @@ class InputSource {
 
         return nil
     }()
+
+    var extractedBadgeGlyph: NSImage? {
+        if getSystemLabelName() != nil {
+            return nil
+        }
+
+        let cacheKey = persistentIdentifier
+        if let cached = Self.extractedBadgeGlyphCache[cacheKey] {
+            return cached
+        }
+
+        let glyph = icon?.extractBadgeCutoutGlyph()
+        Self.extractedBadgeGlyphCache[cacheKey] = glyph
+        return glyph
+    }
 
     init(tisInputSource: TISInputSource) {
         self.tisInputSource = tisInputSource

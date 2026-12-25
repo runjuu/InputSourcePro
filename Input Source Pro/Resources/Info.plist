@@ -47,7 +47,5 @@
 	<string>https://inputsource.pro/stable/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>oVx6o5OjVhhAmgHLxajfyBWZL+aU0C27ncWAaDl1nXI=</string>
-	<key>UIDesignRequiresCompatibility</key>
-	<true/>
 </dict>
 </plist>

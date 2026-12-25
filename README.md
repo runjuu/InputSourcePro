@@ -1,6 +1,10 @@
 <p align="center">
   <a href="https://inputsource.pro" target="_blank">
-    <img height="200" src="https://inputsource.pro/img/app-icon.png" alt="Input Source Pro Logo">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./imgs/app-icon-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="./imgs/app-icon-light.png">
+      <img height="168" src="./imgs/app-icon-light.png" alt="Input Source Pro Logo">
+    </picture>
   </a>
 </p>
 
@@ -11,7 +15,8 @@
 <p align="center">
   <a href="https://inputsource.pro" target="_blank">Website</a> ·
   <a href="https://inputsource.pro/changelog" target="_blank">Releases</a> ·
-  <a href="https://github.com/runjuu/InputSourcePro/discussions">Discussions</a>
+  <a href="https://github.com/runjuu/InputSourcePro/discussions">Discussions</a> ·
+  <a href="#contributors">Contributors</a>
 </p>
 
 Input Source Pro is a free, open-source macOS utility for multilingual typing. It switches keyboard layouts automatically by app, website, or terminal program, and shows your active input source right where you are working.
@@ -59,39 +64,63 @@ Or download the latest `.dmg` from the [Releases page](https://inputsource.pro/c
 
 ### App and website rules
 
-Set a default input source for any application, or for specific websites in Safari, Chrome, Chromium, Arc, Dia, Firefox, Zen, Edge, Brave, Vivaldi, Opera, Thorium, Helium, Comet, Aside, and Whale. Input Source Pro switches layouts automatically as you move between apps and browser tabs, and can optionally restore the last layout you used in each context.
+Set a default input source for any application, or for specific websites in Safari, Chrome, Chromium, Arc, Dia, Firefox, Zen, Edge, Brave, Vivaldi, Opera, Thorium, Helium, Comet, Aside, Whale, and ego lite. Match URLs by **Domain**, **Domain Suffix**, or **Regular Expression**, set a dedicated layout for the browser address bar, and optionally restore the last layout you used in each context.
 
 ### Terminal rules
 
-Switch input sources based on the foreground CLI program (such as `nvim`, `lazygit`, or `claude`) in Ghostty, iTerm2, macOS Terminal, WezTerm, Alacritty, and Herdr, including panes inside `tmux`, `zellij`, and the Herdr TUI. CLI tools and editor integrations can also switch or push and pop layouts directly by writing to `~/Library/Application Support/Input Source Pro/terminal-control`.
+Switch input sources based on the foreground CLI program (such as `nvim`, `lazygit`, or `claude`) in Ghostty, iTerm2, macOS Terminal, WezTerm, Alacritty, Herdr, and Rex, including panes inside `tmux`, `zellij`, and the Herdr TUI. CLI tools and editor integrations can also switch or push and pop layouts directly by writing to `~/Library/Application Support/Input Source Pro/terminal-control`.
 
 <details>
-<summary>Herdr setup and notes</summary>
+<summary>Terminal setup and notes (Herdr, Rex)</summary>
 
-Enable **Herdr** in Terminal Rules to follow the program in the displayed local terminal. Input Source Pro installs a small mod under `mods/input-source-pro` in that Herdr window's configuration directory and activates it while the window is frontmost. The mod tracks terminals swapped into the same pane. Rules pause when a dialog or an ambiguous layout obscures the terminal. Find shares the rule in a regular pane. Opening Find in a terminal peek pauses its rule until Herdr identifies the peek again.
-
-For the **Herdr TUI** inside another supported terminal, enable Terminal Rules for the outer terminal. Split panes are supported in a local session with one client, one workspace, one tab, and no enabled remote machines. Other sessions and plugin terminal popups use the rule for the Herdr client itself. Client-local prompts, such as Rename Tab, keep the selected pane's rule.
+- **Herdr**: Enable **Herdr** in Terminal Rules to follow the program in the displayed local terminal. Input Source Pro installs a small mod under `mods/input-source-pro` in that Herdr window's configuration directory and activates it while the window is frontmost. The mod tracks terminals swapped into the same pane. Rules pause when a dialog or an ambiguous layout obscures the terminal. Find shares the rule in a regular pane; opening Find in a terminal peek pauses its rule until Herdr identifies the peek again.
+- **Herdr TUI**: For the **Herdr TUI** inside another supported terminal, enable Terminal Rules for the outer terminal. Split panes are supported in a local session with one client, one workspace, one tab, and no enabled remote machines. Other sessions and plugin terminal popups use the rule for the Herdr client itself. Client-local prompts, such as Rename Tab, keep the selected pane's rule.
+- **Rex**: Enable **Rex** in Terminal Rules and grant Input Source Pro **Accessibility** access (in Privacy & Security) plus **Automation** access when prompted so it can identify the focused local pane. Remote sessions, Find, the tab filter, and the command palette fall back to the App Rule, as does any pane whose focus cannot be read.
 
 </details>
 
 ### On-screen indicator
 
-Display the active input source and Caps Lock changes near the text cursor, when switching apps or layouts, or as an always-on badge. Indicator size, alignment, and per-keyboard colors are all configurable.
+- **Placement & triggers**: Display the active input source and Caps Lock changes near the text cursor, following the mouse pointer, anchored relative to the window or screen, or as an always-on badge with configurable triggers.
+- **Custom styling & Liquid Glass**: Customize content (icon/title), size, spacing, opacity, corner roundness, Liquid Glass style and tint, Caps Lock style, animations, and auto-hide delay.
+- **Color schemes**: Follow the system Light/Dark appearance or assign custom colors per input source.
 
 ### Per-app punctuation and function keys
 
-- **Force English Punctuation.** Types standard ASCII symbols (`` ` ~ - _ $ ^ , . ; ' " [ ] ``) in chosen apps like code editors and terminals, even when a CJK or localized input source is active.
-- **Function key mode.** Switches **F1-F12** per app between standard function keys (for IDEs and games) and macOS media keys (brightness, volume, playback), falling back to your system setting when an app has no override.
+- **Force Half-Width Punctuation**: Types standard ASCII symbols (`` ` ~ - _ $ ^ , . ; ' " [ ] ``) in chosen apps like code editors and terminals, even when a CJK or full-width input source is active.
+- **Function key mode**: Switches **F1-F12** per app between standard function keys (for IDEs and games) and macOS media keys (brightness, volume, playback), falling back to your system setting when an app has no override.
 
 ### Keyboard and modifier shortcuts
 
-Switch input sources or cycle custom groups with standard key combinations, or assign single and combined modifier keys (such as Shift, Command, or Shift + Command) triggered on a single press or double-tap.
+Switch input sources or cycle custom **Switch Groups** with standard key combinations, or assign single and combined modifier keys (such as Shift, Command, or Shift + Command) triggered on a single press or double-tap.
 
-<p align="center">
-  <a href="https://inputsource.pro">
-    <img width="892" alt="Input Source Pro features overview" src="https://github.com/user-attachments/assets/351e2ac9-27d8-402e-8739-21c3f604a3c1" />
-  </a>
-</p>
+### Troubleshooting and settings backup
+
+- **Built-in macOS fixes**: Workarounds for CJKV input source switching glitches, macOS 14+ text cursor lag (`CursorUIViewService`), and hiding the macOS system input source indicator.
+- **Backup and restore**: Export and import all settings, rules, color schemes, and shortcuts as JSON, or restore on a new Mac in one command via `inputsourcepro://import`.
+
+<table>
+  <tr>
+    <td>
+      <a href="https://inputsource.pro">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="./imgs/settings-general-dark.png">
+          <source media="(prefers-color-scheme: light)" srcset="./imgs/settings-general-light.png">
+          <img src="./imgs/settings-general-light.png" alt="General Settings" width="100%">
+        </picture>
+      </a>
+    </td>
+    <td>
+      <a href="https://inputsource.pro">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="./imgs/settings-appearance-dark.png">
+          <source media="(prefers-color-scheme: light)" srcset="./imgs/settings-appearance-light.png">
+          <img src="./imgs/settings-appearance-light.png" alt="Appearance Settings" width="100%">
+        </picture>
+      </a>
+    </td>
+  </tr>
+</table>
 
 ## Building and contributing
 
@@ -117,7 +146,11 @@ This project is made possible by all the sponsors supporting my work:
 
 ## Contributors
 
-Thanks to all the people who have contributed to Input Source Pro:
+Thanks to everyone who has helped build and improve Input Source Pro!
+
+- **[@runjuu](https://github.com/runjuu)** — Creator & lead maintainer.
+- **[@Xicrosoft](https://github.com/Xicrosoft)** — Liquid Glass adaptation & UI/UX redesign.
+- **[@fanyange](https://github.com/fanyange)** — Terminal Rules for foreground CLI programs.
 
 <p align="center">
   <a href="https://github.com/runjuu/InputSourcePro/graphs/contributors">

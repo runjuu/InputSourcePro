@@ -19,23 +19,40 @@ struct TroubleshootingSettingsView: View {
             VStack(spacing: 18) {
                 SettingsSection(title: "") {
                     VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Toggle("", isOn: isCJKVFixEnabledBinding)
-                                .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
-                                .toggleStyle(.switch)
-                                .labelsHidden()
+                        if #available(macOS 26.0, *) {
+                            HStack(spacing: 12) {
+                                Text("Enabled CJKV Fix".i18n())
 
-                            Text("Enabled CJKV Fix".i18n())
-                                .font(.headline)
+                                Spacer()
 
-                            Spacer()
+                                EnhancedModeRequiredBadge()
 
-                            EnhancedModeRequiredBadge()
+                                Toggle("", isOn: isCJKVFixEnabledBinding)
+                                    .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
+                                    .toggleStyle(.switch)
+                                    .controlSize(.small)
+                                    .labelsHidden()
+                                    .accessibilityLabel("Enabled CJKV Fix".i18n())
+                            }
+                        } else {
+                            HStack {
+                                Toggle("", isOn: isCJKVFixEnabledBinding)
+                                    .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
+                                    .toggleStyle(.switch)
+                                    .labelsHidden()
+                                    .accessibilityLabel("Enabled CJKV Fix".i18n())
+
+                                Text("Enabled CJKV Fix".i18n())
+
+                                Spacer()
+
+                                EnhancedModeRequiredBadge()
+                            }
                         }
 
                         Text(.init("Enabled CJKV Fix Description".i18n()))
-                            .font(.system(size: 12))
-                            .opacity(0.8)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
 
                         VStack(alignment: .leading, spacing: 6) {
                             Picker("", selection: cJKVFixStrategyBinding) {
@@ -70,7 +87,7 @@ struct TroubleshootingSettingsView: View {
             }
             .padding()
         }
-        .background(NSColor.background1.color)
+        .settingsScrollBackground()
         .sheet(isPresented: $isShowCJKVFixEnableFailedView) {
             CJKVFixEnableFailedView(isPresented: $isShowCJKVFixEnableFailedView)
         }

@@ -16,21 +16,22 @@ struct AccessibilityPermissionRequestView: View {
             HStack {
                 Button(action: URL.howToEnableAccessbility.open) {
                     SwiftUI.Image(systemName: "questionmark")
+                        .font(.system(size: 11, weight: .bold))
                 }
-                .font(.system(size: 10).weight(.bold))
-                .frame(width: 18, height: 18)
-                .clipShape(RoundedRectangle(cornerRadius: 99))
+                .buttonStyle(QuestionButtonStyle())
+                .accessibilityLabel("Help".i18n())
+                .help("Help".i18n())
                 .disabled(isDisableTips)
 
                 Spacer()
 
-                Button("Open Accessibility Preferences") {
+                Button("Cancel".i18n(), action: cancel)
+                    .keyboardShortcut(.cancelAction)
+
+                Button("Open Accessibility Settings".i18n()) {
                     NSWorkspace.shared.openAccessibilityPreferences()
                 }
                 .keyboardShortcut(.defaultAction)
-
-                Button("Cancel", action: cancel)
-                    .keyboardShortcut(.cancelAction)
             }
             .padding(.top)
         }

@@ -266,4 +266,39 @@ final class ShortcutConflictTests: XCTestCase {
 
         XCTAssertEqual(conflict, "ABC / Pinyin")
     }
+
+    func testFindsConflictAgainstShowCurrentInputSourceShortcut() {
+        let showCurrent = ShortcutAssignment(
+            id: PreferencesVM.showCurrentInputSourceShortcutId,
+            displayName: "Display Current Input Source",
+            shortcut: "⌘⇧D"
+        )
+        let conflict = ShortcutConflict.owner(
+            of: "⌘⇧D",
+            excluding: "abc",
+            in: assignments + [showCurrent]
+        )
+
+        XCTAssertEqual(conflict?.id, PreferencesVM.showCurrentInputSourceShortcutId)
+        XCTAssertEqual(conflict?.displayName, "Display Current Input Source")
+    }
+
+    func testSwitchingToModifierModeRejectsConflictWithShowCurrentInputSource() {
+        let combo = ModifierCombo(keys: [.rightOption])
+        let conflict = ShortcutConflict.updateMode(
+            .singleModifier,
+            currentId: "abc",
+            keyboardShortcut: nil,
+            modifierCombo: combo,
+            keyboardAssignments: [],
+            modifierAssignments: [.init(
+                id: PreferencesVM.showCurrentInputSourceShortcutId,
+                displayName: "Display Current Input Source",
+                shortcut: combo
+            )],
+            apply: { _ in XCTFail("A conflicting mode must not be applied") }
+        )
+
+        XCTAssertEqual(conflict, "Display Current Input Source")
+    }
 }
