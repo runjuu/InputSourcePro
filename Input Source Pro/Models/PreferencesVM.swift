@@ -36,6 +36,7 @@ final class PreferencesVM: ObservableObject {
     var permissionsVM: PermissionsVM
 
     private let updateChannel = UpdateChannelSettings()
+    let updateUserDriverDelegate = UpdateUserDriverDelegate()
 
     @Published var receivesBetaUpdates = false {
         didSet { updateChannel.receivesBetaUpdates = receivesBetaUpdates }
@@ -45,6 +46,10 @@ final class PreferencesVM: ObservableObject {
 
     private(set) var isUserInitiatedUpdateSessionInProgress = false
     private(set) var updateCheckGeneration = 0
+
+    var isUpdateUIInProgress: Bool {
+        isUserInitiatedUpdateSessionInProgress || updateUserDriverDelegate.isPresentingUpdateUI
+    }
 
     var cancelBag = CancelBag()
 
@@ -87,6 +92,10 @@ final class PreferencesVM: ObservableObject {
         self.container = container
         mainStorage = MainStorage(container: container)
         terminalControl.setEnabledTerminals(preferences.enabledTerminals.compactMap(Terminal.init(rawValue:)))
+        updateUserDriverDelegate.onUpdatePresentationStateChanged = { [weak self] isPresenting in
+            guard let self, isPresenting else { return }
+            self.updateCheckGeneration += 1
+        }
         watchKeyboardConfigsChange()
     }
 
@@ -204,13 +213,16 @@ extension PreferencesVM {
         updaterController = SPUStandardUpdaterController(
             startingUpdater: true,
             updaterDelegate: updateChannel,
-            userDriverDelegate: nil
+            userDriverDelegate: updateUserDriverDelegate
         )
 
         updaterController?.updater
             .publisher(for: \.sessionInProgress)
             .filter { !$0 }
-            .sink { [weak self] _ in self?.isUserInitiatedUpdateSessionInProgress = false }
+            .sink { [weak self] _ in
+                self?.isUserInitiatedUpdateSessionInProgress = false
+                self?.updateUserDriverDelegate.reset()
+            }
             .store(in: cancelBag)
 
         updaterController?.updater
@@ -841,5 +853,67 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
 
     func feedURLString(for updater: SPUUpdater) -> String? {
         feedURL
+    }
+}
+
+@MainActor
+final class UpdateUserDriverDelegate: NSObject, SPUStandardUserDriverDelegate {
+    var onUpdatePresentationStateChanged: ((Bool) -> Void)?
+
+    private var isPresentingUpdate = false
+    private var isPresentingModalAlert = false
+
+    var isPresentingUpdateUI: Bool {
+        isPresentingUpdate || isPresentingModalAlert
+    }
+
+    func standardUserDriverWillHandleShowingUpdate(
+        _ handleShowingUpdate: Bool,
+        forUpdate _: SUAppcastItem,
+        state _: SPUUserUpdateState
+    ) {
+        handleShowingUpdatePresentation(handleShowingUpdate)
+    }
+
+    func standardUserDriverWillShowModalAlert() {
+        setPresentingModalAlert(true)
+    }
+
+    func standardUserDriverDidShowModalAlert() {
+        setPresentingModalAlert(false)
+    }
+
+    func standardUserDriverWillFinishUpdateSession() {
+        reset()
+    }
+
+    func handleShowingUpdatePresentation(_ handleShowingUpdate: Bool) {
+        guard handleShowingUpdate else { return }
+        setPresentingUpdate(true)
+    }
+
+    func reset() {
+        let wasPresenting = isPresentingUpdateUI
+        isPresentingUpdate = false
+        isPresentingModalAlert = false
+        if wasPresenting {
+            onUpdatePresentationStateChanged?(false)
+        }
+    }
+
+    private func setPresentingUpdate(_ presenting: Bool) {
+        let wasPresenting = isPresentingUpdateUI
+        isPresentingUpdate = presenting
+        if isPresentingUpdateUI != wasPresenting {
+            onUpdatePresentationStateChanged?(isPresentingUpdateUI)
+        }
+    }
+
+    private func setPresentingModalAlert(_ presenting: Bool) {
+        let wasPresenting = isPresentingUpdateUI
+        isPresentingModalAlert = presenting
+        if isPresentingUpdateUI != wasPresenting {
+            onUpdatePresentationStateChanged?(isPresentingUpdateUI)
+        }
     }
 }

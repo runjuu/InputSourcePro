@@ -129,6 +129,93 @@ final class AppLaunchBehaviorTests: XCTestCase {
         XCTAssertEqual(delegate.preferencesOpenCount, 2, "The background session must keep allowing ordinary activation")
     }
 
+    func testScheduledUpdateDialogActivationDoesNotOpenPreferences() async {
+        let container = NSPersistentContainer(name: "Main", managedObjectModel: PreferencesVM.managedObjectModel)
+        let preferences = PreferencesVM(permissionsVM: PermissionsVM(), container: container)
+        let delegate = PreferencesRecordingAppDelegate()
+        delegate.preferencesVM = preferences
+
+        XCTAssertTrue(
+            preferences.updateUserDriverDelegate.responds(
+                to: #selector(SPUStandardUserDriverDelegate.standardUserDriverWillHandleShowingUpdate(_:forUpdate:state:))
+            )
+        )
+        XCTAssertTrue(
+            preferences.updateUserDriverDelegate.responds(
+                to: #selector(SPUStandardUserDriverDelegate.standardUserDriverWillFinishUpdateSession)
+            )
+        )
+
+        preferences.updateUserDriverDelegate.handleShowingUpdatePresentation(true)
+        XCTAssertTrue(preferences.isUpdateUIInProgress)
+
+        activate(delegate)
+        await waitForActivation()
+        activate(delegate)
+        await waitForActivation()
+
+        XCTAssertEqual(delegate.preferencesOpenCount, 0)
+
+        preferences.updateUserDriverDelegate.standardUserDriverWillFinishUpdateSession()
+        XCTAssertFalse(preferences.isUpdateUIInProgress)
+
+        activate(delegate)
+        await waitForActivation()
+
+        XCTAssertEqual(delegate.preferencesOpenCount, 1)
+    }
+
+    func testScheduledUpdateDialogShownAndDismissedDuringActivationDelayDoesNotOpenPreferences() async {
+        let container = NSPersistentContainer(name: "Main", managedObjectModel: PreferencesVM.managedObjectModel)
+        let preferences = PreferencesVM(permissionsVM: PermissionsVM(), container: container)
+        let delegate = PreferencesRecordingAppDelegate()
+        delegate.preferencesVM = preferences
+
+        activate(delegate)
+        preferences.updateUserDriverDelegate.handleShowingUpdatePresentation(true)
+        preferences.updateUserDriverDelegate.standardUserDriverWillFinishUpdateSession()
+        await waitForActivation()
+
+        XCTAssertEqual(delegate.preferencesOpenCount, 0)
+    }
+
+    func testUpdateModalAlertSuppressesPreferencesUntilDismissed() async {
+        let container = NSPersistentContainer(name: "Main", managedObjectModel: PreferencesVM.managedObjectModel)
+        let preferences = PreferencesVM(permissionsVM: PermissionsVM(), container: container)
+        let delegate = PreferencesRecordingAppDelegate()
+        delegate.preferencesVM = preferences
+
+        preferences.updateUserDriverDelegate.standardUserDriverWillShowModalAlert()
+        XCTAssertTrue(preferences.isUpdateUIInProgress)
+
+        activate(delegate)
+        preferences.updateUserDriverDelegate.standardUserDriverDidShowModalAlert()
+        await waitForActivation()
+
+        XCTAssertFalse(preferences.isUpdateUIInProgress)
+        XCTAssertEqual(delegate.preferencesOpenCount, 0)
+
+        activate(delegate)
+        await waitForActivation()
+
+        XCTAssertEqual(delegate.preferencesOpenCount, 1)
+    }
+
+    func testUnhandledScheduledUpdateDoesNotSuppressPreferences() async {
+        let container = NSPersistentContainer(name: "Main", managedObjectModel: PreferencesVM.managedObjectModel)
+        let preferences = PreferencesVM(permissionsVM: PermissionsVM(), container: container)
+        let delegate = PreferencesRecordingAppDelegate()
+        delegate.preferencesVM = preferences
+
+        preferences.updateUserDriverDelegate.handleShowingUpdatePresentation(false)
+        XCTAssertFalse(preferences.isUpdateUIInProgress)
+
+        activate(delegate)
+        await waitForActivation()
+
+        XCTAssertEqual(delegate.preferencesOpenCount, 1)
+    }
+
     func testUpdateDialogActivationDoesNotOpenPreferences() async {
         let delegate = RecordingAppDelegate()
         delegate.userInitiatedUpdateSessionInProgress = true
@@ -248,7 +335,7 @@ private final class RecordingAppDelegate: PreferencesRecordingAppDelegate {
     var userInitiatedUpdateSessionInProgress = false
     var checkGeneration = 0
 
-    override var isUserInitiatedUpdateSessionInProgress: Bool {
+    override var isUpdateUIInProgress: Bool {
         userInitiatedUpdateSessionInProgress
     }
 
