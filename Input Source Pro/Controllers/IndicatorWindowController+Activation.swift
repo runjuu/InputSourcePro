@@ -256,29 +256,21 @@ extension IndicatorWindowController {
             .eraseToAnyPublisher()
     }
 
-    private static func caretTrackingEvents(app: NSRunningApplication) -> AnyPublisher<Bool, Never> {
-        let cursorMoved = app.watchAX(
+    private static func caretTrackingEvents(app: NSRunningApplication) -> AnyPublisher<AlwaysNearMouse.Trigger, Never> {
+        app.watchAX(
             [.selectedTextChanged, .focusedUIElementChanged],
             [.application, .window] + Role.validInputElms
         )
-        .handleEvents(receiveOutput: { _ in IndicatorDiagnostics.record("caret.trigger pid=\(app.processIdentifier) reason=AX") })
-        .mapToVoid()
-        .merge(with: Timer.interval(seconds: 1)
-            .handleEvents(receiveOutput: { _ in IndicatorDiagnostics.record("caret.trigger pid=\(app.processIdentifier) reason=poll") }).mapToVoid())
+        .map { event -> AlwaysNearMouse.Trigger in
+            event.notification == .selectedTextChanged ? .text : .focus
+        }
+        .merge(with: Timer.interval(seconds: 1).mapTo(.poll))
         .merge(with: CaretPalette.shared.changes
-            .handleEvents(receiveOutput: { IndicatorDiagnostics.record("caret.trigger pid=\(app.processIdentifier) reason=helper-or-expiry") }))
-
-        let isScrolling = NSEvent.watch(matching: [.scrollWheel])
-            .flatMapLatest { _ in
-                Timer.delay(seconds: 0.3).mapTo(false).prepend(true)
-            }
-            .prepend(false)
-            .removeDuplicates()
-
-        return Publishers.CombineLatest(cursorMoved.prepend(()), isScrolling)
-            .map { _, isScrolling in isScrolling }
-            .receive(on: DispatchQueue.main)
-            .eraseToAnyPublisher()
+            .filter { CaretPalette.shared.isEnabled }
+            .mapTo(.helper))
+        .handleEvents(receiveOutput: { IndicatorDiagnostics.record("caret.trigger pid=\(app.processIdentifier) reason=\($0)") })
+        .receive(on: DispatchQueue.main)
+        .eraseToAnyPublisher()
     }
 }
 
@@ -305,31 +297,41 @@ extension IndicatorWindowController {
             return .caret(position.point)
         }
 
+        typealias Trigger = CaretQueryGate<Placement>.Trigger
+
         static func placementPublisher(
             isScrolling: AnyPublisher<Bool, Never>,
+            changes: AnyPublisher<Trigger, Never> = Empty().eraseToAnyPublisher(),
+            helper: @escaping () -> Placement? = { nil },
             getPosition: @escaping () -> AnyPublisher<PreferencesVM.IndicatorPositionInfo?, Never>
         ) -> AnyPublisher<Placement, Never> {
-            Deferred {
-                var lastPosition: PreferencesVM.IndicatorPositionInfo?
-
-                return isScrolling
-                    .flatMapLatest { isScrolling -> AnyPublisher<Placement, Never> in
-                        if isScrolling {
-                            // Hide a pinned caret immediately without querying moving
-                            // content. Mouse following stays active during scrolling.
-                            return Just(placement(isScrolling: true, position: lastPosition))
-                                .eraseToAnyPublisher()
-                        }
-
-                        return getPosition()
-                            .map { position in
-                                lastPosition = position
-                                return placement(isScrolling: false, position: position)
-                            }
+            AnyPublisher<Placement, Never>.create { subscriber in
+                var lastPlacement = Placement.mouse
+                let gate = CaretQueryGate<Placement>(
+                    delay: { Timer.delay(seconds: $0) },
+                    helper: helper,
+                    query: {
+                        getPosition()
+                            .map { placement(isScrolling: false, position: $0) }
                             .eraseToAnyPublisher()
+                    },
+                    send: { placement in
+                        if let placement { lastPlacement = placement }
+                        // Hide a pinned caret while its position is stale. Keep following the mouse.
+                        subscriber.send(placement ?? (lastPlacement == .mouse ? .mouse : .hidden))
                     }
-                    .removeDuplicates()
+                )
+                let events = isScrolling
+                    .map { $0 ? Trigger.scrolling : .resumed }
+                    .merge(with: changes)
+                    .sink { gate.receive($0) }
+
+                return AnyCancellable {
+                    gate.cancel()
+                    events.cancel()
+                }
             }
+            .removeDuplicates()
             .eraseToAnyPublisher()
         }
     }
@@ -478,8 +480,23 @@ extension IndicatorWindowController {
     /// Where the always-on indicator would put the indicator for this app, driven
     /// by the same signals it uses (caret changes, a 1s poll, scrolling).
     private func caretPlacementPublisher(app: NSRunningApplication) -> AnyPublisher<AlwaysNearMouse.Placement, Never> {
-        AlwaysNearMouse.placementPublisher(
-            isScrolling: Self.caretTrackingEvents(app: app)
+        let isScrolling = NSEvent.watch(matching: [.scrollWheel])
+            .flatMapLatest { _ in
+                Timer.delay(seconds: 0.3).mapTo(false).prepend(true)
+            }
+            .prepend(false)
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .eraseToAnyPublisher()
+
+        return AlwaysNearMouse.placementPublisher(
+            isScrolling: isScrolling,
+            changes: Self.caretTrackingEvents(app: app),
+            helper: {
+                guard CaretPalette.shared.isEnabled, !NSApplication.isSpotlightLikeApp(app.bundleIdentifier) else { return nil }
+                if let point = CaretPalette.shared.point(for: app) { return .caret(point) }
+                return CaretPalette.shared.suppressesAccessibilityFallback(for: app) ? .mouse : nil
+            }
         ) { [weak self] in
             guard let self = self else { return Just(nil).eraseToAnyPublisher() }
 
