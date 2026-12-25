@@ -8,58 +8,30 @@ import os
 class PunctuationService: ObservableObject {
     private let logger = ISPLogger(category: String(describing: PunctuationService.self))
     
-    private var isEnabled = false
-    private var eventTap: CFMachPort?
-    private var runLoopSource: CFRunLoopSource?
-    private var inputSourceObserver: NSObjectProtocol?
+    private var tap: PunctuationTap?
+    private var isEnabled: Bool { tap != nil }
     private weak var preferencesVM: PreferencesVM?
+    private let tapSystem: PunctuationTap.System
+    private let readIsCJKVR: @MainActor () -> Bool
     
-    // Performance optimization: Cache input source state to reduce system calls
-    private var cachedInputSource: InputSource?
-    private var inputSourceCacheTime: TimeInterval = 0
-    private let inputSourceCacheTimeout: TimeInterval = 0.5 // Cache for 500ms
-    
-    private let cjkvToEnglishPunctuationMap: [UInt16: (normal: String?, shifted: String?)] = [
-        UInt16(kVK_ANSI_Grave): ("`", "~"),
-        UInt16(kVK_ANSI_4): (nil, "$"),
-        UInt16(kVK_ANSI_6): (nil, "^"),
-        UInt16(kVK_ANSI_Minus): ("-", "_"),
-        UInt16(kVK_ANSI_Comma): (",", "<"),
-        UInt16(kVK_ANSI_Period): (".", ">"),
-        UInt16(kVK_ANSI_Semicolon): (";", ":"),
-        UInt16(kVK_ANSI_Quote): ("'", "\""),
-        UInt16(kVK_ANSI_Backslash): ("\\", "|"),
-        UInt16(kVK_ANSI_LeftBracket): ("[", "{"),
-        UInt16(kVK_ANSI_RightBracket): ("]", "}")
-    ]
-    
-    init(preferencesVM: PreferencesVM) {
+    init(
+        preferencesVM: PreferencesVM,
+        tapSystem: PunctuationTap.System = .live,
+        readIsCJKVR: @escaping @MainActor () -> Bool = { InputSource.getCurrentInputSource().isCJKVR }
+    ) {
         self.preferencesVM = preferencesVM
-        self.inputSourceObserver = DistributedNotificationCenter.default().addObserver(
-            forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.cachedInputSource = nil
-                self?.inputSourceCacheTime = 0
-            }
-        }
+        self.tapSystem = tapSystem
+        self.readIsCJKVR = readIsCJKVR
     }
 
     deinit {
-        if let observer = inputSourceObserver {
-            DistributedNotificationCenter.default().removeObserver(observer)
-        }
         // Ensure cleanup happens regardless of disable() being called
-        // Note: Direct cleanup since deinit is not on MainActor
-        if let runLoopSource = runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
-        }
-        if let eventTap = eventTap {
-            CGEvent.tapEnable(tap: eventTap, enable: false)
-            CFMachPortInvalidate(eventTap)
-        }
+        tap?.stop()
+    }
+
+    /// Text Input Sources calls belong on the main thread, so the tap thread only sees this copy.
+    func refreshInputSource() {
+        tap?.setCJKVR(readIsCJKVR())
     }
     
     func enable() {
@@ -79,7 +51,6 @@ class PunctuationService: ObservableObject {
         let success = startMonitoring()
         
         if success {
-            isEnabled = true
             logger.debug { "English punctuation service started successfully" }
         } else {
             logger.debug { "Failed to start English punctuation service - Input Monitoring permission required" }
@@ -92,7 +63,6 @@ class PunctuationService: ObservableObject {
         
         logger.debug { "Disabling English punctuation service" }
         stopMonitoring()
-        isEnabled = false
     }
     
     @discardableResult
@@ -103,43 +73,19 @@ class PunctuationService: ObservableObject {
         // We've already verified permissions through IOHIDCheckAccess
         logger.debug { "Starting event tap creation (skipping preflight checks)" }
         
-        let eventMask = (1 << CGEventType.keyDown.rawValue)
-        
-        let callback: CGEventTapCallBack = { proxy, type, event, refcon in
-            guard let refcon = refcon else {
-                return Unmanaged.passUnretained(event)
-            }
-            
-            let service = Unmanaged<PunctuationService>.fromOpaque(refcon).takeUnretainedValue()
-            return service.handleKeyEvent(proxy: proxy, type: type, event: event)
-        }
-        
         // Try different event tap configurations for better compatibility
         // IMPORTANT: We must NOT use `.listenOnly` here because we need to
         // modify/replace key events. `.listenOnly` ignores returned events.
-        let configurations: [(options: CGEventTapOptions, place: CGEventTapPlacement, description: String)] = [
-            // Prefer default (modifiable) taps first
-            (.defaultTap, .headInsertEventTap, "Default + Head insertion"),
-            (.defaultTap, .tailAppendEventTap, "Default + Tail insertion")
+        let configurations: [(place: CGEventTapPlacement, description: String)] = [
+            (.headInsertEventTap, "Default + Head insertion"),
+            (.tailAppendEventTap, "Default + Tail insertion")
         ]
         
         for config in configurations {
             logger.debug { "Attempting event tap creation - \(config.description)" }
             
-            eventTap = CGEvent.tapCreate(
-                tap: .cgSessionEventTap,
-                place: config.place,
-                options: config.options,
-                eventsOfInterest: CGEventMask(eventMask),
-                callback: callback,
-                userInfo: Unmanaged.passUnretained(self).toOpaque()
-            )
-            
-            if let eventTap = eventTap {
-                let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, eventTap, 0)
-                self.runLoopSource = source
-                CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
-                CGEvent.tapEnable(tap: eventTap, enable: true)
+            if let tap = PunctuationTap(place: config.place, isCJKVR: readIsCJKVR(), system: tapSystem) {
+                self.tap = tap
                 
                 logger.debug { "✅ Event tap created successfully using \(config.description)" }
                 return true
@@ -158,27 +104,135 @@ class PunctuationService: ObservableObject {
     }
     
     private func stopMonitoring() {
-        if let runLoopSource = runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
-            self.runLoopSource = nil
-        }
+        guard let tap = tap else { return }
+        tap.stop()
+        self.tap = nil
+        logger.debug { "Event tap disabled and invalidated" }
+    }
 
-        if let eventTap = eventTap {
-            CGEvent.tapEnable(tap: eventTap, enable: false)
-            CFMachPortInvalidate(eventTap)
-            self.eventTap = nil
-            logger.debug { "Event tap disabled and invalidated" }
-        }
+    func shouldEnableForApp(_ app: NSRunningApplication) -> Bool {
+        guard let preferencesVM = preferencesVM else { return false }
         
-        // Clear cached input source to ensure fresh state on next enable
-        cachedInputSource = nil
-        inputSourceCacheTime = 0
+        let appRule = preferencesVM.getAppCustomization(app: app)
+        return appRule?.shouldForceEnglishPunctuation == true
     }
     
-    private func handleKeyEvent(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent> {
+    /// Check current service status and log detailed information for debugging
+    func checkServiceStatus() {
+        let permissionViaIOHID = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted
+        let permissionViaCGEvent = PermissionsVM.checkInputMonitoring(prompt: false)
+        let accessibilityEnabled = PermissionsVM.checkAccessibility(prompt: false)
+        let currentInputSource = InputSource.getCurrentInputSource()
+        
+        logger.debug { """
+            🔍 English Punctuation Service Diagnostic:
+            - Service Enabled: \(isEnabled)
+            - Event Tap Active: \(tap != nil)
+            - IOHIDCheckAccess (Input Monitoring): \(permissionViaIOHID ? "✅ Granted" : "❌ Denied")
+            - CGEvent Permission Check: \(permissionViaCGEvent ? "✅ Passed" : "❌ Failed")  
+            - Accessibility Permission: \(accessibilityEnabled ? "✅ Granted" : "❌ Denied")
+            - Current Input Source: \(currentInputSource.name) (CJKV: \(currentInputSource.isCJKVR))
+            - Monitored Keys: \(PunctuationTap.cjkvToEnglishPunctuationMap.map { "\($0.key)→'\($0.value.normal ?? "pass")'/'\($0.value.shifted ?? "pass")'" }.joined(separator: ", "))
+            """ }
+    }
+}
+
+/// Owns an event tap and the thread serving it, so a busy main thread cannot hold up typing.
+/// The thread retains this object until its run loop ends, so a callback never outlives it.
+final class PunctuationTap: @unchecked Sendable {
+    /// The window server calls, replaceable so tests never tap real keys.
+    struct System {
+        var create: (CGEventTapPlacement, @escaping CGEventTapCallBack, UnsafeMutableRawPointer) -> CFMachPort?
+        var setEnabled: (CFMachPort, Bool) -> Void
+
+        static let live = System(
+            create: { place, callback, refcon in
+                CGEvent.tapCreate(
+                    tap: .cgSessionEventTap,
+                    place: place,
+                    options: .defaultTap,
+                    eventsOfInterest: CGEventMask(1 << CGEventType.keyDown.rawValue),
+                    callback: callback,
+                    userInfo: refcon
+                )
+            },
+            setEnabled: { CGEvent.tapEnable(tap: $0, enable: $1) }
+        )
+    }
+
+    static let cjkvToEnglishPunctuationMap: [UInt16: (normal: String?, shifted: String?)] = [
+        UInt16(kVK_ANSI_Grave): ("`", "~"),
+        UInt16(kVK_ANSI_4): (nil, "$"),
+        UInt16(kVK_ANSI_6): (nil, "^"),
+        UInt16(kVK_ANSI_Minus): ("-", "_"),
+        UInt16(kVK_ANSI_Comma): (",", "<"),
+        UInt16(kVK_ANSI_Period): (".", ">"),
+        UInt16(kVK_ANSI_Semicolon): (";", ":"),
+        UInt16(kVK_ANSI_Quote): ("'", "\""),
+        UInt16(kVK_ANSI_Backslash): ("\\", "|"),
+        UInt16(kVK_ANSI_LeftBracket): ("[", "{"),
+        UInt16(kVK_ANSI_RightBracket): ("]", "}")
+    ]
+
+    private let logger = ISPLogger(category: String(describing: PunctuationTap.self))
+    private let system: System
+    private let lock = NSLock()
+    private var isStopped = false
+    private var isCJKVR: Bool
+    // Written only during `init`, before the first callback can run.
+    private var port: CFMachPort!
+    private var runLoop: CFRunLoop!
+
+    init?(place: CGEventTapPlacement, isCJKVR: Bool, system: System) {
+        self.isCJKVR = isCJKVR
+        self.system = system
+
+        let callback: CGEventTapCallBack = { _, type, event, refcon in
+            guard let refcon = refcon else {
+                return Unmanaged.passUnretained(event)
+            }
+
+            let tap = Unmanaged<PunctuationTap>.fromOpaque(refcon).takeUnretainedValue()
+            // A plain CFRunLoop thread has no autorelease pool of its own.
+            return autoreleasepool { tap.handleKeyEvent(type: type, event: event) }
+        }
+        guard let port = system.create(place, callback, Unmanaged.passUnretained(self).toOpaque()) else { return nil }
+        self.port = port
+
+        let started = DispatchSemaphore(value: 0)
+        let thread = Thread { [self] in
+            runLoop = CFRunLoopGetCurrent()
+            CFRunLoopAddSource(runLoop, CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0), .commonModes)
+            started.signal()
+            CFRunLoopRun()
+            CFMachPortInvalidate(port)
+        }
+        thread.name = "Input Source Pro punctuation tap"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        started.wait()
+        system.setEnabled(port, true)
+    }
+
+    func setCJKVR(_ value: Bool) {
+        lock.withLock { isCJKVR = value }
+    }
+
+    /// Keys pass through unchanged from here on; the thread then invalidates the port and exits.
+    func stop() {
+        lock.withLock { isStopped = true }
+        system.setEnabled(port, false)
+        // Queued as a block because CFRunLoopStop is lost if the loop has not started running yet.
+        CFRunLoopPerformBlock(runLoop, CFRunLoopMode.commonModes.rawValue) { CFRunLoopStop(CFRunLoopGetCurrent()) }
+        CFRunLoopWakeUp(runLoop)
+    }
+
+    private func handleKeyEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent> {
+        let isEnabled = lock.withLock { !isStopped }
+
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if isEnabled, let eventTap = eventTap {
-                CGEvent.tapEnable(tap: eventTap, enable: true)
+            if isEnabled {
+                system.setEnabled(port, true)
                 logger.debug { "Re-enabled punctuation event tap after system disable (\(type.rawValue))" }
             }
             return Unmanaged.passUnretained(event)
@@ -197,7 +251,7 @@ class PunctuationService: ObservableObject {
         
         // Check if this is a punctuation key we want to intercept
         guard let keyCode = UInt16(exactly: rawKeyCode),
-              let mapping = cjkvToEnglishPunctuationMap[keyCode]
+              let mapping = Self.cjkvToEnglishPunctuationMap[keyCode]
         else {
             // Not a punctuation key we're interested in
             return Unmanaged.passUnretained(event)
@@ -212,14 +266,13 @@ class PunctuationService: ObservableObject {
             return Unmanaged.passUnretained(event)
         }
         
-        // Check if we're in a Chinese/CJKV input method (with caching for performance)
-        let currentInputSource = getCachedCurrentInputSource()
-        guard currentInputSource.isCJKVR else {
+        // Check if we're in a Chinese/CJKV input method
+        guard lock.withLock({ isCJKVR }) else {
             // Already in English/ASCII input method, no need to intercept
             return Unmanaged.passUnretained(event)
         }
         
-        logger.debug { "🎯 Intercepting punctuation key: \(keyCode) ('\(englishReplacement)') in CJKV input method: \(currentInputSource.name)" }
+        logger.debug { "🎯 Intercepting punctuation key: \(keyCode) ('\(englishReplacement)') in CJKV input method" }
         
         // Create a new event with English replacement
         if let newEvent = createEnglishPunctuationEvent(originalEvent: event, keyCode: keyCode, replacement: englishReplacement) {
@@ -261,49 +314,5 @@ class PunctuationService: ObservableObject {
     private func shouldReplacePunctuation(for flags: CGEventFlags) -> Bool {
         let shortcutModifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskSecondaryFn]
         return flags.intersection(shortcutModifiers).isEmpty
-    }
-
-    func shouldEnableForApp(_ app: NSRunningApplication) -> Bool {
-        guard let preferencesVM = preferencesVM else { return false }
-        
-        let appRule = preferencesVM.getAppCustomization(app: app)
-        return appRule?.shouldForceEnglishPunctuation == true
-    }
-    
-    /// Get current input source with caching to improve performance during rapid typing
-    private func getCachedCurrentInputSource() -> InputSource {
-        let currentTime = CACurrentMediaTime()
-        
-        // Return cached value if it's still valid
-        if let cached = cachedInputSource, 
-           currentTime - inputSourceCacheTime < inputSourceCacheTimeout {
-            return cached
-        }
-        
-        // Cache has expired or doesn't exist, fetch new value
-        let currentInputSource = InputSource.getCurrentInputSource()
-        cachedInputSource = currentInputSource
-        inputSourceCacheTime = currentTime
-        
-        return currentInputSource
-    }
-    
-    /// Check current service status and log detailed information for debugging
-    func checkServiceStatus() {
-        let permissionViaIOHID = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted
-        let permissionViaCGEvent = PermissionsVM.checkInputMonitoring(prompt: false)
-        let accessibilityEnabled = PermissionsVM.checkAccessibility(prompt: false)
-        let currentInputSource = InputSource.getCurrentInputSource()
-        
-        logger.debug { """
-            🔍 English Punctuation Service Diagnostic:
-            - Service Enabled: \(isEnabled)
-            - Event Tap Active: \(eventTap != nil)
-            - IOHIDCheckAccess (Input Monitoring): \(permissionViaIOHID ? "✅ Granted" : "❌ Denied")
-            - CGEvent Permission Check: \(permissionViaCGEvent ? "✅ Passed" : "❌ Failed")  
-            - Accessibility Permission: \(accessibilityEnabled ? "✅ Granted" : "❌ Denied")
-            - Current Input Source: \(currentInputSource.name) (CJKV: \(currentInputSource.isCJKVR))
-            - Monitored Keys: \(cjkvToEnglishPunctuationMap.map { "\($0.key)→'\($0.value.normal ?? "pass")'/'\($0.value.shifted ?? "pass")'" }.joined(separator: ", "))
-            """ }
     }
 }
