@@ -571,6 +571,9 @@ struct IndicatorViewConfig {
         if labelName.count >= 3 {
             fontSize = scaledMetric(small: 8.5, medium: 10.5, large: 15.5)
             fontWidth = .compressed
+        } else if labelName.count == 2 && labelName.condensedHorizontalScale == 1.0 {
+            fontSize = scaledMetric(small: 10.5, medium: 13.5, large: 20)
+            fontWidth = .condensed
         } else if labelName.count > 1 {
             fontSize = scaledMetric(small: 9.5, medium: 12, large: 17.5)
             fontWidth = .condensed
@@ -650,9 +653,14 @@ struct IndicatorViewConfig {
     @available(macOS 26.0, *)
     private func makeModernIconBadge(_ labelName: String) -> NSView {
         let badgeSize = modernIconBadgeSize
-        let fontSize = labelName.count > 1
-            ? scaledMetric(small: 8.5, medium: 10, large: 14)
-            : scaledMetric(small: 10, medium: 12, large: 17)
+        let fontSize: CGFloat
+        if labelName.count == 1 {
+            fontSize = scaledMetric(small: 10, medium: 12, large: 17)
+        } else if labelName.count == 2 && labelName.condensedHorizontalScale == 1.0 {
+            fontSize = scaledMetric(small: 9.5, medium: 11.5, large: 16.5)
+        } else {
+            fontSize = scaledMetric(small: 8.5, medium: 10, large: 14)
+        }
 
         let fontWidth: NSFont.Width = labelName.count >= 3
             ? .compressed

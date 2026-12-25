@@ -145,7 +145,9 @@ struct InputSourceIconView: View {
         {
             let width = round(height * 1.35)
             let radius = height * 0.32
-            let fontSize = label.count > 1 ? height * 0.58 : height * 0.7
+            let fontSize: CGFloat = label.count == 1
+                ? height * 0.7
+                : (label.count == 2 && label.condensedHorizontalScale == 1.0 ? height * 0.68 : height * 0.58)
             let fontWidth: Font.Width = label.count >= 3
                 ? .compressed
                 : (label.count > 1 ? .condensed : .standard)
