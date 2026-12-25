@@ -22,6 +22,8 @@ struct CaretPosition: Codable, Equatable {
     let rect: String
     let pending: Bool
     let focusID: String
+    /// The app answered too slowly to be asked for now. Absent from older helpers.
+    var paused: Bool?
 }
 
 enum CaretMessage: Codable, Equatable {

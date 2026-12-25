@@ -17,6 +17,12 @@ final class CaretChannelTests: XCTestCase {
         XCTAssertEqual(try decoder.append(bytes.subdata(in: 7..<bytes.count)), [first, second])
     }
 
+    func testPositionFromAHelperWithoutPauseReportsStillDecodes() throws {
+        let old = #"{"session":"s","pid":42,"uptime":10,"rect":"","pending":false,"focusID":"field"}"#
+        let position = try JSONDecoder().decode(CaretPosition.self, from: Data(old.utf8))
+        XCTAssertNil(position.paused)
+    }
+
     func testMalformedAndOversizedMessagesAreRejected() throws {
         for bytes in [Data([0, 0, 0, 0]), Data([0, 0, 16, 1]), Data([0, 0, 0, 1, 255])] {
             var decoder = CaretChannel.Decoder()
