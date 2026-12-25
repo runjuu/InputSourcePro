@@ -1,5 +1,6 @@
 import AppKit
 import AXSwift
+import Carbon
 import Combine
 import CombineExt
 import os
@@ -347,7 +348,10 @@ extension IndicatorVM {
             .sink(receiveValue: { [weak self] in self?.send(.switchInputSourceByShortcut($0)) })
             .store(in: cancelBag)
 
-        refreshShortcutSubject
+        Self.shortcutRefreshes(
+            manual: refreshShortcutSubject,
+            notificationCenter: DistributedNotificationCenter.default()
+        )
             .sink { [weak self] _ in
                 guard let self = self else { return }
 
@@ -357,6 +361,19 @@ extension IndicatorVM {
 
         refreshShortcut()
         send(.start)
+    }
+
+    static func shortcutRefreshes(
+        manual: PassthroughSubject<Void, Never>,
+        notificationCenter: NotificationCenter
+    ) -> AnyPublisher<Void, Never> {
+        // Enabling one input method can enable several modes; rebuild once after the burst.
+        let enabledSourcesChanges = notificationCenter
+            .publisher(for: Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String))
+            .mapToVoid()
+            .debounce(for: .milliseconds(100), scheduler: DispatchQueue.main)
+
+        return manual.merge(with: enabledSourcesChanges).eraseToAnyPublisher()
     }
 
     private func shortcutBindings() -> [ShortcutBinding] {
