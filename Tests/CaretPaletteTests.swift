@@ -567,33 +567,143 @@ final class CaretPaletteTests: XCTestCase {
         XCTAssertLessThan(CaretPollingSchedule.idleInterval, 0.75)
     }
 
-    func testSlowAnswerPausesQueriesToThatAppOnly() {
+    func testSlowAnswerPausesQueriesToThatAppInProportion() {
         var backoff = CaretQueryBackoff()
         XCTAssertTrue(backoff.allowsQuery(to: 42, at: 10))
-        backoff.noteAnswer(from: 42, startedAt: 10, endedAt: 10.24)
-        XCTAssertTrue(backoff.allowsQuery(to: 42, at: 10.24))
-        backoff.noteAnswer(from: 42, startedAt: 11, endedAt: 11.25)
-        XCTAssertFalse(backoff.allowsQuery(to: 42, at: 11.25))
-        XCTAssertTrue(backoff.allowsQuery(to: 43, at: 11.25))
-        // Another app's quick answer says nothing about this one.
-        backoff.noteAnswer(from: 43, startedAt: 12, endedAt: 12.01)
-        XCTAssertFalse(backoff.allowsQuery(to: 42, at: 12.01))
+        backoff.noteAnswer(from: 42, startedAt: 10, endedAt: 10.04)
+        XCTAssertTrue(backoff.allowsQuery(to: 42, at: 10.04))
+        for duration: TimeInterval in [0.1, 1.5] {
+            // The pause starts when the slow answer arrives, not when it was asked for.
+            let endedAt = 11 + duration
+            backoff.noteAnswer(from: 42, startedAt: 11, endedAt: endedAt)
+            XCTAssertFalse(backoff.allowsQuery(to: 42, at: endedAt + duration * 20 - 0.01))
+            XCTAssertTrue(backoff.allowsQuery(to: 42, at: endedAt + duration * 20 + 0.01))
+            XCTAssertTrue(backoff.allowsQuery(to: 43, at: endedAt))
+        }
+        // Another app's quick answer says nothing about this one; its own ends the pause.
+        backoff.noteAnswer(from: 43, startedAt: 12.5, endedAt: 12.51)
+        XCTAssertFalse(backoff.allowsQuery(to: 42, at: 12.51))
+        backoff.noteAnswer(from: 42, startedAt: 12.5, endedAt: 12.51)
+        XCTAssertTrue(backoff.allowsQuery(to: 42, at: 12.51))
     }
 
-    func testRepeatedSlowAnswersLengthenThePauseUntilAQuickAnswer() {
-        var backoff = CaretQueryBackoff()
+    /// Accessibility lookups with a controlled clock. `finish` answers the oldest running one.
+    private final class LookupHarness {
         var now: TimeInterval = 100
-        for pause: TimeInterval in [5, 15, 60, 60] {
-            // The pause starts when the slow answer arrives, not when it was asked for.
-            backoff.noteAnswer(from: 42, startedAt: now, endedAt: now + 1.5)
-            now += 1.5 + pause
-            XCTAssertFalse(backoff.allowsQuery(to: 42, at: now - 0.01))
-            XCTAssertTrue(backoff.allowsQuery(to: 42, at: now))
+        var lastInputAt: TimeInterval = 0
+        var started: [TimeInterval] = []
+        var delays: [(seconds: TimeInterval, end: PassthroughSubject<Void, Never>)] = []
+        private var completions: [CaretLookups.Completion] = []
+        private(set) lazy var lookups = CaretLookups(
+            now: { self.now },
+            secondsSinceInput: { self.now - self.lastInputAt },
+            delay: {
+                let end = PassthroughSubject<Void, Never>()
+                self.delays.append(($0, end))
+                return end.eraseToAnyPublisher()
+            },
+            run: { _, completion in
+                self.started.append(self.now)
+                self.completions.append(completion)
+            }
+        )
+
+        func finish(x: CGFloat, after duration: TimeInterval) {
+            let startedAt = started[started.count - completions.count]
+            now = max(now, startedAt + duration)
+            completions.removeFirst()((CGPoint(x: x, y: 0), false), startedAt, startedAt + duration)
         }
-        backoff.noteAnswer(from: 42, startedAt: now, endedAt: now + 0.01)
-        XCTAssertTrue(backoff.allowsQuery(to: 42, at: now + 0.01))
-        backoff.noteAnswer(from: 42, startedAt: now, endedAt: now + 1.5)
-        XCTAssertTrue(backoff.allowsQuery(to: 42, at: now + 1.5 + 5))
+
+        func request(pid: pid_t = 42, repeated: Bool = true, _ receive: @escaping (CGFloat?) -> Void) -> AnyCancellable {
+            lookups.position(in: pid, repeated: repeated) { nil }.sink { receive($0?.point.x) }
+        }
+
+        func type() {
+            now += 0.12
+            lastInputAt = now
+        }
+    }
+
+    func testAccessibilityLookupsInOneAppNeverOverlap() {
+        let harness = LookupHarness()
+        var results: [CGFloat?] = []
+        // Typing replaces each request with the next one while the first lookup still runs.
+        var request = harness.request { results.append($0) }
+        for _ in 0..<5 { request = harness.request { results.append($0) } }
+        let oneTime = harness.request(repeated: false) { results.append($0) }
+        XCTAssertEqual(harness.started.count, 1)
+        let other = harness.request(pid: 43) { _ in }
+        XCTAssertEqual(harness.started.count, 2)
+        // The app is quick, so the waiting requests get a position from after their change.
+        harness.finish(x: 1, after: 0.01)
+        XCTAssertEqual(results, [])
+        XCTAssertEqual(harness.started.count, 3)
+        harness.finish(x: 9, after: 0.01)
+        harness.finish(x: 2, after: 0.01)
+        harness.finish(x: 3, after: 0.01)
+        XCTAssertEqual(results, [2, 3])
+        [request, oneTime, other].forEach { $0.cancel() }
+    }
+
+    func testSlowAppIsAskedAgainOnlyAfterItsPauseAndAPauseInTyping() {
+        let harness = LookupHarness()
+        var results: [CGFloat?] = []
+        var request = harness.request { results.append($0) }
+        harness.finish(x: 1, after: 0.1)
+        // Nothing was typed since, so the caret is still there and the app is left alone.
+        harness.now += 0.25
+        request = harness.request { results.append($0) }
+        XCTAssertEqual(results, [1, 1])
+        // While typing, the indicator stays where it is.
+        for _ in 0..<20 {
+            harness.type()
+            request = harness.request { results.append($0) }
+        }
+        XCTAssertEqual(results, [1, 1])
+        XCTAssertEqual(harness.started.count, 1)
+        // The pause of 2 s is over, so only the typing pause is left.
+        XCTAssertEqual(harness.delays.last!.seconds, CaretLookups.typingPause, accuracy: 0.001)
+        harness.now += CaretLookups.typingPause + 0.01
+        harness.delays.last!.end.send(())
+        XCTAssertEqual(harness.started.count, 2)
+        harness.finish(x: 2, after: 0.01)
+        XCTAssertEqual(results, [1, 1, 2])
+        // A quick answer ends the limit, even while typing.
+        harness.type()
+        request = harness.request { results.append($0) }
+        XCTAssertEqual(harness.started.count, 3)
+        request.cancel()
+    }
+
+    func testSlowAppIsStillAskedNowAndThenWhenTypingNeverPauses() {
+        let harness = LookupHarness()
+        var request = harness.request { _ in }
+        harness.finish(x: 1, after: 0.1)
+        for _ in 0..<100 {
+            harness.type()
+            request = harness.request { _ in }
+            if harness.started.count == 2 { break }
+        }
+        XCTAssertEqual(harness.now - 100.1, 0.1 * CaretQueryBackoff.pauseFactor + CaretLookups.longestLag, accuracy: 0.13)
+        request.cancel()
+    }
+
+    func testPositionIsUnknownWhenAFreezingAppWillNotBeAskedSoon() {
+        let harness = LookupHarness()
+        var results: [CGFloat?] = []
+        var request = harness.request { _ in }
+        harness.now += 0.5
+        harness.lastInputAt = harness.now
+        request = harness.request { results.append($0) }
+        harness.finish(x: 1, after: 1.5)
+        XCTAssertEqual(results, [nil])
+        XCTAssertEqual(harness.started.count, 1)
+        XCTAssertTrue(harness.delays.isEmpty)
+        // A one-time indicator asks once, as it does in any app.
+        request = harness.request(repeated: false) { results.append($0) }
+        harness.finish(x: 2, after: 0.01)
+        XCTAssertEqual(results, [nil, 2])
+        request.cancel()
     }
 
     func testDefaultLabelNeverGetsPlacedWhenPendingCaretBecomesAvailable() {

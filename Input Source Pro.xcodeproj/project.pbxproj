@@ -12,6 +12,7 @@
 		C3400000000000000000F002 /* ColorHexTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3400000000000000000F001 /* ColorHexTests.swift */; };
 		C36000000000000000000002 /* CodableUserDefaultTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C36000000000000000000001 /* CodableUserDefaultTests.swift */; };
 		D73000012F20000000000001 /* CaretChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D73000022F20000000000001 /* CaretChannel.swift */; };
+		D74000012F20000000000001 /* CaretQueryBackoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = D74000022F20000000000001 /* CaretQueryBackoff.swift */; };
 		D73000032F20000000000001 /* CaretChannelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D73000042F20000000000001 /* CaretChannelTests.swift */; };
 		D72000012F20000000000001 /* CaretFocusObserver.swift in Sources */ = {isa = PBXBuildFile; fileRef = D72000022F20000000000001 /* CaretFocusObserver.swift */; };
 		EAC100000000000000000002 /* UpdateChannelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAC100000000000000000001 /* UpdateChannelTests.swift */; };
@@ -266,6 +267,7 @@
 		C3400000000000000000F001 /* ColorHexTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorHexTests.swift; sourceTree = "<group>"; };
 		C36000000000000000000001 /* CodableUserDefaultTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodableUserDefaultTests.swift; sourceTree = "<group>"; };
 		D73000022F20000000000001 /* CaretChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tools/CaretPalette/CaretChannel.swift; sourceTree = SOURCE_ROOT; };
+		D74000022F20000000000001 /* CaretQueryBackoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tools/CaretPalette/CaretQueryBackoff.swift; sourceTree = SOURCE_ROOT; };
 		D73000042F20000000000001 /* CaretChannelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaretChannelTests.swift; sourceTree = "<group>"; };
 		D72000022F20000000000001 /* CaretFocusObserver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaretFocusObserver.swift; sourceTree = "<group>"; };
 		EAC100000000000000000001 /* UpdateChannelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateChannelTests.swift; sourceTree = "<group>"; };
@@ -653,6 +655,7 @@
 				D71000022F20000000000001 /* CaretHelperManager.swift */,
 				D71000222F20000000000001 /* CaretInputSource.swift */,
 				D73000022F20000000000001 /* CaretChannel.swift */,
+				D74000022F20000000000001 /* CaretQueryBackoff.swift */,
 				D60000612F20000000000061 /* AppURLAction.swift */,
 				4A2A176E280BA7FA00E13249 /* main.swift */,
 				4A2A176F280BA7FA00E13249 /* AppMenu.swift */,
@@ -1179,6 +1182,7 @@
 				D71000012F20000000000001 /* CaretHelperManager.swift in Sources */,
 				D71000212F20000000000001 /* CaretInputSource.swift in Sources */,
 				D73000012F20000000000001 /* CaretChannel.swift in Sources */,
+				D74000012F20000000000001 /* CaretQueryBackoff.swift in Sources */,
 				4A881A802888559200B76498 /* NSString.swift in Sources */,
 				4A2A1790280BA7FA00E13249 /* Color.swift in Sources */,
 				D579258C2A1AB0A4003B83EA /* NSRunningApplication+WindowInfo.swift in Sources */,
