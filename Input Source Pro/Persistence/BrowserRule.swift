@@ -93,6 +93,12 @@ extension BrowserRule {
         inputSources: @MainActor () -> [InputSource] = { InputSource.sources }
     ) -> BrowserRule? {
         lazy var sources = inputSources()
+        if let override = rules.first(where: {
+            $0.isHostKeyboardOverride && !$0.disabled && $0.type == .domain
+                && $0.validate(url: url) && $0.forcedKeyboard(in: sources) != nil
+        }) {
+            return override
+        }
         return rules.first { !$0.disabled && $0.validate(url: url) && $0.hasConfiguredAction(in: sources) }
     }
 
@@ -121,7 +127,7 @@ extension BrowserRule {
         }
     }
 
-    private static func normalizedDomain(_ value: String?) -> String? {
+    static func normalizedDomain(_ value: String?) -> String? {
         let domain = value?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "."))

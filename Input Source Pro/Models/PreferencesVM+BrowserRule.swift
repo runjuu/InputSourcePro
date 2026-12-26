@@ -10,7 +10,8 @@ extension PreferencesVM {
         sample: String,
         inputSourceId: String,
         hideIndicator: Bool,
-        keyboardRestoreStrategy: KeyboardRestoreStrategy?
+        keyboardRestoreStrategy: KeyboardRestoreStrategy?,
+        isHostKeyboardOverride: Bool = false
     ) -> BrowserRule {
         let rule = BrowserRule(context: container.viewContext)
 
@@ -19,6 +20,7 @@ extension PreferencesVM {
         rule.value = value
         rule.sample = sample
         rule.inputSourceId = inputSourceId
+        rule.isHostKeyboardOverride = isHostKeyboardOverride
         rule.keyboardRestoreStrategyRaw = keyboardRestoreStrategy?.rawValue
         rule.hideIndicator = hideIndicator
         rule.disabled = false
@@ -33,6 +35,7 @@ extension PreferencesVM {
     func resetBrowserRuleSettings(_ rule: BrowserRule) {
         if saveContext({
             rule.inputSourceId = nil
+            rule.isHostKeyboardOverride = false
             rule.keyboardRestoreStrategyRaw = nil
             rule.hideIndicator = false
             rule.forceEnglishPunctuation = false
@@ -59,6 +62,12 @@ extension PreferencesVM {
         keyboardRestoreStrategy: KeyboardRestoreStrategy?
     ) {
         if saveContext({
+            if rule.isHostKeyboardOverride,
+               type != .domain || inputSourceId.isEmpty
+                   || BrowserRule.normalizedDomain(rule.value) != BrowserRule.normalizedDomain(value)
+            {
+                rule.isHostKeyboardOverride = false
+            }
             rule.type = type
             rule.value = value
             rule.sample = sample
@@ -112,6 +121,7 @@ extension PreferencesVM {
 
     private func getBrowserRules() -> [BrowserRule] {
         let request = NSFetchRequest<BrowserRule>(entityName: "BrowserRule")
+        request.sortDescriptors = [NSSortDescriptor(key: "createdAt", ascending: true)]
 
         do {
             return try container.viewContext.fetch(request)
@@ -122,43 +132,55 @@ extension PreferencesVM {
     }
 
     func getBrowserRule(url: URL) -> BrowserRule? {
-        let rules = getBrowserRules()
-        lazy var sources = InputSource.sources
-        let host = exactHostRules(matching: url, in: rules, sources: sources)
-        return host.withKeyboard ?? BrowserRule.firstEnabledRule(matching: url, in: rules, inputSources: { sources })
+        BrowserRule.firstEnabledRule(matching: url, in: getBrowserRules())
     }
 
     private func exactHostRules(
         matching url: URL,
-        in rules: [BrowserRule],
         sources: @autoclosure () -> [InputSource]
-    ) -> (withKeyboard: BrowserRule?, editable: BrowserRule?) {
-        let matches = rules.filter { $0.type == .domain && $0.validate(url: url) }
-        let active = matches.first { !$0.disabled && $0.forcedKeyboard(in: sources()) != nil }
-        return (active, active ?? matches.first { !$0.disabled } ?? matches.first)
+    ) -> (withKeyboard: BrowserRule?, editable: BrowserRule?, enabled: [BrowserRule]) {
+        let matches = getBrowserRules().filter { $0.type == .domain && $0.validate(url: url) }
+        let enabled = matches.filter { !$0.disabled }
+        let active = enabled.first { $0.isHostKeyboardOverride && $0.forcedKeyboard(in: sources()) != nil }
+            ?? enabled.first { $0.forcedKeyboard(in: sources()) != nil }
+        let editable = enabled.first(where: \.isHostKeyboardOverride) ?? active ?? enabled.first ?? matches.first
+        return (active, editable, enabled)
+    }
+
+    func browserHostKeyboard(for url: URL, in sources: [InputSource]) -> InputSource? {
+        exactHostRules(matching: url, sources: sources).withKeyboard?.forcedKeyboard(in: sources)
     }
 
     func setBrowserHostKeyboard(_ keyboard: InputSource?, for url: URL) {
         guard let host = url.host, !host.isEmpty else { return }
         lazy var sources = InputSource.sources
-        let matches = exactHostRules(matching: url, in: getBrowserRules(), sources: sources)
-        if let rule = matches.editable {
-            guard keyboard != nil || (!rule.disabled && !(rule.inputSourceId ?? "").isEmpty) else { return }
-            if saveContext({
-                rule.inputSourceId = keyboard?.persistentIdentifier
-                rule.disabled = false
-            }) {
-                notifyRuntimeRulesChanged(.browser)
+        let matches = exactHostRules(matching: url, sources: sources)
+        if let keyboard {
+            guard let rule = matches.editable else {
+                addBrowserRule(
+                    type: .domain,
+                    value: host,
+                    sample: url.absoluteString,
+                    inputSourceId: keyboard.persistentIdentifier,
+                    hideIndicator: false,
+                    keyboardRestoreStrategy: nil,
+                    isHostKeyboardOverride: true
+                )
+                return
             }
-        } else if let keyboard {
-            addBrowserRule(
-                type: .domain,
-                value: host,
-                sample: url.absoluteString,
-                inputSourceId: keyboard.persistentIdentifier,
-                hideIndicator: false,
-                keyboardRestoreStrategy: nil
-            )
+            rule.inputSourceId = keyboard.persistentIdentifier
+            rule.isHostKeyboardOverride = true
+            rule.disabled = false
+        } else {
+            let assigned = matches.enabled.filter { !($0.inputSourceId ?? "").isEmpty }
+            guard !assigned.isEmpty else { return }
+            for rule in assigned {
+                rule.inputSourceId = nil
+                rule.isHostKeyboardOverride = false
+            }
+        }
+        if saveContext() {
+            notifyRuntimeRulesChanged(.browser)
         }
     }
 }

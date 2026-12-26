@@ -19,7 +19,9 @@ class StatusItemController {
     var addRuleMenu: NSMenuItem? {
         guard let app = applicationVM.appKind?.getApp() else { return nil }
         let rule = preferencesVM.getActiveAppCustomization(app: app)
-        let items = keyboardMenuItems(selectedID: rule?.inputSourceId) { source in
+        let sources = InputSource.sources
+        let selected = rule?.inputSourceId.flatMap { InputSource.resolvePersistedIdentifier($0, in: sources) }
+        let items = keyboardMenuItems(sources: sources, selected: selected) { source in
             AppRuleMenuItem(app: app, preferencesVM: preferencesVM, inputSourceVM: inputSourceVM, inputSource: source)
         }
         let menu = NSMenuItem(
@@ -37,8 +39,9 @@ class StatusItemController {
               let host = browserURL.host, !host.isEmpty
         else { return nil }
 
-        let rule = browserInfo.rule
-        let items = keyboardMenuItems(selectedID: rule?.type == .domain ? rule?.inputSourceId : nil) { source in
+        let sources = InputSource.sources
+        let selected = preferencesVM.browserHostKeyboard(for: browserURL, in: sources)
+        let items = keyboardMenuItems(sources: sources, selected: selected) { source in
             BrowserRuleMenuItem(
                 app: appKind.getApp(),
                 url: browserURL,
@@ -54,11 +57,10 @@ class StatusItemController {
     }
 
     private func keyboardMenuItems(
-        selectedID: String?,
+        sources: [InputSource],
+        selected: InputSource?,
         makeItem: (InputSource?) -> NSMenuItem
     ) -> [NSMenuItem] {
-        let sources = InputSource.sources
-        let selected = selectedID.flatMap { InputSource.resolvePersistedIdentifier($0, in: sources) }
         let choices: [InputSource?] = [nil] + sources
         var items = choices.enumerated().map { index, source in
             let item = makeItem(source)

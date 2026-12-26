@@ -13,6 +13,7 @@ struct BrowserRulesListColumn: View {
     @State private var ruleChangeVersion = 0
     @State private var selectionQuery: String?
     @State private var showBulkDeleteConfirmation = false
+    @State private var showAccessibilityRequest = false
 
     private var hasEnabledBrowser: Bool {
         Browser.allCases
@@ -65,6 +66,20 @@ struct BrowserRulesListColumn: View {
                         rulesSelection.openBrowserTogglesNonce &+= 1
                     }
                     .controlSize(.small)
+                }
+            } else if !preferencesVM.preferences.isEnhancedModeEnabled {
+                RulePrerequisiteBanner(message: "Enhanced Mode Required".i18n()) {
+                    Button("Enable".i18n()) {
+                        if permissionsVM.isAccessibilityEnabled {
+                            preferencesVM.update { $0.isEnhancedModeEnabled = true }
+                        } else {
+                            showAccessibilityRequest = true
+                        }
+                    }
+                    .controlSize(.small)
+                }
+                .sheet(isPresented: $showAccessibilityRequest) {
+                    AccessibilityPermissionRequestView(isPresented: $showAccessibilityRequest)
                 }
             }
 

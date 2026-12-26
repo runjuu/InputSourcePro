@@ -488,25 +488,30 @@ struct SettingsBackupAppRule: Codable {
 
 struct SettingsBackupBrowserRule: Codable {
     let createdAt: Date?
+    private let createdAtFraction: TimeInterval?
     let disabled: Bool?
     let forceEnglishPunctuation: Bool?
     let friendlyName: String?
     let functionKeyModeRaw: String?
     let hideIndicator: Bool?
     let inputSourceId: String?
+    let isHostKeyboardOverride: Bool?
     let keyboardRestoreStrategyRaw: String?
     let sample: String?
     let typeValue: Int32?
     let value: String?
 
     init(_ rule: BrowserRule) {
-        createdAt = rule.createdAt
+        let timestamp = rule.createdAt?.timeIntervalSinceReferenceDate
+        createdAt = timestamp.map { Date(timeIntervalSinceReferenceDate: $0.rounded(.down)) }
+        createdAtFraction = timestamp.map { $0 - $0.rounded(.down) }
         disabled = rule.disabled
         forceEnglishPunctuation = rule.forceEnglishPunctuation
         friendlyName = rule.friendlyName
         functionKeyModeRaw = rule.functionKeyModeRaw
         hideIndicator = rule.hideIndicator
         inputSourceId = rule.inputSourceId
+        isHostKeyboardOverride = rule.isHostKeyboardOverride
         keyboardRestoreStrategyRaw = rule.keyboardRestoreStrategyRaw
         sample = rule.sample
         typeValue = rule.typeValue
@@ -515,13 +520,14 @@ struct SettingsBackupBrowserRule: Codable {
 
     func insert(in context: NSManagedObjectContext) {
         let rule = BrowserRule(context: context)
-        rule.createdAt = createdAt
+        rule.createdAt = createdAt?.addingTimeInterval(createdAtFraction ?? 0)
         rule.disabled = disabled ?? false
         rule.forceEnglishPunctuation = forceEnglishPunctuation ?? false
         rule.friendlyName = friendlyName
         rule.functionKeyModeRaw = functionKeyModeRaw
         rule.hideIndicator = hideIndicator ?? false
         rule.inputSourceId = inputSourceId
+        rule.isHostKeyboardOverride = isHostKeyboardOverride ?? false
         rule.keyboardRestoreStrategyRaw = keyboardRestoreStrategyRaw
         rule.sample = sample
         rule.typeValue = typeValue ?? BrowserRuleType.domainSuffix.rawValue

@@ -22,6 +22,7 @@
         <attribute name="functionKeyModeRaw" optional="YES" attributeType="String"/>
         <attribute name="hideIndicator" optional="YES" attributeType="Boolean" usesScalarValueType="YES"/>
         <attribute name="inputSourceId" optional="YES" attributeType="String"/>
+        <attribute name="isHostKeyboardOverride" optional="YES" attributeType="Boolean" defaultValueString="NO" usesScalarValueType="YES"/>
         <attribute name="keyboardRestoreStrategyRaw" optional="YES" attributeType="String"/>
         <attribute name="sample" optional="YES" attributeType="String"/>
         <attribute name="typeValue" optional="YES" attributeType="Integer 32" defaultValueString="0" usesScalarValueType="YES"/>

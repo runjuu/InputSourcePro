@@ -417,12 +417,9 @@ struct TerminalRuleDetailPane: View {
                                 Text("Process Name".i18n())
                                     .fontWeight(.medium)
 
-                                TextField("Process Name".i18n(), text: $program)
+                                TextField("Process Name".i18n(), text: Binding(get: { program }, set: editProgramName))
                                     .textFieldStyle(.roundedBorder)
                                     .focused($isProgramFocused)
-                                    .onChange(of: program) { _ in
-                                        saveProgramName()
-                                    }
                             }
                         }
 
@@ -526,6 +523,9 @@ struct TerminalRuleDetailPane: View {
         .onChange(of: selectedRules) { [previousID = singleRule?.id] _ in
             syncFromSelection(keepDraft: previousID == singleRule?.id)
         }
+        .onReceive(preferencesVM.undoRedoChanges) { _ in
+            syncFromSelection(keepDraft: true)
+        }
         .onChange(of: rulesSelection.focusPrimaryFieldNonce) { _ in
             if singleRule != nil {
                 DispatchQueue.main.async {
@@ -586,9 +586,11 @@ struct TerminalRuleDetailPane: View {
         }
     }
 
-    private func saveProgramName() {
+    private func editProgramName(_ name: String) {
+        guard name != program else { return }
+        program = name
         guard var rule = singleRule else { return }
-        let trimmed = program.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed != rule.program else { return }
 
         rule.program = trimmed
