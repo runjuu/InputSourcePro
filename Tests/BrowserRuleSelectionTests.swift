@@ -861,6 +861,62 @@ final class BrowserRuleSelectionTests: XCTestCase {
         XCTAssertEqual(restore?.cell?.accessibilityLabel(), "Keyboard Restore Strategy".i18n())
     }
 
+    func testResettingUnchangedRulesKeepsRedo() throws {
+        let vm = try XCTUnwrap(preferencesVM)
+        let app = try XCTUnwrap(vm.addAppCustomization(.current))
+        let browser = vm.addBrowserRule(
+            type: .domain, value: "example.org", sample: "", inputSourceId: "",
+            hideIndicator: false, keyboardRestoreStrategy: nil
+        )
+        vm.resetUndoHistory()
+        vm.setHideIndicator(app, true)
+        vm.undoManager.undo()
+        try context.save()
+        XCTAssertFalse(app.hideIndicator)
+        XCTAssertTrue(vm.undoManager.canRedo)
+
+        vm.resetAppRuleSettings(app)
+        vm.resetBrowserRuleSettings(browser)
+        vm.setForceKeyboard(app, PickerItem.empty.id)
+        vm.setKeyboardRestoreStrategy(nil, for: [app])
+        vm.setFunctionKeyMode(app, nil)
+        vm.setBrowserRuleFunctionKeyMode(browser, nil)
+
+        XCTAssertFalse(vm.undoManager.canUndo)
+        guard vm.undoManager.canRedo else { return XCTFail("Repeating default settings erased Redo") }
+        vm.undoManager.redo()
+        XCTAssertTrue(app.hideIndicator)
+    }
+
+    func testReselectingTheCurrentAppAndHostKeyboardKeepsRedo() throws {
+        let vm = try XCTUnwrap(preferencesVM)
+        let keyboard = try XCTUnwrap(InputSource.sources.first)
+        let url = URL(string: "https://example.org")!
+        chooseForApp(keyboard)
+        choose(keyboard, for: url)
+        let app = try XCTUnwrap(vm.getAppCustomization(app: .current))
+        let browser = try XCTUnwrap(vm.getBrowserRule(url: url))
+        vm.resetUndoHistory()
+        vm.setBrowserRuleDisabled(browser, true)
+        vm.undoManager.undo()
+        try context.save()
+        XCTAssertFalse(browser.disabled)
+        XCTAssertTrue(vm.undoManager.canRedo)
+
+        vm.setForceKeyboard(app, keyboard.persistentIdentifier)
+        vm.updateBrowserRule(
+            browser, type: .domain, value: "example.org", sample: url.absoluteString,
+            inputSourceId: keyboard.persistentIdentifier, hideIndicator: false, keyboardRestoreStrategy: nil
+        )
+        chooseForApp(keyboard)
+        choose(keyboard, for: url)
+
+        XCTAssertFalse(vm.undoManager.canUndo)
+        guard vm.undoManager.canRedo else { return XCTFail("Reselecting the same keyboard erased Redo") }
+        vm.undoManager.redo()
+        XCTAssertTrue(browser.disabled)
+    }
+
     private func chooseForApp(_ keyboard: InputSource?) {
         let item = AppRuleMenuItem(
             app: .current, preferencesVM: preferencesVM,
