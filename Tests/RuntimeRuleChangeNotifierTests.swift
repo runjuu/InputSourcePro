@@ -620,6 +620,40 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         XCTAssertTrue(vm.terminalRules.contains(where: { $0.id == terminalRule.id }))
     }
 
+    func testFailedSettingsImportPreservesAppRulesAndUndoRedo() throws {
+        let vm = makePreferencesVM(restoring: [])
+        let rule = vm.addAppCustomization(
+            URL(fileURLWithPath: "/Applications/Safari.app"),
+            bundleId: "com.apple.Safari"
+        )
+        vm.undoManager.endUndoGrouping()
+        vm.undoManager.beginUndoGrouping()
+        vm.setHideIndicator(rule, true)
+        vm.undoManager.endUndoGrouping()
+        vm.undoManager.beginUndoGrouping()
+        vm.setForceEnglishPunctuation(rule, true)
+        vm.undoManager.undo()
+        try vm.container.viewContext.save()
+
+        let json: [String: Any] = [
+            "schemaVersion": 1, "preferences": [:],
+            "appRules": [[:]], "browserRules": [], "keyboardConfigs": [], "hotKeyGroups": [],
+            "keyboardShortcuts": [:],
+        ]
+        let backup = try PreferencesVM.decodeSettingsBackup(from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertThrowsError(try vm.importSettingsBackup(backup))
+        XCTAssertEqual(try vm.container.viewContext.fetch(AppRule.fetchRequest()), [rule])
+        XCTAssertTrue(rule.hideIndicator)
+        XCTAssertFalse(rule.forceEnglishPunctuation)
+
+        vm.undoManager.undo()
+        XCTAssertFalse(rule.hideIndicator)
+        vm.undoManager.redo()
+        XCTAssertTrue(rule.hideIndicator)
+        vm.undoManager.redo()
+        XCTAssertTrue(rule.forceEnglishPunctuation)
+    }
+
     func testShowCurrentInputSourceDefaultsUndoRedoAndSettingsBackup() throws {
         let keys = Mirror(reflecting: SettingsBackupPreferences()).children.compactMap { $0.label }
             .map { $0 == "isEnhancedModeEnabled" ? "isDetectSpotlightLikeApp" : $0 }

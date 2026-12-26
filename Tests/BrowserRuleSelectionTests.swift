@@ -133,6 +133,27 @@ final class BrowserRuleSelectionTests: XCTestCase {
         )
     }
 
+    func testBrowserPickerClearsBothKeyboardsWhenRulesStopBeingMixedBeforeTheAction() throws {
+        let keyboard = try XCTUnwrap(InputSource.sources.first)
+        let first = makeRule(type: .domain, value: "first.example")
+        let second = makeRule(type: .domain, value: "second.example")
+        first.inputSourceId = keyboard.persistentIdentifier
+        try context.save()
+        let window = detailWindow(BrowserRuleDetailPane(selectedRules: .constant([first, second])))
+        defer { window.orderOut(nil) }
+        let content = try XCTUnwrap(window.contentView)
+        ApplicationVMTerminalTests.waitUntil("The keyboard picker shows mixed rules", timeout: 2) {
+            keyboardPicker(in: content, containing: keyboard.name)?.titleOfSelectedItem == PickerItem.mixed.title
+        }
+
+        let picker = try XCTUnwrap(keyboardPicker(in: content, containing: keyboard.name))
+        picker.selectItem(withTitle: PickerItem.empty.title)
+        second.inputSourceId = first.inputSourceId
+        XCTAssertTrue(picker.sendAction(try XCTUnwrap(picker.action), to: picker.target))
+        XCTAssertNil(first.forcedKeyboard)
+        XCTAssertNil(second.forcedKeyboard)
+    }
+
     func testAppMenuReenablesDisabledRuleOnlyWhenAssigningAKeyboard() throws {
         let rule = try XCTUnwrap(preferencesVM.addAppCustomization(.current))
         let keyboard = try XCTUnwrap(InputSource.sources.first)
@@ -198,6 +219,114 @@ final class BrowserRuleSelectionTests: XCTestCase {
         let detail = BrowserRuleDetailPane(selectedRules: .constant([rule]))
         try assertKeyboardCleared(in: detail, initial: keyboard) {
             choose(nil, for: url)
+        }
+    }
+
+    func testBrowserMatchCommitsMarkedTextWhenSwitchingRules() throws {
+        try assertBrowserEditOnSelectionChange(\.value)
+    }
+
+    func testBrowserFriendlyNameCommitsMarkedTextWhenSwitchingRules() throws {
+        try assertBrowserEditOnSelectionChange(\.friendlyName)
+    }
+
+    func testBrowserMatchStaysWithOriginalRuleWhenSelectionChangesBeforeResigning() throws {
+        try assertBrowserEditOnSelectionChange(\.value, selectFirst: true)
+    }
+
+    private func assertBrowserEditOnSelectionChange(
+        _ field: KeyPath<BrowserRule, String?>, selectFirst: Bool = false
+    ) throws {
+        struct Detail: View {
+            @ObservedObject var selection: RulesSelectionState
+
+            var body: some View {
+                BrowserRuleDetailPane(selectedRules: $selection.selectedBrowserRules)
+            }
+        }
+
+        let first = makeRule(type: .urlRegex, value: "one.example.org")
+        first.friendlyName = "One"
+        let second = makeRule(type: .urlRegex, value: "two.example.org")
+        second.friendlyName = "Two"
+        try context.save()
+        preferencesVM.resetUndoHistory()
+
+        let selection = RulesSelectionState()
+        selection.selectedBrowserRules = [first]
+        let window = detailWindow(Detail(selection: selection))
+        defer { window.orderOut(nil) }
+        let original = try XCTUnwrap(first[keyPath: field])
+        let other = try XCTUnwrap(second[keyPath: field])
+        try commitMarkedText(in: window, replacing: original, switchingTo: other, selectFirst: selectFirst) {
+            selection.selectedBrowserRules = [second]
+        }
+
+        XCTAssertEqual(first[keyPath: field], "漢字")
+        XCTAssertEqual(second[keyPath: field], other)
+        XCTAssertTrue(preferencesVM.undoManager.canUndo)
+        preferencesVM.undoManager.undo()
+        XCTAssertEqual(first[keyPath: field], original)
+        XCTAssertEqual(second[keyPath: field], other)
+        XCTAssertFalse(preferencesVM.undoManager.canUndo)
+    }
+
+    func testTerminalProgramStaysWithOriginalRuleWhenSelectionChangesBeforeResigning() throws {
+        struct Detail: View {
+            @ObservedObject var selection: RulesSelectionState
+
+            var body: some View {
+                TerminalRuleDetailPane(selectedRuleIds: $selection.selectedTerminalRuleIds)
+            }
+        }
+
+        let first = TerminalRule(program: "vim", hideIndicator: true)
+        let second = TerminalRule(program: "less", hideIndicator: true)
+        try restoreDefaultsAfterTest(["terminalRules"])
+        preferencesVM.update { $0.terminalRules = [first, second] }
+        preferencesVM.resetUndoHistory()
+
+        let selection = RulesSelectionState()
+        selection.selectedTerminalRuleIds = [first.id]
+        let window = detailWindow(Detail(selection: selection))
+        defer { window.orderOut(nil) }
+        try commitMarkedText(in: window, replacing: first.program, switchingTo: second.program, selectFirst: true) {
+            selection.selectedTerminalRuleIds = [second.id]
+        }
+
+        XCTAssertEqual(preferencesVM.terminalRules.map(\.program), ["漢字", second.program])
+        preferencesVM.undoManager.undo()
+        XCTAssertEqual(preferencesVM.terminalRules.map(\.program), [first.program, second.program])
+    }
+
+    private func commitMarkedText(
+        in window: NSWindow, replacing original: String, switchingTo other: String,
+        selectFirst: Bool, select: () -> Void
+    ) throws {
+        let content = try XCTUnwrap(window.contentView)
+        func textField(in view: NSView, showing text: String) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable, field.stringValue == text { return field }
+            return view.subviews.lazy.compactMap { textField(in: $0, showing: text) }.first
+        }
+
+        ApplicationVMTerminalTests.waitUntil("The first rule appears", timeout: 2) {
+            textField(in: content, showing: original) != nil
+        }
+        let input = try XCTUnwrap(textField(in: content, showing: original))
+        XCTAssertTrue(window.makeFirstResponder(input))
+        let editor = try XCTUnwrap(input.currentEditor() as? NSTextView)
+        editor.setMarkedText(
+            "漢字", selectedRange: NSRange(location: 2, length: 0),
+            replacementRange: NSRange(location: 0, length: editor.string.utf16.count)
+        )
+        XCTAssertTrue(editor.hasMarkedText())
+        XCTAssertFalse(preferencesVM.undoManager.canUndo)
+
+        if selectFirst { select() }
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        if !selectFirst { select() }
+        ApplicationVMTerminalTests.waitUntil("The second rule appears", timeout: 2) {
+            textField(in: content, showing: other) != nil
         }
     }
 
@@ -447,21 +576,21 @@ final class BrowserRuleSelectionTests: XCTestCase {
         return window
     }
 
+    private func keyboardPicker(in view: NSView, containing title: String) -> NSPopUpButton? {
+        if let button = view as? NSPopUpButton, button.itemTitles.contains(title) {
+            return button
+        }
+        return view.subviews.lazy.compactMap { self.keyboardPicker(in: $0, containing: title) }.first
+    }
+
     private func assertKeyboardCleared(in detail: some View, initial: InputSource, clear: () -> Void) throws {
         let window = detailWindow(detail)
         defer { window.orderOut(nil) }
         let content = try XCTUnwrap(window.contentView)
 
-        func picker(in view: NSView) -> NSPopUpButton? {
-            if let button = view as? NSPopUpButton, button.itemTitles.contains(initial.name) {
-                return button
-            }
-            return view.subviews.lazy.compactMap { picker(in: $0) }.first
-        }
-
         func checkTitle(_ title: String) {
             ApplicationVMTerminalTests.waitUntil("The keyboard picker shows \(title)", timeout: 2) {
-                picker(in: content)?.titleOfSelectedItem == title
+                keyboardPicker(in: content, containing: initial.name)?.titleOfSelectedItem == title
             }
         }
 
