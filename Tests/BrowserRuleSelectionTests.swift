@@ -1068,11 +1068,11 @@ final class BrowserRuleSelectionTests: XCTestCase {
         XCTAssertEqual(replacement.displayTitle, "Example")
     }
 
-    func testClearingUnfocusedRuleSearchRemovesOnlyTheCurrentFilter() throws {
+    private func makeRulesWindow() throws -> PreferencesWindowController {
         try restoreDefaultsAfterTest([
             "shortcutOwnerIDs", "PreferencesRulesListWidth", "NSWindow Frame \(PreferencesWindowController.frameAutosaveName)",
         ])
-        defer { KeyboardShortcuts.removeAllHandlers() }
+        addTeardownBlock { KeyboardShortcuts.removeAllHandlers() }
 
         let application = ApplicationVM(preferencesVM: preferencesVM, environment: .init(
             frontmostApplication: { nil }, focusedApplication: { nil },
@@ -1086,10 +1086,29 @@ final class BrowserRuleSelectionTests: XCTestCase {
         )
         let navigation = NavigationVM()
         navigation.selection = .appRules
-        let controller = PreferencesWindowController(
+        return PreferencesWindowController(
             navigationVM: navigation, permissionsVM: preferencesVM.permissionsVM,
             preferencesVM: preferencesVM, indicatorVM: indicator, feedbackVM: FeedbackVM(), inputSourceVM: inputSource
         )
+    }
+
+    func testFindImmediatelyAfterSelectingBrowserRulesFocusesItsSearchField() throws {
+        let controller = try makeRulesWindow()
+        controller.navigationVM.selection = .browserRules
+        controller.focusRulesSearch(nil)
+
+        ApplicationVMTerminalTests.waitUntil("Find focuses the new rule search field", timeout: 2) {
+            controller.rulesSearchToolbarItem?.searchField.currentEditor() is NSTextView
+        }
+
+        let editor = try XCTUnwrap(controller.rulesSearchToolbarItem?.searchField.currentEditor() as? NSTextView)
+        editor.insertText("Docs", replacementRange: NSRange(location: 0, length: 0))
+        XCTAssertEqual(controller.rulesSelection.browserSearchQuery, "Docs")
+    }
+
+    func testClearingUnfocusedRuleSearchRemovesOnlyTheCurrentFilter() throws {
+        let controller = try makeRulesWindow()
+        let navigation = controller.navigationVM
         let selection = controller.rulesSelection
         selection.appSearchQuery = "Restored"
         selection.browserSearchQuery = "Docs"
