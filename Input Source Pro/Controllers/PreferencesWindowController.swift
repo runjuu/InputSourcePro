@@ -155,7 +155,55 @@ class PreferencesWindowController: NSWindowController {
         fatalError("init(coder:) has not been implemented")
     }
 
+    private func observeRuleTextEdits() {
+        var previousValue: String?
+        Publishers.Merge(
+            NotificationCenter.default.publisher(for: NSControl.textDidBeginEditingNotification),
+            NotificationCenter.default.publisher(for: NSControl.textDidChangeNotification)
+        )
+        .sink { [weak self] note in
+            guard let self,
+                  self.navigationVM.selection == .browserRules || self.navigationVM.selection == .terminalRules,
+                  let field = note.object as? NSTextField,
+                  !(field is NSSearchField),
+                  field.window?.undoManager === self.preferencesVM.undoManager,
+                  let editor = field.currentEditor() as? NSTextView,
+                  let fieldHistory = editor.undoManager, fieldHistory !== self.preferencesVM.undoManager
+            else { return }
+
+            let began = note.name == NSControl.textDidBeginEditingNotification
+            guard began || !editor.hasMarkedText() else { return }
+            let text = editor.string
+            let saved: String
+            if self.navigationVM.selection == .terminalRules {
+                let ids = self.rulesSelection.selectedTerminalRuleIds
+                guard let rule = self.preferencesVM.terminalRules.first(where: { ids.contains($0.id) }) else { return }
+                // AppKit can report typing before the SwiftUI binding saves it and an Undo after the model changes.
+                saved = began || text == rule.program
+                    ? rule.program : text.trimmingCharacters(in: .whitespacesAndNewlines)
+            } else {
+                saved = text
+            }
+            defer { previousValue = saved }
+            guard !began, previousValue != saved else { return }
+
+            // Replaying the field editor’s copy would add a new edit to the window’s Undo history.
+            if fieldHistory.isUndoing || fieldHistory.isRedoing {
+                DispatchQueue.main.async { [weak field] in
+                    guard let editor = field?.currentEditor() as? NSTextView,
+                          editor.undoManager === fieldHistory, editor.string == text, !editor.hasMarkedText()
+                    else { return }
+                    fieldHistory.removeAllActions()
+                }
+            } else {
+                fieldHistory.removeAllActions()
+            }
+        }
+        .store(in: cancelBag)
+    }
+
     private func configureWindow() {
+        observeRuleTextEdits()
         window?.title = "Input Source Pro"
         window?.styleMask.insert(.fullSizeContentView)
 

@@ -502,6 +502,7 @@ struct TerminalRuleDetailPane: View {
         }
         .modifier(RuleSelectionSync(selection: selectedRules) { previous in
             let keepDraft = previous?.count == 1 && previous?.first?.id == singleRule?.id
+                && previous?.first?.program != program
             syncFromSelection(keepDraft: keepDraft)
         })
         .onReceive(preferencesVM.undoRedoChanges) { _ in
