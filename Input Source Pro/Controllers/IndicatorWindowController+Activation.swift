@@ -15,7 +15,7 @@ extension IndicatorWindowController {
         IndicatorDiagnostics.record("show.begin id=\(traceID) event=\(event.diagnosticDescription) source=\(inputSource.persistentIdentifier) pid=\(appKind.getApp().processIdentifier)")
         return Just(event)
             .tap { [weak self] in self?.updateIndicator(event: $0, inputSource: inputSource) }
-            .flatMapLatest { [weak self] _ -> AnyPublisher<Void, Never> in
+            .flatMapLatest { [weak self] _ -> AnyPublisher<Bool, Never> in
                 guard let self = self,
                       let appSize = self.getAppSize()
                 else {
@@ -41,10 +41,6 @@ extension IndicatorWindowController {
                         let visibility = hidden
                             .mapTo(false)
                             .prepend(true)
-                            .tap { isActive in
-                                IndicatorDiagnostics.record("show.visibility id=\(traceID) active=\(isActive)")
-                                self.isActive = isActive
-                            }
                             .eraseToAnyPublisher()
                         let app = appKind.getApp()
                         // Only where the indicator is set to show at the caret: elsewhere it stays where it was put.
@@ -69,8 +65,12 @@ extension IndicatorWindowController {
                         .map { _ in true }
                         return visibility.merge(with: followed).eraseToAnyPublisher()
                     }
-                    .mapToVoid()
                     .eraseToAnyPublisher()
+            }
+            .replaceEmpty(with: false)
+            .tap { [weak self] isActive in
+                IndicatorDiagnostics.record("show.visibility id=\(traceID) active=\(isActive)")
+                self?.isActive = isActive
             }
             .mapToVoid()
             .handleEvents(
