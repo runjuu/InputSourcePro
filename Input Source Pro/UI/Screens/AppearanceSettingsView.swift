@@ -735,6 +735,10 @@ struct AppearanceSettingsView: View {
         }
     }
 
+    static func previewSlideOffsetY(for preferences: Preferences) -> CGFloat {
+        (preferences.indicatorCaretPosition ?? .above) == .below ? -8 : 8
+    }
+
     private func replayPreviewAnimation(for style: IndicatorAnimationStyle) {
         previewReplayGeneration += 1
         let generation = previewReplayGeneration
@@ -762,7 +766,7 @@ struct AppearanceSettingsView: View {
         case .slide:
             previewOpacity = 0
             previewScale = 1.0
-            previewOffsetY = (preferencesVM.preferences.indicatorCaretPosition ?? .above) == .below ? -8 : 8
+            previewOffsetY = Self.previewSlideOffsetY(for: preferencesVM.preferences)
         }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {

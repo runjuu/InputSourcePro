@@ -1020,6 +1020,47 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         XCTAssertFalse(SystemInputSourceIndicatorPreference.isHidden(rawValue: "true"))
     }
 
+    func testSystemInputSourceIndicatorUndoesBeforeThePreviousSetting() {
+        var rawValue: CFPropertyList?
+        let preference = SystemInputSourceIndicatorPreference(read: { rawValue }, write: { rawValue = $0 })
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        undo.beginUndoGrouping()
+        undo.registerUndo(withTarget: self) { _ in XCTFail("Undid the previous setting") }
+        undo.endUndoGrouping()
+
+        undo.beginUndoGrouping()
+        preference.setHidden(true, undoManager: undo)
+        undo.endUndoGrouping()
+        XCTAssertTrue(preference.isHidden)
+        undo.undo()
+        XCTAssertNil(rawValue)
+        XCTAssertTrue(undo.canUndo)
+        undo.redo()
+        XCTAssertTrue(preference.isHidden)
+    }
+
+    func testSystemInputSourceIndicatorRestoresRawValuesAndPreservesExternalEdits() {
+        var rawValue: CFPropertyList? = " NO " as CFString
+        let preference = SystemInputSourceIndicatorPreference(read: { rawValue }, write: { rawValue = $0 })
+        let undo = UndoManager()
+        preference.setHidden(true, undoManager: undo)
+        XCTAssertFalse(undo.canUndo)
+        XCTAssertEqual(rawValue as? String, " NO ")
+
+        preference.setHidden(false, undoManager: undo)
+        XCTAssertNil(rawValue)
+        undo.undo()
+        XCTAssertEqual(rawValue as? String, " NO ")
+        undo.redo()
+        XCTAssertNil(rawValue)
+
+        rawValue = "YES" as CFString
+        undo.undo()
+        XCTAssertEqual(rawValue as? String, "YES")
+        XCTAssertFalse(undo.canRedo)
+    }
+
     func testCapsuleWidthIsUniformAcrossSingleTwoCharAndExtractedGlyphsOnMacOS26() throws {
         guard #available(macOS 26.0, *) else {
             throw XCTSkip("Liquid Glass requires macOS 26.0 or newer")
@@ -1217,6 +1258,42 @@ final class IndicatorLiquidGlassTests: XCTestCase {
             legacyBackup.apply(to: &preserved)
             XCTAssertEqual(preserved.indicatorAnimationSpeed, 0.8, accuracy: 0.001)
         }
+    }
+
+    func testSlidePreviewFollowsConfiguredIndicatorPosition() throws {
+        let defaults = UserDefaults.standard
+        let arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        defer { defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain) }
+        var overrides = arguments
+        overrides["isDetectSpotlightLikeApp"] = false
+        overrides["tryToDisplayIndicatorNearCursor"] = true
+        overrides["isAlwaysDisplayIndicatorNearMouse"] = false
+        overrides["isEnableAlwaysOnIndicator"] = false
+        overrides["indicatorCaretPosition"] = try JSONEncoder().encode(IndicatorPosition.CaretPosition.above)
+        let preferences = Preferences()
+        func previewOffset() -> CGFloat {
+            defaults.setVolatileDomain(overrides, forName: UserDefaults.argumentDomain)
+            return AppearanceSettingsView.previewSlideOffsetY(for: preferences)
+        }
+
+        for position in [IndicatorPosition.screenCorner, .windowCorner] {
+            overrides["indicatorPosition"] = try JSONEncoder().encode(position)
+            overrides["indicatorPositionAlignment"] = try JSONEncoder().encode(IndicatorPosition.Alignment.topLeft)
+            XCTAssertEqual(previewOffset(), -6)
+            overrides["indicatorPositionAlignment"] = try JSONEncoder().encode(IndicatorPosition.Alignment.bottomLeft)
+            XCTAssertEqual(previewOffset(), 6)
+        }
+
+        overrides["indicatorPosition"] = try JSONEncoder().encode(IndicatorPosition.nearMouse)
+        XCTAssertEqual(previewOffset(), -5)
+        overrides["isDetectSpotlightLikeApp"] = true
+        XCTAssertEqual(previewOffset(), 6)
+        overrides["isAlwaysDisplayIndicatorNearMouse"] = true
+        XCTAssertEqual(previewOffset(), -5)
+        overrides["isEnableAlwaysOnIndicator"] = true
+        XCTAssertEqual(previewOffset(), 6)
+        overrides["indicatorCaretPosition"] = try JSONEncoder().encode(IndicatorPosition.CaretPosition.below)
+        XCTAssertEqual(previewOffset(), -6)
     }
 
     func testIndicatorAnimationTimingScalesWithSpeed() {
