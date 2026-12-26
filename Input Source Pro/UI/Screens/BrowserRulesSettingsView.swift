@@ -60,8 +60,9 @@ struct BrowserRulesListColumn: View {
                     }
                     .controlSize(.small)
                 }
-            } else if !preferencesVM.preferences.isEnhancedModeEnabled {
-                RulePrerequisiteBanner(message: "Enhanced Mode Required".i18n()) {
+            } else if !preferencesVM.preferences.isEnhancedModeEnabled || !permissionsVM.isAccessibilityEnabled {
+                let message = permissionsVM.isAccessibilityEnabled ? "Enhanced Mode Required".i18n() : "Permission Required".i18n()
+                RulePrerequisiteBanner(message: message) {
                     Button("Enable".i18n()) {
                         if permissionsVM.isAccessibilityEnabled {
                             preferencesVM.update { $0.isEnhancedModeEnabled = true }
