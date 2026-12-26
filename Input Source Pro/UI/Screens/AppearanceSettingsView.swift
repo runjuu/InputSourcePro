@@ -796,17 +796,11 @@ struct CapsLockPreviewAlignment: ViewModifier {
             content
                 .background(
                     GeometryReader { proxy in
-                        Color.clear
-                            .onAppear {
-                                if !isReplaying {
-                                    previewBaseWidth = proxy.size.width
-                                }
-                            }
-                            .onChange(of: proxy.size.width) { newWidth in
-                                if !isReplaying {
-                                    previewBaseWidth = newWidth
-                                }
-                            }
+                        if !isReplaying {
+                            Color.clear
+                                .onAppear { previewBaseWidth = proxy.size.width }
+                                .onChange(of: proxy.size.width) { previewBaseWidth = $0 }
+                        }
                     }
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isReplaying ? .leading : .center)
