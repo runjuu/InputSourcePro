@@ -619,6 +619,46 @@ final class ApplicationVMTerminalTests: XCTestCase {
         XCTAssertEqual(prefs.focusedTerminalTTY(.iterm), focusedTTY)
     }
 
+    func testWatcherRefreshReadsTheNewPaneWhenActivationIsStillQueued() throws {
+        let app = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_125)
+        let other = FakeApp(bundleIdentifier: "example.other", pid: 999_126)
+        let prefs = try Self.inMemoryPreferencesVM()
+        let previous = "/dev/isp-previous-tty"
+        let current = "/dev/isp-current-tty"
+        var frontmost = app
+        var tty = previous
+        let vm = ApplicationVM(preferencesVM: prefs, environment: .init(
+            frontmostApplication: { frontmost }, focusedApplication: { nil },
+            runningApplications: Just([app, other]).eraseToAnyPublisher(), isTerminalEnabled: { $0 == .iterm },
+            probedProgram: { terminal, pid in
+                var reading = terminal.focusedProgram(onTTY: tty, pid: pid)
+                if tty == previous {
+                    reading.trail.ttys = [.init(pid: pid, foregroundPgid: pid)]
+                }
+                return reading
+            },
+            terminalPanelFocus: Self.standardTerminalWindow
+        ))
+        defer {
+            vm.cancelBag.cancel()
+            TerminalProcess.queue.sync { _ = Terminal.iterm.focusedProgram(onTTY: nil, pid: app.processIdentifier) }
+        }
+        Self.waitUntil("iTerm reads the previous pane") { prefs.terminalTTYs[.iterm] == previous }
+        frontmost = other
+        prefs.runtimeRuleChangeNotifier.notify()
+
+        TerminalProcess.queue.sync { tty = current }
+        let release = DispatchSemaphore(value: 0)
+        TerminalProcess.queue.async { release.wait() }
+        frontmost = app
+        prefs.runtimeRuleChangeNotifier.notify()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+        release.signal()
+
+        Self.waitUntil("iTerm publishes the pane after activation") { prefs.terminalTTYs[.iterm] != nil }
+        XCTAssertEqual(prefs.terminalTTYs[.iterm], current)
+    }
+
     func testOnlyTheCurrentPaneIsProbedWhenItsPredecessorIsStillQueued() {
         let reads = Reads()
         let panes = PassthroughSubject<String, Never>()
