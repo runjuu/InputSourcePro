@@ -123,7 +123,11 @@ extension Browser {
     }
 
     func normalizedTabURL(_ url: URL) -> URL {
-        if self == .Whale,
+        Self.normalizeNewTab(url, in: self)
+    }
+
+    static func normalizeNewTab(_ url: URL, in browser: Browser? = nil) -> URL {
+        if browser == nil || browser == .Whale,
            url.scheme == "chrome-extension",
            url.host == "mdppnmkhoflepinhojdkmkanhhlkginn",
            url.path == "/index.html"
@@ -131,7 +135,7 @@ extension Browser {
             return .newtab
         }
 
-        if self == .EgoLite,
+        if browser == nil || browser == .EgoLite,
            url.scheme?.lowercased() == "ego",
            let host = url.host?.lowercased(),
            host == "newtab" || host == "new-tab-page"
@@ -139,10 +143,6 @@ extension Browser {
             return .newtab
         }
 
-        return Self.normalizeNewTab(url)
-    }
-
-    static func normalizeNewTab(_ url: URL) -> URL {
         if [
             "favorites://",
             "edge://newtab/",

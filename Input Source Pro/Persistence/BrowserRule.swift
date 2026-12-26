@@ -106,14 +106,14 @@ extension BrowserRule {
         guard !sampleValue.isEmpty else { return nil }
         let hasScheme = sampleValue.range(of: #"^[^:/?#]+://"#, options: .regularExpression) != nil
         let allowsMissingHost = sampleValue.range(
-            of: #"^(about:(?![0-9])|file:/)"#, options: [.regularExpression, .caseInsensitive]
+            of: #"^(file:/|(about|blob|data|view-source):(?![0-9]))"#, options: [.regularExpression, .caseInsensitive]
         ) != nil
         let prefix = sampleValue.hasPrefix("//") ? "http:" : "http://"
         let address = hasScheme || allowsMissingHost ? sampleValue : prefix + sampleValue
-        guard let url = URL(string: address).map(Browser.normalizeNewTab),
-              url.host?.isEmpty == false || (allowsMissingHost && !url.path.isEmpty)
-        else { return nil }
-        return url.removeFragment()
+        guard let url = URL(string: address) else { return nil }
+        let normalized = Browser.normalizeNewTab(url)
+        guard normalized.host?.isEmpty == false || (allowsMissingHost && !normalized.path.isEmpty) else { return nil }
+        return normalized.removeFragment()
     }
 
     static func validate(type: BrowserRuleType, url: URL, value: String?) -> Bool {
