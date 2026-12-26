@@ -279,8 +279,10 @@ final class IndicatorWindowLayoutTests: XCTestCase {
         }
     }
 
-    @available(macOS 26.0, *)
     func testPreviewRestoresCapsLockWhenMergeReverses() async throws {
+        guard #available(macOS 26.0, *) else {
+            throw XCTSkip("Liquid Glass requires macOS 26.0 or newer")
+        }
         let controller = IndicatorViewController(layout: .preview)
         let panel = FloatWindowController()
         panel.contentViewController = controller
@@ -313,8 +315,10 @@ final class IndicatorWindowLayoutTests: XCTestCase {
         XCTAssertEqual(group.glassContainer.spacing, 0)
     }
 
-    @available(macOS 26.0, *)
     func testCapsLockMergeAlignsFinalContentAtLatestTopRightCorner() async throws {
+        guard #available(macOS 26.0, *) else {
+            throw XCTSkip("Liquid Glass requires macOS 26.0 or newer")
+        }
         let controller = IndicatorViewController()
         let panel = FloatWindowController()
         panel.contentViewController = controller
@@ -326,6 +330,8 @@ final class IndicatorWindowLayoutTests: XCTestCase {
         controller.prepare(config: config)
         let initialSize = try XCTUnwrap(controller.fittingSize)
         controller.refresh(at: CGPoint(x: 800 - ceil(initialSize.width), y: 600 - ceil(initialSize.height)))
+        window.alphaValue = 0
+        panel.active()
 
         config.showsCapsLock = false
         controller.prepare(config: config)
@@ -333,6 +339,7 @@ final class IndicatorWindowLayoutTests: XCTestCase {
         XCTAssertLessThan(size.width, initialSize.width)
         controller.refresh(at: CGPoint(x: 800 - ceil(size.width), y: 600 - ceil(size.height)))
         controller.moveOrigin(to: CGPoint(x: 750 - ceil(size.width), y: 550 - ceil(size.height)))
+        XCTAssertEqual(window.frame.minY + controller.glassWindowInset, 550 - ceil(size.height), accuracy: 1)
         try await Task.sleep(nanoseconds: 500_000_000)
         controller.view.layoutSubtreeIfNeeded()
 
@@ -342,6 +349,30 @@ final class IndicatorWindowLayoutTests: XCTestCase {
         XCTAssertEqual(visibleFrame.maxX, 750, accuracy: 1)
         XCTAssertEqual(visibleFrame.maxY, 550, accuracy: 1)
         XCTAssertEqual(window.frame.width, ceil(visibleFrame.width) + 2 * controller.glassWindowInset, accuracy: 1)
+    }
+
+    func testReopeningAfterCapsLockTurnsOffDoesNotShowPreviousLocation() throws {
+        guard #available(macOS 26.0, *) else {
+            throw XCTSkip("Liquid Glass requires macOS 26.0 or newer")
+        }
+        let controller = IndicatorViewController()
+        let panel = FloatWindowController()
+        panel.contentViewController = controller
+        defer { panel.close() }
+        let window = try XCTUnwrap(panel.window)
+        var config = config(title: "")
+        config.badge = nil
+        config.showsCapsLock = true
+        controller.prepare(config: config)
+        controller.refresh(at: CGPoint(x: 600, y: 200))
+
+        config.showsCapsLock = false
+        controller.prepare(config: config)
+        controller.refresh(at: CGPoint(x: 400, y: 300))
+        let indicator = try XCTUnwrap(controller.normalView)
+        let frame = window.convertToScreen(indicator.convert(indicator.bounds, to: nil))
+        XCTAssertEqual(frame.origin, CGPoint(x: 400, y: 300))
+        XCTAssertEqual(frame.width, try XCTUnwrap(controller.fittingSize).width, accuracy: 1)
     }
 
     private func config(title: String) -> IndicatorViewConfig {

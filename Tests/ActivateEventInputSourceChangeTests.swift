@@ -97,6 +97,34 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
         XCTAssertNil(IndicatorWindowController.statusBadge(for: .showCurrentInputSource))
     }
 
+    func testManualLabelSurvivesLateCaretAndCapsOnlyMarkerAllowsAutomaticLabels() throws {
+        try withIndicatorController { controller in
+            let preferences = controller.preferencesVM
+            let point = CGPoint(x: 100, y: 200)
+            let source = controller.indicatorVM.state.inputSource
+            let manual = controller.autoHidePublisher(
+                event: .showCurrentInputSource, inputSource: source, appKind: appKind()
+            ).sink { _ in }
+            XCTAssertEqual(controller.window?.isVisible, true)
+            controller.updateDefaultIndicatorSuppression(alwaysOnPosition: point)
+            controller.alwaysOnIndicator.position = point
+            XCTAssertEqual(controller.window?.isVisible, true)
+            manual.cancel()
+            controller.isActive = false
+
+            preferences.preferences.isEnableAlwaysOnIndicator = false
+            controller.updateDefaultIndicatorSuppression(alwaysOnPosition: point)
+            let automatic = controller.autoHidePublisher(
+                event: .inputSourceChanges(source, .system), inputSource: source, appKind: appKind()
+            ).sink { _ in }
+            XCTAssertEqual(controller.window?.isVisible, true)
+            preferences.preferences.isEnableAlwaysOnIndicator = true
+            controller.updateDefaultIndicatorSuppression(alwaysOnPosition: point)
+            XCTAssertEqual(controller.window?.isVisible, false)
+            automatic.cancel()
+        }
+    }
+
     func testIndependentTriggersActivateWithoutAppSwitchTriggerOrTextFocus() {
         let events: [IndicatorVM.ActivateEvent] = [
             .inputSourceChanges(InputSource.getCurrentInputSource(), .system),
@@ -380,6 +408,49 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
         focusedInputs.send(())
         XCTAssertEqual(showCount, 1)
         subscription.cancel()
+    }
+
+    private func withIndicatorController(_ body: (IndicatorWindowController) throws -> Void) throws {
+        let keys = [
+            "isDetectSpotlightLikeApp", "isEnableAlwaysOnIndicator", "tryToDisplayIndicatorNearCursor",
+            "isAlwaysDisplayIndicatorNearMouse", "indicatorPosition", "indicatorAnimationStyle",
+            "isShowCapsLockStatus", "isKeepCapsLockIndicatorVisible",
+        ]
+        let defaults = UserDefaults.standard
+        let domain = Bundle.main.bundleIdentifier.flatMap { defaults.persistentDomain(forName: $0) } ?? [:]
+        defer { for key in keys { defaults.set(domain[key], forKey: key) } }
+
+        let preferences = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+        preferences.preferences.isEnhancedModeEnabled = true
+        preferences.preferences.tryToDisplayIndicatorNearCursor = false
+        preferences.preferences.isEnableAlwaysOnIndicator = true
+        preferences.preferences.isAlwaysDisplayIndicatorNearMouse = false
+        preferences.preferences.indicatorPosition = .nearMouse
+        preferences.preferences.indicatorAnimationStyle = IndicatorAnimationStyle.none
+        preferences.preferences.isShowCapsLockStatus = true
+        preferences.preferences.isKeepCapsLockIndicatorVisible = true
+
+        var environment = ApplicationVM.Environment.live(preferences)
+        environment.frontmostApplication = { nil }
+        environment.focusedApplication = { nil }
+        environment.runningApplications = Just([]).eraseToAnyPublisher()
+        let applications = ApplicationVM(preferencesVM: preferences, environment: environment)
+        let sources = InputSourceVM(preferencesVM: preferences)
+        let indicator = IndicatorVM(
+            permissionsVM: preferences.permissionsVM, preferencesVM: preferences,
+            applicationVM: applications, inputSourceVM: sources
+        )
+        let controller = IndicatorWindowController(
+            permissionsVM: preferences.permissionsVM, preferencesVM: preferences,
+            indicatorVM: indicator, applicationVM: applications, inputSourceVM: sources
+        )
+        defer {
+            controller.close()
+            controller.alwaysOnIndicator.close()
+        }
+
+        controller.cancelBag.cancel()
+        try body(controller)
     }
 
     private func activationMode(
