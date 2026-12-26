@@ -50,7 +50,7 @@ struct AppearanceSettingsView: View {
         Binding(
             get: { preferencesVM.preferences.appearanceMode ?? .dark },
             set: { newValue in
-                preferencesVM.update {
+                preferencesVM.update(undoable: !preferencesVM.preferences.isAutoAppearanceMode) {
                     $0.appearanceMode = newValue
                 }
             }
