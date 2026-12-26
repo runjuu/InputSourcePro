@@ -3,6 +3,7 @@
 "Changelog" = "変更ログ";
 "Check for Updates" = "アップデートを確認";
 "Input Source Pro is up to date." = "Input Source Pro は最新です。";
+"Updates" = "アップデート";
 "Update available: %@" = "新しいバージョンがあります: %@";
 "Check for Updates Frequency" = "アップデートの確認頻度";
 "Manually" = "手動";
@@ -14,7 +15,9 @@
 "Quit" = "終了";
 "Default Keyboard for %@" = "%@のデフォルトキーボード";
 "Current App" = "現在のアプリ";
-"Default Keyboard Tooltip" = "空白のまま (デフォルト) にしておくと、Input Source Pro はキーボードを切り替えません";
+"Default Keyboard Tooltip" = "このアプリのデフォルトキーボードを解除します。他のルールや全体の設定により、キーボードが切り替わることがあります。";
+"No Host Override" = "ホストの指定なし";
+"No Host Override Tooltip" = "このホストのデフォルトキーボードを解除します。他のルールに一致すると、キーボードが切り替わることがあります。";
 "Default" = "デフォルト";
 
 "Promotion" = "Input Source Pro は無料・オープンソースで、広告やアプリ内課金はありません。お役に立てましたら、以下の方法で開発をご支援いただけます。";
@@ -31,7 +34,7 @@
 "Terminal Rules" = "ターミナルルール";
 "Hot Keys" = "ホットキー";
 "Others" = "その他";
-"About" = "約";
+"About" = "このアプリについて";
 
 "System" = "システム";
 "Launch at Login" = "ログイン時に起動";
@@ -126,6 +129,7 @@
 
 "Color" = "色";
 "Background" = "背景";
+"Swap Colors" = "色を入れ替える";
 "Reset Colors" = "色をリセット";
 
 "%@ App(s) Selected" = "%@個のアプリが選択されました";
@@ -189,6 +193,7 @@
 "Default Keyboard for Address Bar" = "アドレスバー用のデフォルトキーボード";
 
 "Version" = "バージョン";
+"Created by Runju & Die2" = "開発者：Runju、Die2";
 "Check Updates" = "アップデートを確認";
 "Automatically Check for Updates" = "自動的にアップデートを確認";
 
@@ -355,8 +360,8 @@
 "No items match \"%@\"." = "“%@” に一致する項目がありません。";
 "Delete %@ Apps?" = "%@ 個のアプリルールを削除しますか？";
 "Delete %@ Rules?" = "%@ 件のルールを削除しますか？";
-"Delete Multiple Apps Message" = "選択したすべてのアプリルールが削除され、元に戻すことはできません。";
-"Delete Multiple Rules Message" = "選択したすべてのルールが削除され、元に戻すことはできません。";
+"Delete Multiple Apps Message" = "選択したアプリルールをすべて削除します。";
+"Delete Multiple Rules Message" = "選択したルールをすべて削除します。";
 "Balanced" = "標準";
 "Content" = "表示内容";
 "Size" = "サイズ";

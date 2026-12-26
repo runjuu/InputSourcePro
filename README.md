@@ -92,12 +92,12 @@ Switch input sources based on the foreground CLI program (such as `nvim`, `lazyg
 
 ### Keyboard and modifier shortcuts
 
-Switch input sources or cycle custom **Switch Groups** with standard key combinations, or assign single and combined modifier keys (such as Shift, Command, or Shift + Command) triggered on a single press or double-tap.
+Switch input sources or cycle through **Switch Groups** with a standard shortcut, a single modifier, or a modifier combination such as Shift + Command. For a single modifier such as Shift, choose a single press or a double-tap.
 
 ### Troubleshooting and settings backup
 
 - **Built-in macOS fixes**: Workarounds for CJKV input source switching glitches, macOS 14+ text cursor lag (`CursorUIViewService`), and hiding the macOS system input source indicator.
-- **Backup and restore**: Export and import all settings, rules, color schemes, and shortcuts as JSON, or restore on a new Mac in one command via `inputsourcepro://import`.
+- **Backup and restore** saves app preferences, rules, color schemes, and shortcuts as JSON. Update frequency and beta enrollment stay on each Mac. To restore without a confirmation prompt, run `open "inputsourcepro://import?path=/absolute/path/settings.json"` in Terminal with the full path to your backup.
 
 <table>
   <tr>

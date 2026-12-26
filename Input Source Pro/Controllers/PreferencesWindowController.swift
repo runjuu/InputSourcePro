@@ -318,8 +318,9 @@ class PreferencesWindowController: NSWindowController {
         let maxItemTextWidth = NavigationVM.Nav.allCases
             .map { ($0.displayName as NSString).size(withAttributes: [.font: itemFont]).width }
             .max() ?? 0
-        // Left sidebar inset (~26) + badge (20) + spacing (8) + text + right breathing room (36)
-        let itemRequiredWidth = ceil(maxItemTextWidth) + 26 + 20 + 8 + 36
+        let rowInsets: CGFloat = 26 + 36
+        let itemRequiredWidth = ceil(maxItemTextWidth) + rowInsets
+            + PreferencesSidebarView.iconSize + PreferencesSidebarView.iconSpacing
 
         let maxHeaderWidth = NavigationVM.Nav.grouped
             .filter { !$0.title.isEmpty }

@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct PreferencesSidebarView: View {
+    static let iconSize: CGFloat = 20
+    static let iconSpacing: CGFloat = 8
+
     @EnvironmentObject var navigationVM: NavigationVM
     @EnvironmentObject var preferencesVM: PreferencesVM
 
@@ -40,7 +43,7 @@ struct PreferencesSidebarView: View {
     }
 
     private func sidebarRow(for nav: NavigationVM.Nav) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Self.iconSpacing) {
             SidebarIconBadge(systemName: nav.icon, gradient: nav.iconGradient)
             Text(nav.displayName)
                 .lineLimit(1)
@@ -169,7 +172,7 @@ private struct SidebarIconBadge: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.white)
         }
-        .frame(width: 20, height: 20)
+        .frame(width: PreferencesSidebarView.iconSize, height: PreferencesSidebarView.iconSize)
     }
 }
 

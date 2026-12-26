@@ -3,6 +3,7 @@
 "Changelog" = "تاریخچهٔ تغییرات";
 "Check for Updates" = "بررسی به‌روزرسانی‌ها";
 "Input Source Pro is up to date." = "برنامهٔ Input Source Pro به‌روز است.";
+"Updates" = "به‌روزرسانی‌ها";
 "Update available: %@" = "به‌روزرسانی جدید موجود است: %@";
 "Check for Updates Frequency" = "دورهٔ بررسی به‌روزرسانی";
 "Manually" = "دستی";
@@ -14,7 +15,9 @@
 "Quit" = "خروج";
 "Default Keyboard for %@" = "صفحه‌کلید پیش‌فرض برای %@";
 "Current App" = "برنامهٔ فعلی";
-"Default Keyboard Tooltip" = "خالی بگذارید (پیش‌فرض) تا Input Source Pro صفحه‌کلید را تغییر ندهد";
+"Default Keyboard Tooltip" = "تنظیم صفحه‌کلید پیش‌فرض این برنامه را پاک می‌کند. قوانین دیگر و تنظیمات سراسری همچنان می‌توانند صفحه‌کلید را تغییر دهند.";
+"No Host Override" = "بدون تنظیم ویژه برای این میزبان";
+"No Host Override Tooltip" = "صفحه‌کلید پیش‌فرض این میزبان را پاک می‌کند. قوانین دیگری که مطابقت دارند همچنان می‌توانند صفحه‌کلید را تغییر دهند.";
 "Default" = "پیش‌فرض";
 
 "Promotion" = "برنامهٔ Input Source Pro رایگان و متن‌باز است و هیچ تبلیغ یا خرید درون‌برنامه‌ای ندارد. اگر برایتان مفید بوده است، می‌توانید از راه‌های زیر از توسعهٔ آن حمایت کنید.";
@@ -115,7 +118,7 @@
 "Icon" = "آیکون";
 "Title" = "عنوان";
 "Indicator Size" = "اندازهٔ نشانگر";
-"Indicator Opacity" = "شفافیت نشانگر";
+"Indicator Opacity" = "کدری نشانگر";
 "Small" = "کوچک";
 "Medium" = "متوسط";
 "Large" = "بزرگ";
@@ -126,6 +129,7 @@
 
 "Color" = "رنگ";
 "Background" = "پس‌زمینه";
+"Swap Colors" = "جابه‌جایی رنگ‌ها";
 "Reset Colors" = "بازنشانی رنگ‌ها";
 
 "%@ App(s) Selected" = "تعداد %@ برنامه انتخاب شد";
@@ -189,6 +193,7 @@
 "Default Keyboard for Address Bar" = "صفحه‌کلید پیش‌فرض برای نوار آدرس";
 
 "Version" = "نسخه";
+"Created by Runju & Die2" = "ساختهٔ Runju و Die2";
 "Check Updates" = "بررسی به‌روزرسانی‌ها";
 "Automatically Check for Updates" = "بررسی خودکار برای به‌روزرسانی‌ها";
 
@@ -355,12 +360,12 @@
 "No items match \"%@\"." = "هیچ موردی با \"%@\" مطابقت ندارد.";
 "Delete %@ Apps?" = "حذف %@ قانون برنامه؟";
 "Delete %@ Rules?" = "حذف %@ قانون؟";
-"Delete Multiple Apps Message" = "این کار همه قوانین برنامه انتخاب‌شده را حذف می‌کند و قابل بازگشت نیست.";
-"Delete Multiple Rules Message" = "این کار همه قوانین انتخاب‌شده را حذف می‌کند و قابل بازگشت نیست.";
+"Delete Multiple Apps Message" = "این کار همهٔ قوانین برنامه‌های انتخاب‌شده را حذف می‌کند.";
+"Delete Multiple Rules Message" = "این کار همهٔ قوانین انتخاب‌شده را حذف می‌کند.";
 "Balanced" = "متعادل";
 "Content" = "محتوا";
 "Size" = "اندازه";
-"Opacity" = "شفافیت";
+"Opacity" = "کدری";
 "Additional cursor support" = "پشتیبانی بیشتر از مکان‌نما";
 "Help the indicator follow the text cursor in more apps." = "کمک می‌کند نشانگر در برنامه‌های بیشتری مکان‌نمای متن را دنبال کند.";
 "Uninstall…" = "حذف نصب…";

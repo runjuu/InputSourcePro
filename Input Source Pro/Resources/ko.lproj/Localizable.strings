@@ -3,6 +3,7 @@
 "Changelog" = "변경 내역";
 "Check for Updates" = "업데이트 확인";
 "Input Source Pro is up to date." = "Input Source Pro가 최신 버전입니다.";
+"Updates" = "업데이트";
 "Update available: %@" = "새 업데이트 있음: %@";
 "Check for Updates Frequency" = "업데이트 확인 주기";
 "Manually" = "수동";
@@ -14,7 +15,9 @@
 "Quit" = "종료";
 "Default Keyboard for %@" = "%@에 대한 기본 키보드";
 "Current App" = "현재 앱";
-"Default Keyboard Tooltip" = "공백 (기본값)을 두면 Input Source Pro가 키보드를 전환하지 않습니다";
+"Default Keyboard Tooltip" = "이 앱의 기본 키보드 설정을 지웁니다. 다른 규칙이나 전역 설정에 따라 키보드가 전환될 수 있습니다.";
+"No Host Override" = "호스트별 지정 안 함";
+"No Host Override Tooltip" = "이 호스트의 기본 키보드 설정을 지웁니다. 다른 규칙이 일치하면 키보드가 전환될 수 있습니다.";
 "Default" = "기본값";
 
 "Promotion" = "Input Source Pro는 광고나 인앱 결제 없이 무료 오픈 소스로 제공됩니다. 유용하게 사용 중이라면 아래 방법으로 개발을 후원해 주세요.";
@@ -126,6 +129,7 @@
 
 "Color" = "색상";
 "Background" = "배경";
+"Swap Colors" = "색상 맞바꾸기";
 "Reset Colors" = "색상 초기화";
 
 "%@ App(s) Selected" = "%@개 앱 선택됨";
@@ -189,6 +193,7 @@
 "Default Keyboard for Address Bar" = "주소창의 기본 키보드";
 
 "Version" = "버전";
+"Created by Runju & Die2" = "Runju 및 Die2 제작";
 "Check Updates" = "업데이트 확인";
 "Automatically Check for Updates" = "자동 업데이트 확인";
 
@@ -355,8 +360,8 @@
 "No items match \"%@\"." = "\"%@\"와(과) 일치하는 항목이 없습니다.";
 "Delete %@ Apps?" = "%@개의 앱 규칙을 삭제하시겠습니까?";
 "Delete %@ Rules?" = "%@개의 규칙을 삭제하시겠습니까?";
-"Delete Multiple Apps Message" = "선택한 모든 앱 규칙이 제거되며 되돌릴 수 없습니다.";
-"Delete Multiple Rules Message" = "선택한 모든 규칙이 제거되며 되돌릴 수 없습니다.";
+"Delete Multiple Apps Message" = "선택한 앱 규칙이 모두 삭제됩니다.";
+"Delete Multiple Rules Message" = "선택한 규칙이 모두 삭제됩니다.";
 "Balanced" = "보통";
 "Content" = "표시 내용";
 "Size" = "크기";

@@ -3,6 +3,7 @@
 "Changelog" = "更新紀錄";
 "Check for Updates" = "檢查更新";
 "Input Source Pro is up to date." = "Input Source Pro 已是最新版本。";
+"Updates" = "更新";
 "Update available: %@" = "發現新版本：%@";
 "Check for Updates Frequency" = "檢查更新頻率";
 "Manually" = "手動";
@@ -14,7 +15,9 @@
 "Quit" = "結束";
 "Default Keyboard for %@" = "為「%@」設定預設輸入法";
 "Current App" = "目前應用程式";
-"Default Keyboard Tooltip" = "選擇空白選項時，Input Source Pro 不會自動切換目前應用程式的輸入法";
+"Default Keyboard Tooltip" = "清除此應用程式的預設輸入法設定。其他規則和全域設定仍可切換輸入法。";
+"No Host Override" = "不為此主機指定輸入法";
+"No Host Override Tooltip" = "清除此主機的預設輸入法。其他相符的規則仍可切換輸入法。";
 "Default" = "預設";
 
 "Promotion" = "Input Source Pro 免費、開源，無廣告、無內購。如果你覺得好用，可以透過以下方式支持它的持續開發。";
@@ -126,6 +129,7 @@
 
 "Color" = "字體顏色";
 "Background" = "背景顏色";
+"Swap Colors" = "交換顏色";
 "Reset Colors" = "復原預設顏色";
 
 "%@ App(s) Selected" = "已選取 %@ 個應用程式";
@@ -189,6 +193,7 @@
 "Default Keyboard for Address Bar" = "網址列預設輸入法";
 
 "Version" = "版本";
+"Created by Runju & Die2" = "由 Runju 和 Die2 開發";
 "Check Updates" = "檢查更新";
 "Automatically Check for Updates" = "自動檢查更新";
 
@@ -362,8 +367,8 @@
 "No items match \"%@\"." = "沒有符合「%@」的項目。";
 "Delete %@ Apps?" = "刪除 %@ 個應用程式規則？";
 "Delete %@ Rules?" = "刪除 %@ 條規則？";
-"Delete Multiple Apps Message" = "此操作將移除所有選取的應用程式規則，且無法復原。";
-"Delete Multiple Rules Message" = "此操作將移除所有選取的規則，且無法復原。";
+"Delete Multiple Apps Message" = "此操作將移除所有選取的應用程式規則。";
+"Delete Multiple Rules Message" = "此操作將移除所有選取的規則。";
 "Balanced" = "適中";
 "Content" = "顯示內容";
 "Size" = "大小";

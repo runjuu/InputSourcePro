@@ -81,11 +81,11 @@ struct AboutSettingsView: View {
                 Text("Input Source Pro")
                     .font(.title2.weight(.semibold))
 
-                Text("Version \(preferencesVM.versionStr) (\(preferencesVM.buildStr))")
+                Text("Version".i18n() + " \(preferencesVM.versionStr) (\(preferencesVM.buildStr))")
                     .font(.callout)
                     .foregroundColor(.secondary)
 
-                Text("Created by Runju & Die2")
+                Text("Created by Runju & Die2".i18n())
                     .font(.callout)
                     .foregroundColor(.secondary)
             }
