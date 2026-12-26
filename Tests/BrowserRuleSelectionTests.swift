@@ -351,6 +351,53 @@ final class BrowserRuleSelectionTests: XCTestCase {
         try performWhileComposing(.add, in: TerminalRulesSettingsView())
     }
 
+    func testAddingTerminalRuleReplacesOffscreenSelection() throws {
+        try checkNewTerminalRuleSelection(filter: "")
+    }
+
+    func testAddingFilteredTerminalRuleReplacesOffscreenSelection() throws {
+        try checkNewTerminalRuleSelection(filter: "cmd")
+    }
+
+    private func checkNewTerminalRuleSelection(filter: String) throws {
+        try restoreDefaultsAfterTest(["terminalRules"])
+        let matches = (0..<60).map { TerminalRule(program: "cmd\($0)") }
+        let rules = [TerminalRule(program: "vim")] + matches + [TerminalRule(program: "ssh")]
+        preferencesVM.update { $0.terminalRules = rules }
+
+        let selection = RulesSelectionState()
+        selection.terminalSearchQuery = filter
+        var buttons = [CGFloat: PrimitiveButtonStyleConfiguration]()
+        let list = TerminalRulesListColumn()
+            .environmentObject(selection)
+            .environmentObject(RulesLayoutState())
+            .environment(\.layoutDirection, .leftToRight)
+            .buttonStyle(ListButton { buttons[$0] = $1 })
+        let window = detailWindow(list)
+        defer { window.orderOut(nil) }
+        let content = try XCTUnwrap(window.contentView)
+        let table = try XCTUnwrap(ruleList(in: content))
+        ApplicationVMTerminalTests.waitUntil("The first matching rule is selected", timeout: 2) {
+            table.numberOfRows == (filter.isEmpty ? rules.count : matches.count) && table.selectedRow == 0
+        }
+        let lastRow = table.numberOfRows - 1
+        table.scrollRowToVisible(lastRow)
+        ApplicationVMTerminalTests.waitUntil("The selection is offscreen", timeout: 2) {
+            table.rowView(atRow: 0, makeIfNecessary: false) == nil
+                && table.rowView(atRow: lastRow, makeIfNecessary: false) != nil
+        }
+
+        try XCTUnwrap(buttons.min { $0.key < $1.key }?.value).trigger()
+        ApplicationVMTerminalTests.waitUntil("Only the new rule is selected and visible", timeout: 2) {
+            guard let table = self.ruleList(in: content) else { return false }
+            return table.numberOfRows == rules.count + 1
+                && table.selectedRowIndexes == IndexSet(integer: rules.count)
+                && table.rows(in: table.visibleRect).contains(rules.count)
+        }
+        XCTAssertEqual(selection.terminalSearchQuery, "")
+        XCTAssertEqual(selection.selectedTerminalRuleIds, [try XCTUnwrap(preferencesVM.terminalRules.last).id])
+    }
+
     func testDuplicatingBrowserRuleRevealsSelectionInLongList() throws {
         _ = makeRule(type: .domain, value: "")
         for i in 1..<60 { _ = makeRule(type: .domain, value: "site\(i).example") }
