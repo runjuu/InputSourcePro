@@ -145,9 +145,11 @@ final class PreferencesVM: ObservableObject {
         watchKeyboardConfigsChange()
 
         if let appIconController {
+            appIconIssue = appIconController.restore(preferences.appIconChoice)
             $preferences
                 .map(\.appIconChoice)
                 .removeDuplicates()
+                .dropFirst()
                 .map(appIconController.apply)
                 .assign(to: &$appIconIssue)
         }

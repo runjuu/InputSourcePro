@@ -65,6 +65,41 @@ final class AppIconTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: controller.bundleURL.appendingPathComponent("Icon\r").path))
     }
 
+    func testRetryFinishesPartialFinderResetAfterIconFileDisappears() throws {
+        var controller = try makeController()
+        XCTAssertNil(controller.apply(.liquidGlass))
+        let setIcon = controller.setFinderIcon
+        let icon = controller.bundleURL.appendingPathComponent("Icon\r")
+        controller.setFinderIcon = { _, _ in
+            try? FileManager.default.removeItem(at: icon)
+            return false
+        }
+        XCTAssertEqual(controller.apply(.original), .updateFailed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: icon.path))
+
+        var finishedReset = false
+        controller.setFinderIcon = { image, path in
+            XCTAssertNil(image)
+            finishedReset = setIcon(image, path)
+            return finishedReset
+        }
+        XCTAssertNil(controller.apply(.original))
+        XCTAssertTrue(finishedReset)
+    }
+
+    func testTwoCopiesCanRestoreTheirOwnIconsUsingSharedPreferences() throws {
+        let first = try makeController()
+        var second = try makeController()
+        second.defaults = first.defaults
+        XCTAssertNil(first.apply(.liquidGlass))
+        XCTAssertNil(second.restore(.liquidGlass))
+        XCTAssertNil(second.apply(.original))
+        XCTAssertNil(first.restore(.original))
+        for copy in [first, second] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: copy.bundleURL.appendingPathComponent("Icon\r").path))
+        }
+    }
+
     func testExistingAndIndependentlyReplacedFinderIconsSurviveBothChoices() throws {
         for previouslyApplied in [false, true] {
             var controller = try makeController()
@@ -127,6 +162,7 @@ final class AppIconTests: XCTestCase {
         controller.setDockIcon = { dock = $0 }
         let vm = PreferencesVM(permissionsVM: PermissionsVM(), container: container, appIconController: controller)
         XCTAssertEqual(vm.preferences.appIconChoice, .original)
+        XCTAssertNil(dock, "Launching with the default choice must preserve the existing Dock icon")
         defaults.set("futureIcon", forKey: key)
         XCTAssertEqual(vm.preferences.appIconChoice, .original)
 
@@ -158,6 +194,15 @@ final class AppIconTests: XCTestCase {
         XCTAssertEqual(vm.preferences.isShowIconInMenuBar, menuBarIcon)
         XCTAssertEqual(dock, AppIconChoice.liquidGlass.image)
         XCTAssertNil(vm.appIconIssue)
+
+        let custom = try XCTUnwrap(NSImage(systemSymbolName: "star", accessibilityDescription: nil))
+        XCTAssertTrue(NSWorkspace.shared.setIcon(custom, forFile: controller.bundleURL.path, options: []))
+        vm.retryAppIconUpdate()
+        XCTAssertEqual(vm.appIconIssue, .customFinderIcon)
+        XCTAssertTrue(NSWorkspace.shared.setIcon(nil, forFile: controller.bundleURL.path, options: []))
+        vm.retryAppIconUpdate()
+        XCTAssertNil(vm.appIconIssue)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: controller.bundleURL.appendingPathComponent("Icon\r").path))
     }
 
     private func makeController() throws -> AppIconController {

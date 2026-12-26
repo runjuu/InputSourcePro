@@ -88,16 +88,14 @@ struct AboutSettingsView: View {
 
                 if let issue = preferencesVM.appIconIssue {
                     HStack {
-                        if issue == .customFinderIcon {
-                            Text("Your custom Finder icon is unchanged.".i18n())
-                        } else {
-                            Text("Couldn’t update the icon in Finder.".i18n())
-                            Button("Retry".i18n(), action: preferencesVM.retryAppIconUpdate)
-                                .buttonStyle(.link)
-                        }
+                        Text(issue == .customFinderIcon
+                            ? "Your custom Finder icon is unchanged.".i18n()
+                            : "Couldn’t update the icon in Finder.".i18n())
+                            .foregroundStyle(.secondary)
+                        Button("Retry".i18n(), action: preferencesVM.retryAppIconUpdate)
+                            .buttonStyle(.link)
                     }
                     .font(.callout)
-                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 }
             }
