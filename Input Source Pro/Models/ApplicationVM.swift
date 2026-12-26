@@ -884,7 +884,10 @@ extension ApplicationVM {
             // a click on another split is what brought it to the front.
             .merge(with: Just(()).delay(for: settle, scheduler: DispatchQueue.main))
             .prepend(())
-            .map { () -> TerminalLookup in { TerminalProcess.onQueue { probedProgram(terminal, pid) } } }
+            .map { () -> TerminalLookup in
+                TerminalProcess.queue.async { terminal.forgetFocusedTTY() }
+                return { TerminalProcess.onQueue { probedProgram(terminal, pid) } }
+            }
             .eraseToAnyPublisher()
     }
 
@@ -914,8 +917,9 @@ extension ApplicationVM {
                     { Self.retriedLookup { last in terminal.herdrReading(focus, pid: pid, lastTry: last) } }
                 }.eraseToAnyPublisher()
         } else {
+            let probe = environment.probedProgram
             lookups = refreshes.map { () -> TerminalLookup in
-                { TerminalProcess.onQueue { terminal.refreshedProgram(pid: pid) }.compactMap { $0 }.eraseToAnyPublisher() }
+                { TerminalProcess.onQueue { terminal.refreshedProgram(pid: pid, probe: probe) }.compactMap { $0 }.eraseToAnyPublisher() }
             }.merge(with: activationLookups(for: app, terminal: terminal)).eraseToAnyPublisher()
         }
         let lookedUp = lookups
