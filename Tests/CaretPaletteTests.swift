@@ -1289,6 +1289,30 @@ final class CaretPaletteTests: XCTestCase {
         }
     }
 
+    func testCaretNearAnOffsetDisplayKeepsTheIndicatorOnTheScreenUsedForFit() throws {
+        let tall = CGRect(x: 0, y: 0, width: 1440, height: 1024)
+        func check(x: CGFloat, neighborX: CGFloat, line: UInt = #line) throws {
+            let neighbor = CGRect(x: neighborX, y: 0, width: 1440, height: 900)
+            let upperNeighbor = neighbor.offsetBy(dx: 0, dy: 124)
+            let high = CursorRectInfo(rect: CGRect(x: x, y: 916, width: 2, height: 20), kind: .caret)
+            let low = CursorRectInfo(rect: CGRect(x: x, y: 99, width: 2, height: 20), kind: .caret)
+            for screens in [[tall, neighbor], [neighbor, tall]] {
+                let below = try XCTUnwrap(high.indicatorPoint(on: screens, caretPosition: .below, indicatorHeight: 24))
+                XCTAssertEqual(below.y, 886, line: line)
+                XCTAssertTrue(tall.contains(below), line: line)
+            }
+            for screens in [[tall, upperNeighbor], [upperNeighbor, tall]] {
+                let above = try XCTUnwrap(low.indicatorPoint(on: screens, caretPosition: .above, indicatorHeight: 24))
+                XCTAssertEqual(above.y, 125, line: line)
+                XCTAssertTrue(tall.contains(above), line: line)
+            }
+        }
+
+        try check(x: 1439, neighborX: 1440)
+        try check(x: 1439.5, neighborX: 1440)
+        try check(x: -1.5, neighborX: -1440)
+    }
+
     func testRejectsASampleWhoseTopIsAboveTheScreen() {
         // Ghostty's quick terminal sliding in from above: the caret's foot is on screen, its top is not yet.
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
