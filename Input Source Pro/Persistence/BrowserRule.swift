@@ -105,9 +105,13 @@ extension BrowserRule {
     static func sampleURL(from sampleValue: String) -> URL? {
         guard !sampleValue.isEmpty else { return nil }
         let hasScheme = sampleValue.range(of: #"^[^:/?#]+://"#, options: .regularExpression) != nil
+        let allowsMissingHost = sampleValue.range(
+            of: #"^(about:(?![0-9])|file:/)"#, options: [.regularExpression, .caseInsensitive]
+        ) != nil
         let prefix = sampleValue.hasPrefix("//") ? "http:" : "http://"
-        guard let url = URL(string: hasScheme ? sampleValue : prefix + sampleValue),
-              let host = url.host, !host.isEmpty
+        let address = hasScheme || allowsMissingHost ? sampleValue : prefix + sampleValue
+        guard let url = URL(string: address).map(Browser.normalizeNewTab),
+              url.host?.isEmpty == false || (allowsMissingHost && !url.path.isEmpty)
         else { return nil }
         return url.removeFragment()
     }

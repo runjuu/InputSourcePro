@@ -139,13 +139,17 @@ extension Browser {
             return .newtab
         }
 
+        return Self.normalizeNewTab(url)
+    }
+
+    static func normalizeNewTab(_ url: URL) -> URL {
         if [
             "favorites://",
             "edge://newtab/",
             "chrome://newtab/",
             "chrome://new-tab-page/",
             "chrome://vivaldi-webui/",
-            "about:newtab", // Firefox
+            "about:newtab",
         ].contains(where: { url.absoluteString.hasPrefix($0) }) {
             return .newtab
         } else {
