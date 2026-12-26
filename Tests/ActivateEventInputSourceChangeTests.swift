@@ -237,6 +237,7 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
     func testPendingCaretLabelFitsAtTopRightAfterFractionalResize() throws {
         final class USInputSource: InputSource {
             override var id: String { "com.apple.keylayout.US" }
+            override var inputModeID: String? { nil }
         }
 
         try withIndicatorController { controller in
@@ -253,12 +254,15 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
             for customSize: CGFloat in [29.25, 43.75] {
                 config.customSize = customSize
                 controller.indicatorVC.prepare(config: config)
+                let pending = try XCTUnwrap(controller.indicatorVC.nextNormalView)
+                XCTAssertTrue(pending.window == nil || pending.isHiddenOrHasHiddenAncestor)
                 let height = try XCTUnwrap(controller.getAppSize()).height
                 let point = CGPoint(x: frame.maxX - 2, y: frame.maxY - height)
                 controller.moveIndicator(position: (.inputCursor, point))
 
                 let label = try XCTUnwrap(controller.indicatorVC.normalView)
                 XCTAssertGreaterThan(label.alphaValue, 0)
+                XCTAssertFalse(label.isHiddenOrHasHiddenAncestor)
                 let visible = window.convertToScreen(label.convert(label.bounds, to: nil))
                 XCTAssertTrue(frame.contains(visible), "Size \(customSize) at \(visible) exceeds \(frame)")
                 XCTAssertTrue(window.frame.contains(visible))

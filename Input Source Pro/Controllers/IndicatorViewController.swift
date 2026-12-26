@@ -14,6 +14,12 @@ class IndicatorViewController: NSViewController {
     private let layout: Layout
     private var displayMode: DisplayMode = .normal
     private var caretContentOffset = CGPoint.zero
+    private lazy var sizingView: NSView = {
+        let container = NSView()
+        container.isHidden = true
+        view.addSubview(container)
+        return container
+    }()
 
     private enum CapsLockTransition {
         case merge
@@ -67,6 +73,9 @@ class IndicatorViewController: NSViewController {
 
             if normalView == nil || (layout == .floatingWindow && alwaysOnView == nil) {
                 refresh()
+            } else if layout == .floatingWindow {
+                nextNormalView?.translatesAutoresizingMaskIntoConstraints = false
+                sizingView.subviews = [nextNormalView].compactMap { $0 }
             }
         }
     }
@@ -89,7 +98,7 @@ class IndicatorViewController: NSViewController {
                     normalView.snp.makeConstraints { make in
                         make.left.equalToSuperview().inset(glassWindowInset)
                         make.bottom.equalToSuperview().inset(glassWindowInset)
-                        make.size.equalTo(normalView.fittingSize)
+                        make.size.equalTo(normalView.fittingSize).priority(.high)
                     }
                 case .preview:
                     normalView.frame = CGRect(origin: .zero, size: normalView.fittingSize).integral
