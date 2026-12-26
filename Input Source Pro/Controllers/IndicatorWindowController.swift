@@ -194,6 +194,7 @@ class IndicatorWindowController: FloatWindowController {
         return transform
     }
 
+    var pendingPinnedPlacement: Future<Void, Never>.Promise?
     var mouseSmoother = AlwaysNearMouse.MouseFollowSmoother()
     var mouseFollowTimer: Foundation.Timer?
     var lastMouseSmoothTimestamp: CFTimeInterval = 0

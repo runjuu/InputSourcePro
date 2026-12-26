@@ -459,13 +459,15 @@ extension IndicatorWindowController {
     ) -> AnyPublisher<Void, Never> {
         let temporaryEvent = indicatorVM.functionKeyModeChangesPublisher()
             .merge(with: indicatorVM.showCurrentInputSourcePublisher())
-            .flatMapLatest { [preferencesVM] event -> AnyPublisher<IndicatorVM.ActivateEvent?, Never> in
-                delay(preferencesVM.preferences.effectiveIndicatorHideDelay)
+            .flatMapLatest { [weak self, preferencesVM] event -> AnyPublisher<IndicatorVM.ActivateEvent?, Never> in
+                Future<Void, Never> { self?.pendingPinnedPlacement = $0 }
+                    .flatMap { _ in delay(preferencesVM.preferences.effectiveIndicatorHideDelay) }
                     .map { _ -> IndicatorVM.ActivateEvent? in nil }
                     .prepend(.some(event))
                     .eraseToAnyPublisher()
             }
             .prepend(nil)
+            .handleEvents(receiveCancel: { [weak self] in self?.pendingPinnedPlacement = nil })
             .eraseToAnyPublisher()
 
         // Re-render when the indicator's look changes in Settings (style, size,
@@ -553,7 +555,7 @@ extension IndicatorWindowController {
 
                 let sharedPlacement = placement.share(replay: 1)
                 let applied = sharedPlacement
-                    .tap { self.apply(placement: $0) }
+                    .tap { [weak self] in self?.apply(placement: $0) }
                     .mapToVoid()
                     .eraseToAnyPublisher()
 
@@ -561,7 +563,7 @@ extension IndicatorWindowController {
                 let followed = Publishers.Merge(mouseMoved, mouseMovedDuringTracking)
                     .withLatestFrom(sharedPlacement)
                     .filter { $0 == .mouse }
-                    .tap { _ in self.moveNearMouse() }
+                    .tap { [weak self] _ in self?.moveNearMouse() }
                     .mapToVoid()
                     .eraseToAnyPublisher()
 
@@ -580,8 +582,8 @@ extension IndicatorWindowController {
         getPosition: @escaping (IndicatorPosition.CaretLayout) -> AnyPublisher<PreferencesVM.IndicatorPositionInfo?, Never>
     ) -> AnyPublisher<AlwaysNearMouse.Placement, Never> {
         let layouts = refresh
-            .compactMap { self.pinnedCaretHeight }
-            .map { self.preferencesVM.caretLayout(indicatorHeight: $0) }
+            .compactMap { [weak self] in self?.pinnedCaretHeight }
+            .map { [preferencesVM] in preferencesVM.caretLayout(indicatorHeight: $0) }
             .eraseToAnyPublisher()
         return Self.caretPlacementPublisher(isScrolling: isScrolling, layouts: layouts, getPosition: getPosition)
             .prepend(.hidden)
@@ -646,9 +648,16 @@ extension IndicatorWindowController {
             if !isActive {
                 isActive = true
             }
+            didPlacePinnedIndicator()
         case .mouse:
             moveNearMouse()
         }
+    }
+
+    private func didPlacePinnedIndicator() {
+        guard isActive, let placed = pendingPinnedPlacement else { return }
+        pendingPinnedPlacement = nil
+        placed(.success(()))
     }
 
     func stopMouseFollowSmoothing(resetPosition: Bool) {
@@ -687,6 +696,7 @@ extension IndicatorWindowController {
         } else if window?.isVisible != true || window?.isOnActiveSpace != true {
             active()
         }
+        didPlacePinnedIndicator()
     }
 
     private func ensureMouseFollowTimerRunning() {
