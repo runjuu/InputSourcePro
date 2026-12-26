@@ -639,6 +639,22 @@ final class ApplicationVMTerminalTests: XCTestCase {
         XCTAssertEqual(reads.count("B"), 1)
     }
 
+    func testCancellingOneQueuedProbeKeepsTheNextSubscriptionActive() {
+        let reads = Reads()
+        let release = DispatchSemaphore(value: 0)
+        TerminalProcess.queue.async { release.wait() }
+        let probe = TerminalProcess.onQueue { reads.read("A") }
+        let cancelled = probe.sink { _ in XCTFail("Cancelled probe published a pane") }
+        cancelled.cancel()
+
+        var received: String?
+        let active = probe.sink { received = $0?.pane }
+        defer { active.cancel() }
+        release.signal()
+        Self.waitUntil("the active probe receives its pane") { received == "A" }
+        XCTAssertEqual(reads.count("A"), 1)
+    }
+
     func testFastCommandProbesKeepTheFocusedProgramAndTTY() async throws {
         let app = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_113)
         let tty = "/dev/ttys113"
