@@ -80,7 +80,7 @@ struct AppRulesListColumn: View {
     @State private var ruleChangeVersion = 0
     @State private var editor = RuleListEditor()
     @State private var selectionQuery: String?
-    @State private var showBulkDeleteConfirmation = false
+    @State private var appsPendingDeletion: Set<AppRule>?
 
     private func filteredApps(in snapshot: RuleListSnapshot) -> [AppRule] {
         let query = rulesSelection.appSearchQuery
@@ -135,14 +135,18 @@ struct AppRulesListColumn: View {
             ruleChangeVersion &+= 1
         }
         .alert(
-            String(format: "Delete %@ Apps?".i18n(), "\(rulesSelection.selectedApps.count)"),
-            isPresented: $showBulkDeleteConfirmation
-        ) {
+            String(format: "Delete %@ Apps?".i18n(), "\(appsPendingDeletion?.count ?? 0)"),
+            isPresented: Binding(
+                get: { appsPendingDeletion != nil },
+                set: { if !$0 { appsPendingDeletion = nil } }
+            ),
+            presenting: appsPendingDeletion
+        ) { apps in
             Button("Cancel".i18n(), role: .cancel) {}
             Button("Delete".i18n(), role: .destructive) {
-                removeAppsNow()
+                removeAppsNow(apps)
             }
-        } message: {
+        } message: { _ in
             Text("Delete Multiple Apps Message".i18n())
         }
     }
@@ -183,20 +187,20 @@ struct AppRulesListColumn: View {
     }
 
     func requestRemoveApps() {
-        let count = visibleSelection.count
-        guard count > 0 else { return }
-        if RuleDeletionPolicy.requiresConfirmation(count: count) {
-            showBulkDeleteConfirmation = true
+        let apps = visibleSelection
+        guard !apps.isEmpty else { return }
+        if RuleDeletionPolicy.requiresConfirmation(count: apps.count) {
+            appsPendingDeletion = apps
         } else {
-            removeAppsNow()
+            removeAppsNow(apps)
         }
     }
 
-    func removeAppsNow() {
-        for app in visibleSelection {
+    private func removeAppsNow(_ apps: Set<AppRule>) {
+        for app in apps where app.managedObjectContext != nil && !app.isDeleted {
             preferencesVM.removeAppCustomization(app)
         }
-        rulesSelection.selectedApps.removeAll()
+        rulesSelection.selectedApps.subtract(apps)
     }
 
     func selectRunningApp(_ app: NSRunningApplication) {
