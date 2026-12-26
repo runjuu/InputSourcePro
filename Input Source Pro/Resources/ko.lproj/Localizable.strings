@@ -221,8 +221,8 @@
 
 "Delete" = "삭제";
 "Select Input Sources" = "입력 소스 선택";
-"Add Switch Group" = "스위치 그룹 추가";
-"Add a switch group to allow switching between multiple input sources using the same hotkey. Select at least two input sources." = "같은 단축키로 여러 입력 소스를 전환할 수 있도록 스위치 그룹을 추가합니다. 최소 두 개 이상의 입력 소스를 선택하세요.";
+"Add Switch Group" = "전환 그룹 추가";
+"Add a switch group to allow switching between multiple input sources using the same hotkey. Select at least two input sources." = "같은 단축키로 여러 입력 소스를 전환할 수 있도록 전환 그룹을 추가합니다. 최소 두 개 이상의 입력 소스를 선택하세요.";
 
 "System Reboot Required"      = "Mac을 다시 시작하면 변경 사항이 적용됩니다";
 "Cursor Lag Fix"              = "입력/커서 지연 해결";
@@ -408,7 +408,7 @@
 "Disabled" = "비활성화됨";
 "Changes below apply to all selected apps." = "아래 변경 사항은 선택한 모든 앱에 적용됩니다.";
 "Changes below apply to all selected rules." = "아래 변경 사항은 선택한 모든 규칙에 적용됩니다.";
-"Enhanced Mode is required for this app rule." = "이 앱 규칙에는 향상된 모드가 필요합니다.";
+"Enhanced Mode is required for this app rule." = "이 앱 규칙에는 고급 모드가 필요합니다.";
 "Terminal Process" = "터미널 프로세스";
 "Match pattern is empty." = "일치 패턴이 비어 있습니다.";
 "Process name is empty." = "프로세스 이름이 비어 있습니다.";

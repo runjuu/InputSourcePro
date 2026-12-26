@@ -221,8 +221,8 @@
 
 "Delete" = "削除";
 "Select Input Sources" = "入力ソースを選択";
-"Add Switch Group" = "スイッチグループを追加";
-"Add a switch group to allow switching between multiple input sources using the same hotkey. Select at least two input sources." = "同じホットキーを使用して複数の入力ソースを切り替えられるように、スイッチグループを追加します。少なくとも2つの入力ソースを選択してください。";
+"Add Switch Group" = "切り替えグループを追加";
+"Add a switch group to allow switching between multiple input sources using the same hotkey. Select at least two input sources." = "同じホットキーを使用して複数の入力ソースを切り替えられるように、切り替えグループを追加します。少なくとも2つの入力ソースを選択してください。";
 
 "System Reboot Required" = "Mac を再起動すると変更が適用されます";
 "Cursor Lag Fix" = "入力／カーソル遅延を修正";

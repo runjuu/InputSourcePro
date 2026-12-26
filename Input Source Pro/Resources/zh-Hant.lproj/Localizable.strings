@@ -334,8 +334,8 @@
 "OK" = "好";
 "Mixed" = "混合";
 "Click to edit value" = "點擊輸入數值";
-"Delete Switch Group?" = "刪除切換組？";
-"Delete Switch Group Message" = "這將刪除此切換組及其已設定的快速鍵。";
+"Delete Switch Group?" = "刪除切換群組？";
+"Delete Switch Group Message" = "這將刪除此切換群組及其已設定的快捷鍵。";
 "Remove" = "移除";
 "Enable" = "啟用";
 "Disable" = "停用";
@@ -426,7 +426,7 @@
 "Configure" = "設定";
 "Duplicate" = "複製";
 "Reset Settings" = "重設設定";
-"Edit Switch Group" = "編輯切換組";
+"Edit Switch Group" = "編輯切換群組";
 "Select at least two input sources." = "請至少選擇兩個輸入法。";
 "Modifier Left" = "左";
 "Modifier Right" = "右";
