@@ -7,7 +7,11 @@ struct RuleListEditor: NSViewRepresentable {
     func updateNSView(_ nsView: NSView, context: Context) {}
 
     func commitMarkedText() {
-        guard let window = anchor.window,
+        Self.commitMarkedText(in: anchor.window)
+    }
+
+    static func commitMarkedText(in window: NSWindow?) {
+        guard let window,
               let editor = window.firstResponder as? NSTextView,
               editor.isFieldEditor, editor.hasMarkedText(),
               !(editor.delegate is NSSearchField)

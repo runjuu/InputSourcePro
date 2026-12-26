@@ -175,6 +175,12 @@ class PreferencesWindowController: NSWindowController {
         window?.setFrameAutosaveName(Self.frameAutosaveName)
 
         navigationVM.$selection
+            .handleEvents(receiveOutput: { [weak self] nav in
+                guard let self else { return }
+                let previous = self.navigationVM.selection
+                guard previous != nav, previous == .browserRules || previous == .terminalRules else { return }
+                RuleListEditor.commitMarkedText(in: self.window)
+            })
             .receive(on: DispatchQueue.main)
             .sink { [weak self] nav in
                 self?.window?.title = nav.displayName
