@@ -310,8 +310,7 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
 
         UserDefaults.standard.set(false, forKey: "isShowIconInMenuBar")
         vm.undoManager.beginUndoGrouping()
-        let bindings = ObservedObject(wrappedValue: vm).projectedValue
-        bindings.preferences.isShowCapsLockStatus.wrappedValue = false
+        vm.binding(\.isShowCapsLockStatus).wrappedValue = false
         vm.undoManager.endUndoGrouping()
 
         vm.undoManager.undo()
@@ -331,8 +330,9 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
     }
 
     func testSliderDragRestoresBothTheContinuousSizeAndItsChangedPreset() {
-        let vm = makePreferencesVM(restoring: ["indicatorCustomSize", "indicatorSize"])
+        let vm = makePreferencesVM(restoring: ["indicatorCustomSize", "indicatorSize", "isShowIconInMenuBar"])
         vm.update {
+            $0.isShowIconInMenuBar = true
             $0.indicatorCustomSize = 24
             $0.indicatorSize = .medium
         }
@@ -341,6 +341,7 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         vm.withContinuousEdit(drag) {
             vm.update { $0.indicatorCustomSize = 25 }
         }
+        UserDefaults.standard.set(false, forKey: "isShowIconInMenuBar")
         vm.withContinuousEdit(drag) {
             vm.update {
                 $0.indicatorCustomSize = 36
@@ -349,9 +350,11 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         }
 
         vm.undoManager.undo()
+        XCTAssertFalse(vm.preferences.isShowIconInMenuBar)
         XCTAssertEqual(vm.preferences.indicatorCustomSize, 24)
         XCTAssertEqual(vm.preferences.indicatorSize, .medium)
         vm.undoManager.redo()
+        XCTAssertFalse(vm.preferences.isShowIconInMenuBar)
         XCTAssertEqual(vm.preferences.indicatorCustomSize, 36)
         XCTAssertEqual(vm.preferences.indicatorSize, .large)
     }

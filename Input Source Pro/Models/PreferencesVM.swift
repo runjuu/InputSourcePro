@@ -36,11 +36,7 @@ final class PreferencesVM: ObservableObject {
     static let managedObjectModel = NSPersistentContainer(name: "Main").managedObjectModel
 
     @Published
-    var preferences = Preferences() {
-        didSet {
-            recordPreferencesUndoIfNeeded()
-        }
-    }
+    private(set) var preferences = Preferences()
 
     @Published
     var keyboardConfigs: [KeyboardConfig] = []
@@ -79,10 +75,20 @@ final class PreferencesVM: ObservableObject {
     let undoManager = UndoManager()
     let undoRedoChanges = PassthroughSubject<Void, Never>()
 
-    private var lastPreferencesSnapshot = SettingsBackupPreferences()
-    private var isApplyingUndoRedo = false
+    private final class PreferencesEdit {
+        var changes: [(before: SettingsBackupPreferences, after: SettingsBackupPreferences)] = []
+
+        func append(before: SettingsBackupPreferences, after: SettingsBackupPreferences) {
+            if changes.last?.after == before {
+                changes[changes.count - 1].after = after
+            } else {
+                changes.append((before, after))
+            }
+        }
+    }
+
     private var continuousEditID: UUID?
-    private var lastUndoEditID: UUID?
+    private var lastContinuousEdit: (id: UUID, edit: PreferencesEdit)?
 
     var runtimeRuleChanges: AnyPublisher<Void, Never> {
         runtimeRuleChangeNotifier.changes
@@ -108,7 +114,6 @@ final class PreferencesVM: ObservableObject {
         self.permissionsVM = permissionsVM
         self.container = container
         mainStorage = MainStorage(container: container)
-        lastPreferencesSnapshot = SettingsBackupPreferences(preferences)
         container.viewContext.undoManager = undoManager
         terminalControl.setEnabledTerminals(preferences.enabledTerminals.compactMap(Terminal.init(rawValue:)))
         watchKeyboardConfigsChange()
@@ -177,32 +182,44 @@ final class PreferencesVM: ObservableObject {
         resetUndoHistory()
     }
 
-    func update(_ change: (inout Preferences) -> Void) {
-        var draft = preferences
+    func binding<Value>(_ path: WritableKeyPath<Preferences, Value>) -> Binding<Value> {
+        Binding(
+            get: { self.preferences[keyPath: path] },
+            set: { value in self.update { $0[keyPath: path] = value } }
+        )
+    }
 
+    func update(undoable: Bool = true, _ change: (inout Preferences) -> Void) {
+        let before = undoable && undoManager.isUndoRegistrationEnabled ? SettingsBackupPreferences(preferences) : nil
+        var draft = preferences
         change(&draft)
+        let after = before.map { _ in SettingsBackupPreferences(draft) }
 
         terminalControl.setEnabledTerminals(draft.enabledTerminals.compactMap(Terminal.init(rawValue:)))
         preferences = draft
+
+        guard let before, let after, before != after else { return }
+        recordPreferencesUndo(before: before, after: after)
+        if undoManager.isUndoing || undoManager.isRedoing,
+           before.terminalRules != after.terminalRules || before.enabledTerminals != after.enabledTerminals {
+            notifyRuntimeRulesChanged(.terminal)
+        }
     }
 
     func disableEnhancedModeIfUnavailable() {
         guard !permissionsVM.isAccessibilityEnabled, preferences.isEnhancedModeEnabled else { return }
-        lastPreferencesSnapshot.isEnhancedModeEnabled = false
-        update { $0.isEnhancedModeEnabled = false }
+        update(undoable: false) { $0.isEnhancedModeEnabled = false }
     }
 
     func syncPreviewAppearance(with colorScheme: ColorScheme) {
         let mode: Preferences.AppearanceMode = colorScheme == .dark ? .dark : .light
         guard preferences.isAutoAppearanceMode, preferences.appearanceMode != mode else { return }
-        lastPreferencesSnapshot.appearanceMode = mode
-        update { $0.appearanceMode = mode }
+        update(undoable: false) { $0.appearanceMode = mode }
     }
 
     func resetUndoHistory() {
         undoManager.removeAllActions()
-        lastPreferencesSnapshot = SettingsBackupPreferences(preferences)
-        lastUndoEditID = nil
+        lastContinuousEdit = nil
     }
 
     func withContinuousEdit(_ id: UUID?, change: () -> Void) {
@@ -221,53 +238,30 @@ final class PreferencesVM: ObservableObject {
         }
     }
 
-    private func recordPreferencesUndoIfNeeded() {
-        guard !isApplyingUndoRedo else { return }
-        let newSnapshot = SettingsBackupPreferences(preferences)
-        guard newSnapshot != lastPreferencesSnapshot else { return }
-
-        let oldSnapshot = lastPreferencesSnapshot
-        lastPreferencesSnapshot = newSnapshot
-        if continuousEditID == nil || continuousEditID != lastUndoEditID {
-            registerPreferencesUndo(restoring: oldSnapshot)
+    private func recordPreferencesUndo(before: SettingsBackupPreferences, after: SettingsBackupPreferences) {
+        if let lastContinuousEdit, lastContinuousEdit.id == continuousEditID {
+            lastContinuousEdit.edit.append(before: before, after: after)
+            return
         }
-        lastUndoEditID = continuousEditID
-    }
 
-    private func registerPreferencesUndo(restoring targetSnapshot: SettingsBackupPreferences) {
-        let changesEnhancedMode = targetSnapshot.isEnhancedModeEnabled != lastPreferencesSnapshot.isEnhancedModeEnabled
-        let changesAppearance = targetSnapshot.appearanceMode != lastPreferencesSnapshot.appearanceMode
-            || targetSnapshot.isAutoAppearanceMode != lastPreferencesSnapshot.isAutoAppearanceMode
+        let edit = PreferencesEdit()
+        edit.append(before: before, after: after)
+        lastContinuousEdit = continuousEditID.map { ($0, edit) }
         undoManager.registerUndo(withTarget: self) { vm in
-            let currentSnapshot = vm.lastPreferencesSnapshot
-            var restored = targetSnapshot
-            if !changesAppearance {
-                restored.appearanceMode = currentSnapshot.appearanceMode
+            vm.update { draft in
+                for (before, after) in edit.changes.reversed() {
+                    var target = before
+                    var replacing = after
+                    if before.isAutoAppearanceMode != after.isAutoAppearanceMode {
+                        replacing.appearanceMode = draft.appearanceMode
+                    }
+                    if before.isEnhancedModeEnabled != after.isEnhancedModeEnabled,
+                       !vm.permissionsVM.isAccessibilityEnabled {
+                        target.isEnhancedModeEnabled = false
+                    }
+                    target.restoreSnapshot(to: &draft, replacing: replacing)
+                }
             }
-            if !changesEnhancedMode {
-                restored.isEnhancedModeEnabled = currentSnapshot.isEnhancedModeEnabled
-            } else if !vm.permissionsVM.isAccessibilityEnabled {
-                restored.isEnhancedModeEnabled = false
-            }
-            vm.applyPreferencesSnapshotFromUndo(restored)
-            vm.registerPreferencesUndo(restoring: currentSnapshot)
-        }
-    }
-
-    private func applyPreferencesSnapshotFromUndo(_ snapshot: SettingsBackupPreferences) {
-        isApplyingUndoRedo = true
-        defer { isApplyingUndoRedo = false }
-
-        let terminalRulesChanged = snapshot.terminalRules != lastPreferencesSnapshot.terminalRules
-            || snapshot.enabledTerminals != lastPreferencesSnapshot.enabledTerminals
-        var draft = preferences
-        snapshot.restoreSnapshot(to: &draft, replacing: lastPreferencesSnapshot)
-        terminalControl.setEnabledTerminals(draft.enabledTerminals.compactMap(Terminal.init(rawValue:)))
-        preferences = draft
-        lastPreferencesSnapshot = snapshot
-        lastUndoEditID = nil
-        if terminalRulesChanged {
-            notifyRuntimeRulesChanged(.terminal)
         }
     }
 

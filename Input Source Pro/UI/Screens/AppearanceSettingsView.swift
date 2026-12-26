@@ -18,6 +18,10 @@ struct AppearanceSettingsView: View {
     @State private var previewCapsLockGeneration = 0
     @State private var previewBaseWidth: CGFloat? = nil
 
+    static func syncAppearanceBinding(for preferencesVM: PreferencesVM, colorScheme: ColorScheme) -> Binding<Bool> {
+        preferencesVM.binding(\.isAutoAppearanceMode)
+    }
+
     var body: some View {
         let infoBinding = Binding(
             get: {
@@ -427,7 +431,7 @@ struct AppearanceSettingsView: View {
 
                             SettingsToggleRow(
                                 title: "Always Active Glass".i18n(),
-                                isOn: $preferencesVM.preferences.isIndicatorAlwaysActiveGlass
+                                isOn: preferencesVM.binding(\.isIndicatorAlwaysActiveGlass)
                             ) {
                                 ExperimentalBadge(description: "Always Active Glass Description".i18n())
                             }
@@ -560,13 +564,13 @@ struct AppearanceSettingsView: View {
                     VStack(spacing: 0) {
                         SettingsToggleRow(
                             title: "Sync with OS".i18n(),
-                            isOn: $preferencesVM.preferences.isAutoAppearanceMode
+                            isOn: Self.syncAppearanceBinding(for: preferencesVM, colorScheme: colorScheme)
                         )
                         SettingsRowDivider()
 
                         SystemColorSchemeRow(
-                            background: $preferencesVM.preferences.indicatorBackgroundColor,
-                            foreground: $preferencesVM.preferences.indicatorForgegroundColor,
+                            background: preferencesVM.binding(\.indicatorBackgroundColor),
+                            foreground: preferencesVM.binding(\.indicatorForgegroundColor),
                             defaultBackground: defaultBackgroundColor,
                             defaultForeground: defaultForegroundColor,
                             onSelect: { background, foreground in

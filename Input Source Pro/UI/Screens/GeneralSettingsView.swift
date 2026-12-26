@@ -145,19 +145,19 @@ struct GeneralSettingsView: View {
                     SettingsSection(title: "Indicator Triggers") {
                         SettingsToggleRow(
                             title: "isActiveWhenLongpressLeftMouse".i18n(),
-                            isOn: $preferencesVM.preferences.isActiveWhenLongpressLeftMouse
+                            isOn: preferencesVM.binding(\.isActiveWhenLongpressLeftMouse)
                         )
                         SettingsRowDivider()
 
                         SettingsToggleRow(
                             title: "isActiveWhenSwitchInputSource".i18n(),
-                            isOn: $preferencesVM.preferences.isActiveWhenSwitchInputSource
+                            isOn: preferencesVM.binding(\.isActiveWhenSwitchInputSource)
                         )
                         SettingsRowDivider()
 
                         SettingsToggleRow(
                             title: "Display When Caps Lock Changes".i18n(),
-                            isOn: $preferencesVM.preferences.isShowCapsLockStatus,
+                            isOn: preferencesVM.binding(\.isShowCapsLockStatus),
                             accessibilityLabelText: "Display When Caps Lock Changes".i18n()
                         )
                         .help("Display the input source when Caps Lock changes, with a symbol while it is on.".i18n())
@@ -165,7 +165,7 @@ struct GeneralSettingsView: View {
 
                         SettingsToggleRow(
                             title: "Keep Caps Lock Indicator Visible".i18n(),
-                            isOn: $preferencesVM.preferences.isKeepCapsLockIndicatorVisible,
+                            isOn: preferencesVM.binding(\.isKeepCapsLockIndicatorVisible),
                             disabled: !preferencesVM.preferences.isShowCapsLockStatus || !preferencesVM.preferences.isEnhancedModeEnabled,
                             accessibilityLabelText: "Keep Caps Lock Indicator Visible".i18n()
                         ) {
@@ -175,13 +175,13 @@ struct GeneralSettingsView: View {
 
                         SettingsToggleRow(
                             title: "isActiveWhenSwitchApp".i18n(),
-                            isOn: $preferencesVM.preferences.isActiveWhenSwitchApp
+                            isOn: preferencesVM.binding(\.isActiveWhenSwitchApp)
                         )
                         SettingsRowDivider()
 
                         SettingsToggleRow(
                             title: "isActiveWhenFocusedElementChanges".i18n(),
-                            isOn: $preferencesVM.preferences.isActiveWhenFocusedElementChanges,
+                            isOn: preferencesVM.binding(\.isActiveWhenFocusedElementChanges),
                             disabled: !preferencesVM.preferences.isEnhancedModeEnabled
                         ) {
                             EnhancedModeRequiredBadge()
@@ -216,7 +216,7 @@ struct GeneralSettingsView: View {
                     SettingsSection(title: "") {
                         SettingsToggleRow(
                             title: "isHideWhenSwitchAppWithForceKeyboard".i18n(),
-                            isOn: $preferencesVM.preferences.isHideWhenSwitchAppWithForceKeyboard,
+                            isOn: preferencesVM.binding(\.isHideWhenSwitchAppWithForceKeyboard),
                             disabled: !(
                                 preferencesVM.preferences.isActiveWhenSwitchApp ||
                                     preferencesVM.preferences.isActiveWhenSwitchInputSource ||
@@ -233,13 +233,13 @@ struct GeneralSettingsView: View {
 
                         SettingsToggleRow(
                             title: "Launch at Login".i18n(),
-                            isOn: $preferencesVM.preferences.isLaunchAtLogin
+                            isOn: preferencesVM.binding(\.isLaunchAtLogin)
                         )
                         SettingsRowDivider()
 
                         SettingsToggleRow(
                             title: "Display Icon in Menu Bar".i18n(),
-                            isOn: $preferencesVM.preferences.isShowIconInMenuBar
+                            isOn: preferencesVM.binding(\.isShowIconInMenuBar)
                         )
 
                         if #available(macOS 14.0, *) {

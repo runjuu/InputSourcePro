@@ -144,7 +144,7 @@ struct PositionSettingsView: View {
                     VStack(spacing: 0) {
                         SettingsToggleRow(
                             title: "tryToDisplayIndicatorNearCursor".i18n(),
-                            isOn: $preferencesVM.preferences.tryToDisplayIndicatorNearCursor,
+                            isOn: preferencesVM.binding(\.tryToDisplayIndicatorNearCursor),
                             disabled: !preferencesVM.preferences.isEnhancedModeEnabled
                         ) {
                             QuestionButton(
@@ -170,7 +170,7 @@ struct PositionSettingsView: View {
 
                         SettingsToggleRow(
                             title: "isEnableAlwaysOnIndicator".i18n(),
-                            isOn: $preferencesVM.preferences.isEnableAlwaysOnIndicator,
+                            isOn: preferencesVM.binding(\.isEnableAlwaysOnIndicator),
                             disabled: !preferencesVM.preferences.isEnhancedModeEnabled
                         ) {
                             QuestionButton(
