@@ -1,3 +1,5 @@
+import Carbon
+import Combine
 import KeyboardShortcuts
 import XCTest
 @testable import Input_Source_Pro
@@ -357,6 +359,71 @@ final class ShortcutConflictTests: XCTestCase {
         )
 
         XCTAssertEqual(conflict, "ABC / Pinyin")
+    }
+
+    @MainActor
+    func testEnabledLayoutChangesRefreshDisplayShortcutConflicts() async throws {
+        let center = NotificationCenter()
+        let vm = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+        let sourceID = try XCTUnwrap(InputSource.sources.first?.persistentIdentifier)
+        let source = KeyboardShortcuts.Name(sourceID)
+        let display = KeyboardShortcuts.Name(PreferencesVM.showCurrentInputSourceShortcutId)
+        let savedSource = KeyboardShortcuts.getShortcut(for: source)
+        let savedDisplay = KeyboardShortcuts.getShortcut(for: display)
+        let defaults = UserDefaults.standard
+        let domain = try XCTUnwrap(Bundle.main.bundleIdentifier)
+        let saved = defaults.persistentDomain(forName: domain) ?? [:]
+        defer {
+            KeyboardShortcuts.removeAllHandlers()
+            KeyboardShortcuts.setShortcut(savedSource, for: source)
+            KeyboardShortcuts.setShortcut(savedDisplay, for: display)
+            for key in ["shortcutModeInputSourceMapping", "showCurrentInputSourceShortcutMode"] {
+                defaults.set(saved[key], forKey: key)
+            }
+        }
+        vm.update(undoable: false) {
+            $0.shortcutModeInputSourceMapping = [sourceID: .keyboardShortcut]
+            $0.showCurrentInputSourceShortcutMode = .keyboardShortcut
+        }
+        let shortcut = KeyboardShortcuts.Shortcut(.f20, modifiers: [.command, .option, .control, .shift])
+        KeyboardShortcuts.setShortcut(shortcut, for: display)
+        KeyboardShortcuts.setShortcut(nil, for: source)
+        let application = ApplicationVM(preferencesVM: vm, environment: .init(
+            frontmostApplication: { nil },
+            focusedApplication: { nil },
+            runningApplications: Empty().eraseToAnyPublisher(),
+            isTerminalEnabled: { _ in false },
+            probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) },
+            terminalPanelFocus: .live
+        ))
+        let indicator = IndicatorVM(
+            permissionsVM: vm.permissionsVM,
+            preferencesVM: vm,
+            applicationVM: application,
+            inputSourceVM: InputSourceVM(preferencesVM: vm),
+            inputSourceNotificationCenter: center
+        )
+
+        func post(_ name: Notification.Name) async {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global().async {
+                    center.post(name: name, object: nil)
+                    DispatchQueue.main.async { continuation.resume() }
+                }
+            }
+        }
+
+        KeyboardShortcuts.setShortcut(shortcut, for: source)
+        await post(Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String))
+        XCTAssertTrue(indicator.shortcutsConflictingWithDisplay.isEmpty)
+
+        let enabledChanged = Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String)
+        await post(enabledChanged)
+        XCTAssertEqual(indicator.shortcutsConflictingWithDisplay, [sourceID])
+
+        KeyboardShortcuts.setShortcut(nil, for: source)
+        await post(enabledChanged)
+        XCTAssertTrue(indicator.shortcutsConflictingWithDisplay.isEmpty)
     }
 
     func testRestoredKeyboardShortcutCannotSwitchLayoutsWhileDisplayingCurrentSource() {

@@ -97,7 +97,8 @@ final class IndicatorVM: ObservableObject {
         permissionsVM: PermissionsVM,
         preferencesVM: PreferencesVM,
         applicationVM: ApplicationVM,
-        inputSourceVM: InputSourceVM
+        inputSourceVM: InputSourceVM,
+        inputSourceNotificationCenter: NotificationCenter = DistributedNotificationCenter.default()
     ) {
         self.permissionsVM = permissionsVM
         self.preferencesVM = preferencesVM
