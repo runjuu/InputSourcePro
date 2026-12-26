@@ -1,5 +1,32 @@
 import SwiftUI
 
+struct RuleListEditor: NSViewRepresentable {
+    private let anchor = NSView()
+
+    func makeNSView(context: Context) -> NSView { anchor }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    func commitMarkedText() {
+        guard let window = anchor.window,
+              let editor = window.firstResponder as? NSTextView,
+              editor.isFieldEditor, editor.hasMarkedText(),
+              !(editor.delegate is NSSearchField)
+        else { return }
+        window.makeFirstResponder(nil)
+    }
+
+    func selection<ID: Hashable>(_ selection: Binding<Set<ID>>) -> Binding<Set<ID>> {
+        Binding(
+            get: { selection.wrappedValue },
+            set: { ids in
+                guard ids != selection.wrappedValue else { return }
+                commitMarkedText()
+                selection.wrappedValue = ids
+            }
+        )
+    }
+}
+
 struct AppRulesListColumn: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
     @EnvironmentObject var rulesSelection: RulesSelectionState

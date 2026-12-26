@@ -4,6 +4,7 @@ struct TerminalRulesListColumn: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
     @EnvironmentObject var rulesSelection: RulesSelectionState
     @EnvironmentObject var rulesLayout: RulesLayoutState
+    @State private var editor = RuleListEditor()
     @State private var selectionQuery: String?
     @State private var showBulkDeleteConfirmation = false
 
@@ -83,7 +84,7 @@ struct TerminalRulesListColumn: View {
                         action: { rulesSelection.terminalSearchQuery = "" }
                     )
                 } else {
-                    List(filteredRules, selection: $rulesSelection.selectedTerminalRuleIds) { rule in
+                    List(filteredRules, selection: editor.selection($rulesSelection.selectedTerminalRuleIds)) { rule in
                         TerminalRuleRow(
                             isSelected: rulesSelection.selectedTerminalRuleIds.contains(rule.id),
                             alignIcons: alignIcons,
@@ -124,6 +125,7 @@ struct TerminalRulesListColumn: View {
                 isRemoveDisabled: rulesSelection.selectedTerminalRuleIds.isEmpty
             )
         }
+        .background(editor)
         .alert(
             String(format: "Delete %@ Rules?".i18n(), "\(rulesSelection.selectedTerminalRuleIds.count)"),
             isPresented: $showBulkDeleteConfirmation
@@ -155,7 +157,8 @@ struct TerminalRulesListColumn: View {
     }
 
     func duplicateRule(_ rule: TerminalRule) {
-        var copy = rule
+        editor.commitMarkedText()
+        guard var copy = preferencesVM.terminalRules.first(where: { $0.id == rule.id }) else { return }
         copy.id = UUID()
         copy.createdAt = Date()
         preferencesVM.saveTerminalRule(copy)
@@ -164,6 +167,7 @@ struct TerminalRulesListColumn: View {
     }
 
     func addRule() {
+        editor.commitMarkedText()
         Self.addNewRule(preferencesVM: preferencesVM, rulesSelection: rulesSelection)
     }
 

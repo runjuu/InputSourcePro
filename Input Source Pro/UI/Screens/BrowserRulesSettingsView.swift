@@ -11,6 +11,7 @@ struct BrowserRulesListColumn: View {
     @EnvironmentObject var rulesSelection: RulesSelectionState
     @EnvironmentObject var rulesLayout: RulesLayoutState
     @State private var ruleChangeVersion = 0
+    @State private var editor = RuleListEditor()
     @State private var selectionQuery: String?
     @State private var showBulkDeleteConfirmation = false
     @State private var showAccessibilityRequest = false
@@ -101,7 +102,7 @@ struct BrowserRulesListColumn: View {
                         action: { rulesSelection.browserSearchQuery = "" }
                     )
                 } else {
-                    List(filteredRules, id: \.self, selection: $rulesSelection.selectedBrowserRules) { rule in
+                    List(filteredRules, id: \.self, selection: editor.selection($rulesSelection.selectedBrowserRules)) { rule in
                         BrowserRuleRow(
                             isSelected: rulesSelection.selectedBrowserRules.contains(rule),
                             alignIcons: alignIcons,
@@ -140,6 +141,7 @@ struct BrowserRulesListColumn: View {
                 isRemoveDisabled: rulesSelection.selectedBrowserRules.isEmpty
             )
         }
+        .background(editor)
         .alert(
             String(format: "Delete %@ Rules?".i18n(), "\(rulesSelection.selectedBrowserRules.count)"),
             isPresented: $showBulkDeleteConfirmation
@@ -177,6 +179,7 @@ struct BrowserRulesListColumn: View {
     }
 
     func duplicateRule(_ rule: BrowserRule) {
+        editor.commitMarkedText()
         let copy = preferencesVM.addBrowserRule(
             type: rule.type,
             value: rule.value ?? "",
@@ -202,6 +205,7 @@ struct BrowserRulesListColumn: View {
     }
 
     func addRule() {
+        editor.commitMarkedText()
         Self.addNewRule(preferencesVM: preferencesVM, rulesSelection: rulesSelection)
     }
 
