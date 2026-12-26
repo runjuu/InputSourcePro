@@ -347,25 +347,65 @@ final class BrowserRuleSelectionTests: XCTestCase {
         try checkTerminalComposition(.select)
     }
 
-    private enum ListAction { case add, duplicate, select }
+    func testAppDetailShowsLastRowAfterRapidSelectionChanges() throws {
+        let first = preferencesVM.addAppCustomization(URL(fileURLWithPath: "/First.app"), bundleId: "test.first")
+        let second = preferencesVM.addAppCustomization(URL(fileURLWithPath: "/Second.app"), bundleId: "test.second")
+        preferencesVM.setFunctionKeyMode(first, .mediaKeys)
+        preferencesVM.setFunctionKeyMode(second, .functionKeys)
+        let window = detailWindow(RulesSettingsView().environment(\.managedObjectContext, context), width: 800)
+        defer { window.orderOut(nil) }
+        let content = try XCTUnwrap(window.contentView)
+        let title = "Use Function Keys".i18n()
+        ApplicationVMTerminalTests.waitUntil("The first app shows media keys", timeout: 2) {
+            keyboardPicker(in: content, containing: title)?.titleOfSelectedItem == "Use Media Keys".i18n()
+        }
+
+        let table = try XCTUnwrap(ruleList(in: content))
+        for row in [1, 0, 1] {
+            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        }
+        ApplicationVMTerminalTests.waitUntil("The second app shows function keys", timeout: 2) {
+            table.selectedRow == 1 && keyboardPicker(in: content, containing: title)?.titleOfSelectedItem == title
+        }
+    }
+
+    func testBrowserDetailShowsLastRowAfterRapidSelectionChanges() throws {
+        try checkBrowserComposition(.reselect)
+    }
+
+    func testTerminalDetailShowsLastRowAfterRapidSelectionChanges() throws {
+        try checkTerminalComposition(.reselect)
+    }
+
+    private enum ListAction {
+        case add, duplicate, select, reselect
+
+        var secondRuleValue: String? {
+            switch self {
+            case .add, .duplicate: return nil
+            case .select: return ""
+            case .reselect: return "second.example"
+            }
+        }
+    }
 
     private func checkBrowserComposition(_ action: ListAction) throws {
         let first = makeRule(type: .domain, value: "")
-        if action == .select { _ = makeRule(type: .domain, value: "") }
+        if let value = action.secondRuleValue { _ = makeRule(type: .domain, value: value) }
         try context.save()
         try performWhileComposing(action, in: BrowserRulesSettingsView())
 
         let rules = try context.fetch(BrowserRule.fetchRequest())
         XCTAssertEqual(rules.count, 2)
         XCTAssertEqual(first.value, "漢字")
-        XCTAssertEqual(rules.first { $0 != first }?.value, action == .duplicate ? "漢字" : "")
+        XCTAssertEqual(rules.first { $0 != first }?.value, action == .duplicate ? "漢字" : action.secondRuleValue ?? "")
     }
 
     private func checkTerminalComposition(_ action: ListAction) throws {
         try installTerminalRule(TerminalRule(program: ""))
-        if action == .select { preferencesVM.saveTerminalRule(TerminalRule(program: "")) }
+        if let value = action.secondRuleValue { preferencesVM.saveTerminalRule(TerminalRule(program: value)) }
         try performWhileComposing(action, in: TerminalRulesSettingsView())
-        XCTAssertEqual(preferencesVM.terminalRules.map(\.program), ["漢字", action == .duplicate ? "漢字" : ""])
+        XCTAssertEqual(preferencesVM.terminalRules.map(\.program), ["漢字", action == .duplicate ? "漢字" : action.secondRuleValue ?? ""])
     }
 
     private struct ListButton: PrimitiveButtonStyle {
@@ -383,6 +423,11 @@ final class BrowserRuleSelectionTests: XCTestCase {
         }
     }
 
+    private func ruleList(in view: NSView) -> NSTableView? {
+        if let table = view as? NSTableView { return table }
+        return view.subviews.lazy.compactMap { self.ruleList(in: $0) }.first
+    }
+
     private func performWhileComposing(_ action: ListAction, in settings: some View) throws {
         preferencesVM.resetUndoHistory()
         var buttons = [CGFloat: PrimitiveButtonStyleConfiguration]()
@@ -393,12 +438,8 @@ final class BrowserRuleSelectionTests: XCTestCase {
         let window = detailWindow(view, width: 800)
         defer { window.orderOut(nil) }
 
-        func ruleList(in view: NSView) -> NSTableView? {
-            if let table = view as? NSTableView { return table }
-            return view.subviews.lazy.compactMap { ruleList(in: $0) }.first
-        }
-
-        try commitMarkedText(in: window, replacing: "", switchingTo: nil, selectFirst: true) {
+        let expectedValue = action == .reselect ? action.secondRuleValue : nil
+        try commitMarkedText(in: window, replacing: "", switchingTo: expectedValue, selectFirst: true) {
             let table = try XCTUnwrap(ruleList(in: XCTUnwrap(window.contentView)))
             switch action {
             case .add:
@@ -414,8 +455,10 @@ final class BrowserRuleSelectionTests: XCTestCase {
                 menu.update()
                 let index = try XCTUnwrap(menu.items.firstIndex { $0.title == "Duplicate".i18n() })
                 menu.performActionForItem(at: index)
-            case .select:
-                table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+            case .select, .reselect:
+                for row in action == .reselect ? [1, 0, 1] : [1] {
+                    table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+                }
             }
             window.layoutIfNeeded()
             ApplicationVMTerminalTests.waitUntil("The second row is selected", timeout: 2) {
