@@ -362,6 +362,122 @@ final class ShortcutConflictTests: XCTestCase {
     }
 
     @MainActor
+    private func makeIndicator(_ vm: PreferencesVM) -> IndicatorVM {
+        let application = ApplicationVM(preferencesVM: vm, environment: .init(
+            frontmostApplication: { nil },
+            focusedApplication: { nil },
+            runningApplications: Empty().eraseToAnyPublisher(),
+            isTerminalEnabled: { _ in false },
+            probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) },
+            terminalPanelFocus: .live
+        ))
+        return IndicatorVM(
+            permissionsVM: vm.permissionsVM,
+            preferencesVM: vm,
+            applicationVM: application,
+            inputSourceVM: InputSourceVM(preferencesVM: vm)
+        )
+    }
+
+    @MainActor
+    func testUndoGroupDeletionRestoresItsPriorityOverAReturningLayout() throws {
+        let vm = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+        vm.addHotKeyGroup(inputSources: InputSource.sources)
+        let group = try XCTUnwrap(vm.getHotKeyGroups().first)
+        let groupID = try XCTUnwrap(group.id)
+        let sourceID = try XCTUnwrap(InputSource.sources.first?.persistentIdentifier)
+        let sourceName = KeyboardShortcuts.Name(sourceID)
+        let groupName = KeyboardShortcuts.Name(groupID)
+        let savedSource = KeyboardShortcuts.getShortcut(for: sourceName)
+        let defaults = UserDefaults.standard
+        let domain = try XCTUnwrap(Bundle.main.bundleIdentifier)
+        let saved = defaults.persistentDomain(forName: domain) ?? [:]
+        defer {
+            KeyboardShortcuts.removeAllHandlers()
+            KeyboardShortcuts.setShortcut(nil, for: groupName)
+            KeyboardShortcuts.setShortcut(savedSource, for: sourceName)
+            for key in [
+                "shortcutOwnerIDs", "shortcutModeInputSourceMapping", "shortcutModeGroupMapping",
+                "singleModifierTriggerGroupMapping", "singleModifierGroupMapping",
+            ] {
+                defaults.set(saved[key], forKey: key)
+            }
+        }
+        vm.update(undoable: false) {
+            $0.shortcutModeInputSourceMapping = [sourceID: .keyboardShortcut]
+            $0.shortcutModeGroupMapping = [groupID: .keyboardShortcut]
+        }
+        let shortcut = KeyboardShortcuts.Shortcut(.f20, modifiers: [.command, .option, .control, .shift])
+        KeyboardShortcuts.setShortcut(nil, for: sourceName)
+        KeyboardShortcuts.setShortcut(shortcut, for: groupName)
+        vm.registerKeyboardShortcutUndo(for: groupName, restoring: nil)
+        let indicator = makeIndicator(vm)
+        KeyboardShortcuts.setShortcut(shortcut, for: sourceName)
+        indicator.refreshShortcut()
+        XCTAssertEqual(indicator.shortcutConflicts[sourceID], groupID)
+
+        vm.resetUndoHistory()
+        vm.deleteHotKeyGroup(group)
+        indicator.refreshShortcut()
+        XCTAssertNil(indicator.shortcutConflicts[sourceID])
+        XCTAssertEqual(KeyboardShortcuts.getShortcut(for: sourceName), shortcut)
+
+        vm.undoManager.undo()
+        indicator.refreshShortcut()
+        XCTAssertEqual(KeyboardShortcuts.getShortcut(for: groupName), shortcut)
+        XCTAssertEqual(indicator.shortcutConflicts[sourceID], groupID)
+        XCTAssertNil(indicator.shortcutConflicts[groupID])
+        XCTAssertFalse(vm.undoManager.canUndo)
+
+        vm.undoManager.redo()
+        indicator.refreshShortcut()
+        XCTAssertNil(KeyboardShortcuts.getShortcut(for: groupName))
+        XCTAssertNil(indicator.shortcutConflicts[sourceID])
+        XCTAssertFalse(vm.undoManager.canRedo)
+    }
+
+    @MainActor
+    func testRelaunchKeepsTheExistingLayoutShortcutWhenALaterBindingReturns() throws {
+        let vm = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+        let layouts = InputSource.sources.prefix(2).map(\.persistentIdentifier)
+        let currentID = try XCTUnwrap(layouts.first)
+        let returningID = layouts.dropFirst().first ?? PreferencesVM.functionKeysToggleShortcutId
+        let current = KeyboardShortcuts.Name(currentID)
+        let returning = KeyboardShortcuts.Name(returningID)
+        let savedCurrent = KeyboardShortcuts.getShortcut(for: current)
+        let savedReturning = KeyboardShortcuts.getShortcut(for: returning)
+        let defaults = UserDefaults.standard
+        let domain = try XCTUnwrap(Bundle.main.bundleIdentifier)
+        let saved = defaults.persistentDomain(forName: domain) ?? [:]
+        defer {
+            KeyboardShortcuts.removeAllHandlers()
+            KeyboardShortcuts.setShortcut(savedCurrent, for: current)
+            KeyboardShortcuts.setShortcut(savedReturning, for: returning)
+            for key in ["shortcutOwnerIDs", "shortcutModeInputSourceMapping", "functionKeysToggleShortcutMode"] {
+                defaults.set(saved[key], forKey: key)
+            }
+        }
+        vm.update(undoable: false) {
+            $0.shortcutModeInputSourceMapping = Dictionary(uniqueKeysWithValues: layouts.map { ($0, .keyboardShortcut) })
+            $0.functionKeysToggleShortcutMode = .keyboardShortcut
+        }
+        let shortcut = KeyboardShortcuts.Shortcut(.f20, modifiers: [.command, .option, .control, .shift])
+        KeyboardShortcuts.setShortcut(shortcut, for: current)
+        KeyboardShortcuts.setShortcut(nil, for: returning)
+        let indicator = makeIndicator(vm)
+        KeyboardShortcuts.setShortcut(shortcut, for: returning)
+        indicator.refreshShortcut()
+        XCTAssertEqual(indicator.shortcutConflicts[returningID], currentID)
+        XCTAssertFalse(vm.undoManager.canUndo)
+
+        let restarted = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+        let relaunched = makeIndicator(restarted)
+        XCTAssertEqual(relaunched.shortcutConflicts[returningID], currentID)
+        XCTAssertNil(relaunched.shortcutConflicts[currentID])
+        XCTAssertFalse(restarted.undoManager.canUndo)
+    }
+
+    @MainActor
     func testEnabledLayoutChangesRefreshDisplayShortcutConflicts() async throws {
         let center = NotificationCenter()
         let vm = try ApplicationVMTerminalTests.inMemoryPreferencesVM(inputSourceNotificationCenter: center)
@@ -377,7 +493,7 @@ final class ShortcutConflictTests: XCTestCase {
             KeyboardShortcuts.removeAllHandlers()
             KeyboardShortcuts.setShortcut(savedSource, for: source)
             KeyboardShortcuts.setShortcut(savedDisplay, for: display)
-            for key in ["shortcutModeInputSourceMapping", "showCurrentInputSourceShortcutMode"] {
+            for key in ["shortcutOwnerIDs", "shortcutModeInputSourceMapping", "showCurrentInputSourceShortcutMode"] {
                 defaults.set(saved[key], forKey: key)
             }
         }
@@ -388,20 +504,7 @@ final class ShortcutConflictTests: XCTestCase {
         let shortcut = KeyboardShortcuts.Shortcut(.f20, modifiers: [.command, .option, .control, .shift])
         KeyboardShortcuts.setShortcut(shortcut, for: display)
         KeyboardShortcuts.setShortcut(nil, for: source)
-        let application = ApplicationVM(preferencesVM: vm, environment: .init(
-            frontmostApplication: { nil },
-            focusedApplication: { nil },
-            runningApplications: Empty().eraseToAnyPublisher(),
-            isTerminalEnabled: { _ in false },
-            probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) },
-            terminalPanelFocus: .live
-        ))
-        let indicator = IndicatorVM(
-            permissionsVM: vm.permissionsVM,
-            preferencesVM: vm,
-            applicationVM: application,
-            inputSourceVM: InputSourceVM(preferencesVM: vm)
-        )
+        let indicator = makeIndicator(vm)
 
         func post(_ name: Notification.Name) async {
             await withCheckedContinuation { continuation in
