@@ -497,25 +497,28 @@ final class ShortcutConflictTests: XCTestCase {
         KeyboardShortcuts.setShortcut(nil, for: display)
         vm.registerKeyboardShortcutUndo(for: display, restoring: shortcut)
         indicator.refreshShortcut()
-        KeyboardShortcuts.setShortcut(shortcut, for: group)
-        indicator.refreshShortcut(undoable: false)
-        KeyboardShortcuts.setShortcut(shortcut, for: toggle)
-        indicator.refreshShortcut(undoable: false)
-        XCTAssertEqual(indicator.shortcutConflicts[toggleID], groupID)
 
-        for _ in 0..<2 {
+        for (first, second) in [(group, toggle), (toggle, group)] {
+            KeyboardShortcuts.setShortcut(nil, for: second)
+            KeyboardShortcuts.setShortcut(shortcut, for: first)
+            indicator.refreshShortcut(undoable: false)
+            KeyboardShortcuts.setShortcut(shortcut, for: second)
+            indicator.refreshShortcut(undoable: false)
+            XCTAssertEqual(indicator.shortcutConflicts[second.rawValue], first.rawValue)
+
             vm.undoManager.undo()
             ApplicationVMTerminalTests.waitUntil("Undo restores Display") {
-                indicator.shortcutConflicts[groupID] == displayID
+                indicator.shortcutConflicts[first.rawValue] == displayID
             }
-            XCTAssertEqual(indicator.shortcutConflicts[toggleID], displayID)
+            XCTAssertEqual(indicator.shortcutConflicts[second.rawValue], displayID)
+
             vm.undoManager.redo()
             ApplicationVMTerminalTests.waitUntil("Redo clears Display") {
-                indicator.shortcutConflicts[groupID] != displayID
+                indicator.shortcutConflicts[first.rawValue] != displayID
             }
-            XCTAssertEqual(indicator.shortcutConflicts[toggleID], groupID)
-            XCTAssertTrue(KeyboardShortcuts.isEnabled(for: group))
-            XCTAssertFalse(KeyboardShortcuts.isEnabled(for: toggle))
+            XCTAssertEqual(indicator.shortcutConflicts[second.rawValue], first.rawValue)
+            XCTAssertTrue(KeyboardShortcuts.isEnabled(for: first))
+            XCTAssertFalse(KeyboardShortcuts.isEnabled(for: second))
         }
     }
 
