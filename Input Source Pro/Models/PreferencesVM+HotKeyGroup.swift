@@ -25,12 +25,18 @@ extension PreferencesVM {
         saveContext()
     }
 
+    @discardableResult
     func updateHotKeyGroup(
         _ group: HotKeyGroup,
         inputSources: [InputSource]
-    ) {
-        saveContext {
-            group.inputSources = inputSources
+    ) -> Bool {
+        let identifiers = group.inputSourceIdentifiers(selecting: inputSources.map(\.persistentIdentifier)) {
+            InputSource.resolvePersistedIdentifier($0)?.persistentIdentifier
+        }
+        guard identifiers != group.persistedInputSourceIdentifiers else { return false }
+
+        return saveContext {
+            group.updatePersistedInputSourceIdentifiers(identifiers)
         }
     }
 

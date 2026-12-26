@@ -188,6 +188,52 @@ final class ShortcutConflictTests: XCTestCase {
     }
 
     @MainActor
+    func testGroupEditOnlyDropsDeselectedSourcesAndAppendsNewMembers() throws {
+        let vm = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+        vm.addHotKeyGroup(inputSources: [])
+        let group = try XCTUnwrap(vm.getHotKeyGroups().first)
+        group.updatePersistedInputSourceIdentifiers(["B", "offline", "legacy-A"])
+        let installed = ["A": "A", "B": "B", "legacy-A": "A", "C": "C"]
+
+        let edited = group.inputSourceIdentifiers(selecting: ["C", "A"]) { installed[$0] }
+
+        XCTAssertEqual(edited, ["offline", "legacy-A", "C"])
+    }
+
+    func testDraftCanCombineIndividuallyAssignedModifiers() {
+        let assignments = [
+            ShortcutAssignment(id: "abc", displayName: "ABC", shortcut: ModifierCombo(keys: [.leftShift])),
+            ShortcutAssignment(id: "pinyin", displayName: "Pinyin", shortcut: ModifierCombo(keys: [.rightOption]))
+        ]
+        var draft = ModifierComboDraft()
+        draft.set(.leftShift, isOn: true)
+        draft.set(.rightOption, isOn: true)
+
+        let decision = ShortcutConflict.resolve(
+            proposed: draft.combo,
+            currentId: "group",
+            lastAccepted: nil,
+            assignments: assignments
+        )
+
+        XCTAssertNil(decision.conflictOwnerName)
+        XCTAssertEqual(decision.accepted, ModifierCombo(keys: [.leftShift, .rightOption]))
+    }
+
+    func testDraftOnlyAllowsOneSideOfAModifier() {
+        var draft = ModifierComboDraft(ModifierCombo(keys: [.leftCommand]))
+        XCTAssertTrue(draft.isDisabled(.rightCommand))
+        draft.set(.rightCommand, isOn: true)
+        XCTAssertEqual(draft.combo, ModifierCombo(keys: [.leftCommand]))
+
+        draft.set(.leftCommand, isOn: false)
+        XCTAssertNil(draft.combo)
+        XCTAssertFalse(draft.isDisabled(.rightCommand))
+        draft.set(.rightCommand, isOn: true)
+        XCTAssertEqual(draft.combo, ModifierCombo(keys: [.rightCommand]))
+    }
+
+    @MainActor
     func testDisplayCurrentChordAndTriggerUndoTogether() throws {
         let defaults = UserDefaults.standard
         let domain = Bundle.main.bundleIdentifier.flatMap { defaults.persistentDomain(forName: $0) } ?? [:]

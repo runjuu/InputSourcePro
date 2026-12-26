@@ -29,6 +29,7 @@ struct AddSwitchingGroupButton: View {
 struct SwitchGroupEditorPopover: View {
     let title: String
     let confirmTitle: String
+    let initialSelections: Set<String>
     let onConfirm: ([InputSource]) -> Void
     let onCancel: () -> Void
 
@@ -43,6 +44,7 @@ struct SwitchGroupEditorPopover: View {
     ) {
         self.title = title
         self.confirmTitle = confirmTitle
+        self.initialSelections = initialSelections
         self.onConfirm = onConfirm
         self.onCancel = onCancel
         self._selections = State(initialValue: initialSelections)
@@ -93,7 +95,7 @@ struct SwitchGroupEditorPopover: View {
                 .controlSize(.small)
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.borderedProminent)
-                .disabled(selections.count < 2)
+                .disabled(selections.count < 2 || selections == initialSelections)
             }
         }
         .padding(14)

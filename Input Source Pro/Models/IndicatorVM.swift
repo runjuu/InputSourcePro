@@ -28,8 +28,6 @@ final class IndicatorVM: ObservableObject {
     /// indicator can show the new mode the same way it shows input-source changes.
     let functionKeyModeChangeSubject = PassthroughSubject<FKeyMode, Never>()
 
-    /// Fires when the user triggers the "Display Current Input Source" shortcut
-    /// without switching input sources.
     let showCurrentInputSourceSubject = PassthroughSubject<Void, Never>()
 
     @Published
@@ -175,6 +173,7 @@ final class IndicatorVM: ObservableObject {
 
         preferencesVM.$preferences
             .map(\.isRestorePreviouslyUsedInputSource)
+            .removeDuplicates()
             .filter { $0 == false }
             .sink { [weak self] _ in
                 self?.preferencesVM.clearKeyboardCache()

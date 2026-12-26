@@ -1,6 +1,7 @@
 import Combine
 import CoreData
 import KeyboardShortcuts
+import SwiftUI
 import XCTest
 @testable import Input_Source_Pro
 
@@ -79,8 +80,9 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
     private func makePreferencesVM(restoring keys: [String]) -> PreferencesVM {
         let defaults = UserDefaults.standard
         let domain = Bundle.main.bundleIdentifier.flatMap { defaults.persistentDomain(forName: $0) } ?? [:]
+        let restoredKeys = keys + [UpdateChannelSettings.preferenceKey]
         addTeardownBlock {
-            for key in keys {
+            for key in restoredKeys {
                 if let value = domain[key] {
                     defaults.set(value, forKey: key)
                 } else {
@@ -116,9 +118,13 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         let initialIcon = vm.preferences.isShowIconInMenuBar
         let initialTrigger = vm.preferences.isActiveWhenSwitchApp
 
+        vm.undoManager.groupsByEvent = false
+        vm.undoManager.beginUndoGrouping()
         vm.update { $0.isShowIconInMenuBar.toggle() }
         vm.undoManager.endUndoGrouping()
+        vm.undoManager.beginUndoGrouping()
         vm.update { $0.isActiveWhenSwitchApp.toggle() }
+        vm.undoManager.endUndoGrouping()
 
         vm.undoManager.undo()
         XCTAssertEqual(vm.preferences.isShowIconInMenuBar, !initialIcon)
@@ -128,6 +134,305 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         vm.undoManager.redo()
         XCTAssertEqual(vm.preferences.isShowIconInMenuBar, !initialIcon)
         XCTAssertEqual(vm.preferences.isActiveWhenSwitchApp, initialTrigger)
+    }
+
+    func testSliderDragsEachUndoInOneStep() {
+        let vm = makePreferencesVM(restoring: ["indicatorOpacity", "isShowIconInMenuBar"])
+        vm.update { $0.indicatorOpacity = 1 }
+        vm.resetUndoHistory()
+        let initialOpacity = vm.preferences.indicatorOpacity
+        let initialIcon = vm.preferences.isShowIconInMenuBar
+        let firstDrag = UUID()
+        let secondDrag = UUID()
+
+        func setOpacity(_ opacity: Double, drag: UUID) {
+            vm.withContinuousEdit(drag) {
+                vm.update { $0.indicatorOpacity = opacity }
+            }
+        }
+
+        vm.undoManager.groupsByEvent = false
+        vm.undoManager.beginUndoGrouping()
+        setOpacity(0.3, drag: firstDrag)
+        vm.undoManager.endUndoGrouping()
+        vm.undoManager.beginUndoGrouping()
+        setOpacity(0.4, drag: firstDrag)
+        setOpacity(0.5, drag: secondDrag)
+        vm.undoManager.endUndoGrouping()
+        vm.undoManager.beginUndoGrouping()
+        setOpacity(0.6, drag: secondDrag)
+        vm.update { $0.isShowIconInMenuBar.toggle() }
+        vm.undoManager.endUndoGrouping()
+
+        vm.undoManager.undo()
+        XCTAssertEqual(vm.preferences.isShowIconInMenuBar, initialIcon)
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.6)
+        vm.undoManager.undo()
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.4)
+        vm.undoManager.undo()
+        XCTAssertEqual(vm.preferences.indicatorOpacity, initialOpacity)
+        vm.undoManager.redo()
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.4)
+        vm.undoManager.redo()
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.6)
+    }
+
+    func testUndoAndRedoRestoreRecordedKeyboardShortcuts() {
+        let vm = makePreferencesVM(restoring: [])
+        let name = KeyboardShortcuts.Name(UUID().uuidString)
+        let original = KeyboardShortcuts.Shortcut(.f18, modifiers: .command)
+        let replacement = KeyboardShortcuts.Shortcut(.f19, modifiers: .command)
+        KeyboardShortcuts.setShortcut(original, for: name)
+        defer { KeyboardShortcuts.reset([name]) }
+
+        KeyboardShortcuts.setShortcut(replacement, for: name)
+        vm.registerKeyboardShortcutUndo(for: name, restoring: original)
+        vm.undoManager.undo()
+        XCTAssertEqual(KeyboardShortcuts.getShortcut(for: name), original)
+        vm.undoManager.redo()
+        XCTAssertEqual(KeyboardShortcuts.getShortcut(for: name), replacement)
+    }
+
+    private func makeIndicator(_ vm: PreferencesVM) -> IndicatorVM {
+        let application = ApplicationVM(preferencesVM: vm, environment: .init(
+            frontmostApplication: { nil },
+            focusedApplication: { nil },
+            runningApplications: Empty().eraseToAnyPublisher(),
+            isTerminalEnabled: { _ in false },
+            probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) },
+            terminalPanelFocus: .live
+        ))
+        return IndicatorVM(
+            permissionsVM: vm.permissionsVM,
+            preferencesVM: vm,
+            applicationVM: application,
+            inputSourceVM: InputSourceVM(preferencesVM: vm)
+        )
+    }
+
+    func testPreviewAppearanceChangeKeepsTheInputSourceRememberedByAnAppRule() throws {
+        let vm = makePreferencesVM(restoring: [
+            "isRestorePreviouslyUsedInputSource", "systemWideDefaultKeyboardId", "isAutoAppearanceMode", "appearanceMode",
+        ])
+        vm.update {
+            $0.isRestorePreviouslyUsedInputSource = false
+            $0.systemWideDefaultKeyboardId = ""
+            $0.isAutoAppearanceMode = true
+            $0.appearanceMode = .light
+        }
+        let app = AppKind.normal(app: .current, info: (nil, false))
+        let rule = try XCTUnwrap(vm.addAppCustomization(.current))
+        vm.setKeyboardRestoreStrategy(.RestorePreviouslyUsedOne, for: [rule])
+        let source = try XCTUnwrap(InputSource.sources.first)
+        defer { KeyboardShortcuts.removeAllHandlers() }
+        withExtendedLifetime(makeIndicator(vm)) {
+            vm.cacheKeyboardFor(app, keyboard: source)
+            XCTAssertEqual(vm.getAppAutoSwitchKeyboard(app)?.inputSource, source)
+
+            vm.syncPreviewAppearance(with: .dark)
+            XCTAssertEqual(vm.preferences.appearanceMode, .dark)
+            XCTAssertEqual(vm.getAppAutoSwitchKeyboard(app)?.inputSource, source)
+        }
+    }
+
+    func testUndoOfAppearanceLeavesSystemDefaultsAndActiveRulesAlone() throws {
+        let defaults = UserDefaults.standard
+        let domain = try XCTUnwrap(Bundle.main.bundleIdentifier)
+        let systemKeys = ["isFunctionKeysEnabled", "isLaunchAtLogin"]
+        let vm = makePreferencesVM(restoring: systemKeys + ["indicatorOpacity", "terminalRules"])
+        for key in systemKeys {
+            defaults.removeObject(forKey: key)
+        }
+        vm.update { $0.indicatorOpacity = 1 }
+        vm.resetUndoHistory()
+
+        func undoAndWait() {
+            let applied = expectation(description: "Undo applied")
+            let observation = vm.undoRedoChanges.first().sink { applied.fulfill() }
+            vm.undoManager.undo()
+            wait(for: [applied], timeout: 2)
+            observation.cancel()
+        }
+
+        var notifications = [RuntimeRuleChangeNotifier.Scope]()
+        vm.runtimeRuleChangeNotifier.scopedChanges
+            .sink { notifications.append($0) }
+            .store(in: &cancellables)
+        vm.update { $0.indicatorOpacity = 0.5 }
+        undoAndWait()
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 1)
+        XCTAssertTrue(notifications.isEmpty)
+        for key in systemKeys {
+            XCTAssertNil(defaults.persistentDomain(forName: domain)?[key], key)
+        }
+
+        vm.saveTerminalRule(TerminalRule(program: "vim", hideIndicator: true))
+        notifications.removeAll()
+        undoAndWait()
+        XCTAssertEqual(notifications, [.terminal])
+        vm.addBrowserRule(type: .domain, value: "example.org", sample: "", inputSourceId: "",
+                          hideIndicator: true, keyboardRestoreStrategy: nil)
+        notifications.removeAll()
+        undoAndWait()
+        XCTAssertEqual(notifications, [.browser])
+    }
+
+    func testUndoAndRedoKeepUnrelatedDefaultsChangedOutsideTheSettingsWindow() {
+        let vm = makePreferencesVM(restoring: ["isShowIconInMenuBar", "indicatorOpacity"])
+        vm.update {
+            $0.isShowIconInMenuBar = true
+            $0.indicatorOpacity = 1
+        }
+        vm.resetUndoHistory()
+        vm.update { $0.indicatorOpacity = 0.5 }
+        UserDefaults.standard.set(false, forKey: "isShowIconInMenuBar")
+
+        vm.undoManager.undo()
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 1)
+        XCTAssertFalse(vm.preferences.isShowIconInMenuBar)
+        vm.undoManager.redo()
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.5)
+        XCTAssertFalse(vm.preferences.isShowIconInMenuBar)
+    }
+
+    func testSliderDragRestoresBothTheContinuousSizeAndItsChangedPreset() {
+        let vm = makePreferencesVM(restoring: ["indicatorCustomSize", "indicatorSize"])
+        vm.update {
+            $0.indicatorCustomSize = 24
+            $0.indicatorSize = .medium
+        }
+        vm.resetUndoHistory()
+        let drag = UUID()
+        vm.withContinuousEdit(drag) {
+            vm.update { $0.indicatorCustomSize = 25 }
+        }
+        vm.withContinuousEdit(drag) {
+            vm.update {
+                $0.indicatorCustomSize = 36
+                $0.indicatorSize = .large
+            }
+        }
+
+        vm.undoManager.undo()
+        XCTAssertEqual(vm.preferences.indicatorCustomSize, 24)
+        XCTAssertEqual(vm.preferences.indicatorSize, .medium)
+        vm.undoManager.redo()
+        XCTAssertEqual(vm.preferences.indicatorCustomSize, 36)
+        XCTAssertEqual(vm.preferences.indicatorSize, .large)
+    }
+
+    func testUndoTurningOnSyncRestoresTheManualAppearance() {
+        let vm = makePreferencesVM(restoring: ["isAutoAppearanceMode", "appearanceMode"])
+        vm.update {
+            $0.isAutoAppearanceMode = false
+            $0.appearanceMode = .dark
+        }
+        vm.resetUndoHistory()
+        vm.update { $0.isAutoAppearanceMode = true }
+        vm.syncPreviewAppearance(with: .light)
+
+        vm.undoManager.undo()
+        XCTAssertFalse(vm.preferences.isAutoAppearanceMode)
+        XCTAssertEqual(vm.preferences.appearanceMode, .dark)
+        vm.undoManager.redo()
+        XCTAssertTrue(vm.preferences.isAutoAppearanceMode)
+        XCTAssertEqual(vm.preferences.appearanceMode, .light)
+    }
+
+    func testOpeningGeneralCannotUndoLostAccessibilityAccess() {
+        let vm = makePreferencesVM(restoring: ["isDetectSpotlightLikeApp", "indicatorOpacity"])
+        vm.permissionsVM.isAccessibilityEnabled = false
+        vm.update {
+            $0.isEnhancedModeEnabled = true
+            $0.indicatorOpacity = 1
+        }
+        vm.resetUndoHistory()
+        vm.undoManager.groupsByEvent = false
+        vm.undoManager.beginUndoGrouping()
+        vm.update { $0.indicatorOpacity = 0.5 }
+        vm.undoManager.endUndoGrouping()
+        vm.undoManager.groupsByEvent = true
+
+        let indicator = makeIndicator(vm)
+        defer { KeyboardShortcuts.removeAllHandlers() }
+        let view = GeneralSettingsView()
+            .environment(\.managedObjectContext, vm.container.viewContext)
+            .environmentObject(vm)
+            .environmentObject(vm.permissionsVM)
+            .environmentObject(indicator)
+        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        window.setContentSize(NSSize(width: 650, height: 720))
+        defer { window.orderOut(nil) }
+        window.layoutIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        XCTAssertFalse(vm.preferences.isEnhancedModeEnabled)
+        vm.undoManager.undo()
+        XCTAssertFalse(vm.preferences.isEnhancedModeEnabled)
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 1)
+        vm.undoManager.redo()
+        XCTAssertFalse(vm.preferences.isEnhancedModeEnabled)
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.5)
+    }
+
+    func testUndoAfterAccessibilityReturnsKeepsEnhancedModeOff() {
+        let vm = makePreferencesVM(restoring: ["isDetectSpotlightLikeApp", "indicatorOpacity"])
+        vm.update {
+            $0.isEnhancedModeEnabled = true
+            $0.indicatorOpacity = 1
+        }
+        vm.resetUndoHistory()
+        vm.update { $0.indicatorOpacity = 0.5 }
+        vm.permissionsVM.isAccessibilityEnabled = false
+        vm.disableEnhancedModeIfUnavailable()
+        vm.permissionsVM.isAccessibilityEnabled = true
+
+        vm.undoManager.undo()
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 1)
+        XCTAssertFalse(vm.preferences.isEnhancedModeEnabled)
+        vm.undoManager.redo()
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.5)
+        XCTAssertFalse(vm.preferences.isEnhancedModeEnabled)
+
+        vm.resetUndoHistory()
+        vm.update { $0.isEnhancedModeEnabled = true }
+        vm.undoManager.undo()
+        XCTAssertFalse(vm.preferences.isEnhancedModeEnabled)
+        vm.undoManager.redo()
+        XCTAssertTrue(vm.preferences.isEnhancedModeEnabled)
+    }
+
+    func testUndoKeepsTheAutomaticPreviewInTheSystemAppearance() throws {
+        let vm = makePreferencesVM(restoring: ["isAutoAppearanceMode", "appearanceMode", "indicatorOpacity"])
+        vm.update {
+            $0.isAutoAppearanceMode = true
+            $0.appearanceMode = .dark
+            $0.indicatorOpacity = 1
+        }
+        vm.resetUndoHistory()
+        let indicator = makeIndicator(vm)
+        defer { KeyboardShortcuts.removeAllHandlers() }
+        let view = AppearanceSettingsView()
+            .environmentObject(vm)
+            .environmentObject(NavigationVM())
+            .environmentObject(indicator)
+            .environmentObject(InputSourceVM(preferencesVM: vm))
+            .environment(\.colorScheme, .light)
+        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        window.setContentSize(NSSize(width: 650, height: 720))
+        defer { window.orderOut(nil) }
+        window.layoutIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        XCTAssertEqual(vm.preferences.appearanceMode, .light)
+        XCTAssertFalse(vm.undoManager.canUndo)
+        vm.update { $0.indicatorOpacity = 0.5 }
+        vm.undoManager.undo()
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 1)
+        XCTAssertEqual(vm.preferences.appearanceMode, .light)
+
+        vm.syncPreviewAppearance(with: .dark)
+        vm.undoManager.redo()
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.5)
+        XCTAssertEqual(vm.preferences.appearanceMode, .dark)
     }
 
     func testShortcutModeUndoAndRedoUpdateActiveHandlers() throws {
@@ -144,20 +449,7 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         vm.updateShortcutMode(.keyboardShortcut, for: group)
         vm.resetUndoHistory()
 
-        let application = ApplicationVM(preferencesVM: vm, environment: .init(
-            frontmostApplication: { nil },
-            focusedApplication: { nil },
-            runningApplications: Empty().eraseToAnyPublisher(),
-            isTerminalEnabled: { _ in false },
-            probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) },
-            terminalPanelFocus: .live
-        ))
-        let indicator = IndicatorVM(
-            permissionsVM: vm.permissionsVM,
-            preferencesVM: vm,
-            applicationVM: application,
-            inputSourceVM: InputSourceVM(preferencesVM: vm)
-        )
+        let indicator = makeIndicator(vm)
 
         func performAndWait(_ action: () -> Void) {
             let restored = expectation(description: "Undo or redo applied")
@@ -207,10 +499,16 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
     }
 
     func testUndoAndRedoForPreferencesAppRuleBrowserRuleAndTerminalRule() throws {
-        let vm = makePreferencesVM(restoring: ["indicatorOpacity", "indicatorAnimationSpeed", "indicatorHideDelay", "isActiveWhenSwitchApp", "terminalRules"])
+        let vm = makePreferencesVM(restoring: [
+            "indicatorOpacity", "indicatorAnimationSpeed", "indicatorHideDelay", "isActiveWhenSwitchApp", "terminalRules",
+        ])
         let container = vm.container
-
-        // 1. Preferences undo / redo
+        vm.update {
+            $0.indicatorOpacity = 1
+            $0.indicatorAnimationSpeed = 1
+            $0.indicatorHideDelay = 1
+        }
+        vm.resetUndoHistory()
         let initialOpacity = vm.preferences.indicatorOpacity
         let initialAnimationSpeed = vm.preferences.indicatorAnimationSpeed
         let initialHideDelay = vm.preferences.indicatorHideDelay
@@ -235,7 +533,6 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         XCTAssertEqual(vm.preferences.indicatorAnimationSpeed, 1.6, accuracy: 0.001)
         XCTAssertEqual(vm.preferences.indicatorHideDelay, 2.4, accuracy: 0.001)
 
-        // 2. AppRule undo / redo
         vm.resetUndoHistory()
         let appRule = vm.addAppCustomization(
             URL(fileURLWithPath: "/Applications/Safari.app"),
@@ -250,7 +547,6 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         vm.undoManager.redo()
         XCTAssertTrue(appRule.hideIndicator)
 
-        // 3. BrowserRule delete undo / redo
         vm.resetUndoHistory()
         let browserRule = vm.addBrowserRule(
             type: .domainSuffix,
@@ -271,7 +567,6 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         vm.undoManager.redo()
         XCTAssertEqual(try container.viewContext.fetch(BrowserRule.fetchRequest()).count, 0)
 
-        // 4. TerminalRule save / delete undo / redo
         vm.resetUndoHistory()
         let terminalRule = TerminalRule(
             program: "nvim",
@@ -288,56 +583,35 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
     }
 
     func testShowCurrentInputSourceDefaultsUndoRedoAndSettingsBackup() throws {
-        let keys = [
+        let keys = Mirror(reflecting: SettingsBackupPreferences()).children.compactMap { $0.label }
+            .map { $0 == "isEnhancedModeEnabled" ? "isDetectSpotlightLikeApp" : $0 }
+        let vm = makePreferencesVM(restoring: keys)
+        let names = Set(InputSource.sources.flatMap { [$0.id, $0.persistentIdentifier] })
+            .union([PreferencesVM.functionKeysToggleShortcutId, PreferencesVM.showCurrentInputSourceShortcutId])
+            .map { KeyboardShortcuts.Name($0) }
+        let savedShortcuts = names.map { ($0, KeyboardShortcuts.getShortcut(for: $0)) }
+        defer {
+            for (name, shortcut) in savedShortcuts where KeyboardShortcuts.getShortcut(for: name) != shortcut {
+                KeyboardShortcuts.setShortcut(shortcut, for: name)
+            }
+        }
+
+        let shortcutName = KeyboardShortcuts.Name(PreferencesVM.showCurrentInputSourceShortcutId)
+        KeyboardShortcuts.setShortcut(nil, for: shortcutName)
+        for key in [
             "showCurrentInputSourceShortcutMode",
             "showCurrentInputSourceSingleModifierTrigger",
             "showCurrentInputSourceModifierCombo",
-        ]
-        let shortcutName = KeyboardShortcuts.Name(PreferencesVM.showCurrentInputSourceShortcutId)
-        let previousShortcut = KeyboardShortcuts.getShortcut(for: shortcutName)
-        let defaults = UserDefaults.standard
-        let domain = Bundle.main.bundleIdentifier.flatMap { defaults.persistentDomain(forName: $0) } ?? [:]
-        defer {
-            for key in keys {
-                if let value = domain[key] {
-                    defaults.set(value, forKey: key)
-                } else {
-                    defaults.removeObject(forKey: key)
-                }
-            }
-            KeyboardShortcuts.setShortcut(previousShortcut, for: shortcutName)
+        ] {
+            UserDefaults.standard.removeObject(forKey: key)
         }
-
-        for key in keys {
-            defaults.removeObject(forKey: key)
-        }
-        KeyboardShortcuts.setShortcut(nil, for: shortcutName)
-
-        let container = NSPersistentContainer(
-            name: "Main",
-            managedObjectModel: PreferencesVM.managedObjectModel
-        )
-        let description = NSPersistentStoreDescription()
-        description.type = NSInMemoryStoreType
-        container.persistentStoreDescriptions = [description]
-
-        let loadExpectation = expectation(description: "Load in-memory store")
-        container.loadPersistentStores { _, error in
-            XCTAssertNil(error)
-            loadExpectation.fulfill()
-        }
-        wait(for: [loadExpectation], timeout: 5)
-
-        let vm = PreferencesVM(permissionsVM: PermissionsVM(), container: container)
         vm.resetUndoHistory()
 
-        // 1. Defaults are empty / keyboard shortcut mode
         XCTAssertEqual(vm.showCurrentInputSourceMode(), .keyboardShortcut)
         XCTAssertEqual(vm.showCurrentInputSourceTrigger(), .singlePress)
         XCTAssertNil(vm.showCurrentInputSourceCombo())
         XCTAssertNil(KeyboardShortcuts.getShortcut(for: shortcutName))
 
-        // 2. Undo / Redo for mode, trigger, and modifier combo
         let combo = ModifierCombo(keys: [.rightOption])
         vm.updateShowCurrentInputSourceMode(.singleModifier)
         vm.updateShowCurrentInputSourceTrigger(.doublePress)
@@ -358,12 +632,10 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         XCTAssertEqual(vm.showCurrentInputSourceTrigger(), .doublePress)
         XCTAssertEqual(vm.showCurrentInputSourceCombo(), combo)
 
-        // 3. SettingsBackup export / import round-trip (preferences + KeyboardShortcuts)
         let shortcut = KeyboardShortcuts.Shortcut(.i, modifiers: [.command, .shift])
         KeyboardShortcuts.setShortcut(shortcut, for: shortcutName)
         let exportedData = try vm.exportSettingsBackupData()
 
-        // Mutate state and clear shortcut before importing back
         vm.updateShowCurrentInputSourceMode(.keyboardShortcut)
         vm.updateShowCurrentInputSourceTrigger(.singlePress)
         vm.updateShowCurrentInputSourceCombo(nil)
@@ -381,17 +653,28 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         XCTAssertEqual(vm.showCurrentInputSourceCombo(), combo)
         XCTAssertEqual(KeyboardShortcuts.getShortcut(for: shortcutName), shortcut)
 
-        // Importing a backup without this shortcut resets it
-        let emptyBackup = SettingsBackup(
+        let source = try XCTUnwrap(InputSource.sources.first)
+        var legacyPreferences = SettingsBackupPreferences()
+        legacyPreferences.shortcutModeInputSourceMapping = [source.persistentIdentifier: .singleModifier]
+        legacyPreferences.singleModifierTriggerInputSourceMapping = [source.persistentIdentifier: .doublePress]
+        legacyPreferences.singleModifierInputSourceMapping = [source.persistentIdentifier: combo]
+        let legacyBackup = SettingsBackup(
             app: .current,
-            preferences: SettingsBackupPreferences(),
+            preferences: legacyPreferences,
             appRules: [],
             browserRules: [],
             keyboardConfigs: [],
             hotKeyGroups: [],
             keyboardShortcuts: [:]
         )
-        try vm.importSettingsBackup(emptyBackup)
+        try vm.importSettingsBackup(legacyBackup)
         XCTAssertNil(KeyboardShortcuts.getShortcut(for: shortcutName))
+        XCTAssertEqual(vm.showCurrentInputSourceMode(), .keyboardShortcut)
+        XCTAssertEqual(vm.showCurrentInputSourceTrigger(), .singlePress)
+        XCTAssertNil(vm.showCurrentInputSourceCombo())
+        XCTAssertEqual(vm.shortcutMode(for: source), .singleModifier)
+        XCTAssertEqual(vm.singleModifierTrigger(for: source), .doublePress)
+        XCTAssertEqual(vm.modifierCombo(for: source), combo)
+        XCTAssertFalse(vm.undoManager.canUndo)
     }
 }

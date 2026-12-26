@@ -1,85 +1,48 @@
 import AppKit
 import SwiftUI
 
+struct ModifierComboDraft {
+    private(set) var keys: Set<SingleModifierKey> = []
+
+    init(_ selection: ModifierCombo? = nil) {
+        for key in selection?.orderedKeys ?? [] {
+            set(key, isOn: true)
+        }
+    }
+
+    var combo: ModifierCombo? {
+        keys.isEmpty ? nil : ModifierCombo(keys: keys)
+    }
+
+    func isDisabled(_ key: SingleModifierKey) -> Bool {
+        !keys.contains(key) && keys.contains { $0.modifierFlag == key.modifierFlag }
+    }
+
+    mutating func set(_ key: SingleModifierKey, isOn: Bool) {
+        if isOn {
+            guard !isDisabled(key) else { return }
+            keys.insert(key)
+        } else {
+            keys.remove(key)
+        }
+    }
+}
+
 struct ModifierComboPicker: View {
     @Binding var selection: ModifierCombo?
 
     @State private var isPresented = false
+    @State private var draft = ModifierComboDraft()
 
     private let columns: [GridItem] = [
         GridItem(.flexible(), alignment: .leading),
         GridItem(.flexible(), alignment: .leading),
     ]
 
-    private func modifierGroup(for key: SingleModifierKey) -> Int {
-        switch key {
-        case .leftShift, .rightShift:
-            return 0
-        case .leftControl, .rightControl:
-            return 1
-        case .leftOption, .rightOption:
-            return 2
-        case .leftCommand, .rightCommand:
-            return 3
-        }
-    }
-
-    private func counterpart(for key: SingleModifierKey) -> SingleModifierKey {
-        switch key {
-        case .leftShift:
-            return .rightShift
-        case .rightShift:
-            return .leftShift
-        case .leftControl:
-            return .rightControl
-        case .rightControl:
-            return .leftControl
-        case .leftOption:
-            return .rightOption
-        case .rightOption:
-            return .leftOption
-        case .leftCommand:
-            return .rightCommand
-        case .rightCommand:
-            return .leftCommand
-        }
-    }
-
-    private func normalizedKeys(_ keys: Set<SingleModifierKey>) -> Set<SingleModifierKey> {
-        var normalized: Set<SingleModifierKey> = []
-
-        for key in keys.sorted(by: { $0.sortOrder < $1.sortOrder }) {
-            let group = modifierGroup(for: key)
-            if !normalized.contains(where: { modifierGroup(for: $0) == group }) {
-                normalized.insert(key)
-            }
-        }
-
-        return normalized
-    }
-
-    private var selectedKeys: Set<SingleModifierKey> {
-        normalizedKeys(selection?.keys ?? [])
-    }
-
-    private func isDisabled(_ key: SingleModifierKey) -> Bool {
-        !selectedKeys.contains(key) && selectedKeys.contains(counterpart(for: key))
-    }
-
     private func binding(for item: SingleModifierKey) -> Binding<Bool> {
         Binding(
-            get: { selectedKeys.contains(item) },
-            set: { isOn in
-                var next = selectedKeys
-                if isOn {
-                    next.remove(counterpart(for: item))
-                    next.insert(item)
-                } else {
-                    next.remove(item)
-                }
-                let normalized = normalizedKeys(next)
-                selection = normalized.isEmpty ? nil : ModifierCombo(keys: normalized)
-            }
+            get: { draft.keys.contains(item) },
+            set: { draft.set(item, isOn: $0) }
         )
     }
 
@@ -92,6 +55,7 @@ struct ModifierComboPicker: View {
             title: selectionLabel,
             toolTip: selection?.displayName
         ) {
+            draft = ModifierComboDraft(selection)
             isPresented.toggle()
         }
         .frame(maxWidth: .infinity)
@@ -104,7 +68,7 @@ struct ModifierComboPicker: View {
                     ForEach(SingleModifierKey.allCases, id: \.self) { item in
                         Toggle(item.shortName, isOn: binding(for: item))
                             .toggleStyle(.checkbox)
-                            .disabled(isDisabled(item))
+                            .disabled(draft.isDisabled(item))
                             .help(item.name)
                     }
                 }
@@ -112,14 +76,27 @@ struct ModifierComboPicker: View {
                 Divider()
 
                 HStack {
+                    Button("Clear Shortcut".i18n()) {
+                        draft = ModifierComboDraft()
+                    }
+                    .disabled(draft.keys.isEmpty)
+
                     Spacer()
 
-                    Button("Clear Shortcut".i18n()) {
-                        selection = nil
+                    Button("Cancel".i18n()) {
+                        isPresented = false
                     }
-                    .controlSize(.small)
-                    .disabled(selection == nil)
+                    .keyboardShortcut(.cancelAction)
+
+                    Button("Save".i18n()) {
+                        selection = draft.combo
+                        isPresented = false
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(draft.combo == selection)
                 }
+                .controlSize(.small)
             }
             .padding(14)
             .frame(minWidth: 210, alignment: .leading)
