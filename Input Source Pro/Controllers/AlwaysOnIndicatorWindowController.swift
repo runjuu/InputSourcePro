@@ -56,7 +56,6 @@ final class AlwaysOnIndicatorWindowController: FloatWindowController {
             container.addSubview(view)
             view.snp.makeConstraints {
                 $0.leading.bottom.equalToSuperview().inset(inset)
-                $0.size.equalTo(size)
             }
             indicatorView = view
             window?.contentView = container
@@ -82,11 +81,8 @@ final class AlwaysOnIndicatorWindowController: FloatWindowController {
             return
         }
 
-        let baseSize = indicatorView.fittingSize
-        let size = CGSize(width: baseSize.width + glassWindowInset * 2, height: baseSize.height + glassWindowInset * 2)
-        let origin = CGPoint(x: position.x - size.width / 2, y: position.y - glassWindowInset)
         let layout = PixelAlignedWindowLayout(
-            origin: NSScreen.pixelAlignedOrigin(origin, near: position), size: size
+            caret: position, compactSize: indicatorView.fittingSize, glassWindowInset: glassWindowInset
         )
         indicatorView.snp.updateConstraints {
             $0.leading.equalToSuperview().offset(glassWindowInset + layout.contentOffset.x)

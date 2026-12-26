@@ -217,19 +217,13 @@ class IndicatorViewController: NSViewController {
             self.displayMode = displayMode
             applyPendingViews()
             view.layoutSubtreeIfNeeded()
-            var origin = CGPoint(x: point.x - glassWindowInset, y: point.y - glassWindowInset)
+            let origin = CGPoint(x: point.x - glassWindowInset, y: point.y - glassWindowInset)
             var frame = CGRect(origin: origin, size: CGSize(width: ceil(size.width), height: ceil(size.height)))
             caretContentOffset = .zero
             if displayMode == .alwaysOn, config?.badge == nil, let alwaysOnView = alwaysOnView {
-                let compactBase = alwaysOnView.fittingSize
-                let compactSize = CGSize(
-                    width: compactBase.width + glassWindowInset * 2,
-                    height: compactBase.height + glassWindowInset * 2
-                )
-                origin.x -= compactBase.width / 2
                 let layout = PixelAlignedWindowLayout(
-                    origin: NSScreen.pixelAlignedOrigin(origin, near: point),
-                    size: CGSize(width: max(size.width, compactSize.width), height: max(size.height, compactSize.height))
+                    caret: point, compactSize: alwaysOnView.fittingSize,
+                    glassWindowInset: glassWindowInset, minimumContentSize: contentSize
                 )
                 frame = layout.frame
                 caretContentOffset = layout.contentOffset
