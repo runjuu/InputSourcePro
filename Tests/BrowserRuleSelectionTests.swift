@@ -108,6 +108,25 @@ final class BrowserRuleSelectionTests: XCTestCase {
         XCTAssertTrue(BrowserRule.validate(type: .urlRegex, url: page, value: #"^https://example\.org/docs\?q=%23$"#))
     }
 
+    func testSampleURLRecognizesBrowserNewTabs() {
+        for address in [
+            "favorites://", "edge://newtab/", "chrome://newtab/", "chrome://new-tab-page/",
+            "chrome://vivaldi-webui/", "about:newtab",
+        ] {
+            XCTAssertEqual(BrowserRule.sampleURL(from: address), .newtab, address)
+        }
+    }
+
+    func testSampleURLAcceptsHostlessBrowserPages() {
+        for address in ["about:preferences", "file:///Users/test/Documents/task.html"] {
+            XCTAssertEqual(BrowserRule.sampleURL(from: address + "#title")?.absoluteString, address)
+        }
+        XCTAssertEqual(BrowserRule.sampleURL(from: "about:8001/docs")?.absoluteString, "http://about:8001/docs")
+        for invalid in ["about:", "file://", "https:///path"] {
+            XCTAssertNil(BrowserRule.sampleURL(from: invalid), invalid)
+        }
+    }
+
     func testMenuRulesMatchTheirSavedSamplesForInternalBrowserPages() throws {
         let keyboard = try XCTUnwrap(InputSource.sources.first)
         for url in [URL.newtab, URL(string: "chrome://settings/")!] {
