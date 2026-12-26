@@ -1065,6 +1065,12 @@ final class ApplicationVMTerminalTests: XCTestCase {
             front = terminal
             restored.send()
         }
+        func notifyActivation() {
+            NSWorkspace.shared.notificationCenter.post(
+                name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared,
+                userInfo: [NSWorkspace.applicationUserInfoKey: front]
+            )
+        }
         var switchCount = 0
         let switches = vm.terminalSwitches.sink { selected in
             switchCount += 1
@@ -1100,6 +1106,8 @@ final class ApplicationVMTerminalTests: XCTestCase {
         // no further command to prompt a fresh probe after handback.
         openWindow()
         writerAlive = false
+        notifyActivation()
+        XCTAssertEqual(vm.appKind?.getApp().bundleIdentifier, terminal.bundleIdentifier)
         let beforeExit = publishedProgramSources
         try await Self.waitFor("the writer exits while the temporary window has focus") {
             !prefs.terminalControl.isControlled(tty)
@@ -1107,6 +1115,8 @@ final class ApplicationVMTerminalTests: XCTestCase {
         let beforeExitHandback = laggingFocusReads
         handBackWindow()
         try await Self.waitFor("AX still reports ISP after the writer exits") { laggingFocusReads > beforeExitHandback }
+        notifyActivation()
+        XCTAssertEqual(vm.appKind?.getApp().bundleIdentifier, terminal.bundleIdentifier)
         focused = terminal
         try await Self.waitFor("the writer's exit reapplies its program rule") { publishedProgramSources == beforeExit + 1 }
         writerAlive = true
