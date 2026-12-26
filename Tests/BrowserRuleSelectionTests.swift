@@ -495,6 +495,43 @@ final class BrowserRuleSelectionTests: XCTestCase {
         waitForLastRowSelection(60, in: content)
     }
 
+    func testConfirmingAppDeletionKeepsAppsSelectedByALateDrop() throws {
+        func app(_ name: String) -> AppRule {
+            preferencesVM.addAppCustomization(URL(fileURLWithPath: "/\(name).app"), bundleId: "test.\(name)")
+        }
+        let selection = RulesSelectionState()
+        selection.selectedApps = [app("A"), app("B")]
+        let dropped: Set<AppRule> = [app("C"), app("D")]
+        var buttons = [CGFloat: PrimitiveButtonStyleConfiguration]()
+        let list = AppRulesListColumn()
+            .environment(\.managedObjectContext, context)
+            .environmentObject(selection)
+            .environmentObject(RulesLayoutState())
+            .environment(\.layoutDirection, .leftToRight)
+            .buttonStyle(ListButton { buttons[$0] = $1 })
+        let window = detailWindow(list)
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        let content = try XCTUnwrap(window.contentView)
+        ApplicationVMTerminalTests.waitUntil("Both original apps are selected", timeout: 2) {
+            ruleList(in: content)?.selectedRowIndexes == IndexSet(0..<2) && buttons.count == 2
+        }
+        try XCTUnwrap(buttons.max { $0.key < $1.key }?.value).trigger()
+        ApplicationVMTerminalTests.waitUntil("Delete confirmation opens", timeout: 2) {
+            window.attachedSheet != nil
+        }
+        let alert = try XCTUnwrap(window.attachedSheet?.contentView)
+        let delete = try XCTUnwrap(controls(in: alert).first { $0.title == "Delete".i18n() })
+        selection.selectAddedApps(dropped)
+        delete.performClick(nil)
+
+        ApplicationVMTerminalTests.waitUntil("The confirmed apps are removed", timeout: 2) {
+            ruleList(in: content)?.numberOfRows == 2
+        }
+        XCTAssertEqual(Set(try context.fetch(AppRule.fetchRequest())), dropped)
+        XCTAssertEqual(selection.selectedApps, dropped)
+    }
+
     func testDuplicatingBrowserRuleRevealsSelectionInLongList() throws {
         _ = makeRule(type: .domain, value: "")
         for i in 1..<60 { _ = makeRule(type: .domain, value: "site\(i).example") }
@@ -853,17 +890,17 @@ final class BrowserRuleSelectionTests: XCTestCase {
         XCTAssertEqual(updated.program, "vim")
     }
 
+    private func controls(in view: NSView) -> [NSButton] {
+        if let button = view as? NSButton { return [button] }
+        return view.subviews.flatMap(controls)
+    }
+
     private func checkReset(
         in detail: some View, keyboard: InputSource, fallback: String, disable: () -> Void, reset: () -> Void
     ) throws {
         let window = detailWindow(detail)
         defer { window.orderOut(nil) }
         let content = try XCTUnwrap(window.contentView)
-
-        func controls(in view: NSView) -> [NSButton] {
-            if let button = view as? NSButton { return [button] }
-            return view.subviews.flatMap(controls)
-        }
 
         func badgeImage() -> Data? {
             window.layoutIfNeeded()
