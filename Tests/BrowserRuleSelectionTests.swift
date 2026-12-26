@@ -644,6 +644,16 @@ final class BrowserRuleSelectionTests: XCTestCase {
         ApplicationVMTerminalTests.waitUntil("The Enhanced Mode prompt disappears", timeout: 2) {
             action == nil
         }
+
+        preferencesVM.permissionsVM.isAccessibilityEnabled = false
+        ApplicationVMTerminalTests.waitUntil("Revoking Accessibility brings back the browser setup action", timeout: 2) {
+            action != nil
+        }
+        XCTAssertTrue(preferencesVM.preferences.isEnhancedModeEnabled)
+        preferencesVM.permissionsVM.isAccessibilityEnabled = true
+        ApplicationVMTerminalTests.waitUntil("Restoring Accessibility clears the browser setup action", timeout: 2) {
+            action == nil
+        }
     }
 
     func testSelectingTerminalRulePreservesImportedProgramUntilEdited() throws {
