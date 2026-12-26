@@ -304,7 +304,6 @@
 "Receive beta updates" = "베타 업데이트 받기";
 "Stable updates resume when a newer stable build is available." = "더 높은 빌드 번호의 안정 버전이 나오면 안정 버전 업데이트가 재개됩니다.";
 
-// Main Menu
 "About %@" = "%@에 관하여";
 "Hide %@" = "%@ 가리기";
 "Hide Others" = "기타 가리기";

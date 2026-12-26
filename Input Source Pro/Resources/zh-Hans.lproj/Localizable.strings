@@ -311,7 +311,6 @@
 "Hand the pane back to the rules" = "将窗格恢复由规则控制";
 "<pid> is a process running in that pane; <id> is an input source ID such as com.apple.keylayout.ABC. For program control in Alacritty, use one window per Alacritty process. Panes inside Zellij are not supported." = "<pid> 是在该窗格中运行的进程；<id> 是输入法 ID，例如 com.apple.keylayout.ABC。要在 Alacritty 中使用程序控制，每个 Alacritty 进程只打开一个窗口。不支持 Zellij 里的窗格。";
 
-// Main Menu
 "About %@" = "关于 %@";
 "Hide %@" = "隐藏 %@";
 "Hide Others" = "隐藏其他";

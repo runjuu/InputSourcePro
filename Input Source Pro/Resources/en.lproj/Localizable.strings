@@ -311,7 +311,6 @@
 "Hand the pane back to the rules" = "Hand the pane back to the rules";
 "<pid> is a process running in that pane; <id> is an input source ID such as com.apple.keylayout.ABC. For program control in Alacritty, use one window per Alacritty process. Panes inside Zellij are not supported." = "<pid> is a process running in that pane; <id> is an input source ID such as com.apple.keylayout.ABC. For program control in Alacritty, use one window per Alacritty process. Panes inside Zellij are not supported.";
 
-// Main Menu
 "About %@" = "About %@";
 "Hide %@" = "Hide %@";
 "Hide Others" = "Hide Others";

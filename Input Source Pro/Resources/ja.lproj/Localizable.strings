@@ -304,7 +304,6 @@
 "Receive beta updates" = "ベータ版のアップデートを受け取る";
 "Stable updates resume when a newer stable build is available." = "より新しい安定版のビルドが公開されると、安定版の更新が再開されます。";
 
-// Main Menu
 "About %@" = "%@ について";
 "Hide %@" = "%@ を隠す";
 "Hide Others" = "ほかを隠す";
