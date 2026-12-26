@@ -7,48 +7,16 @@ extension IndicatorWindowController {
     }
 
     func updateIndicator(event: IndicatorVM.ActivateEvent, inputSource: InputSource) {
+        displayEvent = event
         let preferences = preferencesVM.preferences
-        let explicitAppearanceMode: Preferences.AppearanceMode? = preferences.isAutoAppearanceMode ? nil : preferences.appearanceMode
-        window?.appearance = explicitAppearanceMode.flatMap { NSAppearance(named: $0 == .dark ? .darkAqua : .aqua) }
-        (window as? FloatWindow)?.forcesActiveGlassAppearance = preferences.isIndicatorAlwaysActiveGlass
+        let config = preferencesVM.indicatorConfig(
+            for: inputSource, badge: Self.statusBadge(for: event), isCapsLockOn: indicatorVM.isCapsLockOn
+        )
+        window?.appearance = config.appearance
+        (window as? FloatWindow)?.forcesActiveGlassAppearance = config.alwaysActiveGlass
         IndicatorDiagnostics.record("indicator.content event=\(event.diagnosticDescription) source=\(inputSource.persistentIdentifier) kind=\(preferences.indicatorKind) capsLock=\(indicatorVM.isCapsLockOn) showCapsLock=\(preferences.isShowCapsLockStatus) active=\(isActive)")
 
-        if let badge = Self.statusBadge(for: event) {
-            indicatorVC.prepare(config: IndicatorViewConfig(
-                inputSource: inputSource,
-                kind: preferences.indicatorKind,
-                size: preferences.indicatorSize ?? .medium,
-                bgColor: preferencesVM.defaultIndicatorBgNSColor,
-                textColor: preferencesVM.defaultIndicatorTextNSColor,
-                badge: badge,
-                appearanceMode: explicitAppearanceMode,
-                customSize: CGFloat(preferences.effectiveIndicatorSizeHeight),
-                opacity: preferences.indicatorOpacity,
-                glassStyle: preferences.indicatorGlassStyle ?? .clear,
-                glassTint: preferences.indicatorGlassTint,
-                glassCornerRoundness: preferences.effectiveIndicatorGlassCornerRoundness,
-                alwaysActiveGlass: preferences.isIndicatorAlwaysActiveGlass
-            ))
-
-            return
-        }
-
-        indicatorVC.prepare(config: IndicatorViewConfig(
-            inputSource: inputSource,
-            kind: preferences.indicatorKind,
-            size: preferences.indicatorSize ?? .medium,
-            bgColor: preferencesVM.getBgNSColor(inputSource),
-            textColor: preferencesVM.getTextNSColor(inputSource),
-            showsCapsLock: preferences.isShowCapsLockStatus && indicatorVM.isCapsLockOn,
-            appearanceMode: explicitAppearanceMode,
-            customSize: CGFloat(preferences.effectiveIndicatorSizeHeight),
-            opacity: preferences.indicatorOpacity,
-            glassStyle: preferences.indicatorGlassStyle ?? .clear,
-            glassTint: preferences.indicatorGlassTint,
-            glassCornerRoundness: preferences.effectiveIndicatorGlassCornerRoundness,
-            alwaysActiveGlass: preferences.isIndicatorAlwaysActiveGlass,
-            capsLockGlassStyle: preferences.indicatorCapsLockGlassStyle ?? .connected
-        ))
+        indicatorVC.prepare(config: config)
     }
 
     static func statusBadge(for event: IndicatorVM.ActivateEvent) -> IndicatorViewConfig.Badge? {
@@ -64,5 +32,12 @@ extension IndicatorWindowController {
         IndicatorDiagnostics.record("indicator.move kind=\(position.kind) point=\(position.point) before=\(String(describing: window?.frame)) fitting=\(String(describing: getAppSize()))")
         indicatorVC.refresh(at: position.point, displayMode: displayMode)
         IndicatorDiagnostics.record("indicator.moved frame=\(String(describing: window?.frame))")
+    }
+}
+
+extension IndicatorViewController {
+    var alwaysOnIndicatorHeight: CGFloat? {
+        if config?.badge != nil { return fittingSize?.height }
+        return (nextAlwaysOnView ?? alwaysOnView)?.fittingSize.height
     }
 }

@@ -1,29 +1,20 @@
 import SwiftUI
 
-struct IndicatorView: NSViewControllerRepresentable {
+struct IndicatorView: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
     @EnvironmentObject var indicatorVM: IndicatorVM
-    @EnvironmentObject var inputSourceVM: InputSourceVM
 
     var previewCapsLockOverride: Bool? = nil
 
-    func makeNSViewController(context _: Context) -> IndicatorViewController {
-        return IndicatorViewController(layout: .preview)
-    }
-
-    func updateNSViewController(_ indicatorViewController: IndicatorViewController, context _: Context) {
-        let mode = preferencesVM.preferences.appearanceMode
-        indicatorViewController.view.appearance = NSAppearance(
-            named: mode == .dark ? .darkAqua : .aqua
-        )
-        indicatorViewController.prepare(config: IndicatorViewConfig(
+    var body: some View {
+        DumpIndicatorView(config: IndicatorViewConfig(
             inputSource: indicatorVM.state.inputSource,
             kind: preferencesVM.preferences.indicatorKind,
             size: preferencesVM.preferences.indicatorSize ?? .medium,
             bgColor: NSColor(preferencesVM.preferences.indicatorBackgroundColor),
             textColor: NSColor(preferencesVM.preferences.indicatorForgegroundColor),
             showsCapsLock: previewCapsLockOverride ?? (preferencesVM.preferences.isShowCapsLockStatus && indicatorVM.isCapsLockOn),
-            appearanceMode: mode,
+            appearanceMode: preferencesVM.preferences.appearanceMode,
             customSize: CGFloat(preferencesVM.preferences.effectiveIndicatorSizeHeight),
             opacity: preferencesVM.preferences.indicatorOpacity,
             glassStyle: preferencesVM.preferences.indicatorGlassStyle ?? .clear,
@@ -32,8 +23,6 @@ struct IndicatorView: NSViewControllerRepresentable {
             alwaysActiveGlass: preferencesVM.preferences.isIndicatorAlwaysActiveGlass,
             capsLockGlassStyle: preferencesVM.preferences.indicatorCapsLockGlassStyle ?? .connected
         ))
-
-        indicatorViewController.refresh()
     }
 }
 
@@ -48,12 +37,14 @@ struct DumpIndicatorView: NSViewControllerRepresentable {
         return IndicatorViewController(layout: .preview)
     }
 
+    @available(macOS 13.0, *)
+    func sizeThatFits(_ proposal: ProposedViewSize, nsViewController: IndicatorViewController, context: Context) -> CGSize? {
+        let size = nsViewController.view.intrinsicContentSize
+        return CGSize(width: min(proposal.width ?? size.width, size.width), height: size.height)
+    }
+
     func updateNSViewController(_ indicatorViewController: IndicatorViewController, context _: Context) {
-        if let mode = config.appearanceMode {
-            indicatorViewController.view.appearance = NSAppearance(
-                named: mode == .dark ? .darkAqua : .aqua
-            )
-        }
+        indicatorViewController.view.appearance = config.appearance
         indicatorViewController.prepare(config: config)
         indicatorViewController.refresh()
     }

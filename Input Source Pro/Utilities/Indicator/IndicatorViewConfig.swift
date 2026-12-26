@@ -73,6 +73,32 @@ enum IndicatorCapsLockGlassStyle: String, CaseIterable, Codable, Equatable, Iden
     }
 }
 
+extension PreferencesVM {
+    func indicatorConfig(
+        for inputSource: InputSource,
+        badge: IndicatorViewConfig.Badge? = nil,
+        isCapsLockOn: Bool = false
+    ) -> IndicatorViewConfig {
+        IndicatorViewConfig(
+            inputSource: inputSource,
+            kind: preferences.indicatorKind,
+            size: preferences.indicatorSize ?? .medium,
+            bgColor: badge == nil ? getBgNSColor(inputSource) : defaultIndicatorBgNSColor,
+            textColor: badge == nil ? getTextNSColor(inputSource) : defaultIndicatorTextNSColor,
+            badge: badge,
+            showsCapsLock: badge == nil && preferences.isShowCapsLockStatus && isCapsLockOn,
+            appearanceMode: preferences.isAutoAppearanceMode ? nil : preferences.appearanceMode,
+            customSize: CGFloat(preferences.effectiveIndicatorSizeHeight),
+            opacity: preferences.indicatorOpacity,
+            glassStyle: preferences.indicatorGlassStyle ?? .clear,
+            glassTint: preferences.indicatorGlassTint,
+            glassCornerRoundness: preferences.effectiveIndicatorGlassCornerRoundness,
+            alwaysActiveGlass: preferences.isIndicatorAlwaysActiveGlass,
+            capsLockGlassStyle: preferences.indicatorCapsLockGlassStyle ?? .connected
+        )
+    }
+}
+
 @MainActor
 struct IndicatorViewConfig {
     /// A generic icon + title badge that isn't backed by an `InputSource`
@@ -101,6 +127,10 @@ struct IndicatorViewConfig {
     var glassCornerRoundness: Double = 0.5
     var alwaysActiveGlass: Bool = true
     var capsLockGlassStyle: IndicatorCapsLockGlassStyle = .connected
+
+    var appearance: NSAppearance? {
+        appearanceMode.flatMap { NSAppearance(named: $0 == .dark ? .darkAqua : .aqua) }
+    }
 
     private var resolvedAlpha: CGFloat {
         CGFloat(min(max(opacity, 0.1), 1.0))
@@ -290,6 +320,7 @@ struct IndicatorViewConfig {
         )
 
         label.textColor = textColor
+        label.lineBreakMode = .byTruncatingTail
         stackView.spacing = contentSpacing
         stackView.alignment = .centerY
 
@@ -563,8 +594,6 @@ struct IndicatorViewConfig {
         return scaledMetric(small: 2, medium: 3, large: 4)
     }
 
-    /// macOS 26+ standalone icon-only capsule popup: crisp glyph directly inside the
-    /// Liquid Glass capsule without an inner icon box or extra border.
     @available(macOS 26.0, *)
     func renderCapsuleGlyphPill(_ labelName: String) -> NSView {
         let fontSize: CGFloat
@@ -649,8 +678,6 @@ struct IndicatorViewConfig {
         )
     }
 
-    /// macOS 26+ horizontal squircle badge for Icon + Title mode, matching the
-    /// system input-source switcher glyph badge and concentric with outer glass radius.
     @available(macOS 26.0, *)
     private func makeModernIconBadge(_ labelName: String) -> NSView {
         let badgeSize = modernIconBadgeSize
@@ -750,10 +777,11 @@ struct IndicatorViewConfig {
 
     private func makeIndicatorContainer(cornerRadius: CGFloat, content: NSView, insets: NSEdgeInsets) -> NSView {
         if #available(macOS 26.0, *) {
-            let glassView = NSGlassEffectView()
+            let glassView = IndicatorGlassView()
             glassView.style = glassStyle.nsStyle
             glassView.cornerRadius = cornerRadius
-            glassView.tintColor = resolvedGlassTintColor(for: bgColor)
+            glassView.appearance = appearance
+            glassView.resolveTint = resolvedGlassTintColor
             if glassView.responds(to: NSSelectorFromString("set_subduedState:")) {
                 glassView.setValue(alwaysActiveGlass ? 0 : 1, forKey: "_subduedState")
             }
@@ -782,40 +810,24 @@ struct IndicatorViewConfig {
         return containerView
     }
 
-    /// Resolves the glass tint color based on `glassTint` (0 = Clear, 1 = Tinted).
     @available(macOS 26.0, *)
-    private func resolvedGlassTintColor(for color: NSColor?) -> NSColor? {
+    private func resolvedGlassTintColor(for targetAppearance: NSAppearance) -> NSColor? {
         let tintStrength = CGFloat(min(max(glassTint, 0.0), 1.0))
-
-        let targetAppearance: NSAppearance
-        switch appearanceMode {
-        case .light?:
-            targetAppearance = NSAppearance(named: .aqua) ?? NSAppearance.currentDrawing()
-        case .dark?:
-            targetAppearance = NSAppearance(named: .darkAqua) ?? NSAppearance.currentDrawing()
-        case nil:
-            targetAppearance = NSApp?.effectiveAppearance ?? NSAppearance.currentDrawing()
-        }
-
+        let color = bgColor
         var resolvedTint: NSColor?
         targetAppearance.performAsCurrentDrawingAppearance {
             let isDark = targetAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let defaultColor = NSColor(isDark ? IndicatorColor.background.dark : IndicatorColor.background.light)
 
+            let srgbColor = color?.usingColorSpace(.sRGB)
             let matchesDefault: Bool
-            let srgbColor: NSColor?
-            if let color, color.alphaComponent > 0.01, let srgb = color.usingColorSpace(.sRGB) {
-                srgbColor = srgb
-                if let target = defaultColor.usingColorSpace(.sRGB) {
-                    matchesDefault = abs(srgb.redComponent - target.redComponent) < 0.02
-                        && abs(srgb.greenComponent - target.greenComponent) < 0.02
-                        && abs(srgb.blueComponent - target.blueComponent) < 0.02
-                } else {
-                    matchesDefault = false
-                }
+            if let srgbColor, let target = defaultColor.usingColorSpace(.sRGB) {
+                matchesDefault = abs(srgbColor.redComponent - target.redComponent) < 0.02
+                    && abs(srgbColor.greenComponent - target.greenComponent) < 0.02
+                    && abs(srgbColor.blueComponent - target.blueComponent) < 0.02
+                    && abs(srgbColor.alphaComponent - target.alphaComponent) < 0.5 / 255
             } else {
-                srgbColor = nil
-                matchesDefault = true
+                matchesDefault = color == nil
             }
 
             if matchesDefault {
@@ -828,14 +840,9 @@ struct IndicatorViewConfig {
                 return
             }
 
-            if let srgbColor {
-                let tintAlpha = (0.18 + tintStrength * 0.60) * min(srgbColor.alphaComponent, 1.0) * resolvedAlpha
-                resolvedTint = srgbColor.withAlphaComponent(tintAlpha)
-            } else if let color {
-                let tintAlpha = (0.18 + tintStrength * 0.60) * min(color.alphaComponent, 1.0) * resolvedAlpha
-                resolvedTint = color.withAlphaComponent(tintAlpha)
-            } else {
-                resolvedTint = nil
+            if let tint = srgbColor ?? color {
+                let tintAlpha = (0.18 + tintStrength * 0.60) * min(tint.alphaComponent, 1.0) * resolvedAlpha
+                resolvedTint = tint.withAlphaComponent(tintAlpha)
             }
         }
 
@@ -855,8 +862,18 @@ struct IndicatorViewConfig {
     }
 }
 
-/// Draws a squircle icon badge and punches out its centered glyph using
-/// `.destinationOut` so the character stays truly transparent over Liquid Glass.
+@available(macOS 26.0, *)
+private final class IndicatorGlassView: NSGlassEffectView {
+    var resolveTint: ((NSAppearance) -> NSColor?)? {
+        didSet { tintColor = resolveTint?(effectiveAppearance) }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        tintColor = resolveTint?(effectiveAppearance)
+    }
+}
+
 private final class CutoutGlyphBadgeView: NSView {
     private enum Content {
         case text(String, NSFont, CGFloat)
@@ -1069,8 +1086,6 @@ private final class OpticalGlyphView: NSView {
     }
 }
 
-/// Groups the main input source glass pill and a trailing circular Caps Lock glass pill
-/// inside `NSGlassEffectContainerView` so Caps Lock can smoothly separate and merge with the main pill.
 @available(macOS 26.0, *)
 final class LiquidGlassIndicatorGroupView: NSView {
     let glassContainer = NSGlassEffectContainerView()

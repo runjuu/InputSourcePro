@@ -144,15 +144,16 @@ final class IndicatorWindowLayoutTests: XCTestCase {
             controller.update(config: config)
             window.contentView?.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
-            let inset: CGFloat
+            let indicator = try XCTUnwrap(controller.indicatorView)
+            let visible = window.convertToScreen(indicator.convert(indicator.bounds, to: nil))
+            XCTAssertEqual(visible.midX, 585)
+            XCTAssertEqual(visible.minY, 114)
+            XCTAssertTrue(window.frame.contains(visible))
             if #available(macOS 26.0, *), capsLock {
-                inset = 4
+                XCTAssertEqual(window.frame.width, 24 + 2 * 4, accuracy: 1)
             } else {
-                inset = 0
+                XCTAssertEqual(window.frame.width, capsLock ? 22 : 8, accuracy: 1)
             }
-            XCTAssertEqual(window.frame.midX, 585)
-            XCTAssertEqual(window.frame.minY + inset, 114)
-            XCTAssertEqual(window.frame.width, (capsLock ? 22 : 8) + inset * 2, accuracy: 1)
         }
     }
 
@@ -448,7 +449,6 @@ final class IndicatorPreviewLayoutTests: XCTestCase {
             let hostingView = NSHostingView(rootView:
                 IndicatorAlignmentView(alignment: alignment) {
                     DumpIndicatorView(config: config(kind: .iconAndTitle, size: .large))
-                        .fixedSize()
                         .padding(12)
                 }
             )

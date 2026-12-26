@@ -123,12 +123,42 @@ final class AlwaysOnIndicatorTests: XCTestCase {
                 XCTAssertEqual(pixels.minY, pixels.minY.rounded(), accuracy: 0.001)
                 XCTAssertEqual(visibleFrame.midX, point.x, accuracy: 0.5 / screen.backingScaleFactor + 0.001)
                 XCTAssertEqual(visibleFrame.minY, point.y, accuracy: 0.5 / screen.backingScaleFactor + 0.001)
-                XCTAssertEqual(visibleFrame.width, capsLock ? 22 : 8)
+                let capsLockDiameter: CGFloat
+                if #available(macOS 26.0, *) {
+                    capsLockDiameter = 24
+                } else {
+                    capsLockDiameter = 22
+                }
+                XCTAssertEqual(visibleFrame.width, capsLock ? capsLockDiameter : 8)
+                XCTAssertEqual(visibleFrame.height, visibleFrame.width)
                 XCTAssertTrue(frame.contains(visibleFrame), "Fractional placement must not clip the indicator")
 
                 controller.position = point
                 XCTAssertEqual(window.frame, frame, "Repeated heartbeats must not change rounding")
             }
+        }
+    }
+
+    func testBelowCaretGapUsesTheVisibleDotAndCapsLockHeight() throws {
+        let controller = AlwaysOnIndicatorWindowController()
+        defer { controller.close() }
+        let window = try XCTUnwrap(controller.window)
+        let caret = CGRect(x: 400, y: 300, width: 2, height: 20)
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        for capsLock in [false, true, false] {
+            var configuration = config(color: .red)
+            configuration.showsCapsLock = capsLock
+            configuration.customSize = 36
+            controller.update(config: configuration)
+            let height = try XCTUnwrap(controller.indicatorHeight)
+            controller.position = CursorRectInfo(rect: caret, kind: .caret).indicatorPoint(
+                on: [screen], caretPosition: .below, indicatorHeight: height
+            )
+
+            let indicator = try XCTUnwrap(controller.indicatorView)
+            let visible = window.convertToScreen(indicator.convert(indicator.bounds, to: nil))
+            XCTAssertEqual(visible.maxY, caret.minY - 6)
+            XCTAssertEqual(visible.midX, caret.midX)
         }
     }
 

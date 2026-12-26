@@ -17,6 +17,9 @@ class IndicatorWindowController: FloatWindowController {
     let alwaysOnIndicator = AlwaysOnIndicatorWindowController()
 
     private var visibility = DefaultIndicatorVisibility()
+    var displayEvent = IndicatorVM.ActivateEvent.justHide {
+        didSet { updateDefaultIndicatorSuppression(alwaysOnPosition: alwaysOnIndicator.position) }
+    }
     var lastMovePositionKind: IndicatorActuallyPositionKind?
     private var visibilityAnimationGeneration = 0
 
@@ -121,11 +124,13 @@ class IndicatorWindowController: FloatWindowController {
                         context.timingFunction = hideCurve
                         contentView.animator().alphaValue = 0
                     }, completionHandler: { [weak self] in
-                        guard let self, self.visibilityAnimationGeneration == generation, !self.isActive else { return }
-                        self.indicatorVC.view.layer?.removeAnimation(forKey: "indicatorTransform")
-                        self.indicatorVC.view.layer?.transform = CATransform3DIdentity
-                        self.deactive()
-                        self.alwaysOnIndicator.isDefaultIndicatorVisible = false
+                        Task { @MainActor [weak self] in
+                            guard let self, self.visibilityAnimationGeneration == generation, !self.isActive else { return }
+                            self.indicatorVC.view.layer?.removeAnimation(forKey: "indicatorTransform")
+                            self.indicatorVC.view.layer?.transform = CATransform3DIdentity
+                            self.deactive()
+                            self.alwaysOnIndicator.isDefaultIndicatorVisible = false
+                        }
                     })
                 }
             }
@@ -195,7 +200,7 @@ class IndicatorWindowController: FloatWindowController {
 
     func updateDefaultIndicatorSuppression(alwaysOnPosition: CGPoint?) {
         visibility.update(
-            alwaysOnPosition: alwaysOnPosition,
+            alwaysOnPosition: preferencesVM.prefersStandaloneDot(for: displayEvent) ? alwaysOnPosition : nil,
             preferCaret: preferencesVM.preferences.tryToDisplayIndicatorNearCursor
         )
         if visibility.isSuppressed {
@@ -295,7 +300,7 @@ class IndicatorWindowController: FloatWindowController {
         // Mouse and screen positions don't look one up; the always-on indicator's suppression check does.
         // The caret helper's sample from before the focus steal needs no lookup and places it right away.
         if mode != .hide, InputSourceSwitcher.isTemporaryInputWindowInProgress,
-           preferencesVM.positionsNearCaret(app: app) || preferencesVM.preferences.isAlwaysOnIndicatorEnabled,
+           preferencesVM.positionsNearCaret(app: app) || preferencesVM.prefersStandaloneDot(for: event),
            CaretPalette.shared.point(for: app) == nil
         {
             IndicatorDiagnostics.record("activation.deferred reason=temporary-input-window")

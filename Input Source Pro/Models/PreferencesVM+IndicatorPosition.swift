@@ -3,7 +3,18 @@ import AXSwift
 import Combine
 import CombineExt
 
+extension IndicatorPosition {
+    struct CaretLayout: Equatable {
+        let position: CaretPosition
+        let height: CGFloat
+    }
+}
+
 extension PreferencesVM {
+    func caretLayout(indicatorHeight: CGFloat) -> IndicatorPosition.CaretLayout {
+        .init(position: preferences.indicatorCaretPosition ?? .above, height: indicatorHeight)
+    }
+
     func calcSpacing(minLength: CGFloat) -> CGFloat {
         minLength * preferences.effectiveIndicatorSpacingRatio
     }
@@ -84,17 +95,22 @@ extension PreferencesVM {
         preferences.isEnhancedModeEnabled && preferences.tryToDisplayIndicatorNearCursor && isAbleToQueryLocation(app)
     }
 
+    func prefersStandaloneDot(for event: IndicatorVM.ActivateEvent) -> Bool {
+        if case .showCurrentInputSource = event { return false }
+        return preferences.isAlwaysOnIndicatorEnabled && !preferences.isAlwaysDisplayIndicatorNearMouseEnabled
+    }
+
     func getIndicatorPositionPublisher(
         appSize: CGSize,
         app: NSRunningApplication,
+        event: IndicatorVM.ActivateEvent,
         traceID: String = UUID().uuidString
     ) -> AnyPublisher<IndicatorPositionInfo?, Never> {
         let fallback = {
             self.getDefaultIndicatorPositionPublisher(appSize: appSize, app: app, traceID: traceID)
         }
-        guard preferences.isAlwaysOnIndicatorEnabled,
+        guard prefersStandaloneDot(for: event),
               !preferences.tryToDisplayIndicatorNearCursor,
-              !preferences.isAlwaysDisplayIndicatorNearMouseEnabled,
               isAbleToQueryLocation(app),
               !NSApplication.isSpotlightLikeApp(app.bundleIdentifier)
         else { return fallback() }
@@ -106,8 +122,7 @@ extension PreferencesVM {
                     self.getPositionAroundInputCursor(
                         app: app,
                         traceID: traceID,
-                        caretPosition: self.preferences.indicatorCaretPosition ?? .above,
-                        indicatorHeight: appSize.height
+                        layout: self.caretLayout(indicatorHeight: appSize.height)
                     )
                 },
                 changes: CaretPalette.shared.changes,
@@ -179,8 +194,7 @@ extension PreferencesVM {
                                     self.getPositionAroundInputCursor(
                                         app: app,
                                         traceID: traceID,
-                                        caretPosition: self.preferences.indicatorCaretPosition ?? .above,
-                                        indicatorHeight: appSize.height
+                                        layout: self.caretLayout(indicatorHeight: appSize.height)
                                     )
                                 },
                                 changes: CaretPalette.shared.changes,
@@ -204,7 +218,8 @@ extension PreferencesVM {
     }
 
     func getAlwaysOnIndicatorPositionPublisher(
-        app: NSRunningApplication
+        app: NSRunningApplication,
+        layout: IndicatorPosition.CaretLayout
     ) -> AnyPublisher<IndicatorPositionInfo?, Never> {
         guard preferences.isEnhancedModeEnabled,
               isAbleToQueryLocation(app),
@@ -213,12 +228,7 @@ extension PreferencesVM {
 
         let traceID = UUID().uuidString
         IndicatorDiagnostics.record("position.alwaysOn id=\(traceID) pid=\(app.processIdentifier)")
-        return getPositionAroundInputCursor(
-            app: app,
-            traceID: traceID,
-            caretPosition: preferences.indicatorCaretPosition ?? .above,
-            indicatorHeight: CGFloat(preferences.effectiveIndicatorSizeHeight)
-        )
+        return getPositionAroundInputCursor(app: app, traceID: traceID, layout: layout)
             .map { position in
                 position.map { ($0.isContainer ? .inputRect : .inputCursor, $0.point) }
             }
@@ -290,17 +300,10 @@ private extension PreferencesVM {
     func getPositionAroundInputCursor(
         app: NSRunningApplication,
         traceID: String,
-        caretPosition: IndicatorPosition.CaretPosition = .above,
-        indicatorHeight: CGFloat = 0
+        layout: IndicatorPosition.CaretLayout
     ) -> AnyPublisher<(point: CGPoint, isContainer: Bool)?, Never> {
         Self.preferredCaretPositionPublisher(
-            palette: {
-                CaretPalette.shared.point(
-                    for: app,
-                    caretPosition: caretPosition,
-                    indicatorHeight: indicatorHeight
-                )
-            },
+            palette: { CaretPalette.shared.point(for: app, layout: layout) },
             accessibility: {
                 Future<(point: CGPoint, isContainer: Bool)?, Never> { promise in
                     DispatchQueue.global().async {
@@ -325,8 +328,8 @@ private extension PreferencesVM {
 
                         guard let point = rectInfo.indicatorPoint(
                             on: NSScreen.screens.map(\.frame),
-                            caretPosition: caretPosition,
-                            indicatorHeight: indicatorHeight
+                            caretPosition: layout.position,
+                            indicatorHeight: layout.height
                         ) else {
                             IndicatorDiagnostics.record("AX.rejected id=\(traceID) reason=offscreen-point point=\(rectInfo.indicatorPoint)")
                             return promise(.success(nil))

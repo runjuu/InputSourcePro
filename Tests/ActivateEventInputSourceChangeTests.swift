@@ -125,6 +125,50 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
         }
     }
 
+    func testPinnedManualLabelFollowsCaretUntilLatestRequestExpires() throws {
+        try withIndicatorController { controller in
+            controller.preferencesVM.preferences.isAlwaysDisplayIndicatorNearMouse = true
+            controller.preferencesVM.preferences.isShowCapsLockStatus = false
+            let window = try XCTUnwrap(controller.window)
+            let view = controller.indicatorVC
+            var expirations: [PassthroughSubject<Void, Never>] = []
+            let requests = controller.pinnedContentPublisher { _ in
+                let expiry = PassthroughSubject<Void, Never>()
+                expirations.append(expiry)
+                return expiry.eraseToAnyPublisher()
+            }.sink { _ in }
+            defer { requests.cancel() }
+            ApplicationVMTerminalTests.waitUntil("the initial pinned content arrives") { view.config != nil }
+
+            @MainActor func place(at x: CGFloat, compact: Bool) throws {
+                let caret = CursorRectInfo(rect: CGRect(x: x, y: 300, width: 2, height: 20), kind: .caret)
+                let point = try XCTUnwrap(caret.indicatorPoint(
+                    on: [CGRect(x: 0, y: 0, width: 1440, height: 900)],
+                    caretPosition: .below, indicatorHeight: try XCTUnwrap(controller.pinnedCaretHeight)
+                ))
+                controller.apply(placement: .caret(point))
+                let shown = try XCTUnwrap(compact ? view.alwaysOnView : view.normalView)
+                let hidden = try XCTUnwrap(compact ? view.normalView : view.alwaysOnView)
+                XCTAssertGreaterThan(shown.alphaValue, 0)
+                XCTAssertEqual(hidden.alphaValue, 0)
+                let frame = window.convertToScreen(shown.convert(shown.bounds, to: nil))
+                XCTAssertEqual(frame.maxY, 294, accuracy: 1)
+                if compact { XCTAssertEqual(frame.midX, x + 1, accuracy: 1) }
+            }
+
+            try place(at: 400, compact: true)
+            controller.indicatorVM.showCurrentInputSourceSubject.send(())
+            try place(at: 400, compact: false)
+            XCTAssertNil(view.config?.badge)
+            controller.indicatorVM.showCurrentInputSourceSubject.send(())
+            XCTAssertEqual(expirations.count, 2)
+            expirations.first?.send(())
+            try place(at: 450, compact: false)
+            expirations.last?.send(())
+            try place(at: 450, compact: true)
+        }
+    }
+
     func testIndependentTriggersActivateWithoutAppSwitchTriggerOrTextFocus() {
         let events: [IndicatorVM.ActivateEvent] = [
             .inputSourceChanges(InputSource.getCurrentInputSource(), .system),

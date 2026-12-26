@@ -152,11 +152,8 @@ final class CaretPalette {
             else { return nil }
             // IMK returns AppKit screen coordinates, already bottom-left based.
             // A window sliding in from above (Ghostty's quick terminal) can show the caret's foot while its top is still off screen.
-            guard CursorRectInfo.isTopOnScreen(CGPoint(x: rect.midX, y: rect.maxY), screens: screens) else { return nil }
-            return CursorRectInfo.resolvedPoint(
-                for: rect,
-                x: rect.midX,
-                screens: screens,
+            return CursorRectInfo(rect: rect, kind: .caret).indicatorPoint(
+                on: screens,
                 caretPosition: caretPosition,
                 indicatorHeight: indicatorHeight
             )
@@ -452,8 +449,7 @@ final class CaretPalette {
 
     func point(
         for app: NSRunningApplication,
-        caretPosition: IndicatorPosition.CaretPosition = .above,
-        indicatorHeight: CGFloat = 0
+        layout: IndicatorPosition.CaretLayout = .init(position: .above, height: 0)
     ) -> CGPoint? {
         guard isEnabled, !suspension.isSuspended, !IsSecureEventInputEnabled(), textFocus.permitsCaret,
               focusApplication?.processIdentifier == app.processIdentifier,
@@ -470,8 +466,8 @@ final class CaretPalette {
         let point = sample?.point(
             for: app.processIdentifier, now: now,
             focusedAt: focusedAt, screens: NSScreen.screens.map(\.frame),
-            caretPosition: caretPosition,
-            indicatorHeight: indicatorHeight
+            caretPosition: layout.position,
+            indicatorHeight: layout.height
         )
         IndicatorDiagnostics.record("helper.lookup pid=\(app.processIdentifier) point=\(String(describing: point)) samplePID=\(sample?.pid ?? 0) ageMs=\(sample.map { (now - $0.uptime) * 1000 } ?? -1) sampleRect=\(String(describing: sample?.rect)) focusedAt=\(focusedAt)")
         return point

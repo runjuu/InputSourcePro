@@ -14,10 +14,29 @@ class IndicatorViewController: NSViewController {
     private let layout: Layout
     private var displayMode: DisplayMode = .normal
     private var caretContentOffset = CGPoint.zero
-    private var isAnimatingCapsLockMerge = false
-    private var shouldAnimateCapsLockSeparate = false
-    private var lastRefreshPoint: CGPoint?
-    let hoverableView = NSViewHoverable(frame: .zero)
+
+    private enum CapsLockTransition {
+        case merge
+        case merging(at: CGPoint?)
+        case separate
+    }
+
+    private var capsLockTransition: CapsLockTransition?
+
+    private final class PreviewView: NSViewHoverable {
+        override var intrinsicContentSize: NSSize {
+            guard let content = subviews.first else { return .zero }
+            return CGRect(origin: .zero, size: content.fittingSize).integral.size
+        }
+
+        override func layout() {
+            super.layout()
+            guard !bounds.isEmpty else { return }
+            subviews.first?.frame.size.width = bounds.width
+        }
+    }
+
+    let hoverableView: NSViewHoverable
 
     var glassWindowInset: CGFloat {
         if #available(macOS 26.0, *), layout == .floatingWindow {
@@ -31,36 +50,18 @@ class IndicatorViewController: NSViewController {
             nextAlwaysOnView = (layout == .floatingWindow) ? config?.renderAlwaysOn() : nil
             nextNormalView = config?.render()
 
+            capsLockTransition = nil
             if #available(macOS 26.0, *),
                let oldConfig = oldValue,
                let newConfig = config,
+               oldConfig.showsCapsLock != newConfig.showsCapsLock,
                oldConfig.inputSource == newConfig.inputSource,
                oldConfig.kind == newConfig.kind,
                oldConfig.capsLockGlassStyle == newConfig.capsLockGlassStyle,
-               oldConfig.badge == nil, newConfig.badge == nil
+               oldConfig.badge == nil, newConfig.badge == nil,
+               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             {
-                if oldConfig.showsCapsLock, !newConfig.showsCapsLock,
-                   let groupView = normalView as? LiquidGlassIndicatorGroupView,
-                   !groupView.isCapsLockMerged
-                {
-                    isAnimatingCapsLockMerge = true
-                    groupView.animateMergeCapsLockOut { [weak self] in
-                        guard let self else { return }
-                        self.isAnimatingCapsLockMerge = false
-                        if self.config?.showsCapsLock == false {
-                            if let lastRefreshPoint = self.lastRefreshPoint {
-                                self.refresh(at: lastRefreshPoint, displayMode: self.displayMode)
-                            } else {
-                                self.refresh()
-                            }
-                        }
-                    }
-                    return
-                }
-
-                if !oldConfig.showsCapsLock, newConfig.showsCapsLock, normalView != nil {
-                    shouldAnimateCapsLockSeparate = true
-                }
+                capsLockTransition = newConfig.showsCapsLock ? .separate : .merge
             }
 
             if normalView == nil || (layout == .floatingWindow && alwaysOnView == nil) {
@@ -70,9 +71,7 @@ class IndicatorViewController: NSViewController {
     }
 
     var fittingSize: CGSize? {
-        let baseView = isAnimatingCapsLockMerge ? (normalView ?? nextNormalView) : (nextNormalView ?? normalView)
-        guard let base = baseView?.fittingSize else { return nil }
-        return CGSize(width: base.width + glassWindowInset * 2, height: base.height + glassWindowInset * 2)
+        nextNormalView?.fittingSize ?? normalView?.fittingSize
     }
 
     private(set) var nextNormalView: NSView? = nil
@@ -83,21 +82,19 @@ class IndicatorViewController: NSViewController {
             oldValue?.removeFromSuperview()
 
             if let normalView = normalView {
-                view.addSubview(normalView)
-
-                normalView.snp.makeConstraints { make in
-                    let size = normalView.fittingSize
-
-                    switch layout {
-                    case .floatingWindow:
+                switch layout {
+                case .floatingWindow:
+                    view.addSubview(normalView)
+                    normalView.snp.makeConstraints { make in
                         make.leading.equalToSuperview().inset(glassWindowInset)
                         make.bottom.equalToSuperview().inset(glassWindowInset)
-                    case .preview:
-                        // SwiftUI needs the full content bounds to size and align previews.
-                        make.edges.equalToSuperview()
+                        make.size.equalTo(normalView.fittingSize)
                     }
-                    make.width.equalTo(size.width)
-                    make.height.equalTo(size.height)
+                case .preview:
+                    normalView.frame = CGRect(origin: .zero, size: normalView.fittingSize).integral
+                    view.addSubview(normalView)
+                    view.invalidateIntrinsicContentSize()
+                    view.needsLayout = true
                 }
             }
         }
@@ -121,6 +118,7 @@ class IndicatorViewController: NSViewController {
 
     init(layout: Layout = .floatingWindow) {
         self.layout = layout
+        hoverableView = layout == .preview ? PreviewView(frame: .zero) : NSViewHoverable(frame: .zero)
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -136,19 +134,51 @@ class IndicatorViewController: NSViewController {
     }
 
     func refresh() {
+        guard !mergeCapsLockIfNeeded(at: nil) else { return }
+        applyPendingViews()
+    }
+
+    private func mergeCapsLockIfNeeded(at point: CGPoint?) -> Bool {
+        guard #available(macOS 26.0, *), displayMode == .normal,
+              let groupView = normalView as? LiquidGlassIndicatorGroupView else { return false }
+
+        switch capsLockTransition {
+        case .merge:
+            capsLockTransition = .merging(at: point)
+            groupView.animateMergeCapsLockOut { [weak self, weak groupView] in
+                guard let self, self.normalView === groupView,
+                      case let .merging(destination) = self.capsLockTransition else { return }
+                self.capsLockTransition = nil
+                if let destination {
+                    self.refresh(at: destination, displayMode: self.displayMode)
+                } else {
+                    self.refresh()
+                }
+            }
+        case let .merging(previous):
+            if let point, let previous, let window = view.window {
+                capsLockTransition = .merging(at: point)
+                window.setFrameOrigin(window.frame.offsetBy(dx: point.x - previous.x, dy: point.y - previous.y).origin)
+            }
+        default:
+            return false
+        }
+        return true
+    }
+
+    private func applyPendingViews() {
         IndicatorDiagnostics.record("view.refresh normalPending=\(nextNormalView != nil) alwaysOnPending=\(nextAlwaysOnView != nil) frame=\(view.frame)")
-        if !isAnimatingCapsLockMerge, let nextNormalView = nextNormalView {
+        let transition = capsLockTransition
+        capsLockTransition = nil
+        if let nextNormalView {
             normalView = nextNormalView
             self.nextNormalView = nil
-            if #available(macOS 26.0, *),
-               shouldAnimateCapsLockSeparate,
+            if #available(macOS 26.0, *), displayMode == .normal,
+               case .separate = transition,
                let groupView = normalView as? LiquidGlassIndicatorGroupView
             {
-                shouldAnimateCapsLockSeparate = false
                 view.layoutSubtreeIfNeeded()
                 groupView.animateSeparateCapsLockIn()
-            } else {
-                shouldAnimateCapsLockSeparate = false
             }
         }
 
@@ -159,8 +189,6 @@ class IndicatorViewController: NSViewController {
         applyDisplayMode()
     }
 
-    /// Moves the indicator window origin without triggering full layout when
-    /// no view replacement or display-mode transition is pending.
     func moveOrigin(to point: CGPoint) {
         guard let window = view.window else { return }
         if nextNormalView != nil || nextAlwaysOnView != nil || displayMode != .normal {
@@ -173,13 +201,18 @@ class IndicatorViewController: NSViewController {
     /// Keep the displayed content unchanged while an asynchronous position query
     /// runs, then commit its replacement and frame in the same AppKit transaction.
     func refresh(at point: CGPoint, displayMode: DisplayMode = .normal) {
-        lastRefreshPoint = point
-        guard let window = view.window, let size = fittingSize else { return }
+        guard let window = view.window else { return }
+        if window.isVisible, displayMode == .normal, mergeCapsLockIfNeeded(at: point) { return }
+        guard let contentSize = fittingSize else { return }
+        let size = CGSize(
+            width: contentSize.width + glassWindowInset * 2,
+            height: contentSize.height + glassWindowInset * 2
+        )
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0
             context.allowsImplicitAnimation = false
             self.displayMode = displayMode
-            refresh()
+            applyPendingViews()
             view.layoutSubtreeIfNeeded()
             var origin = CGPoint(x: point.x - glassWindowInset, y: point.y - glassWindowInset)
             var frame = CGRect(origin: origin, size: CGSize(width: ceil(size.width), height: ceil(size.height)))

@@ -4,14 +4,12 @@ import Combine
 import CoreGraphics
 
 private let nameMap = [
-    // Korean
     "com.apple.inputmethod.Korean.2SetKorean": "한",
     "com.apple.inputmethod.Korean.3SetKorean": "한",
     "com.apple.inputmethod.Korean.390Sebulshik": "한",
     "com.apple.inputmethod.Korean.GongjinCheongRomaja": "한",
     "com.apple.inputmethod.Korean.HNCRomaja": "한",
 
-    // Japanese
     "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese": "あ",
     "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese.Katakana": "ア",
     "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese.HalfWidthKana": "ｱ",
@@ -23,12 +21,8 @@ private let nameMap = [
     "com.apple.inputmethod.Kotoeri.KanaTyping.Japanese.FullWidthRoman": "Ａ",
     "com.apple.inputmethod.Kotoeri.KanaTyping.Roman": "A",
 
-    // ABC & English variants
     "com.apple.keylayout.Irish": "IE",
     "com.apple.keylayout.IrishExtended": "IE",
-    "com.apple.keylayout.Dvorak-Right": "DV",
-    "com.apple.keylayout.DVORAK-QWERTYCMD": "DV",
-    "com.apple.keylayout.Dvorak-Left": "DV",
     "com.apple.keylayout.Dvorak": "DV",
     "com.apple.keylayout.Colemak": "CO",
     "com.apple.keylayout.British-PC": "GB",
@@ -44,16 +38,11 @@ private let nameMap = [
     "com.apple.keylayout.ABC-Extended": "A",
     "com.apple.keylayout.ABC": "A",
     "com.apple.keylayout.Canadian": "CA",
-    "com.apple.keylayout.Canadian-CSA": "CA",
 
-    // European
     "com.apple.keylayout.French": "FR",
-    "com.apple.keylayout.French-numerical": "FR",
     "com.apple.keylayout.French-PC": "FR",
     "com.apple.keylayout.German": "DE",
     "com.apple.keylayout.Austrian": "AT",
-    "com.apple.keylayout.SwissGerman": "CH",
-    "com.apple.keylayout.SwissFrench": "CH",
     "com.apple.keylayout.Spanish": "ES",
     "com.apple.keylayout.Spanish-ISO": "ES",
     "com.apple.keylayout.Italian": "IT",
@@ -81,10 +70,7 @@ private let nameMap = [
     "com.apple.keylayout.Albanian": "AL",
     "com.apple.keylayout.Maltese": "MT",
     "com.apple.keylayout.Welsh": "CY",
-    "com.apple.keylayout.Turkish-QWERTY-PC": "TR",
-    "com.apple.keylayout.Turkish-Standard": "TR",
 
-    // Cyrillic & Greek
     "com.apple.keylayout.Russian": "RU",
     "com.apple.keylayout.RussianWin": "RU",
     "com.apple.keylayout.Russian-Phonetic": "RU",
@@ -93,13 +79,11 @@ private let nameMap = [
     "com.apple.keylayout.Bulgarian": "BG",
     "com.apple.keylayout.Bulgarian-Phonetic": "BG",
     "com.apple.keylayout.Byelorussian": "BY",
-    "com.apple.keylayout.Serbian": "SR",
     "com.apple.keylayout.Serbian-Latin": "SR",
     "com.apple.keylayout.Kazakh": "KK",
     "com.apple.keylayout.Macedonian": "MK",
     "com.apple.keylayout.Greek": "Ω",
 
-    // Middle Eastern, South & Southeast Asian
     "com.apple.keylayout.Arabic": "ع",
     "com.apple.keylayout.Arabic-QWERTY": "ع",
     "com.apple.keylayout.ArabicPC": "ع",
@@ -114,14 +98,7 @@ private let nameMap = [
     "com.apple.keylayout.Urdu": "ا",
     "com.apple.keylayout.Uyghur": "ئۇ",
     "com.apple.keylayout.Thai": "ก",
-    "com.apple.keylayout.Devanagari": "अ",
-    "com.apple.keylayout.Devanagari-QWERTY": "अ",
-    "com.apple.inputmethod.VietnameseIM.VietnameseTelex": "VI",
-    "com.apple.inputmethod.VietnameseIM.VietnameseVNI": "VI",
-    "com.apple.inputmethod.VietnameseIM.VietnameseVIQR": "VI",
-    "com.apple.inputmethod.VietnameseIM.VietnameseSimpleTelex": "VI",
 
-    // Chinese (Traditional)
     "com.apple.inputmethod.TCIM.Cangjie": "倉",
     "com.apple.inputmethod.TCIM.Pinyin": "繁拼",
     "com.apple.inputmethod.TCIM.Shuangpin": "雙",
@@ -130,13 +107,11 @@ private let nameMap = [
     "com.apple.inputmethod.TCIM.Zhuyin": "注",
     "com.apple.inputmethod.TCIM.ZhuyinEten": "注",
 
-    // Chinese (Cantonese)
     "com.apple.inputmethod.TYIM.Sucheng": "速",
     "com.apple.inputmethod.TYIM.Stroke": "畫",
     "com.apple.inputmethod.TYIM.Phonetic": "粤拼",
     "com.apple.inputmethod.TYIM.Cangjie": "倉",
 
-    // Chinese (Simplified)
     "com.apple.inputmethod.SCIM.WBX": "五",
     "com.apple.inputmethod.SCIM.WBH": "画",
     "com.apple.inputmethod.SCIM.Shuangpin": "双",

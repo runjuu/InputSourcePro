@@ -38,7 +38,6 @@ enum FKeyMode: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Short localized label for this mode (e.g. "Standard Function Keys" / "System Features").
     var displayName: String {
         switch self {
         case .functionKeys:

@@ -6,6 +6,7 @@ import SnapKit
 final class AlwaysOnIndicatorWindowController: FloatWindowController {
     private var cancelBag = CancelBag()
     private(set) var indicatorView: NSView?
+    @Published private(set) var indicatorHeight: CGFloat?
 
     private var glassWindowInset: CGFloat = 0
 
@@ -34,7 +35,7 @@ final class AlwaysOnIndicatorWindowController: FloatWindowController {
 
     func update(config: IndicatorViewConfig) {
         IndicatorDiagnostics.record("alwaysOn.content source=\(config.inputSource.persistentIdentifier) capsLock=\(config.showsCapsLock)")
-        window?.appearance = config.appearanceMode.flatMap { NSAppearance(named: $0 == .dark ? .darkAqua : .aqua) }
+        window?.appearance = config.appearance
         (window as? FloatWindow)?.forcesActiveGlassAppearance = config.alwaysActiveGlass
         guard let view = config.renderAlwaysOn() else { return }
 
@@ -60,6 +61,7 @@ final class AlwaysOnIndicatorWindowController: FloatWindowController {
             indicatorView = view
             window?.contentView = container
             window?.setContentSize(totalSize)
+            indicatorHeight = size.height
             updateVisibility()
         }
     }

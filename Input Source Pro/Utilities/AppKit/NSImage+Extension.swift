@@ -66,9 +66,6 @@ extension NSImage {
         return cgImage(forProposedRect: &rect, context: nil, hints: nil)
     }
 
-    /// Extracts the interior cutout glyph from a solid rounded-rectangle template badge
-    /// (such as third-party IME menu bar icons like Squirrel) by flood-filling from
-    /// a 1px transparent border and inverting the interior alpha channel.
     func extractBadgeCutoutGlyph() -> NSImage? {
         guard isTemplate, size.width > 0, size.height > 0 else { return nil }
 
@@ -96,14 +93,10 @@ extension NSImage {
 
         ctx.clear(CGRect(x: 0, y: 0, width: bufWidth, height: bufHeight))
 
-        // Draw a non-template copy so AppKit does not apply appearance tinting.
-        guard let nonTemplateCopy = copy() as? NSImage else { return nil }
-        nonTemplateCopy.isTemplate = false
-
         let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
         let prevCtx = NSGraphicsContext.current
         NSGraphicsContext.current = nsCtx
-        nonTemplateCopy.draw(
+        draw(
             in: CGRect(x: 1, y: 1, width: pixelWidth, height: pixelHeight),
             from: .zero,
             operation: .copy,
@@ -111,6 +104,7 @@ extension NSImage {
         )
         NSGraphicsContext.current = prevCtx
 
+        defer { withExtendedLifetime(ctx) {} }
         let pixels = dataPtr.bindMemory(to: UInt8.self, capacity: totalPixels * 4)
 
         var maxAlpha: UInt8 = 0
@@ -134,7 +128,6 @@ extension NSImage {
         guard maxAlpha >= 128 else { return nil }
         let solidThreshold = UInt8(max(128, Int(Double(maxAlpha) * 0.90)))
 
-        // 4-connected BFS flood fill from (0, 0) in the 1px transparent border.
         var exterior = [Bool](repeating: false, count: totalPixels)
         var queue = [Int]()
         queue.reserveCapacity(totalPixels / 2)

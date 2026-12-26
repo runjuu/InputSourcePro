@@ -191,17 +191,92 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
         }
     }
 
+    func testPinnedCaretUsesThePendingDotOrBadgeHeightBeforeTheViewChanges() throws {
+        let controller = IndicatorViewController()
+        let panel = FloatWindowController()
+        panel.contentViewController = controller
+        defer { panel.close() }
+        let window = try XCTUnwrap(panel.window)
+        let caret = CursorRectInfo(rect: CGRect(x: 400, y: 200, width: 2, height: 20), kind: .caret)
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        var config = IndicatorViewConfig(
+            inputSource: InputSource.getCurrentInputSource(), kind: .iconAndTitle, size: .large,
+            bgColor: .black, textColor: .white
+        )
+        for showBadge in [false, true, false] {
+            config.badge = showBadge ? .init(glyph: .symbol("globe"), title: "Function Keys") : nil
+            controller.prepare(config: config)
+            let height = try XCTUnwrap(controller.alwaysOnIndicatorHeight)
+            let point = try XCTUnwrap(caret.indicatorPoint(on: [screen], caretPosition: .below, indicatorHeight: height))
+            controller.refresh(at: point, displayMode: .alwaysOn)
+
+            let view = try XCTUnwrap(showBadge ? controller.normalView : controller.alwaysOnView)
+            let visible = window.convertToScreen(view.convert(view.bounds, to: nil))
+            XCTAssertEqual(visible.maxY, 194, accuracy: 1)
+            if !showBadge {
+                XCTAssertEqual(visible.height, 8)
+                XCTAssertEqual(visible.midX, 401)
+            }
+        }
+    }
+
+    func testWiderLabelAppearsInsideScreenBeforeMouseFollowingResumes() throws {
+        var smoother = IndicatorWindowController.AlwaysNearMouse.MouseFollowSmoother()
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let mouse = CGPoint(x: screen.maxX - 1, y: screen.midY)
+        let narrow = CGSize(width: 62, height: 24)
+        let wide = CGSize(width: 220, height: 24)
+        let initial = IndicatorPosition.pointNearMouse(mouseLocation: mouse, size: narrow, visibleFrame: screen)
+        let replacement = IndicatorPosition.pointNearMouse(mouseLocation: mouse, size: wide, visibleFrame: screen)
+
+        XCTAssertEqual(smoother.updateTarget(CGRect(origin: initial, size: narrow), within: screen, immediate: false), initial)
+        XCTAssertFalse(screen.contains(CGRect(origin: initial, size: wide)))
+        let firstFrame = try XCTUnwrap(smoother.updateTarget(
+            CGRect(origin: replacement, size: wide), within: screen, immediate: false, contentChanged: true
+        ))
+        XCTAssertEqual(firstFrame, replacement)
+        XCTAssertTrue(screen.contains(CGRect(origin: firstFrame, size: wide)))
+
+        let next = CGPoint(x: replacement.x - 100, y: replacement.y)
+        XCTAssertNil(smoother.updateTarget(CGRect(origin: next, size: wide), within: screen, immediate: false))
+        let following = try XCTUnwrap(smoother.step(dt: 1.0 / 120))
+        XCTAssertLessThan(following.point.x, replacement.x)
+        XCTAssertGreaterThan(following.point.x, next.x)
+    }
+
+    func testMouseFollowCrossesOffsetDisplaysWithoutClipping() throws {
+        var smoother = IndicatorWindowController.AlwaysNearMouse.MouseFollowSmoother()
+        let left = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let right = left.offsetBy(dx: left.width, dy: 300)
+        let size = CGSize(width: 220, height: 24)
+        let start = IndicatorPosition.pointNearMouse(
+            mouseLocation: CGPoint(x: left.maxX - 1, y: right.minY + 1), size: size, visibleFrame: left
+        )
+        let end = IndicatorPosition.pointNearMouse(
+            mouseLocation: CGPoint(x: right.minX + 1, y: right.minY + 1), size: size, visibleFrame: right
+        )
+
+        XCTAssertEqual(smoother.updateTarget(CGRect(origin: start, size: size), within: left, immediate: false), start)
+        let snapped = smoother.updateTarget(CGRect(origin: end, size: size), within: right, immediate: false)
+        let firstFrame = try XCTUnwrap(snapped ?? smoother.step(dt: 1.0 / 120)?.point)
+        XCTAssertTrue(right.contains(CGRect(origin: firstFrame, size: size)))
+        XCTAssertEqual(firstFrame, end)
+    }
+
     func testMouseFollowSmootherSnapsAndInterpolatesMonotonically() {
         var smoother = IndicatorWindowController.AlwaysNearMouse.MouseFollowSmoother()
 
-        // First target snaps immediately.
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        func frame(_ point: CGPoint) -> CGRect {
+            CGRect(origin: point, size: CGSize(width: 62, height: 24))
+        }
+
         let initial = CGPoint(x: 100, y: 100)
-        XCTAssertEqual(smoother.updateTarget(initial, immediate: false), initial)
+        XCTAssertEqual(smoother.updateTarget(frame(initial), within: screen, immediate: false), initial)
         XCTAssertEqual(smoother.current, initial)
 
-        // Normal move starts smoothing without snapping.
         let target = CGPoint(x: 200, y: 150)
-        XCTAssertNil(smoother.updateTarget(target, immediate: false))
+        XCTAssertNil(smoother.updateTarget(frame(target), within: screen, immediate: false))
 
         var previousX = initial.x
         var finished = false
@@ -218,18 +293,15 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
         }
         XCTAssertTrue(finished)
 
-        // Large jump (> teleportDistance) snaps immediately.
         let farTarget = CGPoint(x: 1200, y: 150)
-        XCTAssertEqual(smoother.updateTarget(farTarget, immediate: false), farTarget)
+        XCTAssertEqual(smoother.updateTarget(frame(farTarget), within: screen, immediate: false), farTarget)
 
-        // Immediate flag snaps even for small deltas.
         let nearby = CGPoint(x: 1210, y: 155)
-        XCTAssertEqual(smoother.updateTarget(nearby, immediate: true), nearby)
+        XCTAssertEqual(smoother.updateTarget(frame(nearby), within: screen, immediate: true), nearby)
 
-        // Reset clears current state so next target snaps again.
         smoother.reset()
         XCTAssertNil(smoother.current)
         let afterReset = CGPoint(x: 40, y: 40)
-        XCTAssertEqual(smoother.updateTarget(afterReset, immediate: false), afterReset)
+        XCTAssertEqual(smoother.updateTarget(frame(afterReset), within: screen, immediate: false), afterReset)
     }
 }

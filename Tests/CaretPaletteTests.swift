@@ -1208,6 +1208,30 @@ final class CaretPaletteTests: XCTestCase {
         XCTAssertNil(sample.point(for: 99, now: 10.1, focusedAt: 9, screens: [screen]))
     }
 
+    func testHelperAndAccessibilityUseTheSameVisibleHeightAtBothScreenEdges() {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        func check(
+            y: CGFloat, side: IndicatorPosition.CaretPosition, height: CGFloat, expectedY: CGFloat,
+            line: UInt = #line
+        ) {
+            let rect = CGRect(x: 300, y: y, width: 2, height: 20)
+            let sample = CaretPalette.Sample(rect: rect, pid: 42, uptime: 10)
+            let expected = CGPoint(x: 301, y: expectedY)
+            XCTAssertEqual(sample.point(
+                for: 42, now: 10.1, focusedAt: 9, screens: [screen], caretPosition: side, indicatorHeight: height
+            ), expected, line: line)
+            XCTAssertEqual(CursorRectInfo(rect: rect, kind: .caret).indicatorPoint(
+                on: [screen], caretPosition: side, indicatorHeight: height
+            ), expected, line: line)
+        }
+
+        check(y: 866, side: .above, height: 8, expectedY: 892)
+        check(y: 866, side: .above, height: 24, expectedY: 836)
+        check(y: 14, side: .below, height: 8, expectedY: 0)
+        check(y: 14, side: .below, height: 24, expectedY: 40)
+        check(y: 300, side: .below, height: 24, expectedY: 270)
+    }
+
     func testRejectsASampleWhoseTopIsAboveTheScreen() {
         // Ghostty's quick terminal sliding in from above: the caret's foot is on screen, its top is not yet.
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
@@ -1215,7 +1239,10 @@ final class CaretPaletteTests: XCTestCase {
         XCTAssertNil(sliding.point(for: 42, now: 10.1, focusedAt: 9, screens: [screen]))
         // The first row of a full-screen window: the point 6pt above the caret is off screen, the caret is not.
         let firstRow = CaretPalette.Sample(rect: CGRect(x: 30, y: 960, width: 1, height: 20), pid: 42, uptime: 10)
-        XCTAssertEqual(firstRow.point(for: 42, now: 10.1, focusedAt: 9, screens: [screen]), CGPoint(x: 30.5, y: 986))
+        XCTAssertEqual(firstRow.point(for: 42, now: 10.1, focusedAt: 9, screens: [screen]), CGPoint(x: 30.5, y: 954))
+        XCTAssertEqual(firstRow.point(
+            for: 42, now: 10.1, focusedAt: 9, screens: [screen], caretPosition: .above, indicatorHeight: 8
+        ), CGPoint(x: 30.5, y: 946))
         let settled = CaretPalette.Sample(rect: CGRect(x: 30, y: 843, width: 1, height: 20), pid: 42, uptime: 10)
         XCTAssertEqual(settled.point(for: 42, now: 10.1, focusedAt: 9, screens: [screen]), CGPoint(x: 30.5, y: 869))
     }

@@ -222,20 +222,30 @@ struct TickedSlider: View {
     let ticks: [SliderTickPoint]
     var accessibilityLabelText: String? = nil
 
-    @State private var isEditing = false
+    @EnvironmentObject private var preferencesVM: PreferencesVM
+    @State private var dragID: UUID?
     @State private var lastSnappedTick: Double? = nil
+
+    private var sliderValue: Binding<Double> {
+        Binding(
+            get: { value },
+            set: { newValue in
+                preferencesVM.withContinuousEdit(dragID) { value = newValue }
+            }
+        )
+    }
 
     private func matchedTick(for currentValue: Double) -> Double? {
         ticks.first(where: { abs($0.value - currentValue) < 0.001 })?.value
     }
 
     private func handleEditingChanged(_ editing: Bool) {
-        isEditing = editing
+        dragID = editing ? UUID() : nil
         lastSnappedTick = editing ? matchedTick(for: value) : nil
     }
 
     private func handleValueChange(_ newValue: Double) {
-        guard isEditing else { return }
+        guard dragID != nil else { return }
         let matched = matchedTick(for: newValue)
         if matched != lastSnappedTick {
             if matched != nil {
@@ -250,7 +260,7 @@ struct TickedSlider: View {
             if #available(macOS 26.0, *) {
                 VStack(spacing: 2) {
                     Slider(
-                        value: $value,
+                        value: sliderValue,
                         in: range,
                         label: { EmptyView() },
                         ticks: {
@@ -275,7 +285,7 @@ struct TickedSlider: View {
                 }
             } else {
                 VStack(spacing: 4) {
-                    Slider(value: $value, in: range, onEditingChanged: handleEditingChanged)
+                    Slider(value: sliderValue, in: range, onEditingChanged: handleEditingChanged)
                         .accessibilityLabel(accessibilityLabelText ?? "")
 
                     SliderTickLabels(
@@ -304,26 +314,29 @@ struct EditableSliderValueBadge: View {
     var minWidth: CGFloat = 54
     let onCommit: (Double) -> Void
 
-    @State private var isEditing = false
+    @Environment(\.locale) private var locale
+    @State private var initialText: String?
     @State private var isHovered = false
     @State private var isCursorPushed = false
     @State private var draftText = ""
     @FocusState private var isFocused: Bool
 
+    private var clampedValue: Double {
+        guard value.isFinite else { return range.lowerBound }
+        return min(max(value, range.lowerBound), range.upperBound)
+    }
+
+    private var numberStyle: FloatingPointFormatStyle<Double> {
+        .number.locale(locale).grouping(.never)
+    }
+
     private var formattedValue: String {
-        let safeValue = value.isFinite ? value : range.lowerBound
-        if decimalPlaces <= 0 {
-            return "\(Int(safeValue.rounded()))"
-        }
-        let clamped = min(max(safeValue, range.lowerBound), range.upperBound)
-        let scale = pow(10.0, Double(decimalPlaces))
-        let rounded = (clamped * scale).rounded() / scale
-        return String(format: "%.\(decimalPlaces)f", locale: Locale(identifier: "en_US_POSIX"), rounded)
+        clampedValue.formatted(numberStyle.precision(.fractionLength(decimalPlaces)).rounded(rule: .toNearestOrAwayFromZero))
     }
 
     var body: some View {
         Group {
-            if isEditing {
+            if initialText != nil {
                 HStack(spacing: 1) {
                     TextField("", text: $draftText)
                         .textFieldStyle(.plain)
@@ -331,9 +344,9 @@ struct EditableSliderValueBadge: View {
                         .multilineTextAlignment(.trailing)
                         .focused($isFocused)
                         .onSubmit(commitEdit)
-                        .onExitCommand { isEditing = false }
+                        .onExitCommand { initialText = nil }
                         .onChange(of: isFocused) { focused in
-                            if !focused, isEditing {
+                            if !focused {
                                 commitEdit()
                             }
                         }
@@ -395,24 +408,24 @@ struct EditableSliderValueBadge: View {
     private func beginEdit() {
         updateCursor(pushed: false)
         isHovered = false
-        draftText = formattedValue
-        isEditing = true
+        draftText = clampedValue.formatted(numberStyle.precision(.fractionLength(decimalPlaces...)))
+        initialText = draftText
         DispatchQueue.main.async {
             isFocused = true
         }
     }
 
     private func commitEdit() {
-        defer { isEditing = false }
-        let cleaned = draftText
-            .replacingOccurrences(of: unit, with: "", options: .caseInsensitive)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.locale = .current
-
-        let parsed = formatter.number(from: cleaned)?.doubleValue ?? Double(cleaned)
+        defer { initialText = nil }
+        guard let initialText, draftText != initialText else { return }
+        var cleaned = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !unit.isEmpty, cleaned.lowercased().hasSuffix(unit) {
+            cleaned = cleaned.dropLast(unit.count).trimmingCharacters(in: .whitespaces)
+        }
+        let scanner = Scanner(string: cleaned)
+        scanner.locale = locale
+        let localized = scanner.scanDouble()
+        let parsed = scanner.isAtEnd ? localized : Double(cleaned)
         guard let parsed, parsed.isFinite else { return }
         let clamped = min(max(parsed, range.lowerBound), range.upperBound)
         onCommit(clamped)
