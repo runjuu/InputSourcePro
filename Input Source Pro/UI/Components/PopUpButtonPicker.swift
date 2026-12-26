@@ -29,8 +29,8 @@ struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
         @IBAction
         func selectItem(_ sender: NSPopUpButton) {
             let index = sender.indexOfSelectedItem
-            guard index >= 0, index < parent.items.count else { return }
-            parent.onSelect(index)
+            guard lastItems.indices.contains(index) else { return }
+            parent.onSelect(lastItems[index])
         }
     }
 
@@ -42,7 +42,7 @@ struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
     let getTitle: (Item) -> String
     var getImage: (Item) -> NSImage? = { _ in nil }
     let getToolTip: (Item) -> String?
-    let onSelect: (Int) -> Void
+    let onSelect: (Item) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)

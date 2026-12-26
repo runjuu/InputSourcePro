@@ -68,7 +68,7 @@ struct BrowserRuleEditView: View {
                                 isItemSelected: { $0 == ruleType },
                                 getTitle: { $0.name },
                                 getToolTip: { $0.explanation },
-                                onSelect: handleSelectRule
+                                onSelect: { ruleType = $0 }
                             )
 
                             Button(action: { isPopover.toggle() }) {
@@ -123,25 +123,25 @@ struct BrowserRuleEditView: View {
                     HStack {
                         Text("Default Keyboard".i18n() + ":")
                             .alignedView(width: $width, alignment: .trailing)
-                        PopUpButtonPicker<PickerItem?>(
+                        PopUpButtonPicker<PickerItem>(
                             items: inputSourceItems,
                             isItemSelected: { $0 == inputSourceItem },
-                            getTitle: { $0?.title ?? "" },
-                            getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
-                            getToolTip: { $0?.toolTip },
-                            onSelect: handleSelectInputSource
+                            getTitle: { $0.title },
+                            getImage: { InputSource.menuIconImage(forPersistentId: $0.id) },
+                            getToolTip: { $0.toolTip },
+                            onSelect: { inputSourceItem = $0 }
                         )
                     }
 
                     HStack {
                         Text("Restore Strategy".i18n() + ":")
                             .alignedView(width: $width, alignment: .trailing)
-                        PopUpButtonPicker<PickerItem?>(
+                        PopUpButtonPicker<PickerItem>(
                             items: restoreStrategyItems,
                             isItemSelected: { $0 == restoreStrategyItem },
-                            getTitle: { $0?.title ?? "" },
-                            getToolTip: { $0?.toolTip },
-                            onSelect: handleRestoreStrategy
+                            getTitle: { $0.title },
+                            getToolTip: { $0.toolTip },
+                            onSelect: { restoreStrategyItem = $0 }
                         )
                     }
                 }
@@ -214,18 +214,6 @@ struct BrowserRuleEditView: View {
                 )
             }
         }
-    }
-
-    func handleSelectInputSource(_ index: Int) {
-        inputSourceItem = inputSourceItems[index]
-    }
-
-    func handleRestoreStrategy(_ index: Int) {
-        restoreStrategyItem = restoreStrategyItems[index]
-    }
-
-    func handleSelectRule(_ index: Int) {
-        ruleType = ruleTypes[index]
     }
 
     func cancel() {

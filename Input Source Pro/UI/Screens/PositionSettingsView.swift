@@ -200,8 +200,7 @@ struct PositionSettingsView: View {
                                 isItemSelected: { $0 == (preferencesVM.preferences.indicatorCaretPosition ?? .above) },
                                 getTitle: { $0.name },
                                 getToolTip: { _ in nil },
-                                onSelect: { index in
-                                    let selected = IndicatorPosition.CaretPosition.allCases[index]
+                                onSelect: { selected in
                                     preferencesVM.update {
                                         $0.indicatorCaretPosition = selected
                                     }

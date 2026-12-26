@@ -137,13 +137,13 @@ struct ApplicationDetail: View {
                             Text("Default Keyboard".i18n())
                                 .fontWeight(.medium)
 
-                            PopUpButtonPicker<PickerItem?>(
+                            PopUpButtonPicker<PickerItem>(
                                 items: items,
-                                isItemEnabled: { $0?.id != "mixed" },
+                                isItemEnabled: { $0.id != "mixed" },
                                 isItemSelected: { $0 == forceKeyboard },
-                                getTitle: { $0?.title ?? "" },
-                                getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
-                                getToolTip: { $0?.toolTip },
+                                getTitle: { $0.title },
+                                getImage: { InputSource.menuIconImage(forPersistentId: $0.id) },
+                                getToolTip: { $0.toolTip },
                                 onSelect: handleSelect
                             )
                         }
@@ -155,12 +155,12 @@ struct ApplicationDetail: View {
                             Text("Function Keys".i18n())
                                 .fontWeight(.medium)
 
-                            PopUpButtonPicker<PickerItem?>(
+                            PopUpButtonPicker<PickerItem>(
                                 items: functionKeyItems,
-                                isItemEnabled: { $0?.id != "mixed" },
+                                isItemEnabled: { $0.id != "mixed" },
                                 isItemSelected: { $0 == functionKeyModeItem },
-                                getTitle: { $0?.title ?? "" },
-                                getToolTip: { $0?.toolTip },
+                                getTitle: { $0.title },
+                                getToolTip: { $0.toolTip },
                                 onSelect: handleSelectFunctionKeyMode
                             )
                         }
@@ -172,12 +172,12 @@ struct ApplicationDetail: View {
                             Text("Keyboard Restore Strategy".i18n())
                                 .fontWeight(.medium)
 
-                            PopUpButtonPicker<PickerItem?>(
+                            PopUpButtonPicker<PickerItem>(
                                 items: restoreStrategyItems,
-                                isItemEnabled: { $0?.id != "mixed" },
+                                isItemEnabled: { $0.id != "mixed" },
                                 isItemSelected: { $0 == restoreStrategyItem },
-                                getTitle: { $0?.title ?? "" },
-                                getToolTip: { $0?.toolTip },
+                                getTitle: { $0.title },
+                                getToolTip: { $0.toolTip },
                                 onSelect: handleSelectRestoreStrategy
                             )
                         }
@@ -308,15 +308,14 @@ struct ApplicationDetail: View {
         functionKeyModeItem = functionKeyItem(for: mode)
     }
 
-    func handleSelect(_ index: Int) {
-        let selection = items[index]
+    func handleSelect(_ selection: PickerItem) {
         for app in selectedApp {
             preferencesVM.setForceKeyboard(app, selection.id)
         }
     }
 
-    func handleSelectRestoreStrategy(_ index: Int) {
-        let strategy = KeyboardRestoreStrategy(rawValue: restoreStrategyItems[index].id)
+    func handleSelectRestoreStrategy(_ selection: PickerItem) {
+        let strategy = KeyboardRestoreStrategy(rawValue: selection.id)
         preferencesVM.setKeyboardRestoreStrategy(strategy, for: selectedApp)
     }
 
@@ -350,8 +349,7 @@ struct ApplicationDetail: View {
         }
     }
 
-    func handleSelectFunctionKeyMode(_ index: Int) {
-        let selection = functionKeyItems[index]
+    func handleSelectFunctionKeyMode(_ selection: PickerItem) {
         functionKeyModeItem = selection
 
         let mode: FKeyMode?

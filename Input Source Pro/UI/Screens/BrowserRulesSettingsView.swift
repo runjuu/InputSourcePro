@@ -261,17 +261,16 @@ struct BrowserAddressBarPopoverView: View {
                 }
             }
 
-            PopUpButtonPicker<PickerItem?>(
+            PopUpButtonPicker<PickerItem>(
                 items: inputSourceItems,
                 width: 220,
                 isItemSelected: {
-                    $0?.id == (preferencesVM.browserAddressDefaultKeyboard?.persistentIdentifier ?? PickerItem.empty.id)
+                    $0.id == (preferencesVM.browserAddressDefaultKeyboard?.persistentIdentifier ?? PickerItem.empty.id)
                 },
-                getTitle: { $0?.title ?? "" },
-                getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
-                getToolTip: { $0?.toolTip },
-                onSelect: { index in
-                    let selected = inputSourceItems[index]
+                getTitle: { $0.title },
+                getImage: { InputSource.menuIconImage(forPersistentId: $0.id) },
+                getToolTip: { $0.toolTip },
+                onSelect: { selected in
                     preferencesVM.update {
                         $0.browserAddressDefaultKeyboardId = selected.id
                     }
@@ -560,8 +559,8 @@ struct BrowserRuleDetailPane: View {
                                         isItemSelected: { $0 == ruleType },
                                         getTitle: { $0.name },
                                         getToolTip: { $0.explanation },
-                                        onSelect: { index in
-                                            ruleType = ruleTypes[index]
+                                        onSelect: { selected in
+                                            ruleType = selected
                                             saveMatchFields()
                                         }
                                     )
@@ -659,13 +658,13 @@ struct BrowserRuleDetailPane: View {
                             Text("Default Keyboard".i18n())
                                 .fontWeight(.medium)
 
-                            PopUpButtonPicker<PickerItem?>(
+                            PopUpButtonPicker<PickerItem>(
                                 items: inputSourceItems,
-                                isItemEnabled: { $0?.id != "mixed" },
+                                isItemEnabled: { $0.id != "mixed" },
                                 isItemSelected: { $0 == inputSourceItem },
-                                getTitle: { $0?.title ?? "" },
-                                getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
-                                getToolTip: { $0?.toolTip },
+                                getTitle: { $0.title },
+                                getImage: { InputSource.menuIconImage(forPersistentId: $0.id) },
+                                getToolTip: { $0.toolTip },
                                 onSelect: handleSelectKeyboard
                             )
                         }
@@ -677,12 +676,12 @@ struct BrowserRuleDetailPane: View {
                             Text("Function Keys".i18n())
                                 .fontWeight(.medium)
 
-                            PopUpButtonPicker<PickerItem?>(
+                            PopUpButtonPicker<PickerItem>(
                                 items: functionKeyItems,
-                                isItemEnabled: { $0?.id != "mixed" },
+                                isItemEnabled: { $0.id != "mixed" },
                                 isItemSelected: { $0 == functionKeyModeItem },
-                                getTitle: { $0?.title ?? "" },
-                                getToolTip: { $0?.toolTip },
+                                getTitle: { $0.title },
+                                getToolTip: { $0.toolTip },
                                 onSelect: handleSelectFunctionKeyMode
                             )
                         }
@@ -694,12 +693,12 @@ struct BrowserRuleDetailPane: View {
                             Text("Keyboard Restore Strategy".i18n())
                                 .fontWeight(.medium)
 
-                            PopUpButtonPicker<PickerItem?>(
+                            PopUpButtonPicker<PickerItem>(
                                 items: restoreStrategyItems,
-                                isItemEnabled: { $0?.id != "mixed" },
+                                isItemEnabled: { $0.id != "mixed" },
                                 isItemSelected: { $0 == restoreStrategyItem },
-                                getTitle: { $0?.title ?? "" },
-                                getToolTip: { $0?.toolTip },
+                                getTitle: { $0.title },
+                                getToolTip: { $0.toolTip },
                                 onSelect: handleSelectRestoreStrategy
                             )
                         }
@@ -858,8 +857,7 @@ struct BrowserRuleDetailPane: View {
         preferencesVM.setBrowserRuleFriendlyName(rule, friendlyName)
     }
 
-    private func handleSelectKeyboard(_ index: Int) {
-        let selection = inputSourceItems[index]
+    private func handleSelectKeyboard(_ selection: PickerItem) {
         for rule in selectedRules {
             preferencesVM.updateBrowserRule(
                 rule,
@@ -873,8 +871,7 @@ struct BrowserRuleDetailPane: View {
         }
     }
 
-    private func handleSelectRestoreStrategy(_ index: Int) {
-        let selection = restoreStrategyItems[index]
+    private func handleSelectRestoreStrategy(_ selection: PickerItem) {
         restoreStrategyItem = selection
 
         let strategy: KeyboardRestoreStrategy?
@@ -933,8 +930,7 @@ struct BrowserRuleDetailPane: View {
         }
     }
 
-    private func handleSelectFunctionKeyMode(_ index: Int) {
-        let selection = functionKeyItems[index]
+    private func handleSelectFunctionKeyMode(_ selection: PickerItem) {
         functionKeyModeItem = selection
 
         let mode: FKeyMode?

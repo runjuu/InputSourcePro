@@ -72,15 +72,15 @@ struct GeneralSettingsView: View {
 
                         Spacer(minLength: 12)
 
-                        PopUpButtonPicker<PickerItem?>(
+                        PopUpButtonPicker<PickerItem>(
                             items: items,
                             width: 220,
                             isItemSelected: {
-                                $0?.id == (preferencesVM.systemWideDefaultKeyboard?.persistentIdentifier ?? PickerItem.empty.id)
+                                $0.id == (preferencesVM.systemWideDefaultKeyboard?.persistentIdentifier ?? PickerItem.empty.id)
                             },
-                            getTitle: { $0?.title ?? "" },
-                            getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
-                            getToolTip: { $0?.toolTip },
+                            getTitle: { $0.title },
+                            getImage: { InputSource.menuIconImage(forPersistentId: $0.id) },
+                            getToolTip: { $0.toolTip },
                             onSelect: handleSystemWideDefaultKeyboardSelect
                         )
                     }
@@ -101,10 +101,7 @@ struct GeneralSettingsView: View {
                             isItemSelected: { $0 == keyboardRestoreStrategyBinding.wrappedValue },
                             getTitle: { $0.name },
                             getToolTip: { $0.name },
-                            onSelect: { index in
-                                let selected = KeyboardRestoreStrategy.allCases[index]
-                                keyboardRestoreStrategyBinding.wrappedValue = selected
-                            }
+                            onSelect: { keyboardRestoreStrategyBinding.wrappedValue = $0 }
                         )
                     }
                     .padding(.horizontal, 14)
@@ -131,10 +128,7 @@ struct GeneralSettingsView: View {
                             isItemSelected: { $0 == defaultFunctionKeysBinding.wrappedValue },
                             getTitle: { $0.displayName },
                             getToolTip: { $0.displayName },
-                            onSelect: { index in
-                                let selected = FKeyMode.allCases[index]
-                                defaultFunctionKeysBinding.wrappedValue = selected
-                            }
+                            onSelect: { defaultFunctionKeysBinding.wrappedValue = $0 }
                         )
                     }
                     .padding(.horizontal, 14)
@@ -320,10 +314,7 @@ struct GeneralSettingsView: View {
                                 isItemSelected: { $0 == preferencesVM.updateCheckFrequency },
                                 getTitle: { $0.title },
                                 getToolTip: { $0.title },
-                                onSelect: { index in
-                                    let selected = UpdateCheckFrequency.allCases[index]
-                                    preferencesVM.setUpdateCheckFrequency(selected)
-                                }
+                                onSelect: preferencesVM.setUpdateCheckFrequency
                             )
                         }
                         .padding(.horizontal, 14)
@@ -398,9 +389,7 @@ struct GeneralSettingsView: View {
         )
     }
 
-    func handleSystemWideDefaultKeyboardSelect(_ index: Int) {
-        let defaultKeyboard = items[index]
-
+    func handleSystemWideDefaultKeyboardSelect(_ defaultKeyboard: PickerItem) {
         preferencesVM.update {
             $0.systemWideDefaultKeyboardId = defaultKeyboard.id
         }

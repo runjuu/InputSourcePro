@@ -430,13 +430,13 @@ struct TerminalRuleDetailPane: View {
                             Text("Default Keyboard".i18n())
                                 .fontWeight(.medium)
 
-                            PopUpButtonPicker<PickerItem?>(
+                            PopUpButtonPicker<PickerItem>(
                                 items: inputSourceItems,
-                                isItemEnabled: { $0?.id != "mixed" },
+                                isItemEnabled: { $0.id != "mixed" },
                                 isItemSelected: { $0 == inputSourceItem },
-                                getTitle: { $0?.title ?? "" },
-                                getImage: { InputSource.menuIconImage(forPersistentId: $0?.id) },
-                                getToolTip: { $0?.toolTip },
+                                getTitle: { $0.title },
+                                getImage: { InputSource.menuIconImage(forPersistentId: $0.id) },
+                                getToolTip: { $0.toolTip },
                                 onSelect: handleSelectKeyboard
                             )
                         }
@@ -448,12 +448,12 @@ struct TerminalRuleDetailPane: View {
                             Text("Function Keys".i18n())
                                 .fontWeight(.medium)
 
-                            PopUpButtonPicker<PickerItem?>(
+                            PopUpButtonPicker<PickerItem>(
                                 items: functionKeyItems,
-                                isItemEnabled: { $0?.id != "mixed" },
+                                isItemEnabled: { $0.id != "mixed" },
                                 isItemSelected: { $0 == functionKeyModeItem },
-                                getTitle: { $0?.title ?? "" },
-                                getToolTip: { $0?.toolTip },
+                                getTitle: { $0.title },
+                                getToolTip: { $0.toolTip },
                                 onSelect: handleSelectFunctionKeyMode
                             )
                         }
@@ -465,12 +465,12 @@ struct TerminalRuleDetailPane: View {
                             Text("Keyboard Restore Strategy".i18n())
                                 .fontWeight(.medium)
 
-                            PopUpButtonPicker<PickerItem?>(
+                            PopUpButtonPicker<PickerItem>(
                                 items: restoreStrategyItems,
-                                isItemEnabled: { $0?.id != "mixed" },
+                                isItemEnabled: { $0.id != "mixed" },
                                 isItemSelected: { $0 == restoreStrategyItem },
-                                getTitle: { $0?.title ?? "" },
-                                getToolTip: { $0?.toolTip },
+                                getTitle: { $0.title },
+                                getToolTip: { $0.toolTip },
                                 onSelect: handleSelectRestoreStrategy
                             )
                         }
@@ -597,8 +597,7 @@ struct TerminalRuleDetailPane: View {
         preferencesVM.saveTerminalRule(rule)
     }
 
-    private func handleSelectKeyboard(_ index: Int) {
-        let selection = inputSourceItems[index]
+    private func handleSelectKeyboard(_ selection: PickerItem) {
         inputSourceItem = selection
         let updated = selectedRules.map { rule -> TerminalRule in
             var copy = rule
@@ -608,8 +607,7 @@ struct TerminalRuleDetailPane: View {
         preferencesVM.saveTerminalRules(updated)
     }
 
-    private func handleSelectFunctionKeyMode(_ index: Int) {
-        let selection = functionKeyItems[index]
+    private func handleSelectFunctionKeyMode(_ selection: PickerItem) {
         functionKeyModeItem = selection
 
         let mode: FKeyMode?
@@ -632,8 +630,7 @@ struct TerminalRuleDetailPane: View {
         preferencesVM.saveTerminalRules(updated)
     }
 
-    private func handleSelectRestoreStrategy(_ index: Int) {
-        let selection = restoreStrategyItems[index]
+    private func handleSelectRestoreStrategy(_ selection: PickerItem) {
         restoreStrategyItem = selection
 
         let strategy: KeyboardRestoreStrategy?

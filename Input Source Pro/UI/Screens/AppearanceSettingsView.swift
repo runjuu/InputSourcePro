@@ -223,9 +223,7 @@ struct AppearanceSettingsView: View {
                                 isItemSelected: { $0 == (preferencesVM.preferences.indicatorInfo ?? .iconAndTitle) },
                                 getTitle: { $0.name },
                                 getToolTip: { _ in nil },
-                                onSelect: { index in
-                                    infoBinding.wrappedValue = IndicatorInfo.allCases[index]
-                                }
+                                onSelect: { infoBinding.wrappedValue = $0 }
                             )
                             .fixedSize()
                         }
@@ -370,9 +368,7 @@ struct AppearanceSettingsView: View {
                                     isItemSelected: { $0 == (preferencesVM.preferences.indicatorGlassStyle ?? .clear) },
                                     getTitle: { $0.name },
                                     getToolTip: { _ in nil },
-                                    onSelect: { index in
-                                        glassStyleBinding.wrappedValue = IndicatorGlassStyle.allCases[index]
-                                    }
+                                    onSelect: { glassStyleBinding.wrappedValue = $0 }
                                 )
                                 .fixedSize()
                             }
@@ -403,8 +399,7 @@ struct AppearanceSettingsView: View {
                                     isItemSelected: { $0 == (preferencesVM.preferences.indicatorCapsLockGlassStyle ?? .connected) },
                                     getTitle: { $0.name },
                                     getToolTip: { _ in nil },
-                                    onSelect: { index in
-                                        let selected = IndicatorCapsLockGlassStyle.allCases[index]
+                                    onSelect: { selected in
                                         preferencesVM.update {
                                             $0.indicatorCapsLockGlassStyle = selected
                                         }
@@ -488,8 +483,7 @@ struct AppearanceSettingsView: View {
                                 isItemSelected: { $0 == (preferencesVM.preferences.indicatorAnimationStyle ?? .pop) },
                                 getTitle: { $0.name },
                                 getToolTip: { _ in nil },
-                                onSelect: { index in
-                                    let selected = IndicatorAnimationStyle.allCases[index]
+                                onSelect: { selected in
                                     preferencesVM.update {
                                         $0.indicatorAnimationStyle = selected
                                     }
