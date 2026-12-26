@@ -18,29 +18,52 @@ enum ShortcutConflict {
         let shortcut: Shortcut?
     }
 
+    enum Trigger: Hashable {
+        case keyboard(KeyboardShortcuts.Shortcut)
+        case modifier(ModifierCombo)
+    }
+
+    struct Registrations {
+        let active: [ShortcutBinding]
+        let owners: [Trigger: String]
+        let conflicts: [String: String]
+    }
+
     static func registrations(
         for bindings: [ShortcutBinding],
+        previousOwners: [Trigger: String] = [:],
         keyboardShortcut: (String) -> KeyboardShortcuts.Shortcut?
-    ) -> (active: [ShortcutBinding], conflictingIDs: Set<String>) {
-        guard let display = bindings.first(where: { $0.id == PreferencesVM.showCurrentInputSourceShortcutId })
-        else { return (bindings, []) }
-
-        let conflicts: [ShortcutBinding]
-        switch display.mode {
-        case .keyboardShortcut:
-            guard let shortcut = keyboardShortcut(display.id) else { return (bindings, []) }
-            conflicts = bindings.filter {
-                $0.id != display.id && $0.mode == .keyboardShortcut && keyboardShortcut($0.id) == shortcut
+    ) -> Registrations {
+        var triggers: [String: Trigger] = [:]
+        var owners: [Trigger: String] = [:]
+        for binding in bindings {
+            let trigger: Trigger
+            switch binding.mode {
+            case .keyboardShortcut:
+                guard let shortcut = keyboardShortcut(binding.id) else { continue }
+                trigger = .keyboard(shortcut)
+            case .singleModifier:
+                guard let combo = binding.modifierCombo, !combo.keys.isEmpty else { continue }
+                trigger = .modifier(combo)
             }
-        case .singleModifier:
-            guard let combo = display.modifierCombo, !combo.keys.isEmpty else { return (bindings, []) }
-            conflicts = bindings.filter {
-                $0.id != display.id && $0.mode == .singleModifier && $0.modifierCombo == combo
-            }
+            triggers[binding.id] = trigger
+            owners[trigger] = binding.id
         }
 
-        let conflictingIDs = Set(conflicts.map(\.id))
-        return (bindings.filter { !conflictingIDs.contains($0.id) }, conflictingIDs)
+        for (trigger, id) in previousOwners where triggers[id] == trigger {
+            owners[trigger] = id
+        }
+        let displayID = PreferencesVM.showCurrentInputSourceShortcutId
+        if let trigger = triggers[displayID] {
+            owners[trigger] = displayID
+        }
+
+        let conflicts = triggers.compactMapValues { owners[$0] }.filter { $0.key != $0.value }
+        return Registrations(
+            active: bindings.filter { conflicts[$0.id] == nil },
+            owners: owners,
+            conflicts: conflicts
+        )
     }
 
     static func owner<Shortcut: Equatable>(

@@ -31,7 +31,8 @@ final class IndicatorVM: ObservableObject {
 
     let showCurrentInputSourceSubject = PassthroughSubject<Void, Never>()
 
-    @Published private(set) var shortcutsConflictingWithDisplay: Set<String> = []
+    private var shortcutOwners: [ShortcutConflict.Trigger: String] = [:]
+    @Published private(set) var shortcutConflicts: [String: String] = [:]
 
     @Published
     private(set) var state: State
@@ -358,11 +359,14 @@ extension IndicatorVM {
             .sink { [weak self] _ in
                 guard let self = self else { return }
 
-                let registrations = ShortcutConflict.registrations(for: self.shortcutBindings()) {
+                let registrations = ShortcutConflict.registrations(
+                    for: self.shortcutBindings(), previousOwners: self.shortcutOwners
+                ) {
                     KeyboardShortcuts.getShortcut(for: .init($0))
                 }
-                if self.shortcutsConflictingWithDisplay != registrations.conflictingIDs {
-                    self.shortcutsConflictingWithDisplay = registrations.conflictingIDs
+                self.shortcutOwners = registrations.owners
+                if self.shortcutConflicts != registrations.conflicts {
+                    self.shortcutConflicts = registrations.conflicts
                 }
                 self.shortcutTriggerManager.updateBindings(registrations.active)
             }

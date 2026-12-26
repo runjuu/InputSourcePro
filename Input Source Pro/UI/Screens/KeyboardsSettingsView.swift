@@ -390,9 +390,24 @@ struct ShortcutControlsRow: View {
     @State private var lastAcceptedKeyboardShortcut: KeyboardShortcuts.Shortcut?
     @State private var conflictOwnerName: String?
 
-    private var displayConflictOwnerName: String? {
-        indicatorVM.shortcutsConflictingWithDisplay.contains(recorderId)
-            ? "Display Current Input Source".i18n() : nil
+    private var keyboardAssignments: [ShortcutAssignment<KeyboardShortcuts.Shortcut>] {
+        ShortcutConflict.keyboardAssignments(preferencesVM: preferencesVM, groups: groups)
+            .filter { indicatorVM.shortcutConflicts[$0.id] == nil }
+    }
+
+    private var modifierAssignments: [ShortcutAssignment<ModifierCombo>] {
+        ShortcutConflict.modifierAssignments(preferencesVM: preferencesVM, groups: groups)
+            .filter { indicatorVM.shortcutConflicts[$0.id] == nil }
+    }
+
+    private var registeredConflictOwnerName: String? {
+        guard let owner = indicatorVM.shortcutConflicts[recorderId] else { return nil }
+        switch mode {
+        case .keyboardShortcut:
+            return keyboardAssignments.first { $0.id == owner }?.displayName
+        case .singleModifier:
+            return modifierAssignments.first { $0.id == owner }?.displayName
+        }
     }
 
     var body: some View {
@@ -438,7 +453,7 @@ struct ShortcutControlsRow: View {
                 }
             }
 
-            if let owner = conflictOwnerName ?? displayConflictOwnerName {
+            if let owner = conflictOwnerName ?? registeredConflictOwnerName {
                 Text(ShortcutConflict.message(with: owner))
                     .font(.caption)
                     .foregroundColor(.red)
@@ -454,7 +469,9 @@ struct ShortcutControlsRow: View {
         .onAppear {
             reloadAcceptedKeyboardShortcut()
         }
-        .onReceive(preferencesVM.runtimeRuleChanges.merge(with: preferencesVM.undoRedoChanges)) { _ in
+        .onReceive(preferencesVM.runtimeRuleChanges.merge(
+            with: preferencesVM.undoRedoChanges, preferencesVM.enabledInputSourceChanges
+        )) { _ in
             reloadAcceptedKeyboardShortcut()
             conflictOwnerName = nil
         }
@@ -476,14 +493,8 @@ struct ShortcutControlsRow: View {
                     currentId: recorderId,
                     keyboardShortcut: KeyboardShortcuts.getShortcut(for: .init(recorderId)),
                     modifierCombo: modifierSelection,
-                    keyboardAssignments: ShortcutConflict.keyboardAssignments(
-                        preferencesVM: preferencesVM,
-                        groups: groups
-                    ),
-                    modifierAssignments: ShortcutConflict.modifierAssignments(
-                        preferencesVM: preferencesVM,
-                        groups: groups
-                    ),
+                    keyboardAssignments: keyboardAssignments,
+                    modifierAssignments: modifierAssignments,
                     apply: { mode = $0 }
                 )
             }
@@ -491,10 +502,7 @@ struct ShortcutControlsRow: View {
     }
 
     private func handleKeyboardShortcutChange(_ shortcut: KeyboardShortcuts.Shortcut?) {
-        let assignments = ShortcutConflict.keyboardAssignments(
-            preferencesVM: preferencesVM,
-            groups: groups
-        )
+        let assignments = keyboardAssignments
         let decision = ShortcutConflict.resolve(
             proposed: shortcut,
             currentId: recorderId,
@@ -525,10 +533,7 @@ struct ShortcutControlsRow: View {
             proposed: selection,
             currentId: recorderId,
             lastAccepted: modifierSelection,
-            assignments: ShortcutConflict.modifierAssignments(
-                preferencesVM: preferencesVM,
-                groups: groups
-            )
+            assignments: modifierAssignments
         )
 
         if let ownerName = decision.conflictOwnerName {

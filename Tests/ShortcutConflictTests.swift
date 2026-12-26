@@ -422,17 +422,17 @@ final class ShortcutConflictTests: XCTestCase {
 
         KeyboardShortcuts.setShortcut(shortcut, for: source)
         await post(Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String))
-        XCTAssertTrue(indicator.shortcutsConflictingWithDisplay.isEmpty)
+        XCTAssertTrue(indicator.shortcutConflicts.isEmpty)
         XCTAssertEqual(redraws, 0)
 
         let enabledChanged = Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String)
         await post(enabledChanged)
-        XCTAssertEqual(indicator.shortcutsConflictingWithDisplay, [sourceID])
+        XCTAssertEqual(indicator.shortcutConflicts, [sourceID: PreferencesVM.showCurrentInputSourceShortcutId])
         XCTAssertEqual(redraws, 1)
 
         KeyboardShortcuts.setShortcut(nil, for: source)
         await post(enabledChanged)
-        XCTAssertTrue(indicator.shortcutsConflictingWithDisplay.isEmpty)
+        XCTAssertTrue(indicator.shortcutConflicts.isEmpty)
         XCTAssertEqual(redraws, 2)
     }
 
@@ -448,18 +448,23 @@ final class ShortcutConflictTests: XCTestCase {
         let toggle = binding(PreferencesVM.functionKeysToggleShortcutId)
         let shortcut = KeyboardShortcuts.Shortcut(.f, modifiers: [.control, .option])
         var saved = [source.id: shortcut, toggle.id: shortcut]
-        let restored = ShortcutConflict.registrations(for: [source, toggle]) { saved[$0] }
+        let unavailable = ShortcutConflict.registrations(for: [toggle]) { saved[$0] }
+        let restored = ShortcutConflict.registrations(
+            for: [source, toggle], previousOwners: unavailable.owners
+        ) { saved[$0] }
 
         for binding in restored.active where saved[binding.id] == shortcut {
             binding.onTrigger()
         }
         XCTAssertEqual(calls, [toggle.id])
-        XCTAssertEqual(restored.conflictingIDs, [source.id])
+        XCTAssertEqual(restored.conflicts, [source.id: toggle.id])
 
         saved[toggle.id] = nil
-        let cleared = ShortcutConflict.registrations(for: [source, toggle]) { saved[$0] }
+        let cleared = ShortcutConflict.registrations(
+            for: [source, toggle], previousOwners: restored.owners
+        ) { saved[$0] }
         XCTAssertTrue(cleared.active.contains { $0.id == source.id })
-        XCTAssertTrue(cleared.conflictingIDs.isEmpty)
+        XCTAssertTrue(cleared.conflicts.isEmpty)
     }
 
     func testReturningLayoutDoesNotTakeOverAGroupModifierShortcut() {
@@ -473,10 +478,41 @@ final class ShortcutConflictTests: XCTestCase {
             singleModifierTrigger: .doublePress, onTrigger: {}
         )
 
-        let restored = ShortcutConflict.registrations(for: [source, group]) { _ in nil }
+        let unavailable = ShortcutConflict.registrations(for: [group]) { _ in nil }
+        let restored = ShortcutConflict.registrations(
+            for: [source, group], previousOwners: unavailable.owners
+        ) { _ in nil }
 
         XCTAssertEqual(restored.active.map(\.id), [group.id])
-        XCTAssertEqual(restored.conflictingIDs, [source.id])
+        XCTAssertEqual(restored.conflicts, [source.id: group.id])
+    }
+
+    func testExistingLayoutKeepsItsShortcutRegardlessOfTheReturningLayoutOrder() {
+        func binding(_ id: String) -> ShortcutBinding {
+            ShortcutBinding(
+                id: id, mode: .keyboardShortcut, modifierCombo: nil,
+                singleModifierTrigger: .singlePress, onTrigger: {}
+            )
+        }
+        let current = binding("abc")
+        let returning = binding("fr")
+        let display = binding(PreferencesVM.showCurrentInputSourceShortcutId)
+        let shortcut = KeyboardShortcuts.Shortcut(.a, modifiers: [.command, .shift])
+        let unavailable = ShortcutConflict.registrations(for: [current]) { _ in shortcut }
+
+        for layouts in [[current, returning], [returning, current]] {
+            let restored = ShortcutConflict.registrations(
+                for: layouts, previousOwners: unavailable.owners
+            ) { _ in shortcut }
+            XCTAssertEqual(restored.active.map(\.id), [current.id])
+            XCTAssertEqual(restored.conflicts, [returning.id: current.id])
+
+            let displaying = ShortcutConflict.registrations(
+                for: [display] + layouts, previousOwners: restored.owners
+            ) { _ in shortcut }
+            XCTAssertEqual(displaying.active.map(\.id), [display.id])
+            XCTAssertEqual(displaying.conflicts, [returning.id: display.id, current.id: display.id])
+        }
     }
 
     func testRestoredKeyboardShortcutCannotSwitchLayoutsWhileDisplayingCurrentSource() {
@@ -494,16 +530,16 @@ final class ShortcutConflictTests: XCTestCase {
 
         let unavailable = ShortcutConflict.registrations(for: [display]) { saved[$0] }
         XCTAssertEqual(unavailable.active.map(\.id), [displayID])
-        XCTAssertTrue(unavailable.conflictingIDs.isEmpty)
+        XCTAssertTrue(unavailable.conflicts.isEmpty)
 
         let restored = ShortcutConflict.registrations(for: [source, display]) { saved[$0] }
         XCTAssertEqual(restored.active.map(\.id), [displayID])
-        XCTAssertEqual(restored.conflictingIDs, [source.id])
+        XCTAssertEqual(restored.conflicts, [source.id: display.id])
 
         saved[displayID] = nil
         let cleared = ShortcutConflict.registrations(for: [source, display]) { saved[$0] }
         XCTAssertTrue(cleared.active.contains { $0.id == source.id })
-        XCTAssertTrue(cleared.conflictingIDs.isEmpty)
+        XCTAssertTrue(cleared.conflicts.isEmpty)
     }
 
     func testDisplayConflictsOnlyWithBindingsInTheSameMode() {
@@ -525,7 +561,7 @@ final class ShortcutConflictTests: XCTestCase {
         let restored = ShortcutConflict.registrations(for: [display, group, source]) { _ in shortcut }
 
         XCTAssertEqual(restored.active.map(\.id), [display.id, group.id])
-        XCTAssertEqual(restored.conflictingIDs, [source.id])
+        XCTAssertEqual(restored.conflicts, [source.id: display.id])
     }
 
     func testFindsConflictAgainstShowCurrentInputSourceShortcut() {
