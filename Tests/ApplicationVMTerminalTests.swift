@@ -1593,7 +1593,9 @@ final class ApplicationVMTerminalTests: XCTestCase {
         )
     }
 
-    static func inMemoryPreferencesVM() throws -> PreferencesVM {
+    static func inMemoryPreferencesVM(
+        inputSourceNotificationCenter: NotificationCenter = NotificationCenter()
+    ) throws -> PreferencesVM {
         let container = NSPersistentContainer(name: "Main", managedObjectModel: PreferencesVM.managedObjectModel)
         let description = NSPersistentStoreDescription()
         description.type = NSInMemoryStoreType
@@ -1605,7 +1607,11 @@ final class ApplicationVMTerminalTests: XCTestCase {
         let defaults = UserDefaults.standard
         let key = UpdateChannelSettings.preferenceKey
         let hadChannelPreference = defaults.object(forKey: key) != nil
-        let preferencesVM = PreferencesVM(permissionsVM: PermissionsVM(), container: container)
+        let preferencesVM = PreferencesVM(
+            permissionsVM: PermissionsVM(),
+            container: container,
+            inputSourceNotificationCenter: inputSourceNotificationCenter
+        )
         if !hadChannelPreference { defaults.removeObject(forKey: key) }
         preferencesVM.mainStorage.refresh()
         return preferencesVM

@@ -364,7 +364,7 @@ final class ShortcutConflictTests: XCTestCase {
     @MainActor
     func testEnabledLayoutChangesRefreshDisplayShortcutConflicts() async throws {
         let center = NotificationCenter()
-        let vm = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+        let vm = try ApplicationVMTerminalTests.inMemoryPreferencesVM(inputSourceNotificationCenter: center)
         let sourceID = try XCTUnwrap(InputSource.sources.first?.persistentIdentifier)
         let source = KeyboardShortcuts.Name(sourceID)
         let display = KeyboardShortcuts.Name(PreferencesVM.showCurrentInputSourceShortcutId)
@@ -400,8 +400,7 @@ final class ShortcutConflictTests: XCTestCase {
             permissionsVM: vm.permissionsVM,
             preferencesVM: vm,
             applicationVM: application,
-            inputSourceVM: InputSourceVM(preferencesVM: vm),
-            inputSourceNotificationCenter: center
+            inputSourceVM: InputSourceVM(preferencesVM: vm)
         )
 
         func post(_ name: Notification.Name) async {

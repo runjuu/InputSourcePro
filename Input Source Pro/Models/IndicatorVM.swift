@@ -97,8 +97,7 @@ final class IndicatorVM: ObservableObject {
         permissionsVM: PermissionsVM,
         preferencesVM: PreferencesVM,
         applicationVM: ApplicationVM,
-        inputSourceVM: InputSourceVM,
-        inputSourceNotificationCenter: NotificationCenter = DistributedNotificationCenter.default()
+        inputSourceVM: InputSourceVM
     ) {
         self.permissionsVM = permissionsVM
         self.preferencesVM = preferencesVM
@@ -289,7 +288,7 @@ extension IndicatorVM {
         refreshShortcutSubject.send(())
     }
 
-    func watchState() {
+    private func watchState() {
         let initial = SourceReconciliationCore.Snapshot(
             appKind: state.appKind,
             inputSource: state.inputSource,
@@ -370,6 +369,7 @@ extension IndicatorVM {
             .store(in: cancelBag)
 
         preferencesVM.undoRedoChanges
+            .merge(with: preferencesVM.enabledInputSourceChanges)
             .sink { [weak self] _ in
                 self?.refreshShortcut()
             }

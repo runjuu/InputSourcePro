@@ -1,5 +1,6 @@
 import AppKit
 import AXSwift
+import Carbon
 import Combine
 import CombineExt
 import KeyboardShortcuts
@@ -74,6 +75,7 @@ final class PreferencesVM: ObservableObject {
     let runtimeRuleChangeNotifier = RuntimeRuleChangeNotifier()
     let undoManager = UndoManager()
     let undoRedoChanges = PassthroughSubject<Void, Never>()
+    let enabledInputSourceChanges: AnyPublisher<Void, Never>
 
     private final class PreferencesEdit {
         var changes: [(before: SettingsBackupPreferences, after: SettingsBackupPreferences)] = []
@@ -110,13 +112,28 @@ final class PreferencesVM: ObservableObject {
     @Published
     private(set) var updateCheckFrequency: UpdateCheckFrequency = .manual
 
-    init(permissionsVM: PermissionsVM, container: NSPersistentContainer) {
+    init(
+        permissionsVM: PermissionsVM,
+        container: NSPersistentContainer,
+        inputSourceNotificationCenter: NotificationCenter = DistributedNotificationCenter.default()
+    ) {
         self.permissionsVM = permissionsVM
         self.container = container
         mainStorage = MainStorage(container: container)
+        enabledInputSourceChanges = inputSourceNotificationCenter
+            .publisher(for: Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String))
+            .mapToVoid()
+            .receive(on: DispatchQueue.main)
+            .share()
+            .eraseToAnyPublisher()
+
         container.viewContext.undoManager = undoManager
         terminalControl.setEnabledTerminals(preferences.enabledTerminals.compactMap(Terminal.init(rawValue:)))
         watchKeyboardConfigsChange()
+
+        enabledInputSourceChanges
+            .sink { [weak self] in self?.objectWillChange.send() }
+            .store(in: cancelBag)
 
         Publishers.Merge(
             NotificationCenter.default.publisher(for: .NSUndoManagerDidUndoChange, object: undoManager),
