@@ -1274,7 +1274,9 @@ final class ApplicationVMTerminalTests: XCTestCase {
     }
 
     func testDisablingGlobalRestoreKeepsOnlyExplicitRuleChoices() throws {
-        restoreDefaultsAfterTest(["terminalRules", "isRestorePreviouslyUsedInputSource", "systemWideDefaultKeyboardId"])
+        restoreDefaultsAfterTest([
+            "terminalRules", "isRestorePreviouslyUsedInputSource", "systemWideDefaultKeyboardId", "shortcutOwnerIDs",
+        ])
         let vm = try Self.inMemoryPreferencesVM()
         let source = try XCTUnwrap(InputSource.sources.first)
         let ghostty = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_022)

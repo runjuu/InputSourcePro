@@ -1347,6 +1347,7 @@ final class IndicatorLiquidGlassTests: XCTestCase {
 
     private func withRestoredPreferences(_ body: () throws -> Void) rethrows {
         let keys = [
+            "shortcutOwnerIDs",
             "appearanceMode",
             "isAutoAppearanceMode",
             "isShowCapsLockStatus",

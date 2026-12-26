@@ -634,6 +634,7 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
             "isDetectSpotlightLikeApp", "isEnableAlwaysOnIndicator", "tryToDisplayIndicatorNearCursor",
             "isAlwaysDisplayIndicatorNearMouse", "indicatorPosition", "indicatorAnimationStyle",
             "isShowCapsLockStatus", "isKeepCapsLockIndicatorVisible", "indicatorCaretPosition", "indicatorCustomSize",
+            "shortcutOwnerIDs",
         ]
         let defaults = UserDefaults.standard
         let domain = Bundle.main.bundleIdentifier.flatMap { defaults.persistentDomain(forName: $0) } ?? [:]

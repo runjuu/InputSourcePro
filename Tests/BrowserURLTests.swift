@@ -315,8 +315,14 @@ final class BrowserURLTests: XCTestCase {
         preferences.isEnableURLSwitchForEgoLite = true
         XCTAssertTrue(Preferences().isEnableURLSwitchForEgoLite)
 
-        let data = try JSONEncoder().encode(SettingsBackupPreferences(preferences))
-        let backup = try JSONDecoder().decode(SettingsBackupPreferences.self, from: data)
+        func egoLiteBackup() throws -> SettingsBackupPreferences {
+            var settings = SettingsBackupPreferences()
+            settings.isEnableURLSwitchForEgoLite = SettingsBackupPreferences(preferences).isEnableURLSwitchForEgoLite
+            let data = try JSONEncoder().encode(settings)
+            return try JSONDecoder().decode(SettingsBackupPreferences.self, from: data)
+        }
+
+        let backup = try egoLiteBackup()
         preferences.isEnableURLSwitchForEgoLite = false
         backup.apply(to: &preferences)
         XCTAssertTrue(preferences.isEnableURLSwitchForEgoLite)
@@ -326,8 +332,7 @@ final class BrowserURLTests: XCTestCase {
         XCTAssertTrue(preferences.isEnableURLSwitchForEgoLite)
 
         preferences.isEnableURLSwitchForEgoLite = false
-        let disabledData = try JSONEncoder().encode(SettingsBackupPreferences(preferences))
-        let disabledBackup = try JSONDecoder().decode(SettingsBackupPreferences.self, from: disabledData)
+        let disabledBackup = try egoLiteBackup()
         preferences.isEnableURLSwitchForEgoLite = true
         disabledBackup.apply(to: &preferences)
         XCTAssertFalse(preferences.isEnableURLSwitchForEgoLite)

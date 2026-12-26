@@ -226,6 +226,7 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
     func testPreviewAppearanceChangeKeepsTheInputSourceRememberedByAnAppRule() throws {
         let vm = makePreferencesVM(restoring: [
             "isRestorePreviouslyUsedInputSource", "systemWideDefaultKeyboardId", "isAutoAppearanceMode", "appearanceMode",
+            "shortcutOwnerIDs",
         ])
         vm.update {
             $0.isRestorePreviouslyUsedInputSource = false
@@ -391,7 +392,7 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
     }
 
     func testOpeningGeneralCannotUndoLostAccessibilityAccess() {
-        let vm = makePreferencesVM(restoring: ["isDetectSpotlightLikeApp", "indicatorOpacity"])
+        let vm = makePreferencesVM(restoring: ["isDetectSpotlightLikeApp", "indicatorOpacity", "shortcutOwnerIDs"])
         vm.permissionsVM.isAccessibilityEnabled = false
         vm.update {
             $0.isEnhancedModeEnabled = true
@@ -453,7 +454,9 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
     }
 
     func testUndoKeepsTheAutomaticPreviewInTheSystemAppearance() throws {
-        let vm = makePreferencesVM(restoring: ["isAutoAppearanceMode", "appearanceMode", "indicatorOpacity"])
+        let vm = makePreferencesVM(restoring: [
+            "isAutoAppearanceMode", "appearanceMode", "indicatorOpacity", "shortcutOwnerIDs",
+        ])
         vm.update {
             $0.isAutoAppearanceMode = true
             $0.appearanceMode = .dark

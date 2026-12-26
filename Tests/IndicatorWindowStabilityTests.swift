@@ -696,6 +696,11 @@ final class IndicatorPreviewLayoutTests: XCTestCase {
     }
 
     private func positionEditor(preferences: PreferencesVM) -> some View {
+        let defaults = UserDefaults.standard
+        let key = "shortcutOwnerIDs"
+        let saved = Bundle.main.bundleIdentifier.flatMap { defaults.persistentDomain(forName: $0)?[key] }
+        addTeardownBlock { defaults.set(saved, forKey: key) }
+
         let application = ApplicationVM(preferencesVM: preferences, environment: .init(
             frontmostApplication: { nil }, focusedApplication: { nil },
             runningApplications: Empty().eraseToAnyPublisher(), isTerminalEnabled: { _ in false },
