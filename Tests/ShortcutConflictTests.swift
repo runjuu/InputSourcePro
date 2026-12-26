@@ -170,6 +170,52 @@ final class ShortcutConflictTests: XCTestCase {
         XCTAssertEqual(result.conflictOwnerName, "ABC")
     }
 
+    @MainActor
+    func testSavingUnchangedGroupPreservesOrderAndUnavailableSourcesWithoutUndo() throws {
+        let vm = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+        let sources = InputSource.sources
+        let stored = sources.reversed().map(\.persistentIdentifier) + ["test.offline"]
+        vm.addHotKeyGroup(inputSources: [])
+        let group = try XCTUnwrap(vm.getHotKeyGroups().first)
+        group.updatePersistedInputSourceIdentifiers(stored)
+        XCTAssertTrue(vm.saveContext())
+        vm.resetUndoHistory()
+
+        vm.updateHotKeyGroup(group, inputSources: sources)
+
+        XCTAssertEqual(group.persistedInputSourceIdentifiers, stored)
+        XCTAssertFalse(vm.undoManager.canUndo)
+    }
+
+    @MainActor
+    func testDisplayCurrentChordAndTriggerUndoTogether() throws {
+        let defaults = UserDefaults.standard
+        let domain = Bundle.main.bundleIdentifier.flatMap { defaults.persistentDomain(forName: $0) } ?? [:]
+        defer {
+            for key in ["showCurrentInputSourceModifierCombo", "showCurrentInputSourceSingleModifierTrigger"] {
+                defaults.set(domain[key], forKey: key)
+            }
+        }
+        let vm = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+        let single = ModifierCombo(keys: [.rightOption])
+        let chord = ModifierCombo(keys: [.leftShift, .rightOption])
+        vm.updateShowCurrentInputSourceCombo(single)
+        vm.updateShowCurrentInputSourceTrigger(.doublePress)
+        vm.resetUndoHistory()
+
+        vm.updateShowCurrentInputSourceCombo(chord)
+
+        XCTAssertEqual(vm.showCurrentInputSourceCombo(), chord)
+        XCTAssertEqual(vm.showCurrentInputSourceTrigger(), .singlePress)
+        vm.undoManager.undo()
+        XCTAssertEqual(vm.showCurrentInputSourceCombo(), single)
+        XCTAssertEqual(vm.showCurrentInputSourceTrigger(), .doublePress)
+        XCTAssertFalse(vm.undoManager.canUndo)
+        vm.undoManager.redo()
+        XCTAssertEqual(vm.showCurrentInputSourceCombo(), chord)
+        XCTAssertEqual(vm.showCurrentInputSourceTrigger(), .singlePress)
+    }
+
     func testSwitchingBackToKeyboardModeRejectsAReusedShortcutBeforeApplyingChanges() {
         let shortcut = KeyboardShortcuts.Shortcut(.a, modifiers: [.command, .shift])
         let combo = ModifierCombo(keys: [.leftShift])

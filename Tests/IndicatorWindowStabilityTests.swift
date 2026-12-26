@@ -279,6 +279,71 @@ final class IndicatorWindowLayoutTests: XCTestCase {
         }
     }
 
+    @available(macOS 26.0, *)
+    func testPreviewRestoresCapsLockWhenMergeReverses() async throws {
+        let controller = IndicatorViewController(layout: .preview)
+        let panel = FloatWindowController()
+        panel.contentViewController = controller
+        defer { panel.close() }
+        var config = config(title: "")
+        config.badge = nil
+        config.capsLockGlassStyle = .separated
+        config.opacity = 0.6
+        config.showsCapsLock = true
+        controller.prepare(config: config)
+        controller.refresh()
+        panel.window?.setContentSize(try XCTUnwrap(controller.fittingSize))
+        controller.view.layoutSubtreeIfNeeded()
+
+        config.showsCapsLock = false
+        controller.prepare(config: config)
+        controller.refresh()
+        try await Task.sleep(nanoseconds: 40_000_000)
+        config.showsCapsLock = true
+        controller.prepare(config: config)
+        controller.refresh()
+        try await Task.sleep(nanoseconds: 500_000_000)
+        controller.view.layoutSubtreeIfNeeded()
+
+        let group = try XCTUnwrap(controller.normalView as? LiquidGlassIndicatorGroupView)
+        let pill = try XCTUnwrap(group.capsLockPill as? NSGlassEffectView)
+        XCTAssertFalse(pill.isHidden)
+        XCTAssertGreaterThan(pill.frame.minX, group.mainPill.frame.maxX)
+        XCTAssertEqual(try XCTUnwrap(pill.contentView).alphaValue, 0.6, accuracy: 0.01)
+        XCTAssertEqual(group.glassContainer.spacing, 0)
+    }
+
+    @available(macOS 26.0, *)
+    func testCapsLockMergeAlignsFinalContentAtLatestTopRightCorner() async throws {
+        let controller = IndicatorViewController()
+        let panel = FloatWindowController()
+        panel.contentViewController = controller
+        defer { panel.close() }
+        let window = try XCTUnwrap(panel.window)
+        var config = config(title: "")
+        config.badge = nil
+        config.showsCapsLock = true
+        controller.prepare(config: config)
+        let initialSize = try XCTUnwrap(controller.fittingSize)
+        controller.refresh(at: CGPoint(x: 800 - ceil(initialSize.width), y: 600 - ceil(initialSize.height)))
+
+        config.showsCapsLock = false
+        controller.prepare(config: config)
+        let size = try XCTUnwrap(controller.fittingSize)
+        XCTAssertLessThan(size.width, initialSize.width)
+        controller.refresh(at: CGPoint(x: 800 - ceil(size.width), y: 600 - ceil(size.height)))
+        controller.moveOrigin(to: CGPoint(x: 750 - ceil(size.width), y: 550 - ceil(size.height)))
+        try await Task.sleep(nanoseconds: 500_000_000)
+        controller.view.layoutSubtreeIfNeeded()
+
+        let indicator = try XCTUnwrap(controller.normalView)
+        let visibleFrame = window.convertToScreen(indicator.convert(indicator.bounds, to: nil))
+        XCTAssertLessThan(visibleFrame.width, initialSize.width)
+        XCTAssertEqual(visibleFrame.maxX, 750, accuracy: 1)
+        XCTAssertEqual(visibleFrame.maxY, 550, accuracy: 1)
+        XCTAssertEqual(window.frame.width, ceil(visibleFrame.width) + 2 * controller.glassWindowInset, accuracy: 1)
+    }
+
     private func config(title: String) -> IndicatorViewConfig {
         IndicatorViewConfig(
             inputSource: InputSource.getCurrentInputSource(), kind: .title, size: .medium,
