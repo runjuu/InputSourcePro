@@ -116,6 +116,16 @@ final class CaretPalette {
             return true
         }
 
+        /// Stops waiting for a helper that paused its queries, so Accessibility is used at once;
+        /// returns whether the report is current.
+        mutating func receivePause(
+            from reporter: pid_t, at uptime: TimeInterval, focusedAt: TimeInterval, pid: pid_t?
+        ) -> Bool {
+            guard state.permitsCaret, reporter == pid, uptime >= focusedAt else { return false }
+            confirmation = nil
+            return true
+        }
+
         func isAwaitingConfirmation(for pid: pid_t, now: TimeInterval, focusedAt: TimeInterval) -> Bool {
             (state == .pending || state.permitsCaret)
                 && confirmation?.isCurrent(for: pid, now: now, focusedAt: focusedAt) == true
@@ -386,7 +396,7 @@ final class CaretPalette {
         let pid = Int(position.pid)
         let uptime = position.uptime
         let pending = position.pending
-        IndicatorDiagnostics.record("helper.receive pid=\(pid) rect=\(NSRectFromString(rectString)) empty=\(rectString.isEmpty) pending=\(pending) sampleUptime=\(uptime) focus=\(textFocus) focusedAt=\(focusedAt) session=\(position.session.prefix(8))")
+        IndicatorDiagnostics.record("helper.receive pid=\(pid) rect=\(NSRectFromString(rectString)) empty=\(rectString.isEmpty) pending=\(pending) paused=\(position.paused == true) sampleUptime=\(uptime) focus=\(textFocus) focusedAt=\(focusedAt) session=\(position.session.prefix(8))")
         let lastUptime = max(sample?.uptime ?? 0, pendingConfirmation?.uptime ?? 0)
         if let focusID = focusID, position.focusID != focusID {
             IndicatorDiagnostics.record("helper.rejected reason=focus-token-mismatch pid=\(pid)")
@@ -396,7 +406,13 @@ final class CaretPalette {
             }
             return
         }
-        if rectString.isEmpty && !pending {
+        if position.paused == true {
+            if focus.receivePause(from: position.pid, at: uptime, focusedAt: focusedAt,
+                                  pid: focusApplication?.processIdentifier) {
+                sample = nil
+                pendingConfirmation = nil
+            }
+        } else if rectString.isEmpty && !pending {
             // The temporary input window's focus steal makes the helper report focus loss;
             // the sample stays valid for the app that gets focus back. A floating panel such as Raycast
             // taking key focus also leaves the caret where it was, so the sample is kept and serves the app
