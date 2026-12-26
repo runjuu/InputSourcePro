@@ -241,12 +241,20 @@ extension PreferencesVM {
     }
 
     func windowCornerPosition(size: CGSize, windowBounds: CGRect) -> IndicatorPositionInfo? {
-        guard NSScreen.getScreenInclude(rect: windowBounds) != nil else { return nil }
+        guard let windowScreen = NSScreen.getScreenInclude(rect: windowBounds) else { return nil }
         let point = getPositionWithin(
             rect: windowBounds, size: size,
             alignment: preferences.indicatorPositionAlignment ?? .bottomRight
         )
-        return (.windowCorner, point)
+        let label = CGRect(origin: point, size: size)
+        let screen = NSScreen.getScreenInclude(rect: label) ?? windowScreen
+        if screen.frame.contains(label) { return (.windowCorner, point) }
+
+        let frame = screen.visibleFrame
+        return (.windowCorner, CGPoint(
+            x: max(frame.minX, min(point.x, frame.maxX - size.width)),
+            y: max(frame.minY, min(point.y, frame.maxY - size.height))
+        ))
     }
 
     func getIndicatorBasePosition(
