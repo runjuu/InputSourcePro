@@ -206,13 +206,14 @@ final class CaretHelperSetupTests: XCTestCase {
         var enabled = true
         var selected = false
         var failsUninstall = false
+        var failsInstall = false
         var starts = 0
         var commands: [String] = []
 
         func run(_ arguments: [String]) throws -> String {
             commands.append(arguments[0])
             switch arguments[0] {
-            case "uninstall" where failsUninstall: throw CocoaError(.fileWriteNoPermission)
+            case "uninstall" where failsUninstall, "install" where failsInstall: throw CocoaError(.fileWriteNoPermission)
             case "start": selected = true
             case "stop": selected = false
             default: break
@@ -369,6 +370,35 @@ final class CaretHelperSetupTests: XCTestCase {
 
         await manager.setup()
         XCTAssertTrue(manager.isActive, "The user can still turn it back on")
+    }
+
+    @MainActor
+    func testFailedUpdateIsNotRetriedUntilSetup() async throws {
+        let update = root.appendingPathComponent("Update.app")
+        try bundle(at: update, version: "new")
+        try bundle(at: destination, version: "old")
+        let helper = FakeHelper(), retries = RetryGate()
+        helper.failsInstall = true
+        helper.connects = true
+        let manager = CaretHelperManager(
+            command: { try helper.run($0) }, helperURL: update, installedURL: destination,
+            startTracking: { helper.connected = true; return true },
+            isTrackingConnected: { helper.connected }, stopTracking: { helper.connected = false },
+            retrySleep: { await retries.wait($0) }, uptime: { retries.uptime })
+        manager.updateAvailability(enhanced: true, allowed: true)
+        await manager.restore()
+        XCTAssertNotNil(manager.error)
+
+        // Each install stops the helper and saves another backup.
+        await manager.refresh()
+        await manager.retryAfterWake()
+        XCTAssertEqual(helper.commands.filter { $0 == "install" }.count, 1)
+        XCTAssertEqual(retries.delays, [])
+
+        helper.failsInstall = false
+        await manager.setup()
+        XCTAssertTrue(manager.isActive)
+        XCTAssertNil(manager.error)
     }
 
     @MainActor

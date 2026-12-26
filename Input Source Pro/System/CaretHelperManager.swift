@@ -35,7 +35,7 @@ final class CaretHelperManager: ObservableObject {
     private var runningProcess: Process?
     private var refreshTask: Task<Void, Never>?
     private var stopTask: Task<Void, Never>?
-    /// The user cancelled setup or chose to uninstall: only the next setup may start the helper.
+    /// The user cancelled setup or chose to uninstall, or an update failed: only the next setup may start the helper.
     private var setupCancelled = false
     private var retryTask: Task<Void, Never>?
     private var failedAttempts = 0
@@ -230,6 +230,7 @@ final class CaretHelperManager: ObservableObject {
                 stopTracking()
                 isActive = false
                 _ = try await run(["install", helper.path])
+                operation = .activating
                 try await checkActivationStatus()
             }
             if needsInitialPermission || !status.enabled {
@@ -301,6 +302,8 @@ final class CaretHelperManager: ObservableObject {
         stopTracking()
         isActive = false
         if canActivate, !setupCancelled { self.error = error.localizedDescription }
+        // Every install stops the helper and saves another backup, so do not repeat a failed one by itself.
+        if canActivate, operation == .installing { setupCancelled = true }
         _ = try? await run(["stop"])
         if let current = try? await readStatus() { status = current }
         if canActivate, !setupCancelled { scheduleRetry() }
