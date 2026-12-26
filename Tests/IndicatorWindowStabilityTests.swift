@@ -194,6 +194,55 @@ final class IndicatorWindowLayoutTests: XCTestCase {
         }
     }
 
+    func testFractionalCapsLockFitsAboveCaretAtTopOfScreen() throws {
+        let independent = AlwaysOnIndicatorWindowController()
+        let pinned = IndicatorViewController()
+        let panel = FloatWindowController()
+        panel.contentViewController = pinned
+        defer {
+            independent.close()
+            panel.close()
+        }
+        let screen = try XCTUnwrap(NSScreen.screens.max { $0.frame.maxY < $1.frame.maxY })
+        let frame = screen.frame
+        func placement(height: CGFloat) throws -> CGPoint {
+            let caret = CursorRectInfo(
+                rect: CGRect(x: frame.midX, y: frame.maxY - height - 6 - 20, width: 2, height: 20),
+                kind: .caret
+            )
+            let point = try XCTUnwrap(caret.indicatorPoint(
+                on: [frame], caretPosition: .above, indicatorHeight: height
+            ))
+            XCTAssertEqual(point.y + height, frame.maxY)
+            return point
+        }
+
+        for customSize: CGFloat in [14.25, 43.25] {
+            let configuration = IndicatorViewConfig(
+                inputSource: InputSource.getCurrentInputSource(), kind: .title, size: .large,
+                bgColor: .black, textColor: .white, showsCapsLock: true, customSize: customSize
+            )
+            independent.update(config: configuration)
+            pinned.prepare(config: configuration)
+            let independentPoint = try placement(height: XCTUnwrap(independent.indicatorHeight))
+            let pinnedPoint = try placement(height: XCTUnwrap(pinned.alwaysOnIndicatorHeight))
+            independent.position = independentPoint
+            pinned.refresh(at: pinnedPoint, displayMode: .alwaysOn)
+
+            for (mode, view, point) in [
+                ("independent", independent.indicatorView, independentPoint),
+                ("pinned", pinned.alwaysOnView, pinnedPoint),
+            ] {
+                let indicator = try XCTUnwrap(view)
+                let window = try XCTUnwrap(indicator.window)
+                let visible = window.convertToScreen(indicator.convert(indicator.bounds, to: nil))
+                XCTAssertTrue(frame.contains(visible), "\(mode) size \(customSize), \(visible) at \(point) on \(frame)")
+                XCTAssertTrue(window.frame.contains(visible))
+                XCTAssertEqual(visible.minY, point.y, accuracy: 1 / screen.backingScaleFactor)
+            }
+        }
+    }
+
     func testCaretAppearanceIsAppliedBeforeWindowIsDisplayedAtNewPosition() {
         let controller = IndicatorViewController()
         let window = PresentationObservingPanel(
