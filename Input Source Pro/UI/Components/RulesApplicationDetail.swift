@@ -18,8 +18,8 @@ struct ApplicationDetail: View {
     var onAdd: (() -> Void)? = nil
 
     @EnvironmentObject var preferencesVM: PreferencesVM
-    @EnvironmentObject var permissionsVM: PermissionsVM
 
+    @State private var isDisabled = false
     @State var forceKeyboard: PickerItem?
     @State var restoreStrategyItem: PickerItem?
     @State var hideIndicator = NSToggleViewState.off
@@ -34,18 +34,8 @@ struct ApplicationDetail: View {
         Set(selectedApp.map { $0.functionKeyMode }).count > 1
     }
 
-    private func restoreStrategy(for app: AppRule) -> KeyboardRestoreStrategy? {
-        if app.doNotRestoreKeyboard {
-            return .UseDefaultKeyboardInstead
-        }
-        if app.doRestoreKeyboard {
-            return .RestorePreviouslyUsedOne
-        }
-        return nil
-    }
-
-    var isRestoreStrategyMixed: Bool {
-        Set(selectedApp.map { restoreStrategy(for: $0) }).count > 1
+    private var restoreStrategies: Set<KeyboardRestoreStrategy?> {
+        Set(selectedApp.map { preferencesVM.keyboardRestoreStrategy(for: $0) })
     }
 
     var items: [PickerItem] {
@@ -71,7 +61,7 @@ struct ApplicationDetail: View {
     }
 
     var restoreStrategyItems: [PickerItem] {
-        [isRestoreStrategyMixed ? PickerItem.mixed : nil, restoreStrategyDefaultItem].compactMap { $0 }
+        [restoreStrategies.count > 1 ? PickerItem.mixed : nil, restoreStrategyDefaultItem].compactMap { $0 }
             + restoreStrategyOptionItems
     }
 
@@ -102,7 +92,7 @@ struct ApplicationDetail: View {
                         if selectedApp.count == 1, let app = selectedApp.first {
                             RuleDetailContextHeader(
                                 title: app.displayName,
-                                isDisabled: app.disabled,
+                                isDisabled: isDisabled,
                                 iconSize: 36,
                                 icon: {
                                     if let image = app.image {
@@ -211,14 +201,8 @@ struct ApplicationDetail: View {
                             .padding(.vertical, 4)
 
                         VStack(alignment: .leading) {
-                            HStack {
-                                Text("Punctuation".i18n())
-                                    .fontWeight(.medium)
-                                    .lineLimit(1)
-                                    .fixedSize()
-                                Spacer(minLength: 8)
-                                EnhancedModeRequiredBadge()
-                            }
+                            Text("Punctuation".i18n())
+                                .fontWeight(.medium)
 
                             NSToggleView(
                                 label: "Force English Punctuation".i18n(),
@@ -226,10 +210,9 @@ struct ApplicationDetail: View {
                                 onStateUpdate: handleToggleForceEnglishPunctuation
                             )
                             .fixedSize()
-                            .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
 
-                            if selectedApp.contains(where: { $0.forceEnglishPunctuation }) && !PermissionsVM.checkInputMonitoring(prompt: false) {
-                                InputMonitoringPermissionBanner()
+                            if selectedApp.contains(where: \.forceEnglishPunctuation) {
+                                PunctuationPermissionBanner(permissions: preferencesVM.permissionsVM)
                             }
                         }
 
@@ -245,12 +228,16 @@ struct ApplicationDetail: View {
         .onChange(of: selectedApp) { _ in
             syncFromSelection()
         }
-        .onReceive(preferencesVM.undoRedoChanges) { _ in
+        .onChange(of: preferencesVM.preferences.isRestorePreviouslyUsedInputSource) { _ in
+            updateRestoreStrategyItem()
+        }
+        .onReceive(preferencesVM.runtimeRuleChanges) {
             syncFromSelection()
         }
     }
 
     private func syncFromSelection() {
+        isDisabled = selectedApp.first?.disabled == true
         updateForceKeyboardId()
         updateRestoreStrategyItem()
         updateHideIndicatorState()
@@ -273,7 +260,7 @@ struct ApplicationDetail: View {
     }
 
     func updateRestoreStrategyItem() {
-        let strategySet = Set(selectedApp.map { restoreStrategy(for: $0) })
+        let strategySet = restoreStrategies
         if strategySet.count > 1 {
             restoreStrategyItem = PickerItem.mixed
             return
@@ -322,34 +309,15 @@ struct ApplicationDetail: View {
     }
 
     func handleSelect(_ index: Int) {
-        forceKeyboard = items[index]
-
+        let selection = items[index]
         for app in selectedApp {
-            preferencesVM.setForceKeyboard(app, forceKeyboard?.id)
+            preferencesVM.setForceKeyboard(app, selection.id)
         }
     }
 
     func handleSelectRestoreStrategy(_ index: Int) {
-        let selection = restoreStrategyItems[index]
-        restoreStrategyItem = selection
-
-        switch selection.id {
-        case KeyboardRestoreStrategy.UseDefaultKeyboardInstead.rawValue:
-            selectedApp.forEach {
-                preferencesVM.setDoNotRestoreKeyboard($0, true)
-                preferencesVM.setDoRestoreKeyboard($0, false)
-            }
-        case KeyboardRestoreStrategy.RestorePreviouslyUsedOne.rawValue:
-            selectedApp.forEach {
-                preferencesVM.setDoNotRestoreKeyboard($0, false)
-                preferencesVM.setDoRestoreKeyboard($0, true)
-            }
-        default:
-            selectedApp.forEach {
-                preferencesVM.setDoNotRestoreKeyboard($0, false)
-                preferencesVM.setDoRestoreKeyboard($0, false)
-            }
-        }
+        let strategy = KeyboardRestoreStrategy(rawValue: restoreStrategyItems[index].id)
+        preferencesVM.setKeyboardRestoreStrategy(strategy, for: selectedApp)
     }
 
     func handleToggleHideIndicator() -> NSControl.StateValue {

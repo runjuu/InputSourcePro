@@ -4,6 +4,7 @@ struct TerminalRulesListColumn: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
     @EnvironmentObject var rulesSelection: RulesSelectionState
     @EnvironmentObject var rulesLayout: RulesLayoutState
+    @State private var selectionQuery: String?
     @State private var showBulkDeleteConfirmation = false
 
     private var hasEnabledTerminal: Bool {
@@ -26,13 +27,23 @@ struct TerminalRulesListColumn: View {
         ) != nil
     }
 
-    var body: some View {
-        let filteredRules = preferencesVM.terminalRules.filter {
-            RuleSearchFilter.matches(
-                query: rulesSelection.terminalSearchQuery,
+    private var visibleRules: [TerminalRule] {
+        let query = rulesSelection.terminalSearchQuery
+        let retained = selectionQuery == query ? rulesSelection.selectedTerminalRuleIds : []
+        return preferencesVM.terminalRules.filter {
+            retained.contains($0.id) || RuleSearchFilter.matches(
+                query: query,
                 fields: [$0.program, $0.forcedKeyboard?.name]
             )
         }
+    }
+
+    private var visibleSelection: Set<UUID> {
+        rulesSelection.selectedTerminalRuleIds.intersection(visibleRules.map(\.id))
+    }
+
+    var body: some View {
+        let filteredRules = visibleRules
         let activeColumns = RuleActiveIconColumns(
             hideIndicator: filteredRules.contains { $0.hideIndicator },
             forceEnglishPunctuation: filteredRules.contains { $0.forceEnglishPunctuation },
@@ -89,7 +100,7 @@ struct TerminalRulesListColumn: View {
                                 duplicateRule(rule)
                             }
                             Button("Reset Settings".i18n()) {
-                                resetRuleSettings(rule)
+                                preferencesVM.resetTerminalRuleSettings(rule)
                             }
                             Divider()
                             Button("Delete".i18n(), role: .destructive) {
@@ -124,18 +135,12 @@ struct TerminalRulesListColumn: View {
         } message: {
             Text("Delete Multiple Rules Message".i18n())
         }
-        .onAppear {
-            if rulesSelection.selectedTerminalRuleIds.isEmpty, let firstRule = filteredRules.first {
-                rulesSelection.selectedTerminalRuleIds = [firstRule.id]
-            }
-        }
-        .onChange(of: rulesSelection.terminalSearchQuery) { _ in
-            let visible = Set(filteredRules.map(\.id))
-            let pruned = rulesSelection.selectedTerminalRuleIds.intersection(visible)
-            if pruned != rulesSelection.selectedTerminalRuleIds {
-                rulesSelection.selectedTerminalRuleIds = pruned
-            }
-        }
+        .reconcileRuleSelection(
+            $rulesSelection.selectedTerminalRuleIds,
+            visible: filteredRules.map(\.id),
+            query: rulesSelection.terminalSearchQuery,
+            selectionQuery: $selectionQuery
+        )
     }
 
     static func addNewRule(preferencesVM: PreferencesVM, rulesSelection: RulesSelectionState) {
@@ -158,22 +163,12 @@ struct TerminalRulesListColumn: View {
         rulesSelection.selectedTerminalRuleIds = [copy.id]
     }
 
-    func resetRuleSettings(_ rule: TerminalRule) {
-        var updated = rule
-        updated.inputSourceId = nil
-        updated.hideIndicator = false
-        updated.forceEnglishPunctuation = false
-        updated.functionKeyMode = nil
-        updated.keyboardRestoreStrategyRaw = nil
-        preferencesVM.saveTerminalRule(updated)
-    }
-
     func addRule() {
         Self.addNewRule(preferencesVM: preferencesVM, rulesSelection: rulesSelection)
     }
 
     func requestRemoveRules() {
-        let count = rulesSelection.selectedTerminalRuleIds.count
+        let count = visibleSelection.count
         guard count > 0 else { return }
         if RuleDeletionPolicy.requiresConfirmation(count: count) {
             showBulkDeleteConfirmation = true
@@ -183,7 +178,7 @@ struct TerminalRulesListColumn: View {
     }
 
     func removeRulesNow() {
-        preferencesVM.deleteTerminalRules(ids: rulesSelection.selectedTerminalRuleIds)
+        preferencesVM.deleteTerminalRules(ids: visibleSelection)
         rulesSelection.selectedTerminalRuleIds.removeAll()
     }
 }
@@ -326,7 +321,7 @@ struct TerminalRuleDetailPane: View {
     }
 
     private var functionKeyDefaultItem: PickerItem {
-        PickerItem(id: "default", title: "Use Global Setting".i18n(), toolTip: nil)
+        PickerItem(id: "default", title: "Default".i18n(), toolTip: nil)
     }
 
     private var functionKeyOptionItems: [PickerItem] {
@@ -342,7 +337,7 @@ struct TerminalRuleDetailPane: View {
     }
 
     private var restoreStrategyDefaultItem: PickerItem {
-        PickerItem(id: "default", title: "Use Global Setting".i18n(), toolTip: nil)
+        PickerItem(id: "default", title: "Default".i18n(), toolTip: nil)
     }
 
     private var restoreStrategyOptionItems: [PickerItem] {
@@ -502,14 +497,8 @@ struct TerminalRuleDetailPane: View {
                             .padding(.vertical, 4)
 
                         VStack(alignment: .leading) {
-                            HStack {
-                                Text("Punctuation".i18n())
-                                    .fontWeight(.medium)
-                                    .lineLimit(1)
-                                    .fixedSize()
-                                Spacer(minLength: 8)
-                                EnhancedModeRequiredBadge()
-                            }
+                            Text("Punctuation".i18n())
+                                .fontWeight(.medium)
 
                             NSToggleView(
                                 label: "Force English Punctuation".i18n(),
@@ -517,10 +506,9 @@ struct TerminalRuleDetailPane: View {
                                 onStateUpdate: handleToggleForceEnglishPunctuation
                             )
                             .fixedSize()
-                            .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
 
-                            if selectedRules.contains(where: \.forceEnglishPunctuation) && !PermissionsVM.checkInputMonitoring(prompt: false) {
-                                InputMonitoringPermissionBanner()
+                            if selectedRules.contains(where: \.forceEnglishPunctuation) {
+                                PunctuationPermissionBanner(permissions: preferencesVM.permissionsVM)
                             }
                         }
 
@@ -532,9 +520,11 @@ struct TerminalRuleDetailPane: View {
                 .scrollBounceBehaviorBasedOnSize()
             }
         }
-        .onAppear(perform: syncFromSelection)
-        .onChange(of: selectedRuleIds) { _ in
-            syncFromSelection()
+        .onAppear {
+            syncFromSelection(keepDraft: false)
+        }
+        .onChange(of: selectedRules) { [previousID = singleRule?.id] _ in
+            syncFromSelection(keepDraft: previousID == singleRule?.id)
         }
         .onChange(of: rulesSelection.focusPrimaryFieldNonce) { _ in
             if singleRule != nil {
@@ -543,13 +533,13 @@ struct TerminalRuleDetailPane: View {
                 }
             }
         }
-        .onReceive(preferencesVM.undoRedoChanges) { _ in
-            syncFromSelection()
-        }
     }
 
-    private func syncFromSelection() {
-        program = singleRule?.program ?? ""
+    private func syncFromSelection(keepDraft: Bool) {
+        let storedProgram = singleRule?.program ?? ""
+        if !keepDraft || program.trimmingCharacters(in: .whitespacesAndNewlines) != storedProgram {
+            program = storedProgram
+        }
 
         if isKeyboardMixed {
             inputSourceItem = PickerItem.mixed

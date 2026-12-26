@@ -281,8 +281,12 @@ enum RuleSplitMetrics {
         let maxBadgeWidth = BrowserRuleType.allCases
             .map { ceil(($0.name as NSString).size(withAttributes: [.font: badgeFont]).width) + 10 }
             .max() ?? 90
-        // Checkbox (18) + spacing (8) + badge + spacing (8) + 2 compact icons (44) + row insets (36)
-        return min(max(maxBadgeWidth + 18 + 8 + 8 + 44 + 36, 220), 280)
+        let checkboxWidth: CGFloat = 18
+        let spacing: CGFloat = 8
+        let rowInsets: CGFloat = 36
+        let icons = RuleActiveIconColumns(hideIndicator: true, forcedKeyboard: true)
+        let rowWidth = checkboxWidth + maxBadgeWidth + icons.alignedColumnsWidth + 2 * spacing + rowInsets
+        return min(max(rowWidth, 220), 280)
     }()
 
     static let terminalRulesLeftMinWidth: CGFloat = 200
@@ -572,34 +576,50 @@ struct RulePrerequisiteBanner<TrailingContent: View>: View {
     }
 }
 
-struct InputMonitoringPermissionBanner: View {
+struct PunctuationPermissionBanner: View {
+    @ObservedObject var permissions: PermissionsVM
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 8) {
-                SwiftUI.Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundColor(.orange)
-
-                Text("This feature requires input monitoring permission to work".i18n())
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            HStack {
-                Spacer()
-                Button("Open Permission Settings".i18n()) {
-                    NSWorkspace.shared.openInputMonitoringPreferences()
+        if !permissions.isAccessibilityEnabled || !permissions.isInputMonitoringEnabled {
+            VStack(alignment: .leading, spacing: 10) {
+                if !permissions.isAccessibilityEnabled {
+                    guidance(
+                        "Open Accessibility Settings, find \"Input Source Pro\" in the list and enable the toggle.".i18n(),
+                        button: "Open Accessibility Settings".i18n(),
+                        action: { NSWorkspace.shared.openAccessibilityPreferences() }
+                    )
+                }
+                if !permissions.isInputMonitoringEnabled {
+                    guidance(
+                        "This feature requires input monitoring permission to work".i18n(),
+                        button: "Open Input Monitoring Settings".i18n(),
+                        action: { NSWorkspace.shared.openInputMonitoringPreferences() }
+                    )
                 }
             }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.orange.opacity(0.1))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(Color.orange.opacity(0.3), lineWidth: 1)
+            )
+            .padding(.top, 8)
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.orange.opacity(0.1))
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Color.orange.opacity(0.3), lineWidth: 1)
-        )
-        .padding(.top, 8)
+    }
+
+    @ViewBuilder
+    private func guidance(_ message: String, button: String, action: @escaping () -> Void) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            SwiftUI.Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundColor(.orange)
+            Text(message)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        Button(button, action: action)
+            .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
 
@@ -637,6 +657,30 @@ struct RuleDetailEmptyState: View {
 }
 
 extension View {
+    func reconcileRuleSelection<ID: Hashable>(
+        _ selection: Binding<Set<ID>>,
+        visible: [ID],
+        query: String,
+        selectionQuery: Binding<String?>
+    ) -> some View {
+        func reconcile(_ ids: [ID], selectFirst: Bool) {
+            var selected = selection.wrappedValue.intersection(ids)
+            if selectFirst, selected.isEmpty, let first = ids.first {
+                selected.insert(first)
+            }
+            if selection.wrappedValue != selected {
+                selection.wrappedValue = selected
+            }
+        }
+
+        return onAppear {
+            reconcile(visible, selectFirst: true)
+            selectionQuery.wrappedValue = query
+        }
+        .onChange(of: query) { selectionQuery.wrappedValue = $0 }
+        .onChange(of: visible) { reconcile($0, selectFirst: false) }
+    }
+
     @ViewBuilder
     func hideRuleListScrollBackground() -> some View {
         if #available(macOS 13.0, *) {

@@ -24,16 +24,28 @@ extension PreferencesVM {
         rule.disabled = false
 
         if saveContext() {
-            notifyRuntimeRulesChanged()
+            notifyRuntimeRulesChanged(.browser)
         }
 
         return rule
     }
 
+    func resetBrowserRuleSettings(_ rule: BrowserRule) {
+        if saveContext({
+            rule.inputSourceId = nil
+            rule.keyboardRestoreStrategyRaw = nil
+            rule.hideIndicator = false
+            rule.forceEnglishPunctuation = false
+            rule.functionKeyMode = nil
+        }) {
+            notifyRuntimeRulesChanged(.browser)
+        }
+    }
+
     func deleteBrowserRule(_ rule: BrowserRule) {
         container.viewContext.delete(rule)
         if saveContext() {
-            notifyRuntimeRulesChanged()
+            notifyRuntimeRulesChanged(.browser)
         }
     }
 
@@ -54,7 +66,7 @@ extension PreferencesVM {
             rule.hideIndicator = hideIndicator
             rule.keyboardRestoreStrategyRaw = keyboardRestoreStrategy?.rawValue
         }) {
-            notifyRuntimeRulesChanged()
+            notifyRuntimeRulesChanged(.browser)
         }
     }
 
@@ -62,7 +74,7 @@ extension PreferencesVM {
         if saveContext({
             rule.disabled.toggle()
         }) {
-            notifyRuntimeRulesChanged()
+            notifyRuntimeRulesChanged(.browser)
         }
     }
 
@@ -70,7 +82,7 @@ extension PreferencesVM {
         if saveContext({
             rule.disabled = disabled
         }) {
-            notifyRuntimeRulesChanged()
+            notifyRuntimeRulesChanged(.browser)
         }
     }
 
@@ -78,7 +90,7 @@ extension PreferencesVM {
         if saveContext({
             rule.forceEnglishPunctuation = forceEnglishPunctuation
         }) {
-            notifyRuntimeRulesChanged()
+            notifyRuntimeRulesChanged(.browser)
         }
     }
 
@@ -86,7 +98,7 @@ extension PreferencesVM {
         if saveContext({
             rule.functionKeyMode = mode
         }) {
-            notifyRuntimeRulesChanged()
+            notifyRuntimeRulesChanged(.browser)
         }
     }
 
@@ -94,7 +106,7 @@ extension PreferencesVM {
         if saveContext({
             rule.friendlyName = friendlyName
         }) {
-            notifyRuntimeRulesChanged()
+            notifyRuntimeRulesChanged(.browser)
         }
     }
 
@@ -110,7 +122,44 @@ extension PreferencesVM {
     }
 
     func getBrowserRule(url: URL) -> BrowserRule? {
-        return BrowserRule.firstEnabledRule(matching: url, in: getBrowserRules())
+        let rules = getBrowserRules()
+        lazy var sources = InputSource.sources
+        let host = exactHostRules(matching: url, in: rules, sources: sources)
+        return host.withKeyboard ?? BrowserRule.firstEnabledRule(matching: url, in: rules, inputSources: { sources })
+    }
+
+    private func exactHostRules(
+        matching url: URL,
+        in rules: [BrowserRule],
+        sources: @autoclosure () -> [InputSource]
+    ) -> (withKeyboard: BrowserRule?, editable: BrowserRule?) {
+        let matches = rules.filter { $0.type == .domain && $0.validate(url: url) }
+        let active = matches.first { !$0.disabled && $0.forcedKeyboard(in: sources()) != nil }
+        return (active, active ?? matches.first { !$0.disabled } ?? matches.first)
+    }
+
+    func setBrowserHostKeyboard(_ keyboard: InputSource?, for url: URL) {
+        guard let host = url.host, !host.isEmpty else { return }
+        lazy var sources = InputSource.sources
+        let matches = exactHostRules(matching: url, in: getBrowserRules(), sources: sources)
+        if let rule = matches.editable {
+            guard keyboard != nil || (!rule.disabled && !(rule.inputSourceId ?? "").isEmpty) else { return }
+            if saveContext({
+                rule.inputSourceId = keyboard?.persistentIdentifier
+                rule.disabled = false
+            }) {
+                notifyRuntimeRulesChanged(.browser)
+            }
+        } else if let keyboard {
+            addBrowserRule(
+                type: .domain,
+                value: host,
+                sample: url.absoluteString,
+                inputSourceId: keyboard.persistentIdentifier,
+                hideIndicator: false,
+                keyboardRestoreStrategy: nil
+            )
+        }
     }
 }
 
@@ -122,8 +171,7 @@ extension PreferencesVM {
     }
 
     func isBrowserAndEnabled(_ app: NSRunningApplication) -> Bool {
-        guard let browser = NSApplication.getBrowser(app)
-        else { return false }
+        guard preferences.isEnhancedModeEnabled, let browser = NSApplication.getBrowser(app) else { return false }
 
         return isBrowserEnabled(browser)
     }

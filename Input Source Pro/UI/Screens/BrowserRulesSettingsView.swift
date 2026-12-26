@@ -11,6 +11,7 @@ struct BrowserRulesListColumn: View {
     @EnvironmentObject var rulesSelection: RulesSelectionState
     @EnvironmentObject var rulesLayout: RulesLayoutState
     @State private var ruleChangeVersion = 0
+    @State private var selectionQuery: String?
     @State private var showBulkDeleteConfirmation = false
 
     private var hasEnabledBrowser: Bool {
@@ -20,27 +21,32 @@ struct BrowserRulesListColumn: View {
     }
 
     private func ruleHasWarning(_ rule: BrowserRule) -> Bool {
-        let hasAnyAction = rule.forcedKeyboard != nil
-            || rule.hideIndicator
-            || rule.forceEnglishPunctuation
-            || rule.keyboardRestoreStrategy != nil
-            || rule.functionKeyMode != nil
         let hasMissingKeyboard = !(rule.inputSourceId ?? "").isEmpty && rule.forcedKeyboard == nil
         return RuleWarningReason.browserRuleWarning(
             value: rule.value,
-            hasConfiguredAction: hasAnyAction,
+            hasConfiguredAction: rule.hasConfiguredAction,
             hasMissingKeyboard: hasMissingKeyboard
         ) != nil
     }
 
-    var body: some View {
-        let _ = ruleChangeVersion
-        let filteredRules = browserRules.filter {
-            RuleSearchFilter.matches(
-                query: rulesSelection.browserSearchQuery,
+    private var visibleRules: [BrowserRule] {
+        let query = rulesSelection.browserSearchQuery
+        let retained = selectionQuery == query ? rulesSelection.selectedBrowserRules : []
+        return browserRules.filter {
+            retained.contains($0) || RuleSearchFilter.matches(
+                query: query,
                 fields: [$0.friendlyName, $0.value, $0.type.name, $0.sample, $0.forcedKeyboard?.name]
             )
         }
+    }
+
+    private var visibleSelection: Set<BrowserRule> {
+        rulesSelection.selectedBrowserRules.intersection(visibleRules)
+    }
+
+    var body: some View {
+        let _ = ruleChangeVersion
+        let filteredRules = visibleRules
         let activeColumns = RuleActiveIconColumns(
             hideIndicator: filteredRules.contains { $0.hideIndicator },
             forceEnglishPunctuation: filteredRules.contains { $0.forceEnglishPunctuation },
@@ -95,7 +101,7 @@ struct BrowserRulesListColumn: View {
                                 duplicateRule(rule)
                             }
                             Button("Reset Settings".i18n()) {
-                                resetRuleSettings(rule)
+                                preferencesVM.resetBrowserRuleSettings(rule)
                             }
                             Divider()
                             Button("Delete".i18n(), role: .destructive) {
@@ -130,18 +136,12 @@ struct BrowserRulesListColumn: View {
         } message: {
             Text("Delete Multiple Rules Message".i18n())
         }
-        .onAppear {
-            if rulesSelection.selectedBrowserRules.isEmpty, let firstRule = filteredRules.first {
-                rulesSelection.selectedBrowserRules = [firstRule]
-            }
-        }
-        .onChange(of: rulesSelection.browserSearchQuery) { _ in
-            let visible = Set(filteredRules)
-            let pruned = rulesSelection.selectedBrowserRules.intersection(visible)
-            if pruned != rulesSelection.selectedBrowserRules {
-                rulesSelection.selectedBrowserRules = pruned
-            }
-        }
+        .reconcileRuleSelection(
+            $rulesSelection.selectedBrowserRules,
+            visible: filteredRules,
+            query: rulesSelection.browserSearchQuery,
+            selectionQuery: $selectionQuery
+        )
         .onReceive(preferencesVM.runtimeRuleChanges) {
             ruleChangeVersion &+= 1
         }
@@ -186,26 +186,12 @@ struct BrowserRulesListColumn: View {
         rulesSelection.selectedBrowserRules = [copy]
     }
 
-    func resetRuleSettings(_ rule: BrowserRule) {
-        preferencesVM.updateBrowserRule(
-            rule,
-            type: rule.type,
-            value: rule.value ?? "",
-            sample: rule.sample ?? "",
-            inputSourceId: PickerItem.empty.id,
-            hideIndicator: false,
-            keyboardRestoreStrategy: nil
-        )
-        preferencesVM.setBrowserRuleForceEnglishPunctuation(rule, false)
-        preferencesVM.setBrowserRuleFunctionKeyMode(rule, nil)
-    }
-
     func addRule() {
         Self.addNewRule(preferencesVM: preferencesVM, rulesSelection: rulesSelection)
     }
 
     func requestRemoveRules() {
-        let count = rulesSelection.selectedBrowserRules.count
+        let count = visibleSelection.count
         guard count > 0 else { return }
         if RuleDeletionPolicy.requiresConfirmation(count: count) {
             showBulkDeleteConfirmation = true
@@ -215,7 +201,7 @@ struct BrowserRulesListColumn: View {
     }
 
     func removeRulesNow() {
-        for selectedRule in rulesSelection.selectedBrowserRules {
+        for selectedRule in visibleSelection {
             preferencesVM.deleteBrowserRule(selectedRule)
         }
         rulesSelection.selectedBrowserRules.removeAll()
@@ -409,6 +395,7 @@ struct BrowserRuleDetailPane: View {
     @State private var friendlyName: String = ""
     @State private var sampleValue: String = ""
     @State private var ruleType: BrowserRuleType = .domainSuffix
+    @State private var isDisabled = false
     @State private var inputSourceItem: PickerItem? = PickerItem.empty
     @State private var functionKeyModeItem: PickerItem? = nil
     @State private var restoreStrategyItem: PickerItem? = nil
@@ -443,7 +430,7 @@ struct BrowserRuleDetailPane: View {
     }
 
     private var functionKeyDefaultItem: PickerItem {
-        PickerItem(id: "default", title: "Use Global Setting".i18n(), toolTip: nil)
+        PickerItem(id: "default", title: "Default".i18n(), toolTip: nil)
     }
 
     private var functionKeyOptionItems: [PickerItem] {
@@ -459,7 +446,7 @@ struct BrowserRuleDetailPane: View {
     }
 
     private var restoreStrategyDefaultItem: PickerItem {
-        PickerItem(id: "default", title: "Use Global Setting".i18n(), toolTip: nil)
+        PickerItem(id: "default", title: "Default".i18n(), toolTip: nil)
     }
 
     private var restoreStrategyOptionItems: [PickerItem] {
@@ -498,7 +485,7 @@ struct BrowserRuleDetailPane: View {
                             let displayTitle = rule.displayTitle.isEmpty ? "New Rule".i18n() : rule.displayTitle
                             RuleDetailContextHeader(
                                 title: displayTitle,
-                                isDisabled: rule.disabled,
+                                isDisabled: isDisabled,
                                 iconSize: 32,
                                 icon: {
                                     ZStack {
@@ -736,10 +723,10 @@ struct BrowserRuleDetailPane: View {
                                 onStateUpdate: handleToggleForceEnglishPunctuation
                             )
                             .fixedSize()
-                            .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
+                            .disabled(!preferencesVM.preferences.isEnhancedModeEnabled && forceEnglishPunctuationState == .off)
 
-                            if selectedRules.contains(where: { $0.forceEnglishPunctuation }) && !PermissionsVM.checkInputMonitoring(prompt: false) {
-                                InputMonitoringPermissionBanner()
+                            if selectedRules.contains(where: \.forceEnglishPunctuation) {
+                                PunctuationPermissionBanner(permissions: preferencesVM.permissionsVM)
                             }
                         }
 
@@ -762,6 +749,9 @@ struct BrowserRuleDetailPane: View {
                 }
             }
         }
+        .onReceive(preferencesVM.runtimeRuleChanges) {
+            syncActions()
+        }
         .onReceive(preferencesVM.undoRedoChanges) { _ in
             syncFromSelection()
         }
@@ -780,6 +770,11 @@ struct BrowserRuleDetailPane: View {
             ruleType = .domainSuffix
         }
 
+        syncActions()
+    }
+
+    private func syncActions() {
+        isDisabled = singleRule?.disabled == true
         if isKeyboardMixed {
             inputSourceItem = PickerItem.mixed
         } else if let inputSource = selectedRules.first?.forcedKeyboard {
@@ -850,7 +845,6 @@ struct BrowserRuleDetailPane: View {
 
     private func handleSelectKeyboard(_ index: Int) {
         let selection = inputSourceItems[index]
-        inputSourceItem = selection
         for rule in selectedRules {
             preferencesVM.updateBrowserRule(
                 rule,
@@ -946,14 +940,13 @@ struct BrowserRuleDetailPane: View {
     }
 
     private func handleToggleForceEnglishPunctuation() -> NSControl.StateValue {
-        switch forceEnglishPunctuationState {
-        case .on:
+        if forceEnglishPunctuationState == .on || !preferencesVM.preferences.isEnhancedModeEnabled {
             for rule in selectedRules {
                 preferencesVM.setBrowserRuleForceEnglishPunctuation(rule, false)
             }
             forceEnglishPunctuationState = .off
             return .off
-        case .off, .mixed:
+        } else {
             for rule in selectedRules {
                 preferencesVM.setBrowserRuleForceEnglishPunctuation(rule, true)
             }

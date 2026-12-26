@@ -8,12 +8,6 @@ class BrowserRuleMenuItem: NSMenuItem {
     let inputSourceVM: InputSourceVM
     let inputSource: InputSource?
 
-    var cancelBag = CancelBag()
-
-    var browserRule: BrowserRule? {
-        preferencesVM.getBrowserRule(url: url)
-    }
-
     init(
         app: NSRunningApplication,
         url: URL,
@@ -27,12 +21,10 @@ class BrowserRuleMenuItem: NSMenuItem {
         self.inputSourceVM = inputSourceVM
         self.inputSource = inputSource
 
-        super.init(title: inputSource?.name ?? "", action: #selector(forceKeyboard(_:)), keyEquivalent: "")
+        super.init(title: inputSource?.name ?? "No Host Override".i18n(), action: #selector(forceKeyboard(_:)), keyEquivalent: "")
 
+        if inputSource == nil { toolTip = "No Host Override Tooltip".i18n() }
         target = self
-
-        updateState()
-        watchChanges()
     }
 
     @available(*, unavailable)
@@ -41,46 +33,9 @@ class BrowserRuleMenuItem: NSMenuItem {
     }
 
     @objc func forceKeyboard(_: Any) {
-        let inputSourceId = inputSource?.persistentIdentifier ?? ""
-        let host = url.host ?? ""
-
-        if let browserRule = browserRule {
-            preferencesVM.updateBrowserRule(
-                browserRule,
-                type: .domain,
-                value: host,
-                sample: url.absoluteString,
-                inputSourceId: inputSourceId,
-                hideIndicator: browserRule.hideIndicator,
-                keyboardRestoreStrategy: browserRule.keyboardRestoreStrategy
-            )
-        } else {
-            preferencesVM.addBrowserRule(
-                type: .domain,
-                value: host,
-                sample: url.absoluteString,
-                inputSourceId: inputSourceId,
-                hideIndicator: false,
-                keyboardRestoreStrategy: nil
-            )
-        }
-
+        preferencesVM.setBrowserHostKeyboard(inputSource, for: url)
         if let inputSource {
             inputSourceVM.select(inputSource: inputSource, app: app)
         }
-
-        watchChanges()
-    }
-
-    func watchChanges() {
-        cancelBag.cancel()
-
-        browserRule?.publisher(for: \.inputSourceId)
-            .sink { [weak self] _ in self?.updateState() }
-            .store(in: cancelBag)
-    }
-
-    func updateState() {
-        state = browserRule?.forcedKeyboard?.persistentIdentifier == inputSource?.persistentIdentifier ? .on : .off
     }
 }

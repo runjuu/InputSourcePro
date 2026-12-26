@@ -7,12 +7,6 @@ class AppRuleMenuItem: NSMenuItem {
     let inputSourceVM: InputSourceVM
     let inputSource: InputSource?
 
-    var cancelBag = CancelBag()
-
-    var appCustomization: AppRule? {
-        preferencesVM.getAppCustomization(app: app)
-    }
-
     init(
         app: NSRunningApplication,
         preferencesVM: PreferencesVM,
@@ -24,12 +18,10 @@ class AppRuleMenuItem: NSMenuItem {
         self.inputSourceVM = inputSourceVM
         self.inputSource = inputSource
 
-        super.init(title: inputSource?.name ?? "", action: #selector(forceKeyboard(_:)), keyEquivalent: "")
+        super.init(title: inputSource?.name ?? "Default".i18n(), action: #selector(forceKeyboard(_:)), keyEquivalent: "")
 
+        if inputSource == nil { toolTip = "Default Keyboard Tooltip".i18n() }
         target = self
-
-        updateState()
-        watchChanges()
     }
 
     @available(*, unavailable)
@@ -38,41 +30,9 @@ class AppRuleMenuItem: NSMenuItem {
     }
 
     @objc func forceKeyboard(_: Any) {
-        let inputSourceId = inputSource?.persistentIdentifier ?? ""
-
-        if let appCustomization = appCustomization {
-            preferencesVM.setForceKeyboard(appCustomization, inputSourceId)
-            if appCustomization.disabled {
-                preferencesVM.setDisabled(appCustomization, false)
-            }
-        } else {
-            preferencesVM.setForceKeyboard(
-                preferencesVM.addAppCustomization(app),
-                inputSourceId
-            )
-        }
-
+        preferencesVM.setAppMenuKeyboard(inputSource, for: app)
         if let inputSource {
             inputSourceVM.select(inputSource: inputSource, app: app)
         }
-
-        watchChanges()
-    }
-
-    func watchChanges() {
-        cancelBag.cancel()
-
-        appCustomization?.publisher(for: \.inputSourceId)
-            .sink { [weak self] _ in self?.updateState() }
-            .store(in: cancelBag)
-
-        appCustomization?.publisher(for: \.disabled)
-            .sink { [weak self] _ in self?.updateState() }
-            .store(in: cancelBag)
-    }
-
-    func updateState() {
-        let activeRule = preferencesVM.getActiveAppCustomization(app: app)
-        state = activeRule?.forcedKeyboard?.persistentIdentifier == inputSource?.persistentIdentifier ? .on : .off
     }
 }

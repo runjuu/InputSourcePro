@@ -1,3 +1,4 @@
+import Combine
 import CoreData
 import SwiftUI
 import XCTest
@@ -14,13 +15,7 @@ final class BrowserRuleSelectionTests: XCTestCase {
 
     override func setUpWithError() throws {
         try super.setUpWithError()
-        preferencesVM = try Self.makePreferencesVM()
-    }
-
-    private static func makePreferencesVM() throws -> PreferencesVM {
-        let container = NSPersistentContainer(name: "Main", managedObjectModel: PreferencesVM.managedObjectModel)
-        try container.persistentStoreCoordinator.addPersistentStore(ofType: NSInMemoryStoreType, configurationName: nil, at: nil)
-        return PreferencesVM(permissionsVM: PermissionsVM(), container: container)
+        preferencesVM = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
     }
 
     override func tearDownWithError() throws {
@@ -75,6 +70,27 @@ final class BrowserRuleSelectionTests: XCTestCase {
         XCTAssertTrue(result === active)
     }
 
+    func testLookupLoadsKeyboardsOnlyForMatchingRulesAndOnlyOnce() throws {
+        let missing = makeRule(type: .domain, value: "example.org", hideIndicator: false)
+        missing.inputSourceId = "uninstalled"
+        let active = makeRule(type: .domainSuffix, value: "example.org", hideIndicator: false)
+        let keyboard = try XCTUnwrap(InputSource.sources.first)
+        active.inputSourceId = keyboard.persistentIdentifier
+        var loads = 0
+        let sources = {
+            loads += 1
+            return [keyboard]
+        }
+
+        let unrelated = URL(string: "https://unrelated.org")!
+        XCTAssertNil(BrowserRule.firstEnabledRule(matching: unrelated, in: [missing, active], inputSources: sources))
+        XCTAssertEqual(loads, 0)
+
+        let matching = URL(string: "https://example.org")!
+        XCTAssertTrue(BrowserRule.firstEnabledRule(matching: matching, in: [missing, active], inputSources: sources) === active)
+        XCTAssertEqual(loads, 1)
+    }
+
     func testURLRegexWithEmptyPatternMatchesNothing() {
         let emptyRegex = makeRule(type: .urlRegex, value: "   ", hideIndicator: true)
 
@@ -117,6 +133,251 @@ final class BrowserRuleSelectionTests: XCTestCase {
         )
     }
 
+    func testAppMenuReenablesDisabledRuleOnlyWhenAssigningAKeyboard() throws {
+        let rule = try XCTUnwrap(preferencesVM.addAppCustomization(.current))
+        let keyboard = try XCTUnwrap(InputSource.sources.first)
+        preferencesVM.setForceKeyboard(rule, keyboard.persistentIdentifier)
+        preferencesVM.setHideIndicator(rule, true)
+        preferencesVM.setDisabled(rule, true)
+
+        let clear = AppRuleMenuItem(
+            app: .current, preferencesVM: preferencesVM,
+            inputSourceVM: MenuInputSourceVM(preferencesVM: preferencesVM), inputSource: nil
+        )
+        XCTAssertEqual(clear.title, "Default".i18n())
+        XCTAssertEqual(clear.toolTip, "Default Keyboard Tooltip".i18n())
+        clear.forceKeyboard(clear)
+        XCTAssertTrue(rule.disabled)
+        XCTAssertEqual(rule.forcedKeyboard, keyboard)
+
+        chooseForApp(keyboard)
+        XCTAssertFalse(rule.disabled)
+        XCTAssertTrue(rule.hideIndicator)
+        XCTAssertEqual(rule.forcedKeyboard, keyboard)
+    }
+
+    func testAppMenuPublishesOnlyTheSelectedKeyboardWhenCreatingOrReenablingARule() throws {
+        let keyboard = try XCTUnwrap(InputSource.sources.first)
+        let vm = try XCTUnwrap(preferencesVM)
+        var selections: [String?] = []
+        let observation = vm.runtimeRuleChanges.sink {
+            selections.append(vm.getActiveAppCustomization(app: .current)?.inputSourceId)
+        }
+        defer { observation.cancel() }
+
+        chooseForApp(nil)
+        XCTAssertNil(vm.getAppCustomization(app: .current))
+        XCTAssertTrue(selections.isEmpty)
+        chooseForApp(keyboard)
+        XCTAssertEqual(selections, [keyboard.persistentIdentifier])
+        let rule = try XCTUnwrap(vm.getAppCustomization(app: .current))
+        vm.setDisabled(rule, true)
+        vm.setForceKeyboard(rule, nil)
+        XCTAssertTrue(rule.disabled)
+
+        selections.removeAll()
+        chooseForApp(keyboard)
+        XCTAssertEqual(selections, [keyboard.persistentIdentifier])
+    }
+
+    func testAppDetailFollowsMenuChangesWithoutReselecting() throws {
+        let rule = try XCTUnwrap(preferencesVM.addAppCustomization(.current))
+        let keyboard = try XCTUnwrap(InputSource.sources.first)
+        preferencesVM.setForceKeyboard(rule, keyboard.persistentIdentifier)
+        let detail = ApplicationDetail(selectedApp: .constant([rule]))
+        try assertKeyboardCleared(in: detail, initial: keyboard) {
+            chooseForApp(nil)
+        }
+    }
+
+    func testBrowserDetailFollowsMenuChangesWithoutReselecting() throws {
+        let keyboard = try XCTUnwrap(InputSource.sources.first)
+        let url = URL(string: "https://docs.example.org")!
+        choose(keyboard, for: url)
+        let rule = try XCTUnwrap(preferencesVM.getBrowserRule(url: url))
+        let detail = BrowserRuleDetailPane(selectedRules: .constant([rule]))
+        try assertKeyboardCleared(in: detail, initial: keyboard) {
+            choose(nil, for: url)
+        }
+    }
+
+    private func installTerminalRule(_ rule: TerminalRule) throws {
+        let defaults = UserDefaults.standard
+        let domain = try XCTUnwrap(Bundle.main.bundleIdentifier)
+        let previous = defaults.persistentDomain(forName: domain)?["terminalRules"]
+        addTeardownBlock { defaults.set(previous, forKey: "terminalRules") }
+        preferencesVM.update { $0.terminalRules = [rule] }
+    }
+
+    func testTerminalDetailFollowsReplacementWithSameID() throws {
+        let keyboard = try XCTUnwrap(InputSource.sources.first)
+        let rule = TerminalRule(program: "vim", inputSourceId: keyboard.persistentIdentifier)
+        try installTerminalRule(rule)
+        let detail = TerminalRuleDetailPane(selectedRuleIds: .constant([rule.id]))
+        try assertKeyboardCleared(in: detail, initial: keyboard) {
+            preferencesVM.saveTerminalRule(TerminalRule(id: rule.id, program: "nvim", hideIndicator: true))
+        }
+    }
+
+    func testAppDetailReflectsDisableAndResetWithoutReselecting() throws {
+        let keyboard = try XCTUnwrap(InputSource.sources.first)
+        let rule = try XCTUnwrap(preferencesVM.addAppCustomization(.current))
+        preferencesVM.setForceKeyboard(rule, keyboard.persistentIdentifier)
+        preferencesVM.setKeyboardRestoreStrategy(.RestorePreviouslyUsedOne, for: [rule])
+        preferencesVM.setFunctionKeyMode(rule, .functionKeys)
+        preferencesVM.setHideIndicator(rule, true)
+        preferencesVM.setForceEnglishPunctuation(rule, true)
+
+        try checkReset(
+            in: ApplicationDetail(selectedApp: .constant([rule])),
+            keyboard: keyboard, fallback: "Use Global Setting".i18n(),
+            disable: { self.preferencesVM.setDisabled(rule, true) },
+            reset: { self.preferencesVM.resetAppRuleSettings(rule) }
+        )
+        XCTAssertTrue(rule.disabled)
+        XCTAssertNil(preferencesVM.keyboardRestoreStrategy(for: rule))
+    }
+
+    func testBrowserDetailReflectsDisableAndResetWithoutReselecting() throws {
+        let keyboard = try XCTUnwrap(InputSource.sources.first)
+        let rule = makeRule(type: .urlRegex, value: "example.org")
+        rule.inputSourceId = keyboard.persistentIdentifier
+        rule.keyboardRestoreStrategyRaw = KeyboardRestoreStrategy.RestorePreviouslyUsedOne.rawValue
+        rule.functionKeyMode = .functionKeys
+        rule.forceEnglishPunctuation = true
+        rule.friendlyName = "Documentation"
+        try context.save()
+
+        try checkReset(
+            in: BrowserRuleDetailPane(selectedRules: .constant([rule])),
+            keyboard: keyboard, fallback: "Default".i18n(),
+            disable: { self.preferencesVM.setBrowserRuleDisabled(rule, true) },
+            reset: { self.preferencesVM.resetBrowserRuleSettings(rule) }
+        )
+        XCTAssertTrue(rule.disabled)
+        XCTAssertEqual(rule.displayTitle, "Documentation")
+        XCTAssertEqual(rule.value, "example.org")
+        XCTAssertFalse(rule.hasConfiguredAction)
+    }
+
+    func testTerminalDetailReflectsDisableAndResetWithoutReselecting() throws {
+        let keyboard = try XCTUnwrap(InputSource.sources.first)
+        var rule = TerminalRule(
+            program: "vim", inputSourceId: keyboard.persistentIdentifier,
+            hideIndicator: true, forceEnglishPunctuation: true
+        )
+        rule.keyboardRestoreStrategy = .RestorePreviouslyUsedOne
+        rule.functionKeyMode = .functionKeys
+        try installTerminalRule(rule)
+
+        try checkReset(
+            in: TerminalRuleDetailPane(selectedRuleIds: .constant([rule.id])),
+            keyboard: keyboard, fallback: "Default".i18n(),
+            disable: {
+                rule.disabled = true
+                self.preferencesVM.saveTerminalRule(rule)
+            },
+            reset: { self.preferencesVM.resetTerminalRuleSettings(rule) }
+        )
+        let updated = try XCTUnwrap(preferencesVM.terminalRules.first)
+        XCTAssertTrue(updated.disabled)
+        XCTAssertEqual(updated.id, rule.id)
+        XCTAssertEqual(updated.program, "vim")
+    }
+
+    private func checkReset(
+        in detail: some View, keyboard: InputSource, fallback: String, disable: () -> Void, reset: () -> Void
+    ) throws {
+        let window = detailWindow(detail)
+        defer { window.orderOut(nil) }
+        let content = try XCTUnwrap(window.contentView)
+
+        func controls(in view: NSView) -> [NSButton] {
+            if let button = view as? NSButton { return [button] }
+            return view.subviews.flatMap(controls)
+        }
+
+        func badgeImage() -> Data? {
+            window.layoutIfNeeded()
+            let top = content.isFlipped ? CGRectEdge.minYEdge : .maxYEdge
+            let trailing = content.userInterfaceLayoutDirection == .rightToLeft ? CGRectEdge.minXEdge : .maxXEdge
+            let header = content.bounds.divided(atDistance: 44, from: top).slice
+            let band = header.divided(atDistance: 24, from: top).remainder
+            let badge = band.divided(atDistance: band.width / 3, from: trailing).slice.integral
+            guard let bitmap = content.bitmapImageRepForCachingDisplay(in: badge) else { return nil }
+            content.cacheDisplay(in: badge, to: bitmap)
+            return bitmap.representation(using: .png, properties: [:])
+        }
+
+        func displaysActions(_ active: Bool) -> Bool {
+            let buttons = controls(in: content)
+            let titles = buttons.compactMap { ($0 as? NSPopUpButton)?.titleOfSelectedItem }
+            let expectedState: NSControl.StateValue = active ? .on : .off
+            return titles.contains(active ? keyboard.name : PickerItem.empty.title)
+                && titles.contains(active ? "Use Function Keys".i18n() : fallback)
+                && titles.contains(active ? KeyboardRestoreStrategy.RestorePreviouslyUsedOne.name : fallback)
+                && (active || titles.filter { $0 == fallback }.count == 2)
+                && buttons.first { $0.title == "Hide Indicator".i18n() }?.state == expectedState
+                && buttons.first { $0.title == "Force English Punctuation".i18n() }?.state == expectedState
+        }
+
+        ApplicationVMTerminalTests.waitUntil("Detail shows the rule actions", timeout: 2) { displaysActions(true) }
+        let enabledHeader = try XCTUnwrap(badgeImage())
+        disable()
+        ApplicationVMTerminalTests.waitUntil("Detail shows the disabled badge", timeout: 2) {
+            badgeImage().map { $0 != enabledHeader } == true
+        }
+        XCTAssertTrue(displaysActions(true))
+        var published = 0
+        let observation = preferencesVM.runtimeRuleChanges.sink { published += 1 }
+        defer { observation.cancel() }
+        reset()
+        XCTAssertEqual(published, 1)
+        ApplicationVMTerminalTests.waitUntil("Detail clears all rule actions", timeout: 2) { displaysActions(false) }
+    }
+
+    private func chooseForApp(_ keyboard: InputSource?) {
+        let item = AppRuleMenuItem(
+            app: .current, preferencesVM: preferencesVM,
+            inputSourceVM: MenuInputSourceVM(preferencesVM: preferencesVM), inputSource: keyboard
+        )
+        item.forceKeyboard(item)
+    }
+
+    private func detailWindow(_ detail: some View) -> NSWindow {
+        let view = detail
+            .environmentObject(preferencesVM!)
+            .environmentObject(preferencesVM.permissionsVM)
+            .environmentObject(RulesSelectionState())
+        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        window.setContentSize(NSSize(width: 470, height: 800))
+        window.layoutIfNeeded()
+        return window
+    }
+
+    private func assertKeyboardCleared(in detail: some View, initial: InputSource, clear: () -> Void) throws {
+        let window = detailWindow(detail)
+        defer { window.orderOut(nil) }
+        let content = try XCTUnwrap(window.contentView)
+
+        func picker(in view: NSView) -> NSPopUpButton? {
+            if let button = view as? NSPopUpButton, button.itemTitles.contains(initial.name) {
+                return button
+            }
+            return view.subviews.lazy.compactMap { picker(in: $0) }.first
+        }
+
+        func checkTitle(_ title: String) {
+            ApplicationVMTerminalTests.waitUntil("The keyboard picker shows \(title)", timeout: 2) {
+                picker(in: content)?.titleOfSelectedItem == title
+            }
+        }
+
+        checkTitle(initial.name)
+        clear()
+        checkTitle(PickerItem.empty.title)
+    }
+
     func testMenuReusesClearedExactRule() throws {
         let url = URL(string: "https://docs.example.org")!
         let keyboard = try XCTUnwrap(InputSource.sources.first)
@@ -126,6 +387,18 @@ final class BrowserRuleSelectionTests: XCTestCase {
         XCTAssertNil(preferencesVM.getBrowserRule(url: url))
         choose(keyboard, for: url)
         XCTAssertTrue(preferencesVM.getBrowserRule(url: url) === original)
+        XCTAssertEqual(try context.count(for: BrowserRule.fetchRequest()), 1)
+    }
+
+    func testMenuReenablesExistingHostOnlyWhenAssigningAKeyboard() throws {
+        let url = URL(string: "https://docs.example.org/page")!
+        let rule = makeRule(type: .domain, value: "docs.example.org", disabled: true)
+        try context.save()
+        choose(nil, for: url)
+        XCTAssertTrue(rule.disabled)
+        choose(try XCTUnwrap(InputSource.sources.first), for: url)
+        XCTAssertTrue(preferencesVM.getBrowserRule(url: url) === rule)
+        XCTAssertTrue(rule.hideIndicator)
         XCTAssertEqual(try context.count(for: BrowserRule.fetchRequest()), 1)
     }
 
@@ -147,6 +420,25 @@ final class BrowserRuleSelectionTests: XCTestCase {
         XCTAssertEqual(try context.count(for: BrowserRule.fetchRequest()), 3)
     }
 
+    func testNoHostOverrideExplainsThatBroaderRulesStillApply() throws {
+        let url = URL(string: "https://docs.example.org/page")!
+        let keyboard = try XCTUnwrap(InputSource.sources.first)
+        let suffix = makeRule(type: .domainSuffix, value: "example.org", hideIndicator: false)
+        suffix.inputSourceId = keyboard.persistentIdentifier
+        try context.save()
+        choose(keyboard, for: url)
+
+        let clear = BrowserRuleMenuItem(
+            app: .current, url: url, preferencesVM: preferencesVM,
+            inputSourceVM: MenuInputSourceVM(preferencesVM: preferencesVM), inputSource: nil
+        )
+        XCTAssertEqual(clear.title, "No Host Override".i18n())
+        XCTAssertEqual(clear.toolTip, "No Host Override Tooltip".i18n())
+        clear.forceKeyboard(clear)
+        XCTAssertTrue(preferencesVM.getBrowserRule(url: url) === suffix)
+        XCTAssertEqual(suffix.forcedKeyboard, keyboard)
+    }
+
     func testMenuCreatesHostOverrideWhenOnlyRegexMatches() throws {
         let url = URL(string: "https://docs.example.org/page")!
         let regex = makeRule(type: .urlRegex, value: "example.org/page")
@@ -163,12 +455,60 @@ final class BrowserRuleSelectionTests: XCTestCase {
         rule.friendlyName = "Example"
         try context.save()
         let backup = try PreferencesVM.decodeSettingsBackup(from: preferencesVM.exportSettingsBackupData())
-        let restored = try Self.makePreferencesVM()
+        let restored = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
         let restoredContext = restored.container.viewContext
         backup.browserRules.forEach { $0.insert(in: restoredContext) }
         try restoredContext.save()
         let replacement = try XCTUnwrap(restoredContext.fetch(BrowserRule.fetchRequest()).first)
         XCTAssertEqual(replacement.displayTitle, "Example")
+    }
+
+    func testFilteredRulesStaySelectedWhileEditingUntilTheSearchChanges() throws {
+        let selection = RulesSelectionState()
+        let keyboard = try XCTUnwrap(InputSource.sources.first)
+        let app = preferencesVM.addAppCustomization(URL(fileURLWithPath: "/Applications/Editor.app"), bundleId: "org.example.Editor")
+        preferencesVM.setForceKeyboard(app, keyboard.persistentIdentifier)
+        let browser = makeRule(type: .urlRegex, value: "example.org")
+        preferencesVM.setBrowserRuleFriendlyName(browser, "Documentation")
+        var terminal = TerminalRule(program: "vim", hideIndicator: true)
+        try installTerminalRule(terminal)
+        selection.appSearchQuery = keyboard.name
+        selection.browserSearchQuery = "Documentation"
+        selection.terminalSearchQuery = "vim"
+
+        let lists = HStack {
+            AppRulesListColumn()
+            BrowserRulesListColumn()
+            TerminalRulesListColumn()
+        }
+        .environmentObject(preferencesVM!)
+        .environmentObject(preferencesVM.permissionsVM)
+        .environmentObject(selection)
+        .environmentObject(RulesLayoutState())
+        .environment(\.managedObjectContext, context)
+        let window = NSWindow(contentViewController: NSHostingController(rootView: lists))
+        window.setContentSize(NSSize(width: 960, height: 600))
+        defer { window.orderOut(nil) }
+
+        func checkSelection(_ selected: Bool, line: UInt = #line) {
+            window.layoutIfNeeded()
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+            XCTAssertEqual(selection.selectedApps, selected ? [app] : [], line: line)
+            XCTAssertEqual(selection.selectedBrowserRules, selected ? [browser] : [], line: line)
+            XCTAssertEqual(selection.selectedTerminalRuleIds, selected ? [terminal.id] : [], line: line)
+        }
+
+        checkSelection(true)
+        preferencesVM.setForceKeyboard(app, nil)
+        preferencesVM.setBrowserRuleFriendlyName(browser, "R")
+        terminal.program = "n"
+        preferencesVM.saveTerminalRule(terminal)
+        checkSelection(true)
+
+        selection.appSearchQuery = "unrelated"
+        selection.browserSearchQuery = "unrelated"
+        selection.terminalSearchQuery = "unrelated"
+        checkSelection(false)
     }
 
     func testRuleListsReconcileReplacedThenDeletedSelections() throws {
@@ -179,11 +519,12 @@ final class BrowserRuleSelectionTests: XCTestCase {
         selection.selectedApps = [app]
         selection.selectedBrowserRules = [rule]
 
-        let backup = try PreferencesVM.decodeSettingsBackup(from: preferencesVM.exportSettingsBackupData())
+        let savedApp = SettingsBackupAppRule(app)
+        let savedRule = SettingsBackupBrowserRule(rule)
         context.delete(app)
         context.delete(rule)
-        backup.appRules.forEach { $0.insert(in: context) }
-        backup.browserRules.forEach { $0.insert(in: context) }
+        savedApp.insert(in: context)
+        savedRule.insert(in: context)
         try context.save()
 
         let lists = HStack {
@@ -198,18 +539,23 @@ final class BrowserRuleSelectionTests: XCTestCase {
         let window = NSWindow(contentViewController: NSHostingController(rootView: lists))
         window.setContentSize(NSSize(width: 640, height: 600))
         defer { window.orderOut(nil) }
-        window.layoutIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-        XCTAssertEqual(selection.selectedApps, Set(try context.fetch(AppRule.fetchRequest())))
-        XCTAssertEqual(selection.selectedBrowserRules, Set(try context.fetch(BrowserRule.fetchRequest())))
+        func waitForCurrentSelection() throws {
+            let apps = Set(try context.fetch(AppRule.fetchRequest()))
+            let rules = Set(try context.fetch(BrowserRule.fetchRequest()))
+            let ready = expectation(description: "Selection reflects the replacement records")
+            let subscription = selection.$selectedApps.combineLatest(selection.$selectedBrowserRules)
+                .first { $0 == apps && $1 == rules }
+                .sink { _ in ready.fulfill() }
+            defer { subscription.cancel() }
+            window.layoutIfNeeded()
+            wait(for: [ready], timeout: 2)
+        }
+        try waitForCurrentSelection()
 
         try context.fetch(AppRule.fetchRequest()).forEach(context.delete)
         try context.fetch(BrowserRule.fetchRequest()).forEach(context.delete)
         try context.save()
-        window.layoutIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-        XCTAssertTrue(selection.selectedApps.isEmpty)
-        XCTAssertTrue(selection.selectedBrowserRules.isEmpty)
+        try waitForCurrentSelection()
     }
 
     private func choose(_ keyboard: InputSource?, for url: URL) {

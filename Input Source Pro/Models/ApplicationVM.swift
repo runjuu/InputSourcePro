@@ -976,10 +976,18 @@ extension ApplicationVM {
 
 extension ApplicationVM {
     private func watchRuntimeRuleChange() {
-        preferencesVM.runtimeRuleChanges
-            .compactMap { [weak self] _ -> AppKind? in
-                guard let self = self else { return nil }
+        preferencesVM.runtimeRuleChangeNotifier.scopedChanges
+            .compactMap { [weak self] scope -> AppKind? in
+                guard let self else { return nil }
                 let app = self.appKind?.getApp() ?? self.environment.frontmostApplication()
+                switch scope {
+                case .browser:
+                    guard let app, NSApplication.isBrowser(app) else { return nil }
+                case .terminal:
+                    guard let app, Terminal(app) != nil else { return nil }
+                case .all:
+                    break
+                }
                 return AppKind.from(app, preferencesVM: self.preferencesVM)
             }
             .filter { appKind in

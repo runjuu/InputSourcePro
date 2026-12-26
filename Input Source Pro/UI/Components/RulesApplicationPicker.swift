@@ -2,6 +2,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ApplicationPicker: View {
+    let filteredApps: [AppRule]
+    let hasApps: Bool
     @Binding var selectedApp: Set<AppRule>
     @Binding var searchQuery: String
     var listWidth: CGFloat = 270
@@ -10,27 +12,16 @@ struct ApplicationPicker: View {
 
     @EnvironmentObject var preferencesVM: PreferencesVM
 
-    @FetchRequest(sortDescriptors: [NSSortDescriptor(key: "bundleName", ascending: true)])
-    var appCustomizations: FetchedResults<AppRule>
-
-    @State private var ruleChangeVersion = 0
     @State private var isDropTargeted = false
 
     let appIconSize: CGFloat = 18
     let keyboardIconSize: CGFloat = 16
 
     var body: some View {
-        let _ = ruleChangeVersion
-        let filteredApps = appCustomizations.filter {
-            RuleSearchFilter.matches(
-                query: searchQuery,
-                fields: [$0.displayName, $0.bundleId, $0.forcedKeyboard?.name]
-            )
-        }
         let activeColumns = RuleActiveIconColumns(
             hideIndicator: filteredApps.contains { $0.hideIndicator },
             forceEnglishPunctuation: filteredApps.contains { $0.forceEnglishPunctuation },
-            restoreStrategy: filteredApps.contains { $0.doNotRestoreKeyboard || $0.doRestoreKeyboard },
+            restoreStrategy: filteredApps.contains { preferencesVM.keyboardRestoreStrategy(for: $0) != nil },
             functionKeyMode: filteredApps.contains { $0.functionKeyMode != nil },
             warningBeforeKeyboard: filteredApps.contains {
                 preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: $0.bundleId) && $0.forcedKeyboard != nil
@@ -43,7 +34,7 @@ struct ApplicationPicker: View {
         let alignIcons = activeColumns.shouldAlign(inListWidth: listWidth)
 
         VStack(spacing: 0) {
-            if appCustomizations.isEmpty {
+            if !hasApps {
                 RuleListEmptyState(
                     systemImage: "square.grid.2x2",
                     title: "No Apps Yet".i18n(),
@@ -82,21 +73,6 @@ struct ApplicationPicker: View {
                     onDeleteSelected?()
                 }
             }
-        }
-        .onAppear {
-            if selectedApp.isEmpty, let app = filteredApps.first {
-                selectedApp = [app]
-            }
-        }
-        .onChange(of: searchQuery) { _ in
-            let visible = Set(filteredApps)
-            let pruned = selectedApp.intersection(visible)
-            if pruned != selectedApp {
-                selectedApp = pruned
-            }
-        }
-        .onReceive(preferencesVM.runtimeRuleChanges) {
-            ruleChangeVersion &+= 1
         }
         .overlay(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -216,21 +192,15 @@ private struct ApplicationPickerRow: View {
                     .help("Force English Punctuation".i18n())
                 }
 
-                RuleIconSlot(isVisible: app.doNotRestoreKeyboard || app.doRestoreKeyboard, aligned: alignIcons && activeColumns.restoreStrategy) {
-                    if app.doNotRestoreKeyboard {
+                let strategy = preferencesVM.keyboardRestoreStrategy(for: app)
+                RuleIconSlot(isVisible: strategy != nil, aligned: alignIcons && activeColumns.restoreStrategy) {
+                    if let strategy {
                         RuleSettingIcon(
-                            systemName: KeyboardRestoreStrategy.UseDefaultKeyboardInstead.systemImageName,
+                            systemName: strategy.systemImageName,
                             color: isSelected ? .primary : RuleSettingIconStyle.restoreStrategyColor
                         )
                         .opacity(isSelected ? 0.92 : 0.85)
-                        .help(KeyboardRestoreStrategy.UseDefaultKeyboardInstead.name)
-                    } else if app.doRestoreKeyboard {
-                        RuleSettingIcon(
-                            systemName: KeyboardRestoreStrategy.RestorePreviouslyUsedOne.systemImageName,
-                            color: isSelected ? .primary : RuleSettingIconStyle.restoreStrategyColor
-                        )
-                        .opacity(isSelected ? 0.92 : 0.85)
-                        .help(KeyboardRestoreStrategy.RestorePreviouslyUsedOne.name)
+                        .help(strategy.name)
                     }
                 }
 
@@ -288,12 +258,7 @@ private struct ApplicationPickerRow: View {
                 preferencesVM.setDisabled(app, !app.disabled)
             }
             Button("Reset Settings".i18n()) {
-                preferencesVM.setForceKeyboard(app, nil)
-                preferencesVM.setDoNotRestoreKeyboard(app, false)
-                preferencesVM.setDoRestoreKeyboard(app, false)
-                preferencesVM.setHideIndicator(app, false)
-                preferencesVM.setForceEnglishPunctuation(app, false)
-                preferencesVM.setFunctionKeyMode(app, nil)
+                preferencesVM.resetAppRuleSettings(app)
             }
             Divider()
             Button("Delete".i18n(), role: .destructive, action: onDelete)

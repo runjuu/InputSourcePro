@@ -4,11 +4,34 @@ struct AppRulesListColumn: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
     @EnvironmentObject var rulesSelection: RulesSelectionState
     @EnvironmentObject var rulesLayout: RulesLayoutState
+    @FetchRequest(sortDescriptors: [NSSortDescriptor(key: "bundleName", ascending: true)])
+    private var appCustomizations: FetchedResults<AppRule>
+    @State private var ruleChangeVersion = 0
+    @State private var selectionQuery: String?
     @State private var showBulkDeleteConfirmation = false
 
+    private var filteredApps: [AppRule] {
+        let query = rulesSelection.appSearchQuery
+        let retained = selectionQuery == query ? rulesSelection.selectedApps : []
+        return appCustomizations.filter {
+            retained.contains($0) || RuleSearchFilter.matches(
+                query: query,
+                fields: [$0.displayName, $0.bundleId, $0.forcedKeyboard?.name]
+            )
+        }
+    }
+
+    private var visibleSelection: Set<AppRule> {
+        rulesSelection.selectedApps.intersection(filteredApps)
+    }
+
     var body: some View {
+        let _ = ruleChangeVersion
+        let apps = filteredApps
         VStack(alignment: .leading, spacing: 0) {
             ApplicationPicker(
+                filteredApps: apps,
+                hasApps: !appCustomizations.isEmpty,
                 selectedApp: $rulesSelection.selectedApps,
                 searchQuery: $rulesSelection.appSearchQuery,
                 listWidth: rulesLayout.rulesListWidth,
@@ -25,6 +48,15 @@ struct AppRulesListColumn: View {
                 RunningApplicationsPicker(onSelect: selectRunningApp)
                     .fixedSize()
             }
+        }
+        .reconcileRuleSelection(
+            $rulesSelection.selectedApps,
+            visible: apps,
+            query: rulesSelection.appSearchQuery,
+            selectionQuery: $selectionQuery
+        )
+        .onReceive(preferencesVM.runtimeRuleChanges) {
+            ruleChangeVersion &+= 1
         }
         .alert(
             String(format: "Delete %@ Apps?".i18n(), "\(rulesSelection.selectedApps.count)"),
@@ -74,7 +106,7 @@ struct AppRulesListColumn: View {
     }
 
     func requestRemoveApps() {
-        let count = rulesSelection.selectedApps.count
+        let count = visibleSelection.count
         guard count > 0 else { return }
         if RuleDeletionPolicy.requiresConfirmation(count: count) {
             showBulkDeleteConfirmation = true
@@ -84,7 +116,7 @@ struct AppRulesListColumn: View {
     }
 
     func removeAppsNow() {
-        for app in rulesSelection.selectedApps {
+        for app in visibleSelection {
             preferencesVM.removeAppCustomization(app)
         }
         rulesSelection.selectedApps.removeAll()

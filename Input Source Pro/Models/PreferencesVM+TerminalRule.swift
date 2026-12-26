@@ -25,26 +25,34 @@ extension PreferencesVM {
         setTerminalRules(rules)
     }
 
+    func resetTerminalRuleSettings(_ rule: TerminalRule) {
+        var updated = rule
+        updated.inputSourceId = nil
+        updated.hideIndicator = false
+        updated.forceEnglishPunctuation = false
+        updated.functionKeyMode = nil
+        updated.keyboardRestoreStrategy = nil
+        saveTerminalRule(updated)
+    }
+
     func deleteTerminalRules(ids: Set<UUID>) {
         setTerminalRules(terminalRules.filter { !ids.contains($0.id) })
     }
 
-    /// The first enabled rule for `program` that has at least one active action.
-    /// A rule whose only action is a missing/uninstalled keyboard has nothing to apply,
-    /// so its program stays in the terminal's App Rule context.
     func getTerminalRule(program: TerminalProgram) -> TerminalRule? {
-        TerminalRule.firstEnabledRule(matching: program, in: terminalRules) { rule in
-            rule.forcedKeyboard != nil
-                || rule.hideIndicator
-                || rule.forceEnglishPunctuation
-                || rule.functionKeyMode != nil
-                || rule.keyboardRestoreStrategy != nil
+        lazy var sources = InputSource.sources
+        return TerminalRule.firstEnabledRule(matching: program, in: terminalRules) { rule in
+            if rule.hideIndicator || rule.forceEnglishPunctuation || rule.functionKeyMode != nil || rule.keyboardRestoreStrategy != nil {
+                return true
+            }
+            guard let id = rule.inputSourceId, !id.isEmpty else { return false }
+            return InputSource.resolvePersistedIdentifier(id, in: sources) != nil
         }
     }
 
     private func setTerminalRules(_ rules: [TerminalRule]) {
         update { $0.terminalRules = rules }
-        notifyRuntimeRulesChanged()
+        notifyRuntimeRulesChanged(.terminal)
     }
 }
 
@@ -60,7 +68,7 @@ extension PreferencesVM {
 
     func setTerminal(_ terminal: Terminal, enabled: Bool) {
         update { $0.setTerminal(terminal, enabled: enabled) }
-        notifyRuntimeRulesChanged()
+        notifyRuntimeRulesChanged(.terminal)
     }
 }
 

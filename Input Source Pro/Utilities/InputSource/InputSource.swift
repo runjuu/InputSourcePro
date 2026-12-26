@@ -150,7 +150,7 @@ extension InputSource {
         return splitPersistedIdentifier(persistedIdentifier).inputModeID != nil
     }
 
-    private static func resolvePersistedIdentifier(
+    static func resolvePersistedIdentifier(
         _ persistedIdentifier: String,
         in sources: [InputSource]
     ) -> InputSource? {

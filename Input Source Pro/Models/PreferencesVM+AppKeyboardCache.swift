@@ -10,7 +10,6 @@ extension PreferencesVM {
     }
 
     func appNeedCacheKeyboard(_ appKind: AppKind) -> Bool {
-        // A program rule is a forced default unless a restore strategy is explicitly set.
         // A controlled pane keeps its own source instead (`TerminalControlTracker`).
         if let terminalRule = appKind.getTerminalInfo()?.rule,
            let keyboardRestoreStrategy = terminalRule.keyboardRestoreStrategy
@@ -41,14 +40,10 @@ extension PreferencesVM {
             }
         }
 
-        let appRule = getActiveAppCustomization(app: appKind.getApp())
-
-        if appRule?.doNotRestoreKeyboard == true {
-            return false
-        }
-
-        if appRule?.doRestoreKeyboard == true {
-            return true
+        if let appRule = getActiveAppCustomization(app: appKind.getApp()),
+           let strategy = keyboardRestoreStrategy(for: appRule)
+        {
+            return strategy == .RestorePreviouslyUsedOne
         }
 
         return preferences.isRestorePreviouslyUsedInputSource

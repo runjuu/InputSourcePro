@@ -16,18 +16,50 @@ extension PreferencesVM {
             return appCustomization
         }
 
-        let appCustomization = AppRule(context: container.viewContext)
-
-        appCustomization.createdAt = Date()
-        appCustomization.url = url
-        appCustomization.bundleId = bundleId
-        appCustomization.bundleName = FileManager.default.displayName(atPath: url.path)
-
+        let appCustomization = insertAppCustomization(url, bundleId: bundleId)
         if saveContext() {
             notifyRuntimeRulesChanged()
         }
-
         return appCustomization
+    }
+
+    private func insertAppCustomization(_ url: URL, bundleId: String) -> AppRule {
+        let rule = AppRule(context: container.viewContext)
+        rule.createdAt = Date()
+        rule.url = url
+        rule.bundleId = bundleId
+        rule.bundleName = FileManager.default.displayName(atPath: url.path)
+        return rule
+    }
+
+    func setAppMenuKeyboard(_ keyboard: InputSource?, for app: NSRunningApplication) {
+        let rule: AppRule
+        if let existing = getAppCustomization(app: app) {
+            guard keyboard != nil || (!existing.disabled && !(existing.inputSourceId ?? "").isEmpty) else { return }
+            rule = existing
+        } else {
+            guard keyboard != nil, let url = app.bundleURL ?? app.executableURL,
+                  let bundleId = app.bundleId()
+            else { return }
+
+            rule = insertAppCustomization(url, bundleId: bundleId)
+        }
+
+        if rule.disabled { rule.disabled = false }
+        setForceKeyboard(rule, keyboard?.persistentIdentifier)
+    }
+
+    func resetAppRuleSettings(_ rule: AppRule) {
+        if saveContext({
+            rule.inputSourceId = nil
+            rule.doRestoreKeyboard = false
+            rule.doNotRestoreKeyboard = false
+            rule.hideIndicator = false
+            rule.forceEnglishPunctuation = false
+            rule.functionKeyMode = nil
+        }) {
+            notifyRuntimeRulesChanged()
+        }
     }
 
     func removeAppCustomization(_ appCustomization: AppRule) {
@@ -47,21 +79,25 @@ extension PreferencesVM {
         }
     }
 
-    func setDoRestoreKeyboard(_ appCustomization: AppRule?, _ doRestoreKeyboard: Bool) {
-        guard let appCustomization = appCustomization else { return }
-
-        if saveContext({
-            appCustomization.doRestoreKeyboard = doRestoreKeyboard
-        }) {
-            notifyRuntimeRulesChanged()
+    func keyboardRestoreStrategy(for app: AppRule) -> KeyboardRestoreStrategy? {
+        switch (app.doRestoreKeyboard, app.doNotRestoreKeyboard) {
+        case (true, true):
+            return preferences.isRestorePreviouslyUsedInputSource ? .UseDefaultKeyboardInstead : .RestorePreviouslyUsedOne
+        case (true, false):
+            return .RestorePreviouslyUsedOne
+        case (false, true):
+            return .UseDefaultKeyboardInstead
+        case (false, false):
+            return nil
         }
     }
 
-    func setDoNotRestoreKeyboard(_ appCustomization: AppRule?, _ doNotRestoreKeyboard: Bool) {
-        guard let appCustomization = appCustomization else { return }
-
+    func setKeyboardRestoreStrategy(_ strategy: KeyboardRestoreStrategy?, for apps: Set<AppRule>) {
         if saveContext({
-            appCustomization.doNotRestoreKeyboard = doNotRestoreKeyboard
+            for app in apps {
+                app.doRestoreKeyboard = strategy == .RestorePreviouslyUsedOne
+                app.doNotRestoreKeyboard = strategy == .UseDefaultKeyboardInstead
+            }
         }) {
             notifyRuntimeRulesChanged()
         }

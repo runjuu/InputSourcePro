@@ -35,7 +35,13 @@ enum BrowserRuleType: Int32, CaseIterable {
 extension BrowserRule {
     @MainActor
     var forcedKeyboard: InputSource? {
-        return InputSource.resolvePersistedIdentifier(inputSourceId)
+        forcedKeyboard(in: InputSource.sources)
+    }
+
+    @MainActor
+    func forcedKeyboard(in sources: @autoclosure () -> [InputSource]) -> InputSource? {
+        guard let inputSourceId, !inputSourceId.isEmpty else { return nil }
+        return InputSource.resolvePersistedIdentifier(inputSourceId, in: sources())
     }
 
     var type: BrowserRuleType {
@@ -50,11 +56,13 @@ extension BrowserRule {
 
     @MainActor
     var hasConfiguredAction: Bool {
-        forcedKeyboard != nil
-            || hideIndicator
-            || forceEnglishPunctuation
-            || functionKeyMode != nil
-            || keyboardRestoreStrategy != nil
+        hasConfiguredAction(in: InputSource.sources)
+    }
+
+    @MainActor
+    private func hasConfiguredAction(in sources: @autoclosure () -> [InputSource]) -> Bool {
+        hideIndicator || forceEnglishPunctuation || functionKeyMode != nil || keyboardRestoreStrategy != nil
+            || forcedKeyboard(in: sources()) != nil
     }
 
     var trimmedFriendlyName: String {
@@ -79,8 +87,13 @@ extension BrowserRule {
 
 extension BrowserRule {
     @MainActor
-    static func firstEnabledRule(matching url: URL, in rules: [BrowserRule]) -> BrowserRule? {
-        return rules.first { !$0.disabled && $0.hasConfiguredAction && $0.validate(url: url) }
+    static func firstEnabledRule(
+        matching url: URL,
+        in rules: [BrowserRule],
+        inputSources: @MainActor () -> [InputSource] = { InputSource.sources }
+    ) -> BrowserRule? {
+        lazy var sources = inputSources()
+        return rules.first { !$0.disabled && $0.validate(url: url) && $0.hasConfiguredAction(in: sources) }
     }
 
     static func validate(type: BrowserRuleType, url: URL, value: String?) -> Bool {

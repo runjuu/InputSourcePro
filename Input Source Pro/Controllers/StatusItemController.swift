@@ -18,35 +18,15 @@ class StatusItemController {
 
     var addRuleMenu: NSMenuItem? {
         guard let app = applicationVM.appKind?.getApp() else { return nil }
-
-        var items: [NSMenuItem] = [
-            AppRuleMenuItem(app: app, preferencesVM: preferencesVM, inputSourceVM: inputSourceVM, inputSource: nil),
-            NSMenuItem.separator(),
-        ]
-
-        items[0].toolTip = "Default Keyboard Tooltip".i18n()
-
-        items += InputSource.sources.map {
-            AppRuleMenuItem(app: app, preferencesVM: preferencesVM, inputSourceVM: inputSourceVM, inputSource: $0)
+        let rule = preferencesVM.getActiveAppCustomization(app: app)
+        let items = keyboardMenuItems(selectedID: rule?.inputSourceId) { source in
+            AppRuleMenuItem(app: app, preferencesVM: preferencesVM, inputSourceVM: inputSourceVM, inputSource: source)
         }
-
-        items
-            .filter { (($0 as? AppRuleMenuItem) != nil) ? true : false }
-            .enumerated()
-            .forEach { index, item in
-                if index < 10 {
-                    item.keyEquivalent = "\(index)"
-                    item.keyEquivalentModifierMask = .command
-                }
-            }
-
         let menu = NSMenuItem(
             title: String(format: "Default Keyboard for %@".i18n(), app.ruleDisplayName),
             submenuItems: items
         )
-
         menu.toolTip = app.bundleIdentifier
-
         return menu
     }
 
@@ -54,48 +34,43 @@ class StatusItemController {
         guard let appKind = applicationVM.appKind,
               let browserInfo = appKind.getBrowserInfo(),
               let browserURL = browserInfo.url,
-              let host = browserURL.host
+              let host = browserURL.host, !host.isEmpty
         else { return nil }
 
-        let app = appKind.getApp()
-
-        var items: [NSMenuItem] = [
+        let rule = browserInfo.rule
+        let items = keyboardMenuItems(selectedID: rule?.type == .domain ? rule?.inputSourceId : nil) { source in
             BrowserRuleMenuItem(
-                app: app,
+                app: appKind.getApp(),
                 url: browserURL,
                 preferencesVM: preferencesVM,
                 inputSourceVM: inputSourceVM,
-                inputSource: nil
-            ),
-            NSMenuItem.separator(),
-        ]
-
-        items[0].toolTip = "Default Keyboard Tooltip".i18n()
-
-        items += InputSource.sources.map {
-            BrowserRuleMenuItem(
-                app: app,
-                url: browserURL,
-                preferencesVM: preferencesVM,
-                inputSourceVM: inputSourceVM,
-                inputSource: $0
+                inputSource: source
             )
         }
-
-        items
-            .filter { (($0 as? BrowserRuleMenuItem) != nil) ? true : false }
-            .enumerated()
-            .forEach { index, item in
-                if index < 10 {
-                    item.keyEquivalent = "\(index)"
-                    item.keyEquivalentModifierMask = .command
-                }
-            }
-
         return NSMenuItem(
             title: String(format: "Default Keyboard for %@".i18n(), host),
             submenuItems: items
         )
+    }
+
+    private func keyboardMenuItems(
+        selectedID: String?,
+        makeItem: (InputSource?) -> NSMenuItem
+    ) -> [NSMenuItem] {
+        let sources = InputSource.sources
+        let selected = selectedID.flatMap { InputSource.resolvePersistedIdentifier($0, in: sources) }
+        let choices: [InputSource?] = [nil] + sources
+        var items = choices.enumerated().map { index, source in
+            let item = makeItem(source)
+            item.state = source == selected ? .on : .off
+            if index < 10 {
+                item.keyEquivalent = "\(index)"
+                item.keyEquivalentModifierMask = .command
+            }
+            return item
+        }
+        items.insert(.separator(), at: 1)
+        return items
     }
 
     var settingsMenu: NSMenuItem? {
