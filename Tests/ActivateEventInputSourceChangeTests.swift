@@ -152,6 +152,52 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
         }
     }
 
+    func testAutomaticLabelFallsBackOnlyWhenTheStandaloneMarkerDoesNotFit() throws {
+        try withIndicatorController { controller in
+            controller.preferencesVM.preferences.indicatorCaretPosition = .above
+            let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+            let field = CursorRectInfo(rect: CGRect(x: 200, y: 0, width: 600, height: 860), kind: .container)
+            let source = TestInputSource("A")
+            let changed = IndicatorVM.ActivateEvent.inputSourceChanges(source, .system)
+
+            @MainActor func placements(for event: IndicatorVM.ActivateEvent) -> [IndicatorActuallyPositionKind?] {
+                var results: [IndicatorActuallyPositionKind?] = []
+                controller.preferencesVM.getIndicatorPositionPublisher(
+                    appSize: CGSize(width: 67, height: 30), app: app, event: event,
+                    alwaysOnHeight: { controller.standaloneCaretHeight }
+                ) { layout in
+                    let point = field.indicatorPoint(
+                        on: [screen], caretPosition: layout.position, indicatorHeight: layout.height
+                    )
+                    return Just(point.map { ($0, true) }).eraseToAnyPublisher()
+                }.sink { results.append($0?.kind) }.cancel()
+                return results
+            }
+
+            XCTAssertEqual(placements(for: changed), [.nearMouse])
+            var config = IndicatorViewConfig(
+                inputSource: source, kind: .icon, size: .large,
+                bgColor: .black, textColor: .white, customSize: 36
+            )
+            controller.alwaysOnIndicator.update(config: config)
+            controller.indicatorVC.prepare(config: config)
+            XCTAssertEqual(placements(for: changed), [nil])
+
+            if #available(macOS 26.0, *) {
+                config.showsCapsLock = true
+                controller.indicatorVC.prepare(config: config)
+                XCTAssertEqual(placements(for: .capsLockChanges(true)), [.nearMouse])
+                XCTAssertEqual(placements(for: changed), [.nearMouse])
+
+                let badge = IndicatorVM.ActivateEvent.functionKeyModeChanges(.functionKeys)
+                config.showsCapsLock = false
+                config.badge = IndicatorWindowController.statusBadge(for: badge)
+                controller.indicatorVC.prepare(config: config)
+                XCTAssertEqual(placements(for: badge), [nil])
+            }
+        }
+    }
+
     func testPinnedManualLabelAndFunctionBadgeFitAtRightScreenEdge() throws {
         try withIndicatorController { controller in
             controller.preferencesVM.preferences.isAlwaysDisplayIndicatorNearMouse = true

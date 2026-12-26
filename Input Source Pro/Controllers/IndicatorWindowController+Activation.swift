@@ -6,6 +6,10 @@ import CombineExt
 // MARK: - Default indicator: auto hide
 
 extension IndicatorWindowController {
+    var standaloneCaretHeight: CGFloat? {
+        indicatorVC.config?.badge == nil ? indicatorVC.alwaysOnIndicatorHeight : alwaysOnIndicator.indicatorHeight
+    }
+
     func autoHidePublisher(
         event: IndicatorVM.ActivateEvent,
         inputSource: InputSource,
@@ -24,7 +28,10 @@ extension IndicatorWindowController {
                 }
 
                 return self.preferencesVM
-                    .getIndicatorPositionPublisher(appSize: appSize, app: appKind.getApp(), event: event, traceID: traceID)
+                    .getIndicatorPositionPublisher(
+                        appSize: appSize, app: appKind.getApp(), event: event,
+                        alwaysOnHeight: { self.standaloneCaretHeight }, traceID: traceID
+                    )
                     .compactMap { $0 }
                     .first()
                     .tap {

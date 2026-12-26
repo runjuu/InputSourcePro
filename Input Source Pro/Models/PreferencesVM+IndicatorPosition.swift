@@ -104,7 +104,9 @@ extension PreferencesVM {
         appSize: CGSize,
         app: NSRunningApplication,
         event: IndicatorVM.ActivateEvent,
-        traceID: String = UUID().uuidString
+        alwaysOnHeight: @escaping () -> CGFloat? = { nil },
+        traceID: String = UUID().uuidString,
+        query: ((IndicatorPosition.CaretLayout) -> AnyPublisher<CursorPosition?, Never>)? = nil
     ) -> AnyPublisher<IndicatorPositionInfo?, Never> {
         let fallback = {
             self.getDefaultIndicatorPositionPublisher(appSize: appSize, app: app, traceID: traceID)
@@ -121,14 +123,12 @@ extension PreferencesVM {
         else { return fallback() }
 
         IndicatorDiagnostics.record("position.waitForAlwaysOn id=\(traceID) pid=\(app.processIdentifier)")
+        let query = query ?? { self.getPositionAroundInputCursor(app: app, traceID: traceID, layout: $0) }
         return Self.positionUnlessCaretAvailablePublisher(
             caret: Self.caretPositionWhenReadyPublisher(
                 query: {
-                    self.getPositionAroundInputCursor(
-                        app: app,
-                        traceID: traceID,
-                        layout: self.caretLayout(indicatorHeight: appSize.height)
-                    )
+                    guard let height = alwaysOnHeight() else { return Just(nil).eraseToAnyPublisher() }
+                    return query(self.caretLayout(indicatorHeight: height))
                 },
                 changes: CaretPalette.shared.changes,
                 awaitingConfirmation: { CaretPalette.shared.isAwaitingConfirmation(for: app) }
