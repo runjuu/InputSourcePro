@@ -15,7 +15,7 @@ struct BrowserPermissionRequestView: View {
             Text("Permission Required".i18n())
                 .font(.headline)
 
-            Text("Browser Rules Accessibility Permission Description".i18n())
+            Text("Browser Rules Accessibility Permission Description")
                 .foregroundColor(.secondary)
                 .lineSpacing(3)
 
