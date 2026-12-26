@@ -485,6 +485,7 @@ extension IndicatorWindowController {
         // reading indicatorVM.state here would lag one change behind.
         return Publishers.CombineLatest3(indicatorVM.$state.map(\.inputSource), temporaryEvent, styleChanged)
             .tap { [weak self] inputSource, event, _ in
+                self?.stopMouseFollowSmoothing(resetPosition: false)
                 self?.updateIndicator(event: event ?? .inputSourceChanges(inputSource, .noChanges), inputSource: inputSource)
             }
             .mapToVoid()

@@ -44,7 +44,8 @@ struct CursorRectInfo {
         let spacing: CGFloat = 6
         let aboveY = rect.maxY + spacing
         let belowY = rect.minY - indicatorHeight - spacing
-        let screen = screens.first { $0.insetBy(dx: -1, dy: -1).contains(CGPoint(x: x, y: rect.maxY)) }
+        let screen = screens.first { $0.contains(CGPoint(x: x, y: rect.midY)) }
+            ?? screens.first { $0.insetBy(dx: -1, dy: -1).contains(CGPoint(x: x, y: rect.maxY)) }
 
         switch caretPosition {
         case .above:

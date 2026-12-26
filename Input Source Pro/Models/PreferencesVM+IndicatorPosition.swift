@@ -109,6 +109,11 @@ extension PreferencesVM {
         let fallback = {
             self.getDefaultIndicatorPositionPublisher(appSize: appSize, app: app, traceID: traceID)
         }
+        if case .showCurrentInputSource = event {
+            return fallback()
+                .map { $0 ?? self.screenCornerPosition(size: appSize) }
+                .eraseToAnyPublisher()
+        }
         guard prefersStandaloneDot(for: event),
               !preferences.tryToDisplayIndicatorNearCursor,
               isAbleToQueryLocation(app),
@@ -260,10 +265,10 @@ extension PreferencesVM {
                         }
                         .eraseToAnyPublisher()
                 case .screenCorner:
-                    return self.getPositionRelativeToScreen(size: appSize, app)
-                        .map {
-                            guard let position = $0 else { return nil }
-                            return (.screenCorner, position)
+                    return app.getWindowInfoPublisher()
+                        .map { [weak self] window in
+                            guard let window else { return nil }
+                            return self?.screenCornerPosition(size: appSize, windowBounds: window.bounds)
                         }
                         .eraseToAnyPublisher()
                 }
@@ -386,26 +391,20 @@ private extension PreferencesVM {
             .eraseToAnyPublisher()
     }
 
-    func getPositionRelativeToScreen(
+    func screenCornerPosition(
         size: CGSize,
-        _ app: NSRunningApplication
-    ) -> AnyPublisher<CGPoint?, Never> {
-        app.getWindowInfoPublisher()
-            .map { [weak self] windowInfo -> CGPoint? in
-                guard let self = self,
-                      let windowBounds = windowInfo?.bounds,
-                      let screen = NSScreen.getScreenInclude(rect: windowBounds) ??
-                      NSScreen.getScreenWithMouse() ??
-                      NSScreen.main
-                else { return nil }
+        windowBounds: CGRect? = nil
+    ) -> IndicatorPositionInfo? {
+        guard let screen = windowBounds.flatMap({ NSScreen.getScreenInclude(rect: $0) }) ??
+            NSScreen.getScreenWithMouse() ?? NSScreen.main
+        else { return nil }
 
-                return self.getPositionWithin(
-                    rect: screen.visibleFrame,
-                    size: size,
-                    alignment: self.preferences.indicatorPositionAlignment ?? .bottomRight
-                )
-            }
-            .eraseToAnyPublisher()
+        let point = getPositionWithin(
+            rect: screen.visibleFrame,
+            size: size,
+            alignment: preferences.indicatorPositionAlignment ?? .bottomRight
+        )
+        return (.screenCorner, point)
     }
 
     func getPositionAround(rect: CGRect) -> (NSScreen, CGPoint)? {
