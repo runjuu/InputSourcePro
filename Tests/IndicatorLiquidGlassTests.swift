@@ -170,8 +170,21 @@ final class IndicatorLiquidGlassTests: XCTestCase {
     }
 
     func testLeavingSliderBadgeUneditedPreservesFractionalValue() throws {
+        XCTAssertEqual(try sliderBadgeCommits(value: 31.5, range: 14 ... 44, unit: ""), [])
+    }
+
+    func testSliderBadgeCommitsOnlyNumericChanges() throws {
+        let sameSize = 24.0.formatted(.number.precision(.fractionLength(1)))
+        XCTAssertEqual(try sliderBadgeCommits(value: 24, range: 14 ... 44, unit: "", draft: sameSize), [])
+        XCTAssertEqual(try sliderBadgeCommits(value: 5, range: 0 ... 21, unit: "%", draft: "5%"), [])
+        XCTAssertEqual(try sliderBadgeCommits(value: 5, range: 0 ... 21, unit: "%", draft: "\(8.5.formatted())%"), [8.5])
+    }
+
+    private func sliderBadgeCommits(
+        value: Double, range: ClosedRange<Double>, unit: String, draft: String? = nil
+    ) throws -> [Double] {
         var commits = [Double]()
-        let badge = EditableSliderValueBadge(value: 31.5, range: 14 ... 44, unit: "") { commits.append($0) }
+        let badge = EditableSliderValueBadge(value: value, range: range, unit: unit) { commits.append($0) }
         let host = NSHostingView(rootView: badge)
         let panel = NSPanel(
             contentRect: CGRect(origin: .zero, size: host.fittingSize), styleMask: [.borderless, .nonactivatingPanel],
@@ -194,10 +207,13 @@ final class IndicatorLiquidGlassTests: XCTestCase {
 
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
         let editor = try XCTUnwrap(panel.firstResponder as? NSTextView)
-        XCTAssertEqual(editor.string, 31.5.formatted())
+        XCTAssertEqual(editor.string, value.formatted())
+        if let draft {
+            editor.insertText(draft, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        }
         XCTAssertTrue(panel.makeFirstResponder(nil))
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-        XCTAssertTrue(commits.isEmpty)
+        return commits
     }
 
     func testSettingsBackupRejectsOutOfRangeIndicatorValuesAndAcceptsLegacyDefaults() throws {
