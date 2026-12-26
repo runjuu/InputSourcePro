@@ -432,6 +432,7 @@ struct EditableSliderValueBadge: View {
         let parsed = scanner.isAtEnd ? localized : Double(cleaned)
         guard let parsed, parsed.isFinite else { return }
         let clamped = min(max(parsed, range.lowerBound), range.upperBound)
+        guard clamped != clampedValue else { return }
         onCommit(clamped)
     }
 }
