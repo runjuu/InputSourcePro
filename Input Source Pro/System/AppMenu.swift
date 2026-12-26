@@ -43,7 +43,7 @@ class AppMenu: NSMenu {
 
         let redoItem = NSMenuItem(
             title: "Redo".i18n(),
-            action: #selector(UndoManager.redo),
+            action: NSSelectorFromString("redo:"),
             keyEquivalent: "z"
         )
         redoItem.keyEquivalentModifierMask = [.command, .shift]
@@ -51,7 +51,7 @@ class AppMenu: NSMenu {
         let editMenu = NSMenuItem()
         editMenu.submenu = NSMenu(title: "Edit".i18n())
         editMenu.submenu?.items = [
-            NSMenuItem(title: "Undo".i18n(), action: #selector(UndoManager.undo), keyEquivalent: "z"),
+            NSMenuItem(title: "Undo".i18n(), action: NSSelectorFromString("undo:"), keyEquivalent: "z"),
             redoItem,
             NSMenuItem.separator(),
             NSMenuItem(title: "Cut".i18n(), action: #selector(NSText.cut(_:)), keyEquivalent: "x"),
