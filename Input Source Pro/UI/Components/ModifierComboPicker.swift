@@ -111,20 +111,22 @@ private struct PopUpPopoverTriggerButton: NSViewRepresentable {
 
     func makeNSView(context: Context) -> PopoverTriggerPopUpButton {
         let button = PopoverTriggerPopUpButton(frame: .zero, pullsDown: false)
+        let cell = PopoverTriggerCell(textCell: title, pullsDown: false)
+        cell.setAccessibilityLabel("Choose modifier combination".i18n())
+        button.cell = cell
         button.addItem(withTitle: title)
         button.setContentHuggingPriority(.required, for: .vertical)
         button.setContentHuggingPriority(.defaultLow, for: .horizontal)
         button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         button.lineBreakMode = .byTruncatingTail
-        button.isEnabled = context.environment.isEnabled
-        button.toolTip = toolTip
-        button.onTrigger = onTrigger
+        updateNSView(button, context: context)
         return button
     }
 
     func updateNSView(_ button: PopoverTriggerPopUpButton, context: Context) {
         button.isEnabled = context.environment.isEnabled
         button.toolTip = toolTip
+        button.cell?.setAccessibilityValue(toolTip ?? title)
         button.onTrigger = onTrigger
 
         if button.itemTitle(at: 0) != title {
@@ -138,12 +140,23 @@ private final class PopoverTriggerPopUpButton: NSPopUpButton {
     var onTrigger: (() -> Void)?
 
     override func mouseDown(with event: NSEvent) {
-        guard isEnabled else { return }
-        onTrigger?()
+        performClick(nil)
     }
 
     override func performClick(_ sender: Any?) {
         guard isEnabled else { return }
         onTrigger?()
+    }
+}
+
+private final class PopoverTriggerCell: NSPopUpButtonCell {
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled, let button = controlView as? PopoverTriggerPopUpButton else { return false }
+        button.performClick(nil)
+        return true
+    }
+
+    override func accessibilityPerformShowMenu() -> Bool {
+        accessibilityPerformPress()
     }
 }
