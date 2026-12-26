@@ -22,14 +22,15 @@ struct AppIconController {
         case updateFailed
     }
 
-    private static let receiptKey = "appliedFinderIconGenerations"
     var bundleURL = Bundle.main.bundleURL
     var defaults = UserDefaults.standard
     var setDockIcon: (NSImage) -> Void = { NSApp.applicationIconImage = $0 }
     var setFinderIcon: (NSImage?, String) -> Bool = { NSWorkspace.shared.setIcon($0, forFile: $1, options: []) }
 
     func restore(_ choice: AppIconChoice) -> Issue? {
-        guard choice == .liquidGlass || installedIcons[bundleURL.path] != nil else { return nil }
+        if choice == .original {
+            guard let receiptKey, defaults.data(forKey: receiptKey) != nil else { return nil }
+        }
         return apply(choice)
     }
 
@@ -37,60 +38,52 @@ struct AppIconController {
         guard let image = choice.image else { return .updateFailed }
         defer { setDockIcon(image) }
 
-        let path = bundleURL.path
-        var installed = installedIcons
-        if choice == .original && installed.isEmpty { return nil }
+        guard let receiptKey else { return .updateFailed }
+        let installed = defaults.data(forKey: receiptKey)
+        if choice == .original && installed == nil { return nil }
 
         do {
-            var installedPath = path
-            if let generation = try finderIconGeneration() {
-                guard let owner = installed.first(where: { $0.value == generation })?.key else {
-                    return .customFinderIcon
-                }
+            if let current = try finderIconGeneration() {
+                guard current == installed else { return .customFinderIcon }
                 guard choice == .original else { return nil }
-                installedPath = owner
             }
 
             switch choice {
             case .original:
-                guard installed[installedPath] != nil else { return nil }
                 // Finder can remove the icon file before it clears the bundle's custom icon flag.
-                guard setFinderIcon(nil, path), try finderIconGeneration() == nil else {
+                guard setFinderIcon(nil, bundleURL.path), try finderIconGeneration() == nil else {
                     return .updateFailed
                 }
-                installed[installedPath] = nil
+                defaults.removeObject(forKey: receiptKey)
             case .liquidGlass:
-                _ = try generationIdentifier(for: bundleURL)
-                guard setFinderIcon(image, path), let generation = try finderIconGeneration() else {
+                guard setFinderIcon(image, bundleURL.path), let generation = try finderIconGeneration() else {
                     return .updateFailed
                 }
-                installed[path] = generation
+                defaults.set(generation, forKey: receiptKey)
             }
-            defaults.set(installed, forKey: Self.receiptKey)
             return nil
         } catch {
             return .updateFailed
         }
     }
 
-    private var installedIcons: [String: String] {
-        defaults.dictionary(forKey: Self.receiptKey) as? [String: String] ?? [:]
+    private var receiptKey: String? {
+        guard let values = try? bundleURL.resourceValues(forKeys: [.volumeUUIDStringKey, .generationIdentifierKey]),
+              let volume = values.volumeUUIDString, values.generationIdentifier is Data,
+              let attributes = try? FileManager.default.attributesOfItem(atPath: bundleURL.path),
+              let number = attributes[.systemFileNumber] as? NSNumber else { return nil }
+        return "appliedFinderIconGeneration.\(volume).\(number)"
     }
 
-    private func finderIconGeneration() throws -> String? {
+    private func finderIconGeneration() throws -> Data? {
         // Finder stores a bundle's custom icon in the resource fork of Icon followed by a carriage return.
+        let file = bundleURL.appendingPathComponent("Icon\r")
         do {
-            return try generationIdentifier(for: bundleURL.appendingPathComponent("Icon\r"))
+            let values = try file.resourceValues(forKeys: [.generationIdentifierKey])
+            guard let generation = values.generationIdentifier as? Data else { throw CocoaError(.fileReadUnknown) }
+            return generation
         } catch CocoaError.fileReadNoSuchFile {
             return nil
         }
-    }
-
-    private func generationIdentifier(for url: URL) throws -> String {
-        let values = try url.resourceValues(forKeys: [.volumeUUIDStringKey, .generationIdentifierKey])
-        guard let volume = values.volumeUUIDString, let generation = values.generationIdentifier as? Data else {
-            throw CocoaError(.fileReadUnknown)
-        }
-        return volume + ":" + generation.base64EncodedString()
     }
 }

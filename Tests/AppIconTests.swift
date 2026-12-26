@@ -100,6 +100,24 @@ final class AppIconTests: XCTestCase {
         }
     }
 
+    func testRenamedCopyRemainsResettableAfterReinstallAtOldPath() throws {
+        let app = try makeController()
+        let originalURL = app.bundleURL
+        let renamedURL = originalURL.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".app")
+        let files = FileManager.default
+        XCTAssertNil(app.apply(.liquidGlass))
+        try files.moveItem(at: originalURL, to: renamedURL)
+        defer { try? files.removeItem(at: renamedURL) }
+        try files.createDirectory(at: originalURL, withIntermediateDirectories: false)
+        XCTAssertNil(app.restore(.liquidGlass))
+        XCTAssertNil(app.apply(.original))
+
+        var renamed = app
+        renamed.bundleURL = renamedURL
+        XCTAssertNil(renamed.restore(.original))
+        XCTAssertFalse(files.fileExists(atPath: renamedURL.appendingPathComponent("Icon\r").path))
+    }
+
     func testExistingAndIndependentlyReplacedFinderIconsSurviveBothChoices() throws {
         for previouslyApplied in [false, true] {
             var controller = try makeController()
