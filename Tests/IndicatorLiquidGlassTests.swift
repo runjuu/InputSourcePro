@@ -471,6 +471,71 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         }
     }
 
+    func testRestoringAppearanceSyncUsesTheCurrentSchemeInBothPreviewPanes() {
+        func check(_ pane: some View) {
+            let vm = makePreferencesVM()
+            vm.update(undoable: false) {
+                $0.isAutoAppearanceMode = true
+                $0.appearanceMode = .dark
+                $0.indicatorBackground = .background
+            }
+            let indicator = makeIndicator(vm)
+            defer { KeyboardShortcuts.removeAllHandlers() }
+            let host = NSHostingView(rootView: pane
+                .environmentObject(vm)
+                .environmentObject(vm.permissionsVM)
+                .environmentObject(NavigationVM())
+                .environmentObject(indicator))
+            let window = NSWindow(
+                contentRect: NSRect(x: -10000, y: -10000, width: 650, height: 720),
+                styleMask: [.borderless], backing: .buffered, defer: false
+            )
+            window.appearance = NSAppearance(named: .aqua)
+            window.contentView = host
+            defer { window.contentView = nil }
+
+            func expect(_ mode: Preferences.AppearanceMode, automatic: Bool, line: UInt = #line) {
+                host.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+                XCTAssertEqual(vm.preferences.isAutoAppearanceMode, automatic, "\(type(of: pane))", line: line)
+                XCTAssertEqual(vm.preferences.appearanceMode, mode, "\(type(of: pane))", line: line)
+            }
+
+            expect(.light, automatic: true)
+            AppearanceSettingsView.syncAppearanceBinding(for: vm, colorScheme: .light).wrappedValue = false
+            window.appearance = NSAppearance(named: .darkAqua)
+            expect(.light, automatic: false)
+
+            vm.undoManager.undo()
+            expect(.dark, automatic: true)
+            XCTAssertEqual(vm.preferences.indicatorBackgroundColor.hexWithAlpha, "000000ff")
+            XCTAssertFalse(vm.undoManager.canUndo)
+            vm.undoManager.redo()
+            expect(.light, automatic: false)
+
+            AppearanceSettingsView.syncAppearanceBinding(for: vm, colorScheme: .dark).wrappedValue = true
+            expect(.dark, automatic: true)
+            vm.undoManager.undo()
+            window.appearance = NSAppearance(named: .aqua)
+            expect(.light, automatic: false)
+            vm.undoManager.redo()
+            expect(.light, automatic: true)
+            vm.undoManager.undo()
+            expect(.light, automatic: false)
+
+            var imported = SettingsBackupPreferences()
+            imported.isAutoAppearanceMode = true
+            imported.appearanceMode = .dark
+            vm.update(undoable: false) { imported.apply(to: &$0) }
+            expect(.light, automatic: true)
+        }
+
+        withRestoredPreferences {
+            check(AppearanceSettingsView())
+            check(PositionSettingsView())
+        }
+    }
+
     func testShortcutPreviewsUseLiveAppearanceAndIconRoundness() throws {
         guard #available(macOS 26.0, *) else {
             throw XCTSkip("Liquid Glass requires macOS 26.0 or newer")
@@ -490,6 +555,7 @@ final class IndicatorLiquidGlassTests: XCTestCase {
                 $0.indicatorCustomSize = 24
                 $0.indicatorIconGlassCornerRoundness = 1
                 $0.indicatorGlassCornerRoundness = 0.5
+                $0.isShowCapsLockStatus = false
                 $0.appearanceMode = .dark
             }
             let indicator = makeIndicator(vm)

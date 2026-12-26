@@ -180,8 +180,11 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
             let dotHeight = try XCTUnwrap(view.alwaysOnView).bounds.height
             controller.indicatorVM.showCurrentInputSourceSubject.send(())
             try checkVisible(at: 400, compact: true)
+            XCTAssertTrue(expirations.isEmpty)
+            expirations.last?.send(())
             try reply(at: 400)
             try checkVisible(at: 400, compact: false)
+            XCTAssertEqual(expirations.count, 1)
             let labelHeight = try XCTUnwrap(view.normalView).bounds.height
             XCTAssertGreaterThan(labelHeight, dotHeight)
             XCTAssertNil(view.config?.badge)
@@ -191,6 +194,7 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
             XCTAssertEqual(queries.count, 2)
             try reply(at: 450)
             try checkVisible(at: 450, compact: false)
+            XCTAssertEqual(expirations.count, 2)
             expirations.last?.send(())
             try checkVisible(at: 450, compact: false)
             try reply(at: 450)
@@ -203,6 +207,17 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
             XCTAssertEqual(queries.map { $0.layout.height }, [dotHeight, labelHeight, dotHeight, labelHeight, dotHeight])
             oldApp.reply.send((.inputCursor, .zero))
             XCTAssertFalse(controller.isActive)
+            try reply(at: 500)
+            try checkVisible(at: 500, compact: true)
+            XCTAssertEqual(expirations.count, 2)
+
+            controller.indicatorVM.functionKeyModeChangeSubject.send(.functionKeys)
+            XCTAssertEqual(expirations.count, 2)
+            try reply(at: 500)
+            try checkVisible(at: 500, compact: false)
+            XCTAssertNotNil(view.config?.badge)
+            XCTAssertEqual(expirations.count, 3)
+            expirations.last?.send(())
             try reply(at: 500)
             try checkVisible(at: 500, compact: true)
         }

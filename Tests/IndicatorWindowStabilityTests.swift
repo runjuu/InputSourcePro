@@ -572,6 +572,100 @@ final class IndicatorPreviewLayoutTests: XCTestCase {
         }
     }
 
+    func testPositionEditorMatchesScreenCoordinatesInBothLayoutDirections() throws {
+        let defaults = UserDefaults.standard
+        let arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        defer { defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain) }
+        var overrides = arguments
+        overrides[UpdateChannelSettings.preferenceKey] = false
+        overrides["indicatorPosition"] = try JSONEncoder().encode(IndicatorPosition.screenCorner)
+        let spacingRatio = 0.05
+        overrides["indicatorCustomSpacing"] = spacingRatio
+        defaults.setVolatileDomain(overrides, forName: UserDefaults.argumentDomain)
+        let editor = positionEditor(preferences: try ApplicationVMTerminalTests.inMemoryPreferencesVM())
+
+        let anchors: [(IndicatorPosition.Alignment, CGFloat, CGFloat)] = [
+            (.topLeft, 0, 0), (.topCenter, 0.5, 0), (.topRight, 1, 0),
+            (.centerLeft, 0, 0.5), (.center, 0.5, 0.5), (.centerRight, 1, 0.5),
+            (.bottomLeft, 0, 1), (.bottomCenter, 0.5, 1), (.bottomRight, 1, 1),
+        ]
+        for (alignment, x, y) in anchors {
+            overrides["indicatorPositionAlignment"] = try JSONEncoder().encode(alignment)
+            defaults.setVolatileDomain(overrides, forName: UserDefaults.argumentDomain)
+            for direction: LayoutDirection in [.leftToRight, .rightToLeft] {
+                let host = NSHostingView(rootView: editor.environment(\.layoutDirection, direction))
+                host.frame = CGRect(x: 0, y: 0, width: 500, height: 230)
+                host.layoutSubtreeIfNeeded()
+
+                let preview = try XCTUnwrap(previews(in: host).first)
+                let frame = preview.convert(preview.bounds, to: host)
+                let inset = host.bounds.height * spacingRatio
+                let area = host.bounds.insetBy(dx: inset, dy: inset)
+                XCTAssertEqual(frame.minX, area.minX + x * (area.width - frame.width), accuracy: 1, "\(alignment) \(direction)")
+                XCTAssertEqual(frame.minY, area.minY + y * (area.height - frame.height), accuracy: 1, "\(alignment) \(direction)")
+            }
+        }
+    }
+
+    func testWindowCornerTipsSelectTheirOwnAlignmentAtMaximumSpacing() throws {
+        let defaults = UserDefaults.standard
+        let arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        let key = "indicatorPositionAlignment"
+        let saved = defaults.persistentDomain(forName: try XCTUnwrap(Bundle.main.bundleIdentifier))?[key]
+        defer {
+            defaults.set(saved, forKey: key)
+            defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+        }
+        var overrides = arguments
+        overrides[UpdateChannelSettings.preferenceKey] = false
+        overrides["indicatorPosition"] = try JSONEncoder().encode(IndicatorPosition.windowCorner)
+        overrides["indicatorCustomSpacing"] = 0.21
+        defaults.setVolatileDomain(overrides, forName: UserDefaults.argumentDomain)
+        let preferences = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+        let editor = positionEditor(preferences: preferences)
+        let targets: [(CGPoint, IndicatorPosition.Alignment)] = [
+            (CGPoint(x: 64, y: 83), .topLeft),
+            (CGPoint(x: 436, y: 147), .bottomRight),
+            (CGPoint(x: 64, y: 115), .centerLeft),
+        ]
+        for (point, alignment) in targets {
+            preferences.preferences.indicatorPositionAlignment = .center
+            let host = NSHostingView(rootView: editor.environment(\.layoutDirection, .leftToRight))
+            let panel = NSPanel(
+                contentRect: CGRect(x: 0, y: 0, width: 500, height: 230),
+                styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false
+            )
+            defer { panel.close() }
+            panel.contentView = host
+            panel.alphaValue = 0
+            panel.orderBack(nil)
+            panel.layoutIfNeeded()
+            host.layoutSubtreeIfNeeded()
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = try XCTUnwrap(NSEvent.mouseEvent(
+                    with: type, location: host.convert(point, to: nil), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+                ))
+                panel.sendEvent(event)
+            }
+            XCTAssertEqual(preferences.preferences.indicatorPositionAlignment, alignment, "\(point)")
+        }
+    }
+
+    private func positionEditor(preferences: PreferencesVM) -> some View {
+        let application = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { nil }, focusedApplication: { nil },
+            runningApplications: Empty().eraseToAnyPublisher(), isTerminalEnabled: { _ in false },
+            probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) }, terminalPanelFocus: .live
+        ))
+        let indicator = IndicatorVM(
+            permissionsVM: preferences.permissionsVM, preferencesVM: preferences,
+            applicationVM: application, inputSourceVM: InputSourceVM(preferencesVM: preferences)
+        )
+        return IndicatorPositionEditor().environmentObject(preferences).environmentObject(indicator)
+    }
+
     private func previews(in view: NSView) -> [NSViewHoverable] {
         if let preview = view as? NSViewHoverable { return [preview] }
         return view.subviews.flatMap { previews(in: $0) }
