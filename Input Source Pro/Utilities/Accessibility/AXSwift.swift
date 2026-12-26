@@ -26,18 +26,23 @@ struct CursorRectInfo {
         indicatorHeight: CGFloat
     ) -> CGPoint? {
         guard let topScreen = screenAtTop(in: screens) else { return nil }
-        let x = indicatorPoint.x
-        let screen = screens.first { $0.contains(CGPoint(x: x, y: rect.midY)) } ?? topScreen
-        let above = indicatorPoint.y + indicatorHeight <= screen.maxY ? indicatorPoint : nil
+        let above = indicatorPoint.y + indicatorHeight <= topScreen.maxY ? indicatorPoint : nil
+        let bottomScreen = screen(at: rect.minY, in: screens) ?? topScreen
         let belowY = rect.minY - indicatorHeight - Self.spacing
-        let below = belowY >= screen.minY ? CGPoint(x: x, y: belowY) : nil
+        let below = belowY >= bottomScreen.minY ? CGPoint(x: indicatorPoint.x, y: belowY) : nil
         return caretPosition == .above ? above ?? below : below ?? above
+    }
+
+    private func screen(at y: CGFloat, in screens: [CGRect]) -> CGRect? {
+        let point = CGPoint(x: indicatorPoint.x, y: y)
+        return screens.first { $0.contains(point) }
+            ?? screens.first { $0.insetBy(dx: -1, dy: 0).contains(point) }
     }
 
     private func screenAtTop(in screens: [CGRect]) -> CGRect? {
         let top = CGPoint(x: indicatorPoint.x, y: rect.maxY)
-        // `contains` leaves out the far edges, where a caret flush with the screen's top is.
-        return screens.first { $0.insetBy(dx: -1, dy: -1).contains(top) }
+        return screen(at: top.y.nextDown, in: screens)
+            ?? screens.first { $0.insetBy(dx: -1, dy: -1).contains(top) }
     }
 
     static func insertionPoint(rect: CGRect, zeroWidthCaretWidth: CGFloat? = nil) -> CursorRectInfo? {
