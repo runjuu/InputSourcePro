@@ -540,7 +540,7 @@ extension ApplicationVM {
             if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
             guard !Task.isCancelled, currentTerminalForControl() == app else { return nil }
             guard revision == terminalFocusRevision else { continue }
-            for await reading in lookup().values {
+            for await reading in lookup().subscribe(on: DispatchQueue.main).values {
                 if revision == terminalFocusRevision, currentTerminalForControl() == app { return reading }
             }
             if revision == terminalFocusRevision { break }
@@ -740,9 +740,7 @@ extension ApplicationVM {
         },
         _ read: @escaping (_ isLastTry: Bool) -> TerminalReading?
     ) -> AnyPublisher<TerminalReading, Never> {
-        let flag = CancelFlag()
-        return TerminalProcess.onQueue { flag.isCancelled ? nil : read(attempts <= 1) }
-            .handleEvents(receiveCancel: flag.cancel)
+        TerminalProcess.onQueue { read(attempts <= 1) }
             .flatMap { reading -> AnyPublisher<TerminalReading, Never> in
                 if let reading { return Just(reading).eraseToAnyPublisher() }
                 guard attempts > 1 else { return Empty().eraseToAnyPublisher() }

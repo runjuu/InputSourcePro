@@ -313,10 +313,15 @@ extension TerminalProcess {
 
     /// Runs `body` on `queue` and delivers its result on the main queue.
     static func onQueue<Output>(_ body: @escaping () -> Output) -> AnyPublisher<Output, Never> {
-        Future { promise in
-            queue.async { promise(.success(body())) }
+        Deferred {
+            let flag = CancelFlag()
+            return Just(())
+                .receive(on: queue)
+                .filter { !flag.isCancelled }
+                .map { body() }
+                .receive(on: DispatchQueue.main)
+                .handleEvents(receiveCancel: flag.cancel)
         }
-        .receive(on: DispatchQueue.main)
         .eraseToAnyPublisher()
     }
 
