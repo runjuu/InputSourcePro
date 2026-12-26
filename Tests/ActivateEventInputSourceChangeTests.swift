@@ -234,6 +234,40 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
         }
     }
 
+    func testPendingCaretLabelFitsAtTopRightAfterFractionalResize() throws {
+        final class USInputSource: InputSource {
+            override var id: String { "com.apple.keylayout.US" }
+        }
+
+        try withIndicatorController { controller in
+            let screen = try XCTUnwrap(NSScreen.screens.max { $0.backingScaleFactor < $1.backingScaleFactor })
+            let frame = screen.frame
+            let window = try XCTUnwrap(controller.window)
+            var config = IndicatorViewConfig(
+                inputSource: USInputSource(tisInputSource: InputSource.getCurrentInputSource().tisInputSource),
+                kind: .icon, size: .medium, bgColor: .black, textColor: .white, animationStyle: .none
+            )
+            controller.indicatorVC.prepare(config: config)
+            controller.moveIndicator(position: (.inputCursor, CGPoint(x: frame.midX, y: frame.midY)))
+
+            for customSize: CGFloat in [29.25, 43.75] {
+                config.customSize = customSize
+                controller.indicatorVC.prepare(config: config)
+                let height = try XCTUnwrap(controller.getAppSize()).height
+                let point = CGPoint(x: frame.maxX - 2, y: frame.maxY - height)
+                controller.moveIndicator(position: (.inputCursor, point))
+
+                let label = try XCTUnwrap(controller.indicatorVC.normalView)
+                XCTAssertGreaterThan(label.alphaValue, 0)
+                let visible = window.convertToScreen(label.convert(label.bounds, to: nil))
+                XCTAssertTrue(frame.contains(visible), "Size \(customSize) at \(visible) exceeds \(frame)")
+                XCTAssertTrue(window.frame.contains(visible))
+                XCTAssertEqual(visible.maxX, frame.maxX, accuracy: 1)
+                XCTAssertEqual(visible.maxY, frame.maxY, accuracy: 1)
+            }
+        }
+    }
+
     func testCaretLabelKeepsTrailingCapsLockOnScreenWhenItWidens() throws {
         try withIndicatorController { controller in
             let screen = try XCTUnwrap(NSScreen.main).frame
