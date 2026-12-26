@@ -706,12 +706,27 @@ extension View {
             }
         }
 
-        return onAppear {
-            reconcile(visible, selectFirst: true)
-            selectionQuery.wrappedValue = query
+        return ScrollViewReader { proxy in
+            self.onAppear {
+                reconcile(visible, selectFirst: true)
+                selectionQuery.wrappedValue = query
+            }
+            .onChange(of: query) { selectionQuery.wrappedValue = $0 }
+            .onChange(of: visible) { ids in
+                reconcile(ids, selectFirst: false)
+                guard ids.count > visible.count else { return }
+                DispatchQueue.main.async {
+                    let added = selection.wrappedValue.subtracting(visible)
+                    guard let id = ids.first(where: added.contains) else { return }
+                    // AppKit replaces estimated row heights after the first scroll lays out the new row.
+                    proxy.scrollTo(id)
+                    DispatchQueue.main.async {
+                        guard selection.wrappedValue.contains(id) else { return }
+                        proxy.scrollTo(id)
+                    }
+                }
+            }
         }
-        .onChange(of: query) { selectionQuery.wrappedValue = $0 }
-        .onChange(of: visible) { reconcile($0, selectFirst: false) }
     }
 
     @ViewBuilder
