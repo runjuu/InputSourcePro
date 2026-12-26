@@ -90,6 +90,8 @@ final class CaretQueryGate<Position> {
             return
         }
         if trigger == .activated {
+            // Keep following the mouse instead of leaving the previous app's caret on screen.
+            send(nil)
             // The first read after registration also covers focus changes during attachment.
             // Fall back after one AX timeout if the observer stalls or has to retry.
             wait = delay(TimeInterval(AXWatchRetry.messagingTimeout)).first().sink { [weak self] _ in

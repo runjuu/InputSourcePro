@@ -57,11 +57,12 @@ final class CaretQueryGateTests: XCTestCase {
         h.gate.receive(.activated)
         h.advance(to: 0.002)
         XCTAssertTrue(h.starts.isEmpty)
+        XCTAssertEqual(h.positions, [nil])
         h.gate.receive(.refresh)
         XCTAssertEqual(h.starts, [0.002])
         h.finish(after: 0.002)
         h.advance(to: 1)
-        XCTAssertEqual(h.positions, [1])
+        XCTAssertEqual(h.positions, [nil, 1])
         XCTAssertEqual(h.starts, [0.002])
     }
 
@@ -89,7 +90,7 @@ final class CaretQueryGateTests: XCTestCase {
         h.advance(to: 0.701)
         XCTAssertEqual(h.starts.count, 2)
         h.finish(after: 0.002)
-        XCTAssertEqual(h.positions, [nil, 2])
+        XCTAssertEqual(h.positions, [nil, nil, 2])
     }
 
     func testFastAppFollowsEveryChangeAndPoll() {

@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import CombineExt
 import XCTest
 @testable import Input_Source_Pro
 
@@ -100,25 +101,25 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
             scrolling.send(false)
             position.send((kind, point))
             scrolling.send(true)
-            XCTAssertEqual(placements, [.caret(point), .hidden])
+            XCTAssertEqual(placements, [.mouse, .caret(point), .hidden])
             XCTAssertEqual(queryCount, 1)
 
             // A query cancelled by scrolling cannot restore a stale caret.
             position.send((kind, CGPoint(x: 30, y: 40)))
             scrolling.send(true)
-            XCTAssertEqual(placements, [.caret(point), .hidden])
+            XCTAssertEqual(placements, [.mouse, .caret(point), .hidden])
 
             scrolling.send(false)
             XCTAssertEqual(queryCount, 2)
             let movedPoint = CGPoint(x: 50, y: 60)
             position.send((kind, movedPoint))
-            XCTAssertEqual(placements, [.caret(point), .hidden, .caret(movedPoint)])
+            XCTAssertEqual(placements, [.mouse, .caret(point), .hidden, .caret(movedPoint)])
 
             // Losing text focus must also clear the remembered caret placement.
             scrolling.send(false)
             position.send(nil)
             scrolling.send(true)
-            XCTAssertEqual(placements, [.caret(point), .hidden, .caret(movedPoint), .mouse])
+            XCTAssertEqual(placements, [.mouse, .caret(point), .hidden, .caret(movedPoint), .mouse])
             subscription.cancel()
         }
     }
@@ -144,6 +145,24 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
         subscription.cancel()
     }
 
+    func testPointerMovementIsFollowedBeforeTheObserverAttaches() {
+        let changes = PassthroughSubject<IndicatorWindowController.AlwaysNearMouse.Trigger, Never>()
+        let pointer = PassthroughSubject<Void, Never>()
+        var followed: [Placement] = []
+        let placement = IndicatorWindowController.AlwaysNearMouse.placementPublisher(
+            isScrolling: Empty().eraseToAnyPublisher(),
+            changes: changes.eraseToAnyPublisher(),
+            getPosition: { Just((.inputCursor, self.point)).eraseToAnyPublisher() }
+        )
+        let subscription = pointer.withLatestFrom(placement).sink { followed.append($0) }
+        pointer.send(())
+        XCTAssertEqual(followed, [.mouse])
+        changes.send(.refresh)
+        pointer.send(())
+        XCTAssertEqual(followed, [.mouse, .caret(point)])
+        subscription.cancel()
+    }
+
     func testHelperExpiryHidesOnlyPinnedCaretUntilFreshAccessibilityReply() {
         for placement in [Placement.caret(point), .mouse] {
             let changes = PassthroughSubject<IndicatorWindowController.AlwaysNearMouse.Trigger, Never>()
@@ -166,10 +185,10 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
             changes.send(.refresh)
             helper = placement
             changes.send(.helper)
-            XCTAssertEqual(placements, [placement])
+            XCTAssertEqual(placements, placement == .mouse ? [.mouse] : [.mouse, placement])
             helper = nil
             changes.send(.helper)
-            let expected: [Placement] = placement == .mouse ? [.mouse] : [placement, .hidden]
+            let expected: [Placement] = placement == .mouse ? [.mouse] : [.mouse, placement, .hidden]
             XCTAssertEqual(placements, expected)
             XCTAssertEqual(queries, 1)
 
