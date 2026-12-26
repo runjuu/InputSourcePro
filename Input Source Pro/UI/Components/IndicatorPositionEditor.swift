@@ -56,6 +56,9 @@ struct IndicatorPositionEditor: View {
     ]
 
     var body: some View {
+        let outerRowHeight = max(height / 3, alignmentVPadding + ConcentricCornerBadge.sideLength)
+        let middleRowHeight = height - 2 * outerRowHeight
+
         LazyVGrid(columns: columns, spacing: 0) {
             ForEach(items, id: \.self) { (alignment: IndicatorPosition.Alignment) in
                 Button(action: {
@@ -85,7 +88,7 @@ struct IndicatorPositionEditor: View {
                                 .foregroundColor(Color.primary)
                         }
                     )
-                    .frame(height: height / 3)
+                    .frame(height: alignment.isMiddleRow ? middleRowHeight : outerRowHeight)
                 }
                 .buttonStyle(.plain)
                 .help(alignment.name)
@@ -96,6 +99,7 @@ struct IndicatorPositionEditor: View {
             .opacity(position == .nearMouse ? 0 : 1)
             .allowsHitTesting(position != .nearMouse)
         }
+        .frame(height: height, alignment: .top)
         .background(
             IndicatorAlignmentView(
                 alignment: position == .nearMouse ? .center : selectedAlignment
@@ -105,6 +109,7 @@ struct IndicatorPositionEditor: View {
                     .padding(.vertical, alignmentVPadding)
             }
         )
+        .environment(\.layoutDirection, .leftToRight)
         .background(
             windowIndicator()
         )
@@ -201,6 +206,10 @@ struct IndicatorAlignmentItem<Content: View>: View {
 }
 
 private extension IndicatorPosition.Alignment {
+    var isMiddleRow: Bool {
+        self == .centerLeft || self == .center || self == .centerRight
+    }
+
     var rotate: Angle {
         switch self {
         case .topLeft:
@@ -237,13 +246,16 @@ private extension IndicatorPosition.Alignment {
             Capsule()
                 .frame(width: 9, height: 30)
         default:
+            let side = ConcentricCornerBadge.sideLength
             ConcentricCornerBadge(outerRadius: cornerRadius)
-                .frame(width: 30, height: 30)
+                .frame(width: side, height: side)
         }
     }
 }
 
 private struct ConcentricCornerBadge: Shape {
+    static let sideLength: CGFloat = 30
+
     var outerRadius: CGFloat
     let thickness: CGFloat = 8
 

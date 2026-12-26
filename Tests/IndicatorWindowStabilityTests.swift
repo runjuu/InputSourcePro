@@ -629,7 +629,7 @@ final class IndicatorPreviewLayoutTests: XCTestCase {
             (CGPoint(x: 64, y: 115), .centerLeft),
         ]
         for (point, alignment) in targets {
-            preferences.preferences.indicatorPositionAlignment = .center
+            preferences.preferences.indicatorPositionAlignment = .topCenter
             let host = NSHostingView(rootView: editor.environment(\.layoutDirection, .leftToRight))
             let panel = NSPanel(
                 contentRect: CGRect(x: 0, y: 0, width: 500, height: 230),
@@ -641,6 +641,11 @@ final class IndicatorPreviewLayoutTests: XCTestCase {
             panel.orderBack(nil)
             panel.layoutIfNeeded()
             host.layoutSubtreeIfNeeded()
+
+            let preview = try XCTUnwrap(previews(in: host).first)
+            let window = host.bounds.insetBy(dx: 20, dy: 20)
+            let expectedTop = window.minY + window.height * 0.21
+            XCTAssertEqual(preview.convert(preview.bounds, to: host).minY, expectedTop, accuracy: 1)
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 let event = try XCTUnwrap(NSEvent.mouseEvent(
                     with: type, location: host.convert(point, to: nil), modifierFlags: [],
