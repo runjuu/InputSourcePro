@@ -539,7 +539,7 @@ struct BrowserRuleDetailPane: View {
                             )
                         }
 
-                        if singleRule != nil {
+                        if let rule = singleRule {
                             Divider()
                                 .padding(.vertical, 4)
 
@@ -561,7 +561,7 @@ struct BrowserRuleDetailPane: View {
                                         getToolTip: { $0.explanation },
                                         onSelect: { selected in
                                             ruleType = selected
-                                            saveMatchFields()
+                                            saveMatchFields(rule)
                                         }
                                     )
                                     .frame(maxWidth: .infinity)
@@ -583,12 +583,9 @@ struct BrowserRuleDetailPane: View {
                                 }
 
                                 HStack {
-                                    TextField(ruleType.placeholder, text: $value)
+                                    TextField(ruleType.placeholder, text: textBinding($value) { saveMatchFields(rule) })
                                         .textFieldStyle(.roundedBorder)
                                         .focused($isValueFocused)
-                                        .onChange(of: value) { _ in
-                                            saveMatchFields()
-                                        }
 
                                     QuestionButton(
                                         helpText: "Validate".i18n(),
@@ -608,11 +605,8 @@ struct BrowserRuleDetailPane: View {
                                                 Text("Validate".i18n())
                                                     .font(.headline)
 
-                                                TextField("Sample URL".i18n(), text: $sampleValue)
+                                                TextField("Sample URL".i18n(), text: textBinding($sampleValue) { saveMatchFields(rule) })
                                                     .textFieldStyle(.roundedBorder)
-                                                    .onChange(of: sampleValue) { _ in
-                                                        saveMatchFields()
-                                                    }
 
                                                 if !sampleValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                                                     if let url = sampleURL, !value.isEmpty {
@@ -642,11 +636,8 @@ struct BrowserRuleDetailPane: View {
                                 }
 
                                 if ruleType == .urlRegex {
-                                    TextField("Friendly Name".i18n(), text: $friendlyName)
+                                    TextField("Friendly Name".i18n(), text: textBinding($friendlyName) { saveFriendlyName(rule) })
                                         .textFieldStyle(.roundedBorder)
-                                        .onChange(of: friendlyName) { _ in
-                                            saveFriendlyName()
-                                        }
                                 }
                             }
                         }
@@ -834,8 +825,18 @@ struct BrowserRuleDetailPane: View {
         }
     }
 
-    private func saveMatchFields() {
-        guard let rule = singleRule else { return }
+    private func textBinding(_ draft: Binding<String>, onEdit: @escaping () -> Void) -> Binding<String> {
+        Binding(
+            get: { draft.wrappedValue },
+            set: { text in
+                guard text != draft.wrappedValue else { return }
+                draft.wrappedValue = text
+                onEdit()
+            }
+        )
+    }
+
+    private func saveMatchFields(_ rule: BrowserRule) {
         guard rule.type != ruleType
             || (rule.value ?? "") != value
             || (rule.sample ?? "") != sampleValue
@@ -851,8 +852,7 @@ struct BrowserRuleDetailPane: View {
         )
     }
 
-    private func saveFriendlyName() {
-        guard let rule = singleRule else { return }
+    private func saveFriendlyName(_ rule: BrowserRule) {
         guard (rule.friendlyName ?? "") != friendlyName else { return }
         preferencesVM.setBrowserRuleFriendlyName(rule, friendlyName)
     }

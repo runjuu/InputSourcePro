@@ -409,7 +409,7 @@ struct TerminalRuleDetailPane: View {
                             )
                         }
 
-                        if singleRule != nil {
+                        if let rule = singleRule {
                             Divider()
                                 .padding(.vertical, 4)
 
@@ -417,9 +417,12 @@ struct TerminalRuleDetailPane: View {
                                 Text("Process Name".i18n())
                                     .fontWeight(.medium)
 
-                                TextField("Process Name".i18n(), text: Binding(get: { program }, set: editProgramName))
-                                    .textFieldStyle(.roundedBorder)
-                                    .focused($isProgramFocused)
+                                TextField(
+                                    "Process Name".i18n(),
+                                    text: Binding(get: { program }, set: { editProgramName($0, for: rule.id) })
+                                )
+                                .textFieldStyle(.roundedBorder)
+                                .focused($isProgramFocused)
                             }
                         }
 
@@ -586,10 +589,10 @@ struct TerminalRuleDetailPane: View {
         }
     }
 
-    private func editProgramName(_ name: String) {
+    private func editProgramName(_ name: String, for ruleID: UUID) {
         guard name != program else { return }
         program = name
-        guard var rule = singleRule else { return }
+        guard var rule = preferencesVM.terminalRules.first(where: { $0.id == ruleID }) else { return }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed != rule.program else { return }
 
