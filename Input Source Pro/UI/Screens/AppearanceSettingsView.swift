@@ -16,7 +16,6 @@ struct AppearanceSettingsView: View {
     @State private var previewReplayGeneration = 0
     @State private var previewCapsLockOverride: Bool? = nil
     @State private var previewCapsLockGeneration = 0
-    @State private var previewBaseWidth: CGFloat? = nil
 
     var body: some View {
         let appearanceModeBinding = Binding(
@@ -674,35 +673,14 @@ struct AppearanceSettingsView: View {
     }
 
     private var indicatorPreview: some View {
-        GeometryReader { container in
-            let isReplaying = previewCapsLockOverride != nil
-            let baseWidth = previewBaseWidth ?? container.size.width
-            let inset = max(0, (container.size.width - baseWidth) / 2)
-            IndicatorView(previewCapsLockOverride: previewCapsLockOverride)
-                .background(
-                    GeometryReader { proxy in
-                        Color.clear
-                            .onAppear {
-                                if !isReplaying {
-                                    previewBaseWidth = proxy.size.width
-                                }
-                            }
-                            .onChange(of: proxy.size.width) { newWidth in
-                                if !isReplaying {
-                                    previewBaseWidth = newWidth
-                                }
-                            }
-                    }
-                )
-                .opacity(previewOpacity)
-                .scaleEffect(previewScale)
-                .offset(y: previewOffsetY)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isReplaying ? .leading : .center)
-                .padding(.leading, isReplaying ? inset : 0)
-        }
-        .frame(height: 116)
-        .itemSectionStyle()
-        .environment(\.colorScheme, preferencesVM.preferences.appearanceMode == .dark ? .dark : .light)
+        IndicatorView(previewCapsLockOverride: previewCapsLockOverride)
+            .opacity(previewOpacity)
+            .scaleEffect(previewScale)
+            .offset(y: previewOffsetY)
+            .modifier(CapsLockPreviewAlignment(isReplaying: previewCapsLockOverride != nil))
+            .frame(height: 116)
+            .itemSectionStyle()
+            .environment(\.colorScheme, preferencesVM.preferences.appearanceMode == .dark ? .dark : .light)
     }
 
     private var defaultBackgroundColor: Color {
@@ -803,6 +781,36 @@ struct AppearanceSettingsView: View {
                 previewScale = 1.0
                 previewOffsetY = 0
             }
+        }
+    }
+}
+
+struct CapsLockPreviewAlignment: ViewModifier {
+    let isReplaying: Bool
+    @State private var previewBaseWidth: CGFloat? = nil
+
+    func body(content: Content) -> some View {
+        GeometryReader { container in
+            let baseWidth = previewBaseWidth ?? container.size.width
+            let inset = max(0, (container.size.width - baseWidth) / 2)
+            content
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear
+                            .onAppear {
+                                if !isReplaying {
+                                    previewBaseWidth = proxy.size.width
+                                }
+                            }
+                            .onChange(of: proxy.size.width) { newWidth in
+                                if !isReplaying {
+                                    previewBaseWidth = newWidth
+                                }
+                            }
+                    }
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isReplaying ? .leading : .center)
+                .padding(.leading, isReplaying ? inset : 0)
         }
     }
 }
