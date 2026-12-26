@@ -52,6 +52,46 @@ final class CaretQueryGateTests: XCTestCase {
         }
     }
 
+    func testAttachmentStartsOneImmediateLookupAndCancelsActivationTimeout() {
+        let h = Harness()
+        h.gate.receive(.activated)
+        h.advance(to: 0.002)
+        XCTAssertTrue(h.starts.isEmpty)
+        h.gate.receive(.refresh)
+        XCTAssertEqual(h.starts, [0.002])
+        h.finish(after: 0.002)
+        h.advance(to: 1)
+        XCTAssertEqual(h.positions, [1])
+        XCTAssertEqual(h.starts, [0.002])
+    }
+
+    func testActivationWithHelperDoesNotWaitForOrQueryAccessibility() {
+        let h = Harness()
+        h.helper = 42
+        h.gate.receive(.activated)
+        XCTAssertEqual(h.positions, [42])
+        h.gate.receive(.refresh)
+        h.advance(to: 1)
+        XCTAssertTrue(h.starts.isEmpty)
+    }
+
+    func testLateAttachmentCatchesUpWithoutOverridingTypingPause() {
+        let h = Harness()
+        h.gate.receive(.activated)
+        h.advance(to: 0.35)
+        XCTAssertEqual(h.starts, [TimeInterval(AXWatchRetry.messagingTimeout)])
+        h.gate.receive(.refresh)
+        h.advance(to: 0.4)
+        h.gate.receive(.text)
+        h.finish(after: 0.05)
+        h.advance(to: 0.699)
+        XCTAssertEqual(h.starts.count, 1)
+        h.advance(to: 0.701)
+        XCTAssertEqual(h.starts.count, 2)
+        h.finish(after: 0.002)
+        XCTAssertEqual(h.positions, [nil, 2])
+    }
+
     func testFastAppFollowsEveryChangeAndPoll() {
         let h = Harness()
         h.gate.receive(.resumed)
@@ -199,7 +239,7 @@ final class CaretQueryGateTests: XCTestCase {
         h.helper = 43
         h.gate.receive(.helper)
         h.finish(after: 0.125)
-        XCTAssertEqual(h.positions, [1, nil, 42, 43])
+        XCTAssertEqual(h.positions, [1, nil, 42, nil, 43])
         h.helper = nil
         h.gate.receive(.text)
         XCTAssertEqual(h.starts, [0, 1])
@@ -217,7 +257,7 @@ final class CaretQueryGateTests: XCTestCase {
         h.gate.receive(.poll)
         XCTAssertEqual(h.starts, [0, 1])
         h.finish(after: 0.002)
-        XCTAssertEqual(h.positions, [42, 2])
+        XCTAssertEqual(h.positions, [42, nil, 2])
     }
 
     func testStoppedHelperIsReplacedAtOnceInSlowApp() {

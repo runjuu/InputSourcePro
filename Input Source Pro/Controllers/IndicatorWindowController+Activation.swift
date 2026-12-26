@@ -264,8 +264,10 @@ extension IndicatorWindowController {
             attachImmediately: true
         )
         .map { event -> AlwaysNearMouse.Trigger in
-            event.notification == .selectedTextChanged ? .text : .focus
+            guard let notification = event.notification else { return .refresh }
+            return notification == .selectedTextChanged ? .text : .focus
         }
+        .replaceEmpty(with: .refresh)
         .merge(with: Timer.interval(seconds: 1).mapTo(.poll))
         .merge(with: CaretPalette.shared.changes.mapTo(.helper))
         .handleEvents(receiveOutput: { IndicatorDiagnostics.record("caret.trigger pid=\(app.processIdentifier) reason=\($0)") })
@@ -324,6 +326,7 @@ extension IndicatorWindowController {
                 let events = isScrolling
                     .map { $0 ? Trigger.scrolling : .resumed }
                     .merge(with: changes)
+                    .prepend(.activated)
                     .sink { gate.receive($0) }
 
                 return AnyCancellable {
@@ -484,7 +487,6 @@ extension IndicatorWindowController {
             .flatMapLatest { _ in
                 Timer.delay(seconds: 0.3).mapTo(false).prepend(true)
             }
-            .prepend(false)
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .eraseToAnyPublisher()

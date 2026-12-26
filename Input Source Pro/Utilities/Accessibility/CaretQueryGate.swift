@@ -21,7 +21,7 @@ private enum CaretQueryLimit {
 /// One main-queue gate per app subscription. Only an AX fallback occupies the gate.
 final class CaretQueryGate<Position> {
     enum Trigger {
-        case text, focus, poll, helper, scrolling, resumed
+        case activated, refresh, text, focus, poll, helper, scrolling, resumed
     }
 
     private let now: () -> TimeInterval
@@ -89,11 +89,22 @@ final class CaretQueryGate<Position> {
             send(position)
             return
         }
+        if trigger == .activated {
+            // The first read after registration also covers focus changes during attachment.
+            // Fall back after one AX timeout if the observer stalls or has to retry.
+            wait = delay(TimeInterval(AXWatchRetry.messagingTimeout)).first().sink { [weak self] _ in
+                self?.request(.refresh)
+            }
+            return
+        }
         // The helper also emits a heartbeat every 250 ms, even without a sample.
         guard trigger != .helper || usingHelper else { return }
         // Whichever event finds the helper's position gone, replace it without the poll spacing.
         let trigger: Trigger = usingHelper && trigger == .poll ? .helper : trigger
-        usingHelper = false
+        if usingHelper {
+            usingHelper = false
+            send(nil)
+        }
 
         let time = now()
         let elapsed = time - lastStart

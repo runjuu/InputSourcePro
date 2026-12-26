@@ -144,6 +144,45 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
         subscription.cancel()
     }
 
+    func testHelperExpiryHidesOnlyPinnedCaretUntilFreshAccessibilityReply() {
+        for placement in [Placement.caret(point), .mouse] {
+            let changes = PassthroughSubject<IndicatorWindowController.AlwaysNearMouse.Trigger, Never>()
+            let first = PassthroughSubject<PreferencesVM.IndicatorPositionInfo?, Never>()
+            let next = PassthroughSubject<PreferencesVM.IndicatorPositionInfo?, Never>()
+            var helper: Placement?
+            var placements: [Placement] = []
+            var queries = 0
+            let subscription = IndicatorWindowController.AlwaysNearMouse.placementPublisher(
+                isScrolling: Empty().eraseToAnyPublisher(),
+                changes: changes.eraseToAnyPublisher(),
+                helper: { helper }
+            ) {
+                queries += 1
+                return (queries == 1 ? first : next).eraseToAnyPublisher()
+            }
+            .sink { placements.append($0) }
+
+            XCTAssertEqual(queries, 0)
+            changes.send(.refresh)
+            helper = placement
+            changes.send(.helper)
+            XCTAssertEqual(placements, [placement])
+            helper = nil
+            changes.send(.helper)
+            let expected: [Placement] = placement == .mouse ? [.mouse] : [placement, .hidden]
+            XCTAssertEqual(placements, expected)
+            XCTAssertEqual(queries, 1)
+
+            first.send((.inputCursor, CGPoint(x: 30, y: 40)))
+            XCTAssertEqual(placements, expected)
+            XCTAssertEqual(queries, 2)
+            let freshPoint = CGPoint(x: 50, y: 60)
+            next.send((.inputCursor, freshPoint))
+            XCTAssertEqual(placements, expected + [.caret(freshPoint)])
+            subscription.cancel()
+        }
+    }
+
     func testFunctionKeyBadgesRemainReadableAtCaretUntilExpiry() {
         let controller = IndicatorViewController()
         let inputSource = InputSource.getCurrentInputSource()
