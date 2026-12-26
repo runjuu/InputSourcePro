@@ -117,12 +117,43 @@ final class BrowserRuleSelectionTests: XCTestCase {
         }
     }
 
+    func testSampleURLMatchesBrowserSpecificNewTabsAndRegularPages() throws {
+        let whale = "chrome-extension://mdppnmkhoflepinhojdkmkanhhlkginn"
+        for (browser, address, isNewTab) in [
+            (Browser.EgoLite, "ego://newtab/", true),
+            (.EgoLite, "ego://newtab", true),
+            (.EgoLite, "ego://new-tab-page/", true),
+            (.EgoLite, "ego://new-tab-page", true),
+            (.EgoLite, "EGO://NewTab/", true),
+            (.EgoLite, "ego://settings/", false),
+            (.EgoLite, "ego://newtab-footer/", false),
+            (.Whale, "\(whale)/index.html", true),
+            (.Whale, "\(whale)/settings.html", false),
+            (.Whale, "chrome-extension://other/index.html", false),
+        ] {
+            let url = try XCTUnwrap(URL(string: address))
+            let runtime = browser.normalizedTabURL(url)
+            let sample = try XCTUnwrap(BrowserRule.sampleURL(from: address))
+            let pattern = "^\(try XCTUnwrap(url.scheme))://"
+            XCTAssertEqual(runtime, isNewTab ? .newtab : url, address)
+            XCTAssertEqual(sample, runtime, address)
+            XCTAssertEqual(BrowserRule.validate(type: .urlRegex, url: sample, value: pattern), !isNewTab, address)
+            XCTAssertEqual(Browser.Chrome.normalizedTabURL(url), url, address)
+        }
+    }
+
     func testSampleURLAcceptsHostlessBrowserPages() {
-        for address in ["about:preferences", "file:///Users/test/Documents/task.html"] {
+        for address in [
+            "about:preferences", "file:///Users/test/Documents/task.html", "view-source:https://example.org/",
+            "data:text/plain,Hello", "blob:https://example.org/123",
+        ] {
             XCTAssertEqual(BrowserRule.sampleURL(from: address + "#title")?.absoluteString, address)
         }
-        XCTAssertEqual(BrowserRule.sampleURL(from: "about:8001/docs")?.absoluteString, "http://about:8001/docs")
-        for invalid in ["about:", "file://", "https:///path"] {
+        for host in ["about", "data", "blob", "view-source"] {
+            let address = "\(host):8001/docs"
+            XCTAssertEqual(BrowserRule.sampleURL(from: address)?.absoluteString, "http://\(address)")
+        }
+        for invalid in ["about:", "file://", "https:///path", "view-source:", "data:", "blob:"] {
             XCTAssertNil(BrowserRule.sampleURL(from: invalid), invalid)
         }
     }
