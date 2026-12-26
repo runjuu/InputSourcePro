@@ -201,12 +201,36 @@ final class BrowserRuleSelectionTests: XCTestCase {
         XCTAssertEqual(selections, [keyboard.persistentIdentifier])
     }
 
+    func testAppDetailResolvesUnavailableKeyboardAgainOnRedraw() throws {
+        let keyboard = try XCTUnwrap(InputSource.sources.first)
+        let rule = try XCTUnwrap(preferencesVM.addAppCustomization(.current))
+        rule.inputSourceId = "uninstalled"
+        try context.save()
+        let detail = ApplicationDetail(selectedApp: .constant([rule]))
+        try assertKeyboardChange(in: detail, from: nil, to: keyboard) {
+            rule.inputSourceId = keyboard.persistentIdentifier
+            preferencesVM.objectWillChange.send()
+        }
+    }
+
+    func testBrowserDetailResolvesUnavailableKeyboardAgainOnRedraw() throws {
+        let keyboard = try XCTUnwrap(InputSource.sources.first)
+        let rule = makeRule(type: .domain, value: "example.org")
+        rule.inputSourceId = "uninstalled"
+        try context.save()
+        let detail = BrowserRuleDetailPane(selectedRules: .constant([rule]))
+        try assertKeyboardChange(in: detail, from: nil, to: keyboard) {
+            rule.inputSourceId = keyboard.persistentIdentifier
+            preferencesVM.objectWillChange.send()
+        }
+    }
+
     func testAppDetailFollowsMenuChangesWithoutReselecting() throws {
         let rule = try XCTUnwrap(preferencesVM.addAppCustomization(.current))
         let keyboard = try XCTUnwrap(InputSource.sources.first)
         preferencesVM.setForceKeyboard(rule, keyboard.persistentIdentifier)
         let detail = ApplicationDetail(selectedApp: .constant([rule]))
-        try assertKeyboardCleared(in: detail, initial: keyboard) {
+        try assertKeyboardChange(in: detail, from: keyboard, to: nil) {
             chooseForApp(nil)
         }
     }
@@ -217,7 +241,7 @@ final class BrowserRuleSelectionTests: XCTestCase {
         choose(keyboard, for: url)
         let rule = try XCTUnwrap(preferencesVM.getBrowserRule(url: url))
         let detail = BrowserRuleDetailPane(selectedRules: .constant([rule]))
-        try assertKeyboardCleared(in: detail, initial: keyboard) {
+        try assertKeyboardChange(in: detail, from: keyboard, to: nil) {
             choose(nil, for: url)
         }
     }
@@ -537,7 +561,7 @@ final class BrowserRuleSelectionTests: XCTestCase {
         let rule = TerminalRule(program: "vim", inputSourceId: keyboard.persistentIdentifier)
         try installTerminalRule(rule)
         let detail = TerminalRuleDetailPane(selectedRuleIds: .constant([rule.id]))
-        try assertKeyboardCleared(in: detail, initial: keyboard) {
+        try assertKeyboardChange(in: detail, from: keyboard, to: nil) {
             preferencesVM.saveTerminalRule(TerminalRule(id: rule.id, program: "nvim", hideIndicator: true))
         }
     }
@@ -685,20 +709,23 @@ final class BrowserRuleSelectionTests: XCTestCase {
         return view.subviews.lazy.compactMap { self.keyboardPicker(in: $0, containing: title) }.first
     }
 
-    private func assertKeyboardCleared(in detail: some View, initial: InputSource, clear: () -> Void) throws {
+    private func assertKeyboardChange(
+        in detail: some View, from initial: InputSource?, to updated: InputSource?, change: () -> Void
+    ) throws {
         let window = detailWindow(detail)
         defer { window.orderOut(nil) }
         let content = try XCTUnwrap(window.contentView)
 
+        let keyboard = try XCTUnwrap(initial ?? updated)
         func checkTitle(_ title: String) {
             ApplicationVMTerminalTests.waitUntil("The keyboard picker shows \(title)", timeout: 2) {
-                keyboardPicker(in: content, containing: initial.name)?.titleOfSelectedItem == title
+                keyboardPicker(in: content, containing: keyboard.name)?.titleOfSelectedItem == title
             }
         }
 
-        checkTitle(initial.name)
-        clear()
-        checkTitle(PickerItem.empty.title)
+        checkTitle(initial?.name ?? PickerItem.empty.title)
+        change()
+        checkTitle(updated?.name ?? PickerItem.empty.title)
     }
 
     func testEarlierURLRuleKeepsPriorityUntilMenuAssignsHostKeyboard() throws {

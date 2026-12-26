@@ -413,17 +413,28 @@ final class ShortcutConflictTests: XCTestCase {
             }
         }
 
+        var redraws = 0
+        let redraw = vm.objectWillChange.sink { redraws += 1 }
+        let ruleChange = vm.runtimeRuleChanges.sink { XCTFail("Changing enabled layouts should not reapply rules") }
+        defer {
+            redraw.cancel()
+            ruleChange.cancel()
+        }
+
         KeyboardShortcuts.setShortcut(shortcut, for: source)
         await post(Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String))
         XCTAssertTrue(indicator.shortcutsConflictingWithDisplay.isEmpty)
+        XCTAssertEqual(redraws, 0)
 
         let enabledChanged = Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String)
         await post(enabledChanged)
         XCTAssertEqual(indicator.shortcutsConflictingWithDisplay, [sourceID])
+        XCTAssertEqual(redraws, 1)
 
         KeyboardShortcuts.setShortcut(nil, for: source)
         await post(enabledChanged)
         XCTAssertTrue(indicator.shortcutsConflictingWithDisplay.isEmpty)
+        XCTAssertEqual(redraws, 2)
     }
 
     func testRestoredKeyboardShortcutCannotSwitchLayoutsWhileDisplayingCurrentSource() {
