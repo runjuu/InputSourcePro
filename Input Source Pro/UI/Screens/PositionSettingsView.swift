@@ -195,6 +195,7 @@ struct PositionSettingsView: View {
                             Spacer(minLength: 12)
 
                             PopUpButtonPicker<IndicatorPosition.CaretPosition>(
+                                accessibilityLabel: "Cursor Position".i18n(),
                                 items: IndicatorPosition.CaretPosition.allCases,
                                 width: 160,
                                 isItemSelected: { $0 == (preferencesVM.preferences.indicatorCaretPosition ?? .above) },

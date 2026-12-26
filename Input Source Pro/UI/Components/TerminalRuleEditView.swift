@@ -55,6 +55,7 @@ struct TerminalRuleEditView: View {
                         Text("Default Keyboard".i18n() + ":")
                             .alignedView(width: $width, alignment: .trailing)
                         PopUpButtonPicker<PickerItem>(
+                            accessibilityLabel: "Default Keyboard".i18n(),
                             items: inputSourceItems,
                             isItemSelected: { $0 == inputSourceItem },
                             getTitle: { $0.title },

@@ -259,6 +259,7 @@ struct BrowserAddressBarPopoverView: View {
             }
 
             PopUpButtonPicker<PickerItem>(
+                accessibilityLabel: "Default Keyboard for Address Bar".i18n(),
                 inputSourceIDs: [preferencesVM.preferences.browserAddressDefaultKeyboardId],
                 width: 220,
                 onSelect: { selected in
@@ -534,6 +535,7 @@ struct BrowserRuleDetailPane: View {
                                         .fixedSize()
 
                                     PopUpButtonPicker<BrowserRuleType>(
+                                        accessibilityLabel: "Rule Type".i18n(),
                                         items: ruleTypes,
                                         allowCompression: false,
                                         isItemSelected: { $0 == ruleType },
@@ -630,6 +632,7 @@ struct BrowserRuleDetailPane: View {
                                 .fontWeight(.medium)
 
                             PopUpButtonPicker<PickerItem>(
+                                accessibilityLabel: "Default Keyboard".i18n(),
                                 inputSourceIDs: selectedRules.map(\.inputSourceId),
                                 onSelect: handleSelectKeyboard
                             )
@@ -643,6 +646,7 @@ struct BrowserRuleDetailPane: View {
                                 .fontWeight(.medium)
 
                             PopUpButtonPicker<PickerItem>(
+                                accessibilityLabel: "Function Keys".i18n(),
                                 items: functionKeyItems,
                                 isItemEnabled: { $0.id != "mixed" },
                                 isItemSelected: { $0 == functionKeyModeItem },
@@ -660,6 +664,7 @@ struct BrowserRuleDetailPane: View {
                                 .fontWeight(.medium)
 
                             PopUpButtonPicker<PickerItem>(
+                                accessibilityLabel: "Keyboard Restore Strategy".i18n(),
                                 items: restoreStrategyItems,
                                 isItemEnabled: { $0.id != "mixed" },
                                 isItemSelected: { $0 == restoreStrategyItem },

@@ -64,6 +64,7 @@ struct BrowserRuleEditView: View {
                             .alignedView(width: $width, alignment: .trailing)
                         HStack {
                             PopUpButtonPicker<BrowserRuleType>(
+                                accessibilityLabel: "Rule Type".i18n(),
                                 items: ruleTypes,
                                 isItemSelected: { $0 == ruleType },
                                 getTitle: { $0.name },
@@ -124,6 +125,7 @@ struct BrowserRuleEditView: View {
                         Text("Default Keyboard".i18n() + ":")
                             .alignedView(width: $width, alignment: .trailing)
                         PopUpButtonPicker<PickerItem>(
+                            accessibilityLabel: "Default Keyboard".i18n(),
                             items: inputSourceItems,
                             isItemSelected: { $0 == inputSourceItem },
                             getTitle: { $0.title },
@@ -137,6 +139,7 @@ struct BrowserRuleEditView: View {
                         Text("Restore Strategy".i18n() + ":")
                             .alignedView(width: $width, alignment: .trailing)
                         PopUpButtonPicker<PickerItem>(
+                            accessibilityLabel: "Restore Strategy".i18n(),
                             items: restoreStrategyItems,
                             isItemSelected: { $0 == restoreStrategyItem },
                             getTitle: { $0.title },

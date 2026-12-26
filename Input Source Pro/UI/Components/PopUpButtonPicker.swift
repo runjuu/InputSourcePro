@@ -34,6 +34,7 @@ struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
         }
     }
 
+    let accessibilityLabel: String
     let items: [Item]
     var width: CGFloat? = nil
     var allowCompression: Bool = true
@@ -80,6 +81,7 @@ struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.parent = self
         popUpButton.isEnabled = context.environment.isEnabled
+        popUpButton.cell?.setAccessibilityLabel(accessibilityLabel)
 
         if coordinator.lastWidth != width {
             coordinator.lastWidth = width
@@ -145,7 +147,10 @@ struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
 }
 
 extension PopUpButtonPicker where Item == PickerItem {
-    init(inputSourceIDs: [String?], width: CGFloat? = nil, onSelect: @escaping (PickerItem) -> Void) {
+    init(
+        accessibilityLabel: String, inputSourceIDs: [String?],
+        width: CGFloat? = nil, onSelect: @escaping (PickerItem) -> Void
+    ) {
         let sources = InputSource.sources
         let empty = PickerItem.empty
         let mixed = PickerItem.mixed
@@ -159,6 +164,7 @@ extension PopUpButtonPicker where Item == PickerItem {
         }
 
         self.init(
+            accessibilityLabel: accessibilityLabel,
             items: items,
             width: width,
             isItemEnabled: { $0.id != mixed.id },

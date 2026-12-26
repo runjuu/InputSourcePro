@@ -73,6 +73,7 @@ struct GeneralSettingsView: View {
                         Spacer(minLength: 12)
 
                         PopUpButtonPicker<PickerItem>(
+                            accessibilityLabel: "Default Keyboard".i18n(),
                             items: items,
                             width: 220,
                             isItemSelected: {
@@ -96,6 +97,7 @@ struct GeneralSettingsView: View {
                         Spacer(minLength: 12)
 
                         PopUpButtonPicker<KeyboardRestoreStrategy>(
+                            accessibilityLabel: "Keyboard Restore Strategy".i18n(),
                             items: KeyboardRestoreStrategy.allCases,
                             width: 220,
                             isItemSelected: { $0 == keyboardRestoreStrategyBinding.wrappedValue },
@@ -123,6 +125,7 @@ struct GeneralSettingsView: View {
                         Spacer(minLength: 12)
 
                         PopUpButtonPicker<FKeyMode>(
+                            accessibilityLabel: "Use Function Keys As".i18n(),
                             items: FKeyMode.allCases,
                             width: 220,
                             isItemSelected: { $0 == defaultFunctionKeysBinding.wrappedValue },
@@ -309,6 +312,7 @@ struct GeneralSettingsView: View {
                             Spacer(minLength: 12)
 
                             PopUpButtonPicker<UpdateCheckFrequency>(
+                                accessibilityLabel: "Check for Updates Frequency".i18n(),
                                 items: UpdateCheckFrequency.allCases,
                                 width: checkUpdatesButtonWidth,
                                 isItemSelected: { $0 == preferencesVM.updateCheckFrequency },

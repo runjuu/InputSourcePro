@@ -426,6 +426,7 @@ struct TerminalRuleDetailPane: View {
                                 .fontWeight(.medium)
 
                             PopUpButtonPicker<PickerItem>(
+                                accessibilityLabel: "Default Keyboard".i18n(),
                                 inputSourceIDs: selectedRules.map(\.inputSourceId),
                                 onSelect: handleSelectKeyboard
                             )
@@ -439,6 +440,7 @@ struct TerminalRuleDetailPane: View {
                                 .fontWeight(.medium)
 
                             PopUpButtonPicker<PickerItem>(
+                                accessibilityLabel: "Function Keys".i18n(),
                                 items: functionKeyItems,
                                 isItemEnabled: { $0.id != "mixed" },
                                 isItemSelected: { $0 == functionKeyModeItem },
@@ -456,6 +458,7 @@ struct TerminalRuleDetailPane: View {
                                 .fontWeight(.medium)
 
                             PopUpButtonPicker<PickerItem>(
+                                accessibilityLabel: "Keyboard Restore Strategy".i18n(),
                                 items: restoreStrategyItems,
                                 isItemEnabled: { $0.id != "mixed" },
                                 isItemSelected: { $0 == restoreStrategyItem },

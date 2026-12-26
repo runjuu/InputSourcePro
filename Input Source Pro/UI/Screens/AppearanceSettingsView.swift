@@ -221,6 +221,7 @@ struct AppearanceSettingsView: View {
                             Spacer(minLength: 12)
 
                             PopUpButtonPicker<IndicatorInfo>(
+                                accessibilityLabel: "Content".i18n(),
                                 items: IndicatorInfo.allCases,
                                 width: indicatorPickerWidth,
                                 isItemSelected: { $0 == (preferencesVM.preferences.indicatorInfo ?? .iconAndTitle) },
@@ -366,6 +367,7 @@ struct AppearanceSettingsView: View {
                                 Spacer(minLength: 12)
 
                                 PopUpButtonPicker<IndicatorGlassStyle>(
+                                    accessibilityLabel: "Glass Style".i18n(),
                                     items: IndicatorGlassStyle.allCases,
                                     width: indicatorPickerWidth,
                                     isItemSelected: { $0 == (preferencesVM.preferences.indicatorGlassStyle ?? .clear) },
@@ -397,6 +399,7 @@ struct AppearanceSettingsView: View {
                                 .help("Caps Lock Style".i18n())
 
                                 PopUpButtonPicker<IndicatorCapsLockGlassStyle>(
+                                    accessibilityLabel: "Caps Lock Style".i18n(),
                                     items: IndicatorCapsLockGlassStyle.allCases,
                                     width: indicatorPickerWidth,
                                     isItemSelected: { $0 == (preferencesVM.preferences.indicatorCapsLockGlassStyle ?? .connected) },
@@ -481,6 +484,7 @@ struct AppearanceSettingsView: View {
                             .help("Indicator Animation".i18n())
 
                             PopUpButtonPicker<IndicatorAnimationStyle>(
+                                accessibilityLabel: "Indicator Animation".i18n(),
                                 items: IndicatorAnimationStyle.allCases,
                                 width: indicatorPickerWidth,
                                 isItemSelected: { $0 == (preferencesVM.preferences.indicatorAnimationStyle ?? .pop) },

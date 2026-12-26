@@ -127,6 +127,7 @@ struct ApplicationDetail: View {
                                 .fontWeight(.medium)
 
                             PopUpButtonPicker<PickerItem>(
+                                accessibilityLabel: "Default Keyboard".i18n(),
                                 inputSourceIDs: selectedApp.map(\.inputSourceId),
                                 onSelect: handleSelect
                             )
@@ -140,6 +141,7 @@ struct ApplicationDetail: View {
                                 .fontWeight(.medium)
 
                             PopUpButtonPicker<PickerItem>(
+                                accessibilityLabel: "Function Keys".i18n(),
                                 items: functionKeyItems,
                                 isItemEnabled: { $0.id != "mixed" },
                                 isItemSelected: { $0 == functionKeyModeItem },
@@ -157,6 +159,7 @@ struct ApplicationDetail: View {
                                 .fontWeight(.medium)
 
                             PopUpButtonPicker<PickerItem>(
+                                accessibilityLabel: "Keyboard Restore Strategy".i18n(),
                                 items: restoreStrategyItems,
                                 isItemEnabled: { $0.id != "mixed" },
                                 isItemSelected: { $0 == restoreStrategyItem },
