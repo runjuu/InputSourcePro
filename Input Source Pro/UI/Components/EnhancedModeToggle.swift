@@ -26,7 +26,7 @@ struct EnhancedModeToggle: View {
 
                     Spacer(minLength: 12)
 
-                    Toggle("", isOn: isDetectSpotlightLikeAppBinding)
+                    Toggle("Enhanced Mode".i18n(), isOn: isDetectSpotlightLikeAppBinding)
                         .toggleStyle(.switch)
                         .controlSize(.small)
                         .labelsHidden()
@@ -35,7 +35,7 @@ struct EnhancedModeToggle: View {
                 .padding(.vertical, 10)
             } else {
                 HStack(alignment: .firstTextBaseline) {
-                    Toggle("", isOn: isDetectSpotlightLikeAppBinding)
+                    Toggle("Enhanced Mode".i18n(), isOn: isDetectSpotlightLikeAppBinding)
                         .toggleStyle(.switch)
                         .labelsHidden()
 
