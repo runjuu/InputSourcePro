@@ -408,6 +408,117 @@ final class ShortcutConflictTests: XCTestCase {
     }
 
     @MainActor
+    func testRedoKeepsTheRecordedShortcutWhenAnotherBindingReturns() throws {
+        let vm = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+        vm.addHotKeyGroup(inputSources: [])
+        let editedID = try XCTUnwrap(vm.getHotKeyGroups().first?.id)
+        let returningID = PreferencesVM.functionKeysToggleShortcutId
+        let edited = KeyboardShortcuts.Name(editedID)
+        let returning = KeyboardShortcuts.Name(returningID)
+        let restore = try saveShortcuts([edited, returning], keys: [
+            "shortcutModeGroupMapping", "functionKeysToggleShortcutMode", "functionKeysToggleModifierCombo",
+        ])
+        defer { restore() }
+        vm.update(undoable: false) {
+            var groupModes = $0.shortcutModeGroupMapping ?? [:]
+            groupModes[editedID] = .keyboardShortcut
+            $0.shortcutModeGroupMapping = groupModes
+            $0.functionKeysToggleShortcutMode = .keyboardShortcut
+            $0.functionKeysToggleModifierCombo = nil
+        }
+        let shortcut = try unusedTestShortcut()
+        KeyboardShortcuts.setShortcut(shortcut, for: returning)
+        let original = try unusedTestShortcut()
+        let indicator = makeIndicator(vm)
+
+        func setReturningMode(_ mode: ShortcutTriggerMode) {
+            vm.update(undoable: false) { $0.functionKeysToggleShortcutMode = mode }
+            indicator.refreshShortcut(undoable: false)
+        }
+
+        for previous in [nil, original] {
+            KeyboardShortcuts.setShortcut(previous, for: edited)
+            setReturningMode(.keyboardShortcut)
+            XCTAssertTrue(KeyboardShortcuts.isEnabled(for: returning))
+            setReturningMode(.singleModifier)
+            vm.resetUndoHistory()
+
+            KeyboardShortcuts.setShortcut(shortcut, for: edited)
+            vm.registerKeyboardShortcutUndo(for: edited, restoring: previous)
+            indicator.refreshShortcut()
+            setReturningMode(.keyboardShortcut)
+            XCTAssertEqual(indicator.shortcutConflicts[returningID], editedID)
+
+            vm.undoManager.undo()
+            ApplicationVMTerminalTests.waitUntil("Undo releases the recorded shortcut") {
+                indicator.shortcutConflicts[returningID] == nil
+            }
+            XCTAssertEqual(KeyboardShortcuts.getShortcut(for: edited), previous)
+            XCTAssertTrue(KeyboardShortcuts.isEnabled(for: returning))
+
+            vm.undoManager.redo()
+            ApplicationVMTerminalTests.waitUntil("Redo resolves the shared shortcut") {
+                indicator.shortcutConflicts[editedID] != nil || indicator.shortcutConflicts[returningID] != nil
+            }
+            XCTAssertEqual(indicator.shortcutConflicts[returningID], editedID)
+            XCTAssertTrue(KeyboardShortcuts.isEnabled(for: edited))
+            XCTAssertFalse(KeyboardShortcuts.isEnabled(for: returning))
+            XCTAssertEqual(KeyboardShortcuts.getShortcut(for: returning), shortcut)
+        }
+    }
+
+    @MainActor
+    func testUndoKeepsTheActiveShortcutWhenItsFormerOwnerIsUnavailable() throws {
+        let vm = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+        vm.addHotKeyGroup(inputSources: [])
+        vm.addHotKeyGroup(inputSources: [])
+        let groups = vm.getHotKeyGroups()
+        let formerID = try XCTUnwrap(groups.first?.id)
+        let activeID = try XCTUnwrap(groups.dropFirst().first?.id)
+        let returningID = PreferencesVM.functionKeysToggleShortcutId
+        let former = KeyboardShortcuts.Name(formerID)
+        let active = KeyboardShortcuts.Name(activeID)
+        let returning = KeyboardShortcuts.Name(returningID)
+        let restore = try saveShortcuts([former, active, returning], keys: [
+            "shortcutModeGroupMapping", "functionKeysToggleShortcutMode",
+        ])
+        defer { restore() }
+        vm.update(undoable: false) {
+            var modes = $0.shortcutModeGroupMapping ?? [:]
+            modes[formerID] = .keyboardShortcut
+            modes[activeID] = .keyboardShortcut
+            $0.shortcutModeGroupMapping = modes
+            $0.functionKeysToggleShortcutMode = .keyboardShortcut
+        }
+        let shortcut = try unusedTestShortcut()
+        KeyboardShortcuts.setShortcut(nil, for: returning)
+        KeyboardShortcuts.setShortcut(shortcut, for: former)
+        let indicator = makeIndicator(vm)
+        KeyboardShortcuts.setShortcut(shortcut, for: active)
+        indicator.refreshShortcut(undoable: false)
+        XCTAssertEqual(indicator.shortcutConflicts[activeID], formerID)
+        vm.resetUndoHistory()
+
+        KeyboardShortcuts.setShortcut(nil, for: former)
+        vm.registerKeyboardShortcutUndo(for: former, restoring: shortcut)
+        indicator.refreshShortcut()
+        vm.update(undoable: false) { $0.shortcutModeGroupMapping?[formerID] = .singleModifier }
+        KeyboardShortcuts.setShortcut(shortcut, for: returning)
+        indicator.refreshShortcut(undoable: false)
+        XCTAssertEqual(indicator.shortcutConflicts[returningID], activeID)
+
+        let restored = expectation(description: "Undo reapplies shortcuts")
+        let observation = vm.undoRedoChanges.first().sink { restored.fulfill() }
+        vm.undoManager.undo()
+        wait(for: [restored], timeout: 2)
+        observation.cancel()
+        XCTAssertEqual(KeyboardShortcuts.getShortcut(for: former), shortcut)
+        XCTAssertEqual(indicator.shortcutConflicts[returningID], activeID)
+        XCTAssertTrue(KeyboardShortcuts.isEnabled(for: active))
+        XCTAssertFalse(KeyboardShortcuts.isEnabled(for: returning))
+    }
+
+    @MainActor
     func testUndoGroupDeletionRestoresItsPriorityOverAReturningLayout() throws {
         let vm = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
         vm.addHotKeyGroup(inputSources: InputSource.sources)
