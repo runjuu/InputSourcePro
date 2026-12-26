@@ -94,13 +94,30 @@ final class BrowserRuleSelectionTests: XCTestCase {
 
     func testSampleURLMatchesTheAddressUsedForBrowserRules() throws {
         XCTAssertNil(BrowserRule.sampleURL(from: "https://"))
-        XCTAssertEqual(BrowserRule.sampleURL(from: "example.org:8001/docs")?.absoluteString, "http://example.org:8001/docs")
+        XCTAssertNil(BrowserRule.sampleURL(from: "chrome://"))
+        XCTAssertNil(BrowserRule.sampleURL(from: "1a://example.org"))
+        XCTAssertEqual(BrowserRule.sampleURL(from: "//login.example.com/path")?.absoluteString, "http://login.example.com/path")
+        for bare in ["example.org:8001/docs", "example.org/?next=https://other.org", "example.org/path/https://other.org"] {
+            XCTAssertEqual(BrowserRule.sampleURL(from: bare)?.absoluteString, "http://\(bare)")
+        }
 
         let domain = try XCTUnwrap(BrowserRule.sampleURL(from: "HTTPS://example.org/path"))
         XCTAssertTrue(BrowserRule.validate(type: .domain, url: domain, value: "example.org"))
 
         let page = try XCTUnwrap(BrowserRule.sampleURL(from: "https://example.org/docs?q=%23#title"))
         XCTAssertTrue(BrowserRule.validate(type: .urlRegex, url: page, value: #"^https://example\.org/docs\?q=%23$"#))
+    }
+
+    func testMenuRulesMatchTheirSavedSamplesForInternalBrowserPages() throws {
+        let keyboard = try XCTUnwrap(InputSource.sources.first)
+        for url in [URL.newtab, URL(string: "chrome://settings/")!] {
+            choose(keyboard, for: url)
+            let rule = try XCTUnwrap(preferencesVM.getBrowserRule(url: url))
+            let sample = try XCTUnwrap(rule.sample)
+            let sampleURL = try XCTUnwrap(BrowserRule.sampleURL(from: sample))
+            XCTAssertEqual(sampleURL, url)
+            XCTAssertTrue(rule.validate(url: sampleURL), sample)
+        }
     }
 
     func testURLRegexWithEmptyPatternMatchesNothing() {
