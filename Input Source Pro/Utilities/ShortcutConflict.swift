@@ -25,6 +25,11 @@ enum ShortcutConflict {
 
     typealias Owners = [Trigger: String]
 
+    struct Restoration {
+        var recorded: Owners = [:]
+        var fallback: Owners = [:]
+    }
+
     struct Registrations {
         let active: [ShortcutBinding]
         let ownersByTrigger: Owners
@@ -35,7 +40,7 @@ enum ShortcutConflict {
     static func registrations(
         for bindings: [ShortcutBinding],
         previousOwners: Set<String> = [],
-        restoredOwners: Owners = [:],
+        restoredOwners: Restoration = .init(),
         keyboardShortcut: (String) -> KeyboardShortcuts.Shortcut?
     ) -> Registrations {
         var triggers: [String: Trigger] = [:]
@@ -54,12 +59,15 @@ enum ShortcutConflict {
             owners[trigger] = binding.id
         }
 
+        for (trigger, id) in restoredOwners.fallback where triggers[id] == trigger {
+            owners[trigger] = id
+        }
         for binding in bindings where previousOwners.contains(binding.id) {
             if let trigger = triggers[binding.id] {
                 owners[trigger] = binding.id
             }
         }
-        for (trigger, id) in restoredOwners where triggers[id] == trigger {
+        for (trigger, id) in restoredOwners.recorded where triggers[id] == trigger {
             owners[trigger] = id
         }
         let displayID = PreferencesVM.showCurrentInputSourceShortcutId

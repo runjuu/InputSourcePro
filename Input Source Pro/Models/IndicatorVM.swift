@@ -32,7 +32,7 @@ final class IndicatorVM: ObservableObject {
     let showCurrentInputSourceSubject = PassthroughSubject<Void, Never>()
 
     private var shortcutOwners: ShortcutConflict.Owners = [:]
-    private var restoredShortcutOwners: ShortcutConflict.Owners?
+    private var restoredShortcutOwners: ShortcutConflict.Restoration?
     @Published private(set) var shortcutConflicts: [String: String] = [:]
 
     @Published
@@ -287,7 +287,7 @@ extension IndicatorVM {
     func refreshShortcut(undoable: Bool = true) {
         let previousOwners = preferencesVM.preferences.shortcutOwnerIDs ?? []
         let registrations = ShortcutConflict.registrations(
-            for: shortcutBindings(), previousOwners: previousOwners, restoredOwners: restoredShortcutOwners ?? [:]
+            for: shortcutBindings(), previousOwners: previousOwners, restoredOwners: restoredShortcutOwners ?? .init()
         ) {
             KeyboardShortcuts.getShortcut(for: .init($0))
         }
@@ -307,16 +307,18 @@ extension IndicatorVM {
 
     private func registerShortcutOwnerUndo(
         restoring before: ShortcutConflict.Owners,
-        replacing after: ShortcutConflict.Owners
+        replacing after: ShortcutConflict.Owners,
+        fallback: ShortcutConflict.Owners = [:]
     ) {
         guard before != after else { return }
         preferencesVM.undoManager.registerUndo(withTarget: self) { vm in
-            var restored = vm.restoredShortcutOwners ?? vm.shortcutOwners
+            var restored = vm.restoredShortcutOwners ?? .init(recorded: vm.shortcutOwners)
             for trigger in Set(before.keys).union(after.keys) where before[trigger] != after[trigger] {
-                restored[trigger] = before[trigger]
+                restored.recorded[trigger] = before[trigger]
+                restored.fallback[trigger] = fallback[trigger]
             }
             vm.restoredShortcutOwners = restored
-            vm.registerShortcutOwnerUndo(restoring: after, replacing: before)
+            vm.registerShortcutOwnerUndo(restoring: after, replacing: before, fallback: vm.shortcutOwners)
         }
     }
 
