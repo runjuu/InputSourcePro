@@ -256,6 +256,13 @@ final class PreferencesVM: ObservableObject {
         guard let edit = pendingContinuousEdit, edit.id == id else { return }
         pendingContinuousEdit = nil
         guard edit.before != edit.after else { return }
+        if edit.before.effectiveSliderSettings == edit.after.effectiveSliderSettings {
+            let current = SettingsBackupPreferences(preferences)
+            var original = edit.before
+            current.restoreSnapshot(to: &original, replacing: edit.after)
+            update(undoable: false) { original.restoreSnapshot(to: &$0, replacing: current) }
+            return
+        }
         registerPreferencesUndo(before: edit.before, after: edit.after)
     }
 
@@ -323,6 +330,27 @@ final class PreferencesVM: ObservableObject {
                 return false
             }
         }
+    }
+}
+
+private extension SettingsBackupPreferences {
+    var effectiveSliderSettings: Self {
+        var settings = self
+        let size = indicatorSize ?? .medium
+        let spacing = indicatorPositionSpacing ?? .s
+        settings.indicatorSize = size
+        settings.indicatorCustomSize = indicatorCustomSize.map { Preferences.resolvedHeight($0, preset: size) }
+        settings.indicatorPositionSpacing = spacing
+        settings.indicatorCustomSpacing = indicatorCustomSpacing.map { Preferences.resolvedSpacing($0, preset: spacing) }
+        settings.indicatorGlassCornerRoundness = indicatorGlassCornerRoundness.map {
+            Preferences.resolvedRoundness($0, for: .iconAndTitle)
+        }
+        settings.indicatorIconGlassCornerRoundness = indicatorIconGlassCornerRoundness.map {
+            Preferences.resolvedRoundness($0, for: .icon)
+        }
+        settings.indicatorAnimationSpeed = indicatorAnimationSpeed.map(Preferences.clampedIndicatorAnimationSpeed)
+        settings.indicatorHideDelay = indicatorHideDelay.map(Preferences.clampedIndicatorHideDelay)
+        return settings
     }
 }
 
@@ -878,12 +906,20 @@ struct Preferences {
     @CodableUserDefault(Preferences.Key.indicatorCaretPosition)
     var indicatorCaretPosition = IndicatorPosition.CaretPosition.above
 
+    fileprivate static func resolvedHeight(_ customSize: Double, preset: IndicatorSize) -> Double {
+        customSize > 0 ? customSize : preset.baseHeight
+    }
+
     var effectiveIndicatorSizeHeight: Double {
-        indicatorCustomSize > 0 ? indicatorCustomSize : (indicatorSize ?? .medium).baseHeight
+        Self.resolvedHeight(indicatorCustomSize, preset: indicatorSize ?? .medium)
+    }
+
+    fileprivate static func resolvedSpacing(_ customSpacing: Double, preset: IndicatorPosition.Spacing) -> Double {
+        customSpacing >= 0 ? customSpacing : preset.ratio
     }
 
     var effectiveIndicatorSpacingRatio: Double {
-        indicatorCustomSpacing >= 0 ? indicatorCustomSpacing : (indicatorPositionSpacing ?? .s).ratio
+        Self.resolvedSpacing(indicatorCustomSpacing, preset: indicatorPositionSpacing ?? .s)
     }
 
     static func clampedIndicatorAnimationSpeed(_ value: Double) -> Double {
@@ -904,11 +940,13 @@ struct Preferences {
         Self.clampedIndicatorHideDelay(indicatorHideDelay)
     }
 
+    fileprivate static func resolvedRoundness(_ roundness: Double, for kind: IndicatorKind) -> Double {
+        roundness >= 0 ? roundness : (kind == .icon ? 1.0 : 0.5)
+    }
+
     func effectiveIndicatorGlassCornerRoundness(for kind: IndicatorKind) -> Double {
-        if kind == .icon {
-            return indicatorIconGlassCornerRoundness >= 0 ? indicatorIconGlassCornerRoundness : 1.0
-        }
-        return indicatorGlassCornerRoundness >= 0 ? indicatorGlassCornerRoundness : 0.5
+        let roundness = kind == .icon ? indicatorIconGlassCornerRoundness : indicatorGlassCornerRoundness
+        return Self.resolvedRoundness(roundness, for: kind)
     }
 
     var effectiveIndicatorGlassCornerRoundness: Double {
