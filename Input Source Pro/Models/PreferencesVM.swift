@@ -46,8 +46,15 @@ final class PreferencesVM: ObservableObject {
 
     private let updateChannel = UpdateChannelSettings()
 
-    @Published var receivesBetaUpdates = false {
-        didSet { updateChannel.receivesBetaUpdates = receivesBetaUpdates }
+    var receivesBetaUpdates: Bool {
+        get { updateChannel.receivesBetaUpdates }
+        set {
+            let previous = updateChannel.receivesBetaUpdates
+            guard previous != newValue else { return }
+            objectWillChange.send()
+            updateChannel.receivesBetaUpdates = newValue
+            undoManager.registerUndo(withTarget: self) { $0.receivesBetaUpdates = previous }
+        }
     }
 
     var updaterController: SPUStandardUpdaterController?
@@ -162,7 +169,6 @@ final class PreferencesVM: ObservableObject {
             container: NSPersistentContainer(name: "Main", managedObjectModel: Self.managedObjectModel)
         )
 
-        receivesBetaUpdates = updateChannel.receivesBetaUpdates
         setupAutoUpdate(startingUpdater: true)
 
         // TODO: - Move to MainStorage
@@ -383,11 +389,26 @@ extension PreferencesVM {
     }
 
     func setUpdateCheckFrequency(_ frequency: UpdateCheckFrequency) {
+        let automatic = frequency != .manual
+        setUpdateSchedule(automatic: automatic, interval: automatic ? TimeInterval(frequency.rawValue) : nil)
+    }
+
+    private func setUpdateSchedule(automatic: Bool, interval: TimeInterval?) {
         guard let updater = updaterController?.updater else { return }
-        if frequency != .manual {
-            updater.updateCheckInterval = TimeInterval(frequency.rawValue)
+        let previousAutomatic = updater.automaticallyChecksForUpdates
+        let previousInterval = updater.updateCheckInterval
+        let nextInterval = interval ?? previousInterval
+        guard automatic != previousAutomatic || nextInterval != previousInterval else { return }
+
+        if nextInterval != previousInterval {
+            updater.updateCheckInterval = nextInterval
         }
-        updater.automaticallyChecksForUpdates = frequency != .manual
+        if automatic != updater.automaticallyChecksForUpdates {
+            updater.automaticallyChecksForUpdates = automatic
+        }
+        undoManager.registerUndo(withTarget: self) { vm in
+            vm.setUpdateSchedule(automatic: previousAutomatic, interval: previousInterval)
+        }
     }
 }
 
@@ -1117,6 +1138,9 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
     }
 
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
+        if updateCheck == .updatesInBackground, !updater.automaticallyChecksForUpdates {
+            throw CocoaError(.userCancelled)
+        }
         status = .checking
     }
 
