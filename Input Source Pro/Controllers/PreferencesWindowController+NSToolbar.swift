@@ -80,6 +80,8 @@ extension PreferencesWindowController: NSToolbarDelegate {
             searchItem.resignsFirstResponderWithCancel = true
             searchItem.preferredWidthForSearchField = preferredRulesSearchWidth(for: navigationVM.selection)
             searchItem.searchField.delegate = self
+            searchItem.searchField.target = self
+            searchItem.searchField.action = #selector(clearRulesSearchIfEmpty(_:))
             if Self.supportsNativeCompactSearch {
                 configureNativeCompactSearch(searchItem)
             }
@@ -473,9 +475,17 @@ extension PreferencesWindowController: NSSearchFieldDelegate {
     }
 
     func controlTextDidChange(_ notification: Notification) {
-        guard let searchField = notification.object as? NSSearchField,
-              searchField === rulesSearchToolbarItem?.searchField
-        else { return }
+        guard let searchField = notification.object as? NSSearchField else { return }
+        updateRulesSearchQuery(from: searchField)
+    }
+
+    @objc private func clearRulesSearchIfEmpty(_ searchField: NSSearchField) {
+        guard searchField.stringValue.isEmpty else { return }
+        updateRulesSearchQuery(from: searchField)
+    }
+
+    private func updateRulesSearchQuery(from searchField: NSSearchField) {
+        guard searchField === rulesSearchToolbarItem?.searchField else { return }
 
         let text = searchField.stringValue
         switch navigationVM.selection {

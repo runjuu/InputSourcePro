@@ -178,7 +178,9 @@ class PreferencesWindowController: NSWindowController {
             .handleEvents(receiveOutput: { [weak self] nav in
                 guard let self else { return }
                 let previous = self.navigationVM.selection
-                guard previous != nav, previous == .browserRules || previous == .terminalRules else { return }
+                guard previous != nav else { return }
+                self.rulesSearchToolbarItem = nil
+                guard previous == .browserRules || previous == .terminalRules else { return }
                 RuleListEditor.commitMarkedText(in: self.window)
             })
             .receive(on: DispatchQueue.main)
