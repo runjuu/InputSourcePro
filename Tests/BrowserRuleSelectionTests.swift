@@ -672,16 +672,16 @@ final class BrowserRuleSelectionTests: XCTestCase {
         }
     }
 
+    private func textField(in view: NSView, showing text: String) -> NSTextField? {
+        if let field = view as? NSTextField, field.isEditable, field.stringValue == text { return field }
+        return view.subviews.lazy.compactMap { self.textField(in: $0, showing: text) }.first
+    }
+
     private func commitMarkedText(
         in window: NSWindow, replacing original: String, switchingTo other: String?,
         selectFirst: Bool, select: () throws -> Void
     ) throws {
         let content = try XCTUnwrap(window.contentView)
-        func textField(in view: NSView, showing text: String) -> NSTextField? {
-            if let field = view as? NSTextField, field.isEditable, field.stringValue == text { return field }
-            return view.subviews.lazy.compactMap { textField(in: $0, showing: text) }.first
-        }
-
         ApplicationVMTerminalTests.waitUntil("The first rule appears", timeout: 2) {
             textField(in: content, showing: original) != nil
         }
@@ -1275,6 +1275,55 @@ final class BrowserRuleSelectionTests: XCTestCase {
         let editor = try XCTUnwrap(controller.rulesSearchToolbarItem?.searchField.currentEditor() as? NSTextView)
         editor.insertText("Docs", replacementRange: NSRange(location: 0, length: 0))
         XCTAssertEqual(controller.rulesSelection.browserSearchQuery, "Docs")
+    }
+
+    func testBrowserMatchUndoKeepsRedoAfterLeavingField() throws {
+        let rule = makeRule(type: .domain, value: "example.org")
+        try context.save()
+        let controller = try makeRulesWindow()
+        controller.navigationVM.selection = .browserRules
+        try checkRuleTextUndo(in: controller, replacing: "example.org", with: "example.net") { rule.value }
+    }
+
+    func testTerminalProgramUndoKeepsRedoAfterLeavingField() throws {
+        try installTerminalRule(TerminalRule(program: "vim", hideIndicator: true))
+        let controller = try makeRulesWindow()
+        controller.navigationVM.selection = .terminalRules
+        try checkRuleTextUndo(in: controller, replacing: "vim", with: "nvim") {
+            preferencesVM.terminalRules.first?.program
+        }
+    }
+
+    private func checkRuleTextUndo(
+        in controller: PreferencesWindowController, replacing original: String, with replacement: String,
+        storedValue: () -> String?
+    ) throws {
+        let window = try XCTUnwrap(controller.window)
+        defer { window.orderOut(nil) }
+        let content = try XCTUnwrap(window.contentView)
+        ApplicationVMTerminalTests.waitUntil("The rule text appears", timeout: 2) {
+            textField(in: content, showing: original) != nil
+        }
+        let field = try XCTUnwrap(textField(in: content, showing: original))
+        XCTAssertTrue(window.makeFirstResponder(field))
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        let commands = AppMenu(title: "").items.compactMap(\.submenu).flatMap(\.items).filter { $0.keyEquivalent == "z" }
+        let undo = try XCTUnwrap(commands.first { $0.keyEquivalentModifierMask == .command })
+        let redo = try XCTUnwrap(commands.first { $0.keyEquivalentModifierMask == [.command, .shift] })
+
+        preferencesVM.resetUndoHistory()
+        editor.insertText(replacement, replacementRange: NSRange(location: 0, length: original.utf16.count))
+        XCTAssertEqual(storedValue(), replacement)
+        XCTAssertTrue(editor.tryToPerform(try XCTUnwrap(undo.action), with: undo))
+        ApplicationVMTerminalTests.waitUntil("Undo restores the field", timeout: 2) {
+            field.stringValue == original
+        }
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        XCTAssertEqual(storedValue(), original)
+        XCTAssertFalse(preferencesVM.undoManager.canUndo)
+        XCTAssertTrue(preferencesVM.undoManager.canRedo)
+        XCTAssertTrue(window.tryToPerform(try XCTUnwrap(redo.action), with: redo))
+        XCTAssertEqual(storedValue(), replacement)
     }
 
     func testClearingUnfocusedRuleSearchRemovesOnlyTheCurrentFilter() throws {
