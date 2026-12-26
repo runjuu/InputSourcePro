@@ -524,6 +524,7 @@ struct Preferences {
         static let terminalRules = "terminalRules"
         static let enabledTerminals = "enabledTerminals"
 
+        static let shortcutOwnerIDs = "shortcutOwnerIDs"
         static let shortcutTriggerMode = "shortcutTriggerMode"
         static let singleModifierTrigger = "singleModifierTrigger"
         static let shortcutModeInputSourceMapping = "shortcutModeInputSourceMapping"
@@ -637,6 +638,9 @@ struct Preferences {
     }
 
     // MARK: - Shortcuts
+
+    @CodableUserDefault(Preferences.Key.shortcutOwnerIDs)
+    var shortcutOwnerIDs = Set<String>()
 
     @CodableUserDefault(Preferences.Key.shortcutTriggerMode)
     var shortcutTriggerMode = ShortcutTriggerMode.keyboardShortcut

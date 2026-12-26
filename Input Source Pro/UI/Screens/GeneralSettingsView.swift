@@ -468,7 +468,7 @@ struct GeneralSettingsView: View {
 
                     do {
                         try preferencesVM.importSettingsBackup(backup)
-                        indicatorVM.refreshShortcut()
+                        indicatorVM.refreshShortcut(undoable: false)
                         showSettingsBackupAlert(
                             title: "Settings Imported".i18n(),
                             message: "Settings Imported Message".i18n(),

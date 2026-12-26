@@ -238,7 +238,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             let backup = try preferencesVM.readSettingsBackup(from: fileURL)
             backUpCurrentSettings()
             try preferencesVM.importSettingsBackup(backup)
-            indicatorVM.refreshShortcut()
+            indicatorVM.refreshShortcut(undoable: false)
             guard !silent else { return }
             presentResultAlert(
                 title: "Settings Imported".i18n(),

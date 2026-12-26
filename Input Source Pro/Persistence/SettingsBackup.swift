@@ -119,6 +119,7 @@ struct SettingsBackupPreferences: Codable, Equatable {
     var isActiveWhenFocusedElementChanges: Bool?
     var isRestorePreviouslyUsedInputSource: Bool?
     var isFunctionKeysEnabled: Bool?
+    var shortcutOwnerIDs: Set<String>?
     var shortcutTriggerMode: ShortcutTriggerMode?
     var singleModifierTrigger: SingleModifierTrigger?
     var shortcutModeInputSourceMapping: [String: ShortcutTriggerMode]?
@@ -202,6 +203,7 @@ struct SettingsBackupPreferences: Codable, Equatable {
         isActiveWhenFocusedElementChanges = preferences.isActiveWhenFocusedElementChanges
         isRestorePreviouslyUsedInputSource = preferences.isRestorePreviouslyUsedInputSource
         isFunctionKeysEnabled = preferences.isFunctionKeysEnabled
+        shortcutOwnerIDs = preferences.shortcutOwnerIDs
         shortcutTriggerMode = preferences.shortcutTriggerMode
         singleModifierTrigger = preferences.singleModifierTrigger
         shortcutModeInputSourceMapping = preferences.shortcutModeInputSourceMapping
@@ -308,6 +310,14 @@ struct SettingsBackupPreferences: Codable, Equatable {
         set(\.isActiveWhenFocusedElementChanges, \.isActiveWhenFocusedElementChanges)
         set(\.isRestorePreviouslyUsedInputSource, \.isRestorePreviouslyUsedInputSource)
         set(\.isFunctionKeysEnabled, \.isFunctionKeysEnabled)
+        if let owners = shortcutOwnerIDs, let replaced = current.shortcutOwnerIDs, owners != replaced {
+            let active = preferences.shortcutOwnerIDs ?? []
+            preferences.shortcutOwnerIDs = active
+                .subtracting(replaced.subtracting(owners))
+                .union(owners.subtracting(replaced))
+        } else {
+            set(\.shortcutOwnerIDs, \.shortcutOwnerIDs)
+        }
         set(\.shortcutTriggerMode, \.shortcutTriggerMode)
         set(\.singleModifierTrigger, \.singleModifierTrigger)
         set(\.shortcutModeInputSourceMapping, \.shortcutModeInputSourceMapping)
@@ -633,6 +643,7 @@ extension PreferencesVM {
         didReplaceRecords = true
 
         var imported = backup.preferences
+        imported.shortcutOwnerIDs = imported.shortcutOwnerIDs ?? []
         if imported.showCurrentInputSourceShortcutMode == nil {
             imported.showCurrentInputSourceShortcutMode = .keyboardShortcut
         }

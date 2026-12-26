@@ -177,6 +177,19 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         XCTAssertEqual(vm.preferences.indicatorOpacity, 0.6)
     }
 
+    func testUndoingAGroupDeletionKeepsUnrelatedLayoutOwnershipChanges() {
+        let vm = makePreferencesVM(restoring: ["shortcutOwnerIDs"])
+        vm.update(undoable: false) { $0.shortcutOwnerIDs = ["group", "abc"] }
+        vm.update { $0.shortcutOwnerIDs = ["fr", "abc"] }
+        vm.update(undoable: false) { $0.shortcutOwnerIDs = ["fr", "pinyin"] }
+
+        vm.undoManager.undo()
+        XCTAssertEqual(vm.preferences.shortcutOwnerIDs, ["group", "pinyin"])
+
+        vm.undoManager.redo()
+        XCTAssertEqual(vm.preferences.shortcutOwnerIDs, ["fr", "pinyin"])
+    }
+
     func testUndoAndRedoRestoreRecordedKeyboardShortcuts() {
         let vm = makePreferencesVM(restoring: [])
         let name = KeyboardShortcuts.Name(UUID().uuidString)
@@ -474,7 +487,7 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
     }
 
     func testShortcutModeUndoAndRedoUpdateActiveHandlers() throws {
-        let vm = makePreferencesVM(restoring: ["shortcutModeGroupMapping", "singleModifierGroupMapping"])
+        let vm = makePreferencesVM(restoring: ["shortcutOwnerIDs", "shortcutModeGroupMapping", "singleModifierGroupMapping"])
         vm.addHotKeyGroup(inputSources: [])
         let group = try XCTUnwrap(vm.getHotKeyGroups().first)
         let name = KeyboardShortcuts.Name(try XCTUnwrap(group.id))
@@ -706,7 +719,9 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
 
         let shortcut = KeyboardShortcuts.Shortcut(.i, modifiers: [.command, .shift])
         KeyboardShortcuts.setShortcut(shortcut, for: shortcutName)
+        vm.update { $0.shortcutOwnerIDs = [PreferencesVM.showCurrentInputSourceShortcutId] }
         let exportedData = try vm.exportSettingsBackupData()
+        vm.update { $0.shortcutOwnerIDs = [] }
 
         vm.updateShowCurrentInputSourceMode(.keyboardShortcut)
         vm.updateShowCurrentInputSourceTrigger(.singlePress)
@@ -720,6 +735,7 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         XCTAssertEqual(decodedBackup.keyboardShortcuts[PreferencesVM.showCurrentInputSourceShortcutId], shortcut)
 
         try vm.importSettingsBackup(decodedBackup)
+        XCTAssertEqual(vm.preferences.shortcutOwnerIDs, [PreferencesVM.showCurrentInputSourceShortcutId])
         XCTAssertEqual(vm.showCurrentInputSourceMode(), .singleModifier)
         XCTAssertEqual(vm.showCurrentInputSourceTrigger(), .doublePress)
         XCTAssertEqual(vm.showCurrentInputSourceCombo(), combo)
@@ -740,6 +756,7 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
             keyboardShortcuts: [:]
         )
         try vm.importSettingsBackup(legacyBackup)
+        XCTAssertEqual(vm.preferences.shortcutOwnerIDs, [])
         XCTAssertNil(KeyboardShortcuts.getShortcut(for: shortcutName))
         XCTAssertEqual(vm.showCurrentInputSourceMode(), .keyboardShortcut)
         XCTAssertEqual(vm.showCurrentInputSourceTrigger(), .singlePress)

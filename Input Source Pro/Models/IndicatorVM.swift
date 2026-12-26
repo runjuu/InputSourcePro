@@ -31,7 +31,6 @@ final class IndicatorVM: ObservableObject {
 
     let showCurrentInputSourceSubject = PassthroughSubject<Void, Never>()
 
-    private var shortcutOwners: [ShortcutConflict.Trigger: String] = [:]
     @Published private(set) var shortcutConflicts: [String: String] = [:]
 
     @Published
@@ -42,8 +41,6 @@ final class IndicatorVM: ObservableObject {
             NSLog("Input Source Pro: input-source action relay TERMINAL FAULT %@; subsequent actions rejected until restart", String(describing: fault))
         }
     )
-
-    var refreshShortcutSubject = PassthroughSubject<Void, Never>()
 
     private(set) lazy var activateEventPublisher = Publishers.MergeMany([
         longMouseDownPublisher(),
@@ -285,8 +282,20 @@ extension IndicatorVM {
         actionRelay.send(action)
     }
 
-    func refreshShortcut() {
-        refreshShortcutSubject.send(())
+    func refreshShortcut(undoable: Bool = true) {
+        let previousOwners = preferencesVM.preferences.shortcutOwnerIDs ?? []
+        let registrations = ShortcutConflict.registrations(
+            for: shortcutBindings(), previousOwners: previousOwners
+        ) {
+            KeyboardShortcuts.getShortcut(for: .init($0))
+        }
+        if registrations.owners != previousOwners {
+            preferencesVM.update(undoable: undoable) { $0.shortcutOwnerIDs = registrations.owners }
+        }
+        if shortcutConflicts != registrations.conflicts {
+            shortcutConflicts = registrations.conflicts
+        }
+        shortcutTriggerManager.updateBindings(registrations.active)
     }
 
     private func watchState() {
@@ -355,31 +364,14 @@ extension IndicatorVM {
             .sink(receiveValue: { [weak self] in self?.send(.switchInputSourceByShortcut($0)) })
             .store(in: cancelBag)
 
-        refreshShortcutSubject
-            .sink { [weak self] _ in
-                guard let self = self else { return }
-
-                let registrations = ShortcutConflict.registrations(
-                    for: self.shortcutBindings(), previousOwners: self.shortcutOwners
-                ) {
-                    KeyboardShortcuts.getShortcut(for: .init($0))
-                }
-                self.shortcutOwners = registrations.owners
-                if self.shortcutConflicts != registrations.conflicts {
-                    self.shortcutConflicts = registrations.conflicts
-                }
-                self.shortcutTriggerManager.updateBindings(registrations.active)
-            }
-            .store(in: cancelBag)
-
         preferencesVM.undoRedoChanges
             .merge(with: preferencesVM.enabledInputSourceChanges)
             .sink { [weak self] _ in
-                self?.refreshShortcut()
+                self?.refreshShortcut(undoable: false)
             }
             .store(in: cancelBag)
 
-        refreshShortcut()
+        refreshShortcut(undoable: false)
         send(.start)
     }
 
