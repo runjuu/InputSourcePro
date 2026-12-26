@@ -31,6 +31,8 @@ final class IndicatorVM: ObservableObject {
 
     let showCurrentInputSourceSubject = PassthroughSubject<Void, Never>()
 
+    private var shortcutOwners: ShortcutConflict.Owners = [:]
+    private var restoredShortcutOwners: ShortcutConflict.Owners?
     @Published private(set) var shortcutConflicts: [String: String] = [:]
 
     @Published
@@ -285,17 +287,37 @@ extension IndicatorVM {
     func refreshShortcut(undoable: Bool = true) {
         let previousOwners = preferencesVM.preferences.shortcutOwnerIDs ?? []
         let registrations = ShortcutConflict.registrations(
-            for: shortcutBindings(), previousOwners: previousOwners
+            for: shortcutBindings(), previousOwners: previousOwners, restoredOwners: restoredShortcutOwners ?? [:]
         ) {
             KeyboardShortcuts.getShortcut(for: .init($0))
         }
+        restoredShortcutOwners = nil
+        if undoable {
+            registerShortcutOwnerUndo(restoring: shortcutOwners, replacing: registrations.ownersByTrigger)
+        }
+        shortcutOwners = registrations.ownersByTrigger
         if registrations.owners != previousOwners {
-            preferencesVM.update(undoable: undoable) { $0.shortcutOwnerIDs = registrations.owners }
+            preferencesVM.update(undoable: false) { $0.shortcutOwnerIDs = registrations.owners }
         }
         if shortcutConflicts != registrations.conflicts {
             shortcutConflicts = registrations.conflicts
         }
         shortcutTriggerManager.updateBindings(registrations.active)
+    }
+
+    private func registerShortcutOwnerUndo(
+        restoring before: ShortcutConflict.Owners,
+        replacing after: ShortcutConflict.Owners
+    ) {
+        guard before != after else { return }
+        preferencesVM.undoManager.registerUndo(withTarget: self) { vm in
+            var restored = vm.restoredShortcutOwners ?? vm.shortcutOwners
+            for trigger in Set(before.keys).union(after.keys) where before[trigger] != after[trigger] {
+                restored[trigger] = before[trigger]
+            }
+            vm.restoredShortcutOwners = restored
+            vm.registerShortcutOwnerUndo(restoring: after, replacing: before)
+        }
     }
 
     private func watchState() {

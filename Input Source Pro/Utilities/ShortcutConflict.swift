@@ -18,20 +18,24 @@ enum ShortcutConflict {
         let shortcut: Shortcut?
     }
 
-    private enum Trigger: Hashable {
+    enum Trigger: Hashable {
         case keyboard(KeyboardShortcuts.Shortcut)
         case modifier(ModifierCombo)
     }
 
+    typealias Owners = [Trigger: String]
+
     struct Registrations {
         let active: [ShortcutBinding]
-        let owners: Set<String>
+        let ownersByTrigger: Owners
+        var owners: Set<String> { Set(ownersByTrigger.values) }
         let conflicts: [String: String]
     }
 
     static func registrations(
         for bindings: [ShortcutBinding],
         previousOwners: Set<String> = [],
+        restoredOwners: Owners = [:],
         keyboardShortcut: (String) -> KeyboardShortcuts.Shortcut?
     ) -> Registrations {
         var triggers: [String: Trigger] = [:]
@@ -55,6 +59,9 @@ enum ShortcutConflict {
                 owners[trigger] = binding.id
             }
         }
+        for (trigger, id) in restoredOwners where triggers[id] == trigger {
+            owners[trigger] = id
+        }
         let displayID = PreferencesVM.showCurrentInputSourceShortcutId
         if let trigger = triggers[displayID] {
             owners[trigger] = displayID
@@ -63,7 +70,7 @@ enum ShortcutConflict {
         let conflicts = triggers.compactMapValues { owners[$0] }.filter { $0.key != $0.value }
         return Registrations(
             active: bindings.filter { conflicts[$0.id] == nil },
-            owners: Set(owners.values),
+            ownersByTrigger: owners,
             conflicts: conflicts
         )
     }
