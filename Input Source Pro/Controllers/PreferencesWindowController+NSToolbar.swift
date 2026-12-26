@@ -344,24 +344,19 @@ extension PreferencesWindowController: NSSearchFieldDelegate {
     }
 
     @objc func focusRulesSearch(_: Any?) {
-        guard isRulesTab(navigationVM.selection) else { return }
-        if Self.supportsNativeCompactSearch {
-            isRulesSearchActive = true
-            updateRulesSearchPreferredWidth()
-            setNativeSearchExpanded(true, animated: true)
-            DispatchQueue.main.async { [weak self] in
-                self?.rulesSearchToolbarItem?.beginSearchInteraction()
-            }
-            return
-        }
-
-        if !isRulesSearchActive {
-            isRulesSearchActive = true
-            updateToolbarItems(for: navigationVM.selection)
-        }
+        let tab = navigationVM.selection
+        guard isRulesTab(tab) else { return }
         DispatchQueue.main.async { [weak self] in
-            self?.updateRulesSearchPreferredWidth()
-            self?.rulesSearchToolbarItem?.beginSearchInteraction()
+            guard let self, self.navigationVM.selection == tab else { return }
+            let native = Self.supportsNativeCompactSearch
+            if !self.isRulesSearchActive {
+                self.isRulesSearchActive = true
+                if !native { self.updateToolbarItems(for: tab) }
+            }
+            self.window?.layoutIfNeeded()
+            self.updateRulesSearchPreferredWidth()
+            if native { self.setNativeSearchExpanded(true, animated: true) }
+            self.rulesSearchToolbarItem?.beginSearchInteraction()
         }
     }
 
