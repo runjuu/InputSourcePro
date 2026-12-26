@@ -104,9 +104,9 @@ extension BrowserRule {
 
     static func sampleURL(from sampleValue: String) -> URL? {
         guard !sampleValue.isEmpty else { return nil }
-        let lowercased = sampleValue.lowercased()
-        let hasScheme = lowercased.hasPrefix("http://") || lowercased.hasPrefix("https://")
-        guard let url = URL(string: hasScheme ? sampleValue : "http://\(sampleValue)"),
+        let hasScheme = sampleValue.range(of: #"^[^:/?#]+://"#, options: .regularExpression) != nil
+        let prefix = sampleValue.hasPrefix("//") ? "http:" : "http://"
+        guard let url = URL(string: hasScheme ? sampleValue : prefix + sampleValue),
               let host = url.host, !host.isEmpty
         else { return nil }
         return url.removeFragment()
