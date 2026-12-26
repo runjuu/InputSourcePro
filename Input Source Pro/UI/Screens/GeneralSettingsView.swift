@@ -682,6 +682,7 @@ private struct ScriptableSettingsImportGuideView: View {
     }
 }
 
+@MainActor
 struct SystemInputSourceIndicatorPreference {
     static let preferenceKey: CFString = "TSMLanguageIndicatorEnabled" as CFString
     let read: () -> CFPropertyList?
@@ -725,25 +726,40 @@ struct SystemInputSourceIndicatorPreference {
 
     var isHidden: Bool { Self.isHidden(rawValue: read()) }
 
-    @MainActor
     func setHidden(_ hidden: Bool, undoManager: UndoManager) {
-        write(hidden ? kCFBooleanFalse : nil)
+        let previous = read()
+        guard Self.isHidden(rawValue: previous) != hidden else { return }
+        replace(previous, with: hidden ? kCFBooleanFalse : nil, undoManager: undoManager)
+    }
+
+    private func replace(_ previous: CFPropertyList?, with value: CFPropertyList?, undoManager: UndoManager) {
+        write(value)
+        undoManager.registerUndo(withTarget: undoManager) { manager in
+            guard matches(value) else { return }
+            replace(value, with: previous, undoManager: manager)
+        }
+    }
+
+    private func matches(_ expected: CFPropertyList?) -> Bool {
+        guard let expected else { return read() == nil }
+        guard let current = read() else { return false }
+        return CFGetTypeID(current) == CFGetTypeID(expected) && CFEqual(current, expected)
     }
 }
 
 private struct SystemInputSourceIndicatorToggle: View {
     @EnvironmentObject private var preferencesVM: PreferencesVM
-    private let preference = SystemInputSourceIndicatorPreference.system
-    @State private var isHidden = false
-    @State private var isRebootRequired = false
+    private static let preference = SystemInputSourceIndicatorPreference.system
+    private static let initiallyHidden = preference.isHidden
+    @State private var isHidden = Self.initiallyHidden
 
     var body: some View {
+        let isRebootRequired = isHidden != Self.initiallyHidden
         let toggleBinding = Binding(
             get: { isHidden },
             set: { newValue in
-                isHidden = newValue
-                preference.setHidden(newValue, undoManager: preferencesVM.undoManager)
-                isRebootRequired = true
+                Self.preference.setHidden(newValue, undoManager: preferencesVM.undoManager)
+                isHidden = Self.preference.isHidden
             }
         )
 
@@ -798,7 +814,10 @@ private struct SystemInputSourceIndicatorToggle: View {
             }
         }
         .onAppear {
-            isHidden = preference.isHidden
+            isHidden = Self.preference.isHidden
+        }
+        .onReceive(preferencesVM.undoRedoChanges) { _ in
+            isHidden = Self.preference.isHidden
         }
     }
 }
