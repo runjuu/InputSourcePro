@@ -13,22 +13,12 @@ final class PreferencesSplitViewController: NSSplitViewController {
 
     func restoreRulesListWidth(_ targetWidth: CGFloat) -> CGFloat {
         splitView.layoutSubtreeIfNeeded()
-        let listMin = splitViewItems[1].minimumThickness
-        let detailMin = splitViewItems[2].minimumThickness
-        let dividerThickness = splitView.dividerThickness
-        let sidebarEnd = splitView.arrangedSubviews[0].frame.width + dividerThickness
-        let totalWidth = splitView.bounds.width
-        let maxMiddle = max(listMin, totalWidth - sidebarEnd - detailMin - dividerThickness)
-        let finalMiddleWidth = min(max(targetWidth, listMin), maxMiddle)
-
-        let dividerPosition: CGFloat
-        if splitView.userInterfaceLayoutDirection == .rightToLeft {
-            dividerPosition = totalWidth - sidebarEnd - finalMiddleWidth
-        } else {
-            dividerPosition = sidebarEnd + finalMiddleWidth
-        }
-        splitView.setPosition(dividerPosition, ofDividerAt: 1)
-        return finalMiddleWidth
+        let list = splitView.arrangedSubviews[1]
+        let leadingOffset = splitView.userInterfaceLayoutDirection == .rightToLeft
+            ? splitView.bounds.maxX - list.frame.maxX
+            : list.frame.minX - splitView.bounds.minX
+        splitView.setPosition(leadingOffset + targetWidth, ofDividerAt: 1)
+        return list.frame.width
     }
 }
 
@@ -51,8 +41,7 @@ class PreferencesWindowController: NSWindowController {
     let rulesLayout = RulesLayoutState()
     private let sidebarWidth: CGFloat
 
-    let splitViewController: NSSplitViewController
-    private let preferencesSplitViewController = PreferencesSplitViewController()
+    let splitViewController = PreferencesSplitViewController()
     private let sidebarItem: NSSplitViewItem
     private let detailItem: NSSplitViewItem
     private let rulesListItem: NSSplitViewItem
@@ -81,7 +70,6 @@ class PreferencesWindowController: NSWindowController {
         self.indicatorVM = indicatorVM
         self.feedbackVM = feedbackVM
         self.inputSourceVM = inputSourceVM
-        self.splitViewController = preferencesSplitViewController
 
         let sidebarHC = NSHostingController(
             rootView: PreferencesSidebarView()
@@ -139,16 +127,16 @@ class PreferencesWindowController: NSWindowController {
         )
         rulesDetailItem = NSSplitViewItem(viewController: rulesDetailHC)
 
-        preferencesSplitViewController.addSplitViewItem(sidebarItem)
-        preferencesSplitViewController.addSplitViewItem(detailItem)
+        splitViewController.addSplitViewItem(sidebarItem)
+        splitViewController.addSplitViewItem(detailItem)
 
-        let window = NSWindow(contentViewController: preferencesSplitViewController)
+        let window = NSWindow(contentViewController: splitViewController)
 
         super.init(window: window)
 
         window.delegate = self
 
-        preferencesSplitViewController.onRulesListWidthChanged = { [weak self] width in
+        splitViewController.onRulesListWidthChanged = { [weak self] width in
             guard let self, !self.isUpdatingLayout, width > 0 else { return }
             if abs(self.rulesLayout.rulesListWidth - width) > 0.5 {
                 self.rulesLayout.rulesListWidth = width
@@ -268,7 +256,7 @@ class PreferencesWindowController: NSWindowController {
 
                     let saved = UserDefaults.standard.double(forKey: Self.rulesListWidthDefaultsKey)
                     let targetWidth = saved > 0 ? CGFloat(saved) : max(listMin, 270)
-                    rulesLayout.rulesListWidth = preferencesSplitViewController.restoreRulesListWidth(targetWidth)
+                    rulesLayout.rulesListWidth = splitViewController.restoreRulesListWidth(targetWidth)
                 }
 
                 updateToolbarItems(for: nav)

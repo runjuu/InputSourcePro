@@ -230,6 +230,9 @@ struct PositionSettingsView: View {
 
     private var isCursorPositionEnabled: Bool {
         let preferences = preferencesVM.preferences
+        if preferences.isAlwaysDisplayIndicatorNearMouseEnabled {
+            return preferences.isAlwaysOnIndicatorEnabled
+        }
         return preferences.isEnhancedModeEnabled
             && (preferences.tryToDisplayIndicatorNearCursor
                 || preferences.isEnableAlwaysOnIndicator
