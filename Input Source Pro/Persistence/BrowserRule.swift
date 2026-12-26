@@ -104,10 +104,12 @@ extension BrowserRule {
 
     static func sampleURL(from sampleValue: String) -> URL? {
         guard !sampleValue.isEmpty else { return nil }
-        if sampleValue.starts(with: "http://") || sampleValue.starts(with: "https://") {
-            return URL(string: sampleValue)
-        }
-        return URL(string: "http://\(sampleValue)")
+        let lowercased = sampleValue.lowercased()
+        let hasScheme = lowercased.hasPrefix("http://") || lowercased.hasPrefix("https://")
+        guard let url = URL(string: hasScheme ? sampleValue : "http://\(sampleValue)"),
+              let host = url.host, !host.isEmpty
+        else { return nil }
+        return url.removeFragment()
     }
 
     static func validate(type: BrowserRuleType, url: URL, value: String?) -> Bool {
