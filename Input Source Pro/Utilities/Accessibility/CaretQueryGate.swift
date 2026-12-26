@@ -76,6 +76,9 @@ final class CaretQueryGate<Position> {
 
         if trigger == .text { quietUntil = now() + CaretQueryLimit.typingPause }
         if trigger == .focus || trigger == .resumed { quietUntil = 0 }
+        // A poll for the previous field can still be in flight. Its caret
+        // must disappear before waiting for the new field's geometry.
+        if trigger == .focus, !usingHelper { send(nil) }
 
         request(trigger)
     }

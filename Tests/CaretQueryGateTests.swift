@@ -197,6 +197,21 @@ final class CaretQueryGateTests: XCTestCase {
         XCTAssertEqual(h.starts.count, 2)
     }
 
+    func testChangingFieldHidesTheOldCaretWhileThePreviousPollFinishes() {
+        let h = Harness()
+        h.gate.receive(.resumed)
+        h.finish(after: 0.002)
+        h.gate.receive(.poll)
+        h.gate.receive(.focus)
+        XCTAssertEqual(h.positions, [1, nil])
+        XCTAssertEqual(h.starts.count, 2)
+        h.finish(after: 0.002)
+        XCTAssertEqual(h.positions, [1, nil], "The previous field's reply must not restore its caret")
+        XCTAssertEqual(h.starts.count, 3)
+        h.finish(after: 0.002)
+        XCTAssertEqual(h.positions, [1, nil, 3])
+    }
+
     func testFocusOverridesWaitAndHasPriorityOverPendingText() {
         let h = Harness()
         h.startSlow()
@@ -221,7 +236,7 @@ final class CaretQueryGateTests: XCTestCase {
         h.gate.receive(.text)
         h.gate.receive(.focus)
         h.finish(after: 0.125)
-        XCTAssertEqual(h.positions, [1, nil])
+        XCTAssertEqual(h.positions, [1, nil, nil], "Focus and scrolling both invalidate the old caret")
         h.gate.receive(.resumed)
         XCTAssertEqual(h.starts, [0, 0.125, 0.25])
     }
