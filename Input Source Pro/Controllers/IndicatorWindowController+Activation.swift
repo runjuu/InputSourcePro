@@ -243,10 +243,15 @@ extension IndicatorWindowController {
             },
             getPosition: { [weak self] app in
                 guard let self else { return Just(.hidden).eraseToAnyPublisher() }
-                return self.caretPlacementPublisher(
-                    app: app,
-                    heights: self.alwaysOnIndicator.$indicatorHeight.compactMap { $0 }.eraseToAnyPublisher()
-                )
+                let preferences = self.preferencesVM
+                let layouts = self.alwaysOnIndicator.$indicatorHeight
+                    .compactMap { $0 }
+                    .map { preferences.caretLayout(indicatorHeight: $0) }
+                    .eraseToAnyPublisher()
+                return Self.caretPlacementPublisher(
+                    isScrolling: Self.caretTrackingEvents(app: app),
+                    layouts: layouts
+                ) { preferences.getAlwaysOnIndicatorPositionPublisher(app: app, layout: $0) }
                 .removeDuplicates()
                 .eraseToAnyPublisher()
             }
@@ -423,34 +428,6 @@ extension IndicatorWindowController {
 
             return .caret(position.point)
         }
-
-        static func placementPublisher(
-            isScrolling: AnyPublisher<Bool, Never>,
-            getPosition: @escaping () -> AnyPublisher<PreferencesVM.IndicatorPositionInfo?, Never>
-        ) -> AnyPublisher<Placement, Never> {
-            Deferred {
-                var lastPosition: PreferencesVM.IndicatorPositionInfo?
-
-                return isScrolling
-                    .flatMapLatest { isScrolling -> AnyPublisher<Placement, Never> in
-                        if isScrolling {
-                            // Hide a pinned caret immediately without querying moving
-                            // content. Mouse following stays active during scrolling.
-                            return Just(placement(isScrolling: true, position: lastPosition))
-                                .eraseToAnyPublisher()
-                        }
-
-                        return getPosition()
-                            .map { position in
-                                lastPosition = position
-                                return placement(isScrolling: false, position: position)
-                            }
-                            .eraseToAnyPublisher()
-                    }
-                    .removeDuplicates()
-            }
-            .eraseToAnyPublisher()
-        }
     }
 
     private static let mouseMoveEvents: NSEvent.EventTypeMask = [
@@ -495,11 +472,12 @@ extension IndicatorWindowController {
         // colours, per-keyboard customisation). A @Published value is delivered
         // before its property is updated, so hop to the main queue first.
         let styleChanged = Publishers.Merge3(
-            preferencesVM.$preferences.mapToVoid().eraseToAnyPublisher(),
-            preferencesVM.$keyboardConfigs.mapToVoid().eraseToAnyPublisher(),
-            indicatorVM.$isCapsLockOn.mapToVoid().eraseToAnyPublisher()
+            preferencesVM.$preferences.dropFirst().mapToVoid().eraseToAnyPublisher(),
+            preferencesVM.$keyboardConfigs.dropFirst().mapToVoid().eraseToAnyPublisher(),
+            indicatorVM.$isCapsLockOn.dropFirst().mapToVoid().eraseToAnyPublisher()
         )
         .receive(on: DispatchQueue.main)
+        .prepend(())
 
         // Take the input source from the emitted state for the same reason:
         // reading indicatorVM.state here would lag one change behind.
@@ -512,10 +490,6 @@ extension IndicatorWindowController {
     }
 
     private func alwaysNearMousePublisher() -> AnyPublisher<Void, Never> {
-        // Give the indicator content right away so it has a size to be placed with.
-        let source = indicatorVM.state.inputSource
-        updateIndicator(event: .inputSourceChanges(source, .noChanges), inputSource: source)
-
         let caretTrackingPreferred = preferencesVM.$preferences
             .map(\.isAlwaysOnIndicatorEnabled)
             .removeDuplicates()
@@ -561,17 +535,18 @@ extension IndicatorWindowController {
                 }
 
                 let refresh = Publishers.Merge(self.pinnedContentPublisher(), spaceChanged)
-                    .prepend(())
+                    .eraseToAnyPublisher()
 
                 let placement: AnyPublisher<AlwaysNearMouse.Placement, Never>
                 if caretTrackingPreferred,
                    let app = appKind?.getApp(),
                    self.preferencesVM.isAbleToQueryLocation(app)
                 {
-                    let heights = refresh
-                        .compactMap { self.pinnedCaretHeight }
-                        .eraseToAnyPublisher()
-                    placement = self.caretPlacementPublisher(app: app, heights: heights)
+                    placement = self.pinnedCaretPlacementPublisher(
+                        refresh: refresh, isScrolling: Self.caretTrackingEvents(app: app)
+                    ) { [preferencesVM = self.preferencesVM] in
+                        preferencesVM.getAlwaysOnIndicatorPositionPublisher(app: app, layout: $0)
+                    }
                 } else {
                     placement = refresh.map { .mouse }.eraseToAnyPublisher()
                 }
@@ -599,19 +574,18 @@ extension IndicatorWindowController {
             .eraseToAnyPublisher()
     }
 
-    /// Where the always-on indicator would put the indicator for this app, driven
-    /// by the same signals it uses (caret changes, a 1s poll, scrolling).
-    private func caretPlacementPublisher(
-        app: NSRunningApplication,
-        heights: AnyPublisher<CGFloat, Never>
+    func pinnedCaretPlacementPublisher(
+        refresh: AnyPublisher<Void, Never>,
+        isScrolling: AnyPublisher<Bool, Never>,
+        getPosition: @escaping (IndicatorPosition.CaretLayout) -> AnyPublisher<PreferencesVM.IndicatorPositionInfo?, Never>
     ) -> AnyPublisher<AlwaysNearMouse.Placement, Never> {
-        Self.caretPlacementPublisher(
-            isScrolling: Self.caretTrackingEvents(app: app),
-            layouts: heights.map { [preferencesVM] in preferencesVM.caretLayout(indicatorHeight: $0) }
-                .eraseToAnyPublisher()
-        ) { [preferencesVM] in
-            preferencesVM.getAlwaysOnIndicatorPositionPublisher(app: app, layout: $0)
-        }
+        let layouts = refresh
+            .compactMap { self.pinnedCaretHeight }
+            .map { self.preferencesVM.caretLayout(indicatorHeight: $0) }
+            .eraseToAnyPublisher()
+        return Self.caretPlacementPublisher(isScrolling: isScrolling, layouts: layouts, getPosition: getPosition)
+            .prepend(.hidden)
+            .eraseToAnyPublisher()
     }
 
     static func caretPlacementPublisher(
@@ -619,16 +593,33 @@ extension IndicatorWindowController {
         layouts: AnyPublisher<IndicatorPosition.CaretLayout, Never>,
         getPosition: @escaping (IndicatorPosition.CaretLayout) -> AnyPublisher<PreferencesVM.IndicatorPositionInfo?, Never>
     ) -> AnyPublisher<AlwaysNearMouse.Placement, Never> {
-        let refresh = layouts.share(replay: 1)
-        let placement = AlwaysNearMouse.placementPublisher(isScrolling: isScrolling) {
-            refresh
-                .removeDuplicates()
-                .flatMapLatest(getPosition)
-                .eraseToAnyPublisher()
+        Deferred {
+            var lastPosition: PreferencesVM.IndicatorPositionInfo?
+            let refresh = layouts.enumerated().share(replay: 1)
+            let layoutChanges = refresh.map(\.element).removeDuplicates()
+
+            return Publishers.CombineLatest(isScrolling, layoutChanges)
+                .flatMapLatest { scrolling, layout in
+                    let placement: AnyPublisher<AlwaysNearMouse.Placement, Never>
+                    if scrolling {
+                        placement = Just(AlwaysNearMouse.placement(isScrolling: true, position: lastPosition))
+                            .eraseToAnyPublisher()
+                    } else {
+                        placement = getPosition(layout)
+                            .map { position in
+                                lastPosition = position
+                                return AlwaysNearMouse.placement(isScrolling: false, position: position)
+                            }
+                            .eraseToAnyPublisher()
+                    }
+                    return placement.combineLatest(refresh)
+                        .filter { _, current in current.element == layout }
+                        .map { placement, current in (placement, current.index) }
+                }
+                .removeDuplicates(by: ==)
+                .map(\.0)
         }
-        return Publishers.CombineLatest(placement, refresh)
-            .map { placement, _ in placement }
-            .eraseToAnyPublisher()
+        .eraseToAnyPublisher()
     }
 
     private var pinnedCaretDisplayMode: IndicatorViewController.DisplayMode {

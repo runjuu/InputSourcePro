@@ -129,43 +129,82 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
         try withIndicatorController { controller in
             controller.preferencesVM.preferences.isAlwaysDisplayIndicatorNearMouse = true
             controller.preferencesVM.preferences.isShowCapsLockStatus = false
+            controller.preferencesVM.preferences.indicatorCaretPosition = .below
+            controller.preferencesVM.preferences.indicatorCustomSize = 36
             let window = try XCTUnwrap(controller.window)
             let view = controller.indicatorVC
             var expirations: [PassthroughSubject<Void, Never>] = []
-            let requests = controller.pinnedContentPublisher { _ in
-                let expiry = PassthroughSubject<Void, Never>()
-                expirations.append(expiry)
-                return expiry.eraseToAnyPublisher()
-            }.sink { _ in }
-            defer { requests.cancel() }
-            ApplicationVMTerminalTests.waitUntil("the initial pinned content arrives") { view.config != nil }
+            var queries: [(layout: IndicatorPosition.CaretLayout, reply: PassthroughSubject<PreferencesVM.IndicatorPositionInfo?, Never>)] = []
 
-            @MainActor func place(at x: CGFloat, compact: Bool) throws {
+            @MainActor func trackApp() -> AnyCancellable {
+                let content = controller.pinnedContentPublisher { _ in
+                    let expiry = PassthroughSubject<Void, Never>()
+                    expirations.append(expiry)
+                    return expiry.eraseToAnyPublisher()
+                }
+                return controller.pinnedCaretPlacementPublisher(
+                    refresh: content, isScrolling: Just(false).eraseToAnyPublisher()
+                ) { layout in
+                    let reply = PassthroughSubject<PreferencesVM.IndicatorPositionInfo?, Never>()
+                    queries.append((layout, reply))
+                    return reply.eraseToAnyPublisher()
+                }
+                .sink { controller.apply(placement: $0) }
+            }
+
+            @MainActor func reply(at x: CGFloat) throws {
+                let query = try XCTUnwrap(queries.last)
                 let caret = CursorRectInfo(rect: CGRect(x: x, y: 300, width: 2, height: 20), kind: .caret)
                 let point = try XCTUnwrap(caret.indicatorPoint(
                     on: [CGRect(x: 0, y: 0, width: 1440, height: 900)],
-                    caretPosition: .below, indicatorHeight: try XCTUnwrap(controller.pinnedCaretHeight)
+                    caretPosition: query.layout.position, indicatorHeight: query.layout.height
                 ))
-                controller.apply(placement: .caret(point))
+                query.reply.send((.inputCursor, point))
+            }
+
+            @MainActor func checkVisible(at x: CGFloat, compact: Bool) throws {
+                XCTAssertTrue(controller.isActive)
                 let shown = try XCTUnwrap(compact ? view.alwaysOnView : view.normalView)
                 let hidden = try XCTUnwrap(compact ? view.normalView : view.alwaysOnView)
                 XCTAssertGreaterThan(shown.alphaValue, 0)
                 XCTAssertEqual(hidden.alphaValue, 0)
                 let frame = window.convertToScreen(shown.convert(shown.bounds, to: nil))
                 XCTAssertEqual(frame.maxY, 294, accuracy: 1)
-                if compact { XCTAssertEqual(frame.midX, x + 1, accuracy: 1) }
+                XCTAssertEqual(compact ? frame.midX : frame.minX, x + 1, accuracy: 1)
             }
 
-            try place(at: 400, compact: true)
+            var subscription = trackApp()
+            defer { subscription.cancel() }
+            try reply(at: 400)
+            try checkVisible(at: 400, compact: true)
+            let dotHeight = try XCTUnwrap(view.alwaysOnView).bounds.height
             controller.indicatorVM.showCurrentInputSourceSubject.send(())
-            try place(at: 400, compact: false)
+            try checkVisible(at: 400, compact: true)
+            try reply(at: 400)
+            try checkVisible(at: 400, compact: false)
+            let labelHeight = try XCTUnwrap(view.normalView).bounds.height
+            XCTAssertGreaterThan(labelHeight, dotHeight)
             XCTAssertNil(view.config?.badge)
             controller.indicatorVM.showCurrentInputSourceSubject.send(())
             XCTAssertEqual(expirations.count, 2)
             expirations.first?.send(())
-            try place(at: 450, compact: false)
+            XCTAssertEqual(queries.count, 2)
+            try reply(at: 450)
+            try checkVisible(at: 450, compact: false)
             expirations.last?.send(())
-            try place(at: 450, compact: true)
+            try checkVisible(at: 450, compact: false)
+            try reply(at: 450)
+            try checkVisible(at: 450, compact: true)
+
+            controller.indicatorVM.showCurrentInputSourceSubject.send(())
+            let oldApp = try XCTUnwrap(queries.last)
+            subscription.cancel()
+            subscription = trackApp()
+            XCTAssertEqual(queries.map { $0.layout.height }, [dotHeight, labelHeight, dotHeight, labelHeight, dotHeight])
+            oldApp.reply.send((.inputCursor, .zero))
+            XCTAssertFalse(controller.isActive)
+            try reply(at: 500)
+            try checkVisible(at: 500, compact: true)
         }
     }
 
@@ -458,7 +497,7 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
         let keys = [
             "isDetectSpotlightLikeApp", "isEnableAlwaysOnIndicator", "tryToDisplayIndicatorNearCursor",
             "isAlwaysDisplayIndicatorNearMouse", "indicatorPosition", "indicatorAnimationStyle",
-            "isShowCapsLockStatus", "isKeepCapsLockIndicatorVisible",
+            "isShowCapsLockStatus", "isKeepCapsLockIndicatorVisible", "indicatorCaretPosition", "indicatorCustomSize",
         ]
         let defaults = UserDefaults.standard
         let domain = Bundle.main.bundleIdentifier.flatMap { defaults.persistentDomain(forName: $0) } ?? [:]

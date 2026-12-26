@@ -11,6 +11,8 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
     private typealias Placement = IndicatorWindowController.AlwaysNearMouse.Placement
 
     private let point = CGPoint(x: 10, y: 20)
+    private let dotLayout = IndicatorPosition.CaretLayout(position: .below, height: 8)
+    private let labelLayout = IndicatorPosition.CaretLayout(position: .below, height: 36)
 
     func testScrollingHidesCaret() {
         XCTAssertEqual(
@@ -62,9 +64,10 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
             let scrolling = PassthroughSubject<Bool, Never>()
             var placements: [Placement] = []
             var queryCount = 0
-            let subscription = IndicatorWindowController.AlwaysNearMouse.placementPublisher(
-                isScrolling: scrolling.eraseToAnyPublisher()
-            ) {
+            let subscription = IndicatorWindowController.caretPlacementPublisher(
+                isScrolling: scrolling.eraseToAnyPublisher(),
+                layouts: Just(dotLayout).eraseToAnyPublisher()
+            ) { _ in
                 queryCount += 1
                 return Just(position).eraseToAnyPublisher()
             }
@@ -89,9 +92,10 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
             let position = PassthroughSubject<PreferencesVM.IndicatorPositionInfo?, Never>()
             var placements: [Placement] = []
             var queryCount = 0
-            let subscription = IndicatorWindowController.AlwaysNearMouse.placementPublisher(
-                isScrolling: scrolling.eraseToAnyPublisher()
-            ) {
+            let subscription = IndicatorWindowController.caretPlacementPublisher(
+                isScrolling: scrolling.eraseToAnyPublisher(),
+                layouts: Just(dotLayout).eraseToAnyPublisher()
+            ) { _ in
                 queryCount += 1
                 return position.eraseToAnyPublisher()
             }
@@ -127,9 +131,10 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
         let scrolling = PassthroughSubject<Bool, Never>()
         let position = PassthroughSubject<PreferencesVM.IndicatorPositionInfo?, Never>()
         var placements: [Placement] = []
-        let subscription = IndicatorWindowController.AlwaysNearMouse.placementPublisher(
+        let subscription = IndicatorWindowController.caretPlacementPublisher(
             isScrolling: scrolling.eraseToAnyPublisher(),
-            getPosition: { position.eraseToAnyPublisher() }
+            layouts: Just(dotLayout).eraseToAnyPublisher(),
+            getPosition: { _ in position.eraseToAnyPublisher() }
         )
         .sink { placements.append($0) }
 
@@ -145,7 +150,7 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
     }
 
     func testPinnedLabelWaitsForItsOwnBelowCaretPosition() {
-        let layouts = CurrentValueSubject<IndicatorPosition.CaretLayout, Never>(.init(position: .below, height: 8))
+        let layouts = CurrentValueSubject<IndicatorPosition.CaretLayout, Never>(dotLayout)
         let dot = PassthroughSubject<PreferencesVM.IndicatorPositionInfo?, Never>()
         let label = PassthroughSubject<PreferencesVM.IndicatorPositionInfo?, Never>()
         var placements: [Placement] = []
@@ -162,10 +167,41 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
         let labelPoint = CGPoint(x: 401, y: 258)
         dot.send((.inputCursor, dotPoint))
         XCTAssertEqual(placements, [.caret(dotPoint)])
-        layouts.send(.init(position: .below, height: 36))
+        layouts.send(labelLayout)
         XCTAssertEqual(placements, [.caret(dotPoint)], "The label must not be drawn at the dot's point")
         label.send((.inputCursor, labelPoint))
         XCTAssertEqual(placements, [.caret(dotPoint), .caret(labelPoint)])
+    }
+
+    func testScrollingCancelsPendingExpansionAndResumesWithLatestLayout() {
+        let scrolling = CurrentValueSubject<Bool, Never>(false)
+        let layouts = CurrentValueSubject<IndicatorPosition.CaretLayout, Never>(dotLayout)
+        let label = PassthroughSubject<PreferencesVM.IndicatorPositionInfo?, Never>()
+        var queries: [IndicatorPosition.CaretLayout] = []
+        var placements: [Placement] = []
+        let subscription = IndicatorWindowController.caretPlacementPublisher(
+            isScrolling: scrolling.eraseToAnyPublisher(),
+            layouts: layouts.eraseToAnyPublisher()
+        ) { [point] layout in
+            queries.append(layout)
+            if layout.height == 8 { return Just((.inputCursor, point)).eraseToAnyPublisher() }
+            return label.eraseToAnyPublisher()
+        }
+        .sink { placements.append($0) }
+        defer { subscription.cancel() }
+
+        layouts.send(labelLayout)
+        layouts.send(labelLayout)
+        XCTAssertEqual(queries, [dotLayout, labelLayout])
+        XCTAssertEqual(placements, [.caret(point)])
+        scrolling.send(true)
+        label.send((.inputCursor, .zero))
+        layouts.send(dotLayout)
+        XCTAssertEqual(queries, [dotLayout, labelLayout])
+        XCTAssertEqual(placements.last, .hidden)
+        scrolling.send(false)
+        XCTAssertEqual(queries, [dotLayout, labelLayout, dotLayout])
+        XCTAssertEqual(placements.last, .caret(point))
     }
 
     func testFunctionKeyBadgesRemainReadableAtCaretUntilExpiry() {
