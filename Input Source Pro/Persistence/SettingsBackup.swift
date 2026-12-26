@@ -70,6 +70,19 @@ struct SettingsBackup: Codable {
         guard schemaVersion == Self.currentSchemaVersion else {
             throw SettingsBackupError.unsupportedSchemaVersion(schemaVersion)
         }
+
+        func check(_ value: Double?, in range: ClosedRange<Double>, legacy: Double? = nil) throws {
+            if let value, value != legacy, !range.contains(value) {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+        }
+
+        try check(preferences.indicatorCustomSize, in: 14 ... 44, legacy: 0)
+        try check(preferences.indicatorOpacity, in: 0.2 ... 1)
+        try check(preferences.indicatorCustomSpacing, in: 0 ... 0.21, legacy: -1)
+        try check(preferences.indicatorGlassTint, in: 0 ... 1)
+        try check(preferences.indicatorGlassCornerRoundness, in: 0 ... 1, legacy: -1)
+        try check(preferences.indicatorIconGlassCornerRoundness, in: 0 ... 1, legacy: -1)
     }
 }
 
@@ -259,180 +272,109 @@ struct SettingsBackupPreferences: Codable, Equatable {
     }
 
     func apply(to preferences: inout Preferences) {
-        if let isLaunchAtLogin { preferences.isLaunchAtLogin = isLaunchAtLogin }
-        if let isShowIconInMenuBar { preferences.isShowIconInMenuBar = isShowIconInMenuBar }
-        if let isEnhancedModeEnabled { preferences.isEnhancedModeEnabled = isEnhancedModeEnabled }
-        if let isCJKVFixEnabled { preferences.isCJKVFixEnabled = isCJKVFixEnabled }
-        if let cJKVFixStrategy { preferences.cJKVFixStrategy = cJKVFixStrategy }
-        if let isActiveWhenLongpressLeftMouse { preferences.isActiveWhenLongpressLeftMouse = isActiveWhenLongpressLeftMouse }
-        if let isActiveWhenSwitchApp { preferences.isActiveWhenSwitchApp = isActiveWhenSwitchApp }
-        if let isHideWhenSwitchAppWithForceKeyboard {
-            preferences.isHideWhenSwitchAppWithForceKeyboard = isHideWhenSwitchAppWithForceKeyboard
+        var imported = self
+        if indicatorSize != nil, indicatorCustomSize == nil {
+            imported.indicatorCustomSize = 0
         }
-        if let isActiveWhenSwitchInputSource { preferences.isActiveWhenSwitchInputSource = isActiveWhenSwitchInputSource }
-        if let isActiveWhenFocusedElementChanges {
-            preferences.isActiveWhenFocusedElementChanges = isActiveWhenFocusedElementChanges
+        if indicatorPositionSpacing != nil, indicatorCustomSpacing == nil {
+            imported.indicatorCustomSpacing = -1
         }
-        if let isRestorePreviouslyUsedInputSource {
-            preferences.isRestorePreviouslyUsedInputSource = isRestorePreviouslyUsedInputSource
-        }
-        if let isFunctionKeysEnabled { preferences.isFunctionKeysEnabled = isFunctionKeysEnabled }
-        if let shortcutTriggerMode { preferences.shortcutTriggerMode = shortcutTriggerMode }
-        if let singleModifierTrigger { preferences.singleModifierTrigger = singleModifierTrigger }
-        if let shortcutModeInputSourceMapping {
-            preferences.shortcutModeInputSourceMapping = shortcutModeInputSourceMapping
-        }
-        if let shortcutModeGroupMapping { preferences.shortcutModeGroupMapping = shortcutModeGroupMapping }
-        if let singleModifierTriggerInputSourceMapping {
-            preferences.singleModifierTriggerInputSourceMapping = singleModifierTriggerInputSourceMapping
-        }
-        if let singleModifierTriggerGroupMapping {
-            preferences.singleModifierTriggerGroupMapping = singleModifierTriggerGroupMapping
-        }
-        if let singleModifierInputSourceMapping {
-            preferences.singleModifierInputSourceMapping = singleModifierInputSourceMapping
-        }
-        if let singleModifierGroupMapping { preferences.singleModifierGroupMapping = singleModifierGroupMapping }
-        if let functionKeysToggleShortcutMode {
-            preferences.functionKeysToggleShortcutMode = functionKeysToggleShortcutMode
-        }
-        if let functionKeysToggleSingleModifierTrigger {
-            preferences.functionKeysToggleSingleModifierTrigger = functionKeysToggleSingleModifierTrigger
-        }
-        if let functionKeysToggleModifierCombo {
-            preferences.functionKeysToggleModifierCombo = functionKeysToggleModifierCombo
-        }
-        if let showCurrentInputSourceShortcutMode {
-            preferences.showCurrentInputSourceShortcutMode = showCurrentInputSourceShortcutMode
-        }
-        if let showCurrentInputSourceSingleModifierTrigger {
-            preferences.showCurrentInputSourceSingleModifierTrigger = showCurrentInputSourceSingleModifierTrigger
-        }
-        if let showCurrentInputSourceModifierCombo {
-            preferences.showCurrentInputSourceModifierCombo = showCurrentInputSourceModifierCombo
-        }
-        if let systemWideDefaultKeyboardId { preferences.systemWideDefaultKeyboardId = systemWideDefaultKeyboardId }
-        if let browserAddressDefaultKeyboardId {
-            preferences.browserAddressDefaultKeyboardId = browserAddressDefaultKeyboardId
-        }
-        if let isEnableURLSwitchForSafari { preferences.isEnableURLSwitchForSafari = isEnableURLSwitchForSafari }
-        if let isEnableURLSwitchForSafariTechnologyPreview {
-            preferences.isEnableURLSwitchForSafariTechnologyPreview = isEnableURLSwitchForSafariTechnologyPreview
-        }
-        if let isEnableURLSwitchForChrome { preferences.isEnableURLSwitchForChrome = isEnableURLSwitchForChrome }
-        if let isEnableURLSwitchForChromium { preferences.isEnableURLSwitchForChromium = isEnableURLSwitchForChromium }
-        if let isEnableURLSwitchForArc { preferences.isEnableURLSwitchForArc = isEnableURLSwitchForArc }
-        if let isEnableURLSwitchForEdge { preferences.isEnableURLSwitchForEdge = isEnableURLSwitchForEdge }
-        if let isEnableURLSwitchForBrave { preferences.isEnableURLSwitchForBrave = isEnableURLSwitchForBrave }
-        if let isEnableURLSwitchForBraveBeta { preferences.isEnableURLSwitchForBraveBeta = isEnableURLSwitchForBraveBeta }
-        if let isEnableURLSwitchForBraveNightly {
-            preferences.isEnableURLSwitchForBraveNightly = isEnableURLSwitchForBraveNightly
-        }
-        if let isEnableURLSwitchForVivaldi { preferences.isEnableURLSwitchForVivaldi = isEnableURLSwitchForVivaldi }
-        if let isEnableURLSwitchForOpera { preferences.isEnableURLSwitchForOpera = isEnableURLSwitchForOpera }
-        if let isEnableURLSwitchForThorium { preferences.isEnableURLSwitchForThorium = isEnableURLSwitchForThorium }
-        if let isEnableURLSwitchForFirefox { preferences.isEnableURLSwitchForFirefox = isEnableURLSwitchForFirefox }
-        if let isEnableURLSwitchForFirefoxDeveloperEdition {
-            preferences.isEnableURLSwitchForFirefoxDeveloperEdition = isEnableURLSwitchForFirefoxDeveloperEdition
-        }
-        if let isEnableURLSwitchForFirefoxNightly {
-            preferences.isEnableURLSwitchForFirefoxNightly = isEnableURLSwitchForFirefoxNightly
-        }
-        if let isEnableURLSwitchForZen { preferences.isEnableURLSwitchForZen = isEnableURLSwitchForZen }
-        if let isEnableURLSwitchForDia { preferences.isEnableURLSwitchForDia = isEnableURLSwitchForDia }
-        if let isEnableURLSwitchForHelium { preferences.isEnableURLSwitchForHelium = isEnableURLSwitchForHelium }
-        if let isEnableURLSwitchForComet { preferences.isEnableURLSwitchForComet = isEnableURLSwitchForComet }
-        if let isEnableURLSwitchForAside { preferences.isEnableURLSwitchForAside = isEnableURLSwitchForAside }
-        if let isEnableURLSwitchForWhale { preferences.isEnableURLSwitchForWhale = isEnableURLSwitchForWhale }
-        if let isEnableURLSwitchForEgoLite { preferences.isEnableURLSwitchForEgoLite = isEnableURLSwitchForEgoLite }
-        if let terminalRules { preferences.terminalRules = terminalRules }
-        if let enabledTerminals { preferences.enabledTerminals = enabledTerminals }
-        if let isShowCapsLockStatus { preferences.isShowCapsLockStatus = isShowCapsLockStatus }
-        if let isKeepCapsLockIndicatorVisible {
-            preferences.isKeepCapsLockIndicatorVisible = isKeepCapsLockIndicatorVisible
-        }
-        if let indicatorInfo { preferences.indicatorInfo = indicatorInfo }
-        if let indicatorSize {
-            preferences.indicatorSize = indicatorSize
-            if indicatorCustomSize == nil {
-                preferences.indicatorCustomSize = 0
-            }
-        }
-        if let indicatorCustomSize { preferences.indicatorCustomSize = indicatorCustomSize }
-        if let indicatorOpacity { preferences.indicatorOpacity = indicatorOpacity }
-        if let indicatorGlassStyle { preferences.indicatorGlassStyle = indicatorGlassStyle }
-        if let indicatorGlassTint { preferences.indicatorGlassTint = indicatorGlassTint }
-        if let indicatorGlassCornerRoundness {
-            preferences.indicatorGlassCornerRoundness = indicatorGlassCornerRoundness
-        }
-        if let indicatorIconGlassCornerRoundness {
-            preferences.indicatorIconGlassCornerRoundness = indicatorIconGlassCornerRoundness
-        }
-        if let isIndicatorAlwaysActiveGlass {
-            preferences.isIndicatorAlwaysActiveGlass = isIndicatorAlwaysActiveGlass
-        }
-        if let indicatorAnimationStyle {
-            preferences.indicatorAnimationStyle = indicatorAnimationStyle
-        }
-        if let indicatorAnimationSpeed {
-            preferences.indicatorAnimationSpeed = Preferences.clampedIndicatorAnimationSpeed(indicatorAnimationSpeed)
-        }
-        if let indicatorHideDelay {
-            preferences.indicatorHideDelay = Preferences.clampedIndicatorHideDelay(indicatorHideDelay)
-        }
-        if let indicatorCapsLockGlassStyle {
-            preferences.indicatorCapsLockGlassStyle = indicatorCapsLockGlassStyle
-        }
-        if let isAutoAppearanceMode { preferences.isAutoAppearanceMode = isAutoAppearanceMode }
-        if let appearanceMode { preferences.appearanceMode = appearanceMode }
-        if let indicatorBackground { preferences.indicatorBackground = indicatorBackground }
-        if let indicatorForgeground { preferences.indicatorForgeground = indicatorForgeground }
-        if let tryToDisplayIndicatorNearCursor {
-            preferences.tryToDisplayIndicatorNearCursor = tryToDisplayIndicatorNearCursor
-        }
-        if let isEnableAlwaysOnIndicator { preferences.isEnableAlwaysOnIndicator = isEnableAlwaysOnIndicator }
-        if let isAlwaysDisplayIndicatorNearMouse {
-            preferences.isAlwaysDisplayIndicatorNearMouse = isAlwaysDisplayIndicatorNearMouse
-        }
-        if let indicatorPosition { preferences.indicatorPosition = indicatorPosition }
-        if let indicatorPositionAlignment { preferences.indicatorPositionAlignment = indicatorPositionAlignment }
-        if let indicatorPositionSpacing {
-            preferences.indicatorPositionSpacing = indicatorPositionSpacing
-            if indicatorCustomSpacing == nil {
-                preferences.indicatorCustomSpacing = -1
-            }
-        }
-        if let indicatorCustomSpacing { preferences.indicatorCustomSpacing = indicatorCustomSpacing }
-        if let indicatorCaretPosition { preferences.indicatorCaretPosition = indicatorCaretPosition }
+        imported.indicatorAnimationSpeed = indicatorAnimationSpeed.map(Preferences.clampedIndicatorAnimationSpeed)
+        imported.indicatorHideDelay = indicatorHideDelay.map(Preferences.clampedIndicatorHideDelay)
+        imported.restoreSnapshot(to: &preferences, replacing: Self())
     }
 
-    func restoreSnapshot(to preferences: inout Preferences) {
-        apply(to: &preferences)
-        preferences.systemWideDefaultKeyboardId = systemWideDefaultKeyboardId ?? ""
-        preferences.browserAddressDefaultKeyboardId = browserAddressDefaultKeyboardId ?? ""
-        preferences.terminalRules = terminalRules
-        preferences.indicatorInfo = indicatorInfo
-        preferences.indicatorCustomSize = indicatorCustomSize ?? 0
-        preferences.indicatorAnimationSpeed = Preferences.clampedIndicatorAnimationSpeed(
-            indicatorAnimationSpeed ?? Preferences.defaultIndicatorAnimationSpeed
-        )
-        preferences.indicatorHideDelay = Preferences.clampedIndicatorHideDelay(
-            indicatorHideDelay ?? Preferences.defaultIndicatorHideDelay
-        )
-        preferences.indicatorGlassStyle = indicatorGlassStyle ?? .clear
-        preferences.indicatorGlassCornerRoundness = indicatorGlassCornerRoundness ?? 0.5
-        preferences.indicatorIconGlassCornerRoundness = indicatorIconGlassCornerRoundness ?? 1.0
-        preferences.isIndicatorAlwaysActiveGlass = isIndicatorAlwaysActiveGlass ?? true
-        preferences.appearanceMode = appearanceMode
-        preferences.indicatorBackground = indicatorBackground
-        preferences.indicatorForgeground = indicatorForgeground
-        preferences.indicatorPosition = indicatorPosition
-        preferences.indicatorPositionAlignment = indicatorPositionAlignment
-        preferences.indicatorPositionSpacing = indicatorPositionSpacing
-        preferences.indicatorCustomSpacing = indicatorCustomSpacing ?? -1
-        preferences.showCurrentInputSourceShortcutMode = showCurrentInputSourceShortcutMode ?? .keyboardShortcut
-        preferences.showCurrentInputSourceSingleModifierTrigger = showCurrentInputSourceSingleModifierTrigger ?? .singlePress
-        preferences.showCurrentInputSourceModifierCombo = showCurrentInputSourceModifierCombo ?? ModifierCombo(keys: [])
+    func restoreSnapshot(to preferences: inout Preferences, replacing current: Self) {
+        func set<Value: Equatable>(_ path: WritableKeyPath<Preferences, Value>, _ field: KeyPath<Self, Value?>) {
+            guard let value = self[keyPath: field], current[keyPath: field] != value else { return }
+            preferences[keyPath: path] = value
+        }
+
+        func set<Value: Equatable>(_ path: WritableKeyPath<Preferences, Value?>, _ field: KeyPath<Self, Value?>) {
+            let value = self[keyPath: field]
+            guard current[keyPath: field] != value else { return }
+            preferences[keyPath: path] = value
+        }
+
+        set(\.isLaunchAtLogin, \.isLaunchAtLogin)
+        set(\.isShowIconInMenuBar, \.isShowIconInMenuBar)
+        set(\.isEnhancedModeEnabled, \.isEnhancedModeEnabled)
+        set(\.isCJKVFixEnabled, \.isCJKVFixEnabled)
+        set(\.cJKVFixStrategy, \.cJKVFixStrategy)
+        set(\.isActiveWhenLongpressLeftMouse, \.isActiveWhenLongpressLeftMouse)
+        set(\.isActiveWhenSwitchApp, \.isActiveWhenSwitchApp)
+        set(\.isHideWhenSwitchAppWithForceKeyboard, \.isHideWhenSwitchAppWithForceKeyboard)
+        set(\.isActiveWhenSwitchInputSource, \.isActiveWhenSwitchInputSource)
+        set(\.isActiveWhenFocusedElementChanges, \.isActiveWhenFocusedElementChanges)
+        set(\.isRestorePreviouslyUsedInputSource, \.isRestorePreviouslyUsedInputSource)
+        set(\.isFunctionKeysEnabled, \.isFunctionKeysEnabled)
+        set(\.shortcutTriggerMode, \.shortcutTriggerMode)
+        set(\.singleModifierTrigger, \.singleModifierTrigger)
+        set(\.shortcutModeInputSourceMapping, \.shortcutModeInputSourceMapping)
+        set(\.shortcutModeGroupMapping, \.shortcutModeGroupMapping)
+        set(\.singleModifierTriggerInputSourceMapping, \.singleModifierTriggerInputSourceMapping)
+        set(\.singleModifierTriggerGroupMapping, \.singleModifierTriggerGroupMapping)
+        set(\.singleModifierInputSourceMapping, \.singleModifierInputSourceMapping)
+        set(\.singleModifierGroupMapping, \.singleModifierGroupMapping)
+        set(\.functionKeysToggleShortcutMode, \.functionKeysToggleShortcutMode)
+        set(\.functionKeysToggleSingleModifierTrigger, \.functionKeysToggleSingleModifierTrigger)
+        set(\.functionKeysToggleModifierCombo, \.functionKeysToggleModifierCombo)
+        set(\.showCurrentInputSourceShortcutMode, \.showCurrentInputSourceShortcutMode)
+        set(\.showCurrentInputSourceSingleModifierTrigger, \.showCurrentInputSourceSingleModifierTrigger)
+        set(\.showCurrentInputSourceModifierCombo, \.showCurrentInputSourceModifierCombo)
+        set(\.systemWideDefaultKeyboardId, \.systemWideDefaultKeyboardId)
+        set(\.browserAddressDefaultKeyboardId, \.browserAddressDefaultKeyboardId)
+        set(\.isEnableURLSwitchForSafari, \.isEnableURLSwitchForSafari)
+        set(\.isEnableURLSwitchForSafariTechnologyPreview, \.isEnableURLSwitchForSafariTechnologyPreview)
+        set(\.isEnableURLSwitchForChrome, \.isEnableURLSwitchForChrome)
+        set(\.isEnableURLSwitchForChromium, \.isEnableURLSwitchForChromium)
+        set(\.isEnableURLSwitchForArc, \.isEnableURLSwitchForArc)
+        set(\.isEnableURLSwitchForEdge, \.isEnableURLSwitchForEdge)
+        set(\.isEnableURLSwitchForBrave, \.isEnableURLSwitchForBrave)
+        set(\.isEnableURLSwitchForBraveBeta, \.isEnableURLSwitchForBraveBeta)
+        set(\.isEnableURLSwitchForBraveNightly, \.isEnableURLSwitchForBraveNightly)
+        set(\.isEnableURLSwitchForVivaldi, \.isEnableURLSwitchForVivaldi)
+        set(\.isEnableURLSwitchForOpera, \.isEnableURLSwitchForOpera)
+        set(\.isEnableURLSwitchForThorium, \.isEnableURLSwitchForThorium)
+        set(\.isEnableURLSwitchForFirefox, \.isEnableURLSwitchForFirefox)
+        set(\.isEnableURLSwitchForFirefoxDeveloperEdition, \.isEnableURLSwitchForFirefoxDeveloperEdition)
+        set(\.isEnableURLSwitchForFirefoxNightly, \.isEnableURLSwitchForFirefoxNightly)
+        set(\.isEnableURLSwitchForZen, \.isEnableURLSwitchForZen)
+        set(\.isEnableURLSwitchForDia, \.isEnableURLSwitchForDia)
+        set(\.isEnableURLSwitchForHelium, \.isEnableURLSwitchForHelium)
+        set(\.isEnableURLSwitchForComet, \.isEnableURLSwitchForComet)
+        set(\.isEnableURLSwitchForAside, \.isEnableURLSwitchForAside)
+        set(\.isEnableURLSwitchForWhale, \.isEnableURLSwitchForWhale)
+        set(\.isEnableURLSwitchForEgoLite, \.isEnableURLSwitchForEgoLite)
+        set(\.terminalRules, \.terminalRules)
+        set(\.enabledTerminals, \.enabledTerminals)
+        set(\.isShowCapsLockStatus, \.isShowCapsLockStatus)
+        set(\.isKeepCapsLockIndicatorVisible, \.isKeepCapsLockIndicatorVisible)
+        set(\.indicatorInfo, \.indicatorInfo)
+        set(\.indicatorSize, \.indicatorSize)
+        set(\.indicatorCustomSize, \.indicatorCustomSize)
+        set(\.indicatorOpacity, \.indicatorOpacity)
+        set(\.indicatorGlassStyle, \.indicatorGlassStyle)
+        set(\.indicatorGlassTint, \.indicatorGlassTint)
+        set(\.indicatorGlassCornerRoundness, \.indicatorGlassCornerRoundness)
+        set(\.indicatorIconGlassCornerRoundness, \.indicatorIconGlassCornerRoundness)
+        set(\.isIndicatorAlwaysActiveGlass, \.isIndicatorAlwaysActiveGlass)
+        set(\.indicatorAnimationStyle, \.indicatorAnimationStyle)
+        set(\.indicatorAnimationSpeed, \.indicatorAnimationSpeed)
+        set(\.indicatorHideDelay, \.indicatorHideDelay)
+        set(\.indicatorCapsLockGlassStyle, \.indicatorCapsLockGlassStyle)
+        set(\.isAutoAppearanceMode, \.isAutoAppearanceMode)
+        set(\.appearanceMode, \.appearanceMode)
+        set(\.indicatorBackground, \.indicatorBackground)
+        set(\.indicatorForgeground, \.indicatorForgeground)
+        set(\.tryToDisplayIndicatorNearCursor, \.tryToDisplayIndicatorNearCursor)
+        set(\.isEnableAlwaysOnIndicator, \.isEnableAlwaysOnIndicator)
+        set(\.isAlwaysDisplayIndicatorNearMouse, \.isAlwaysDisplayIndicatorNearMouse)
+        set(\.indicatorPosition, \.indicatorPosition)
+        set(\.indicatorPositionAlignment, \.indicatorPositionAlignment)
+        set(\.indicatorPositionSpacing, \.indicatorPositionSpacing)
+        set(\.indicatorCustomSpacing, \.indicatorCustomSpacing)
+        set(\.indicatorCaretPosition, \.indicatorCaretPosition)
     }
 }
 
@@ -576,6 +518,7 @@ struct SettingsBackupBrowserRule: Codable {
         rule.createdAt = createdAt
         rule.disabled = disabled ?? false
         rule.forceEnglishPunctuation = forceEnglishPunctuation ?? false
+        rule.friendlyName = friendlyName
         rule.functionKeyModeRaw = functionKeyModeRaw
         rule.hideIndicator = hideIndicator ?? false
         rule.inputSourceId = inputSourceId
@@ -679,9 +622,17 @@ extension PreferencesVM {
 
         try replacePersistedRecords(with: backup)
 
-        update {
-            backup.preferences.apply(to: &$0)
+        var imported = backup.preferences
+        if imported.showCurrentInputSourceShortcutMode == nil {
+            imported.showCurrentInputSourceShortcutMode = .keyboardShortcut
         }
+        if imported.showCurrentInputSourceSingleModifierTrigger == nil {
+            imported.showCurrentInputSourceSingleModifierTrigger = .singlePress
+        }
+        if imported.showCurrentInputSourceModifierCombo == nil {
+            imported.showCurrentInputSourceModifierCombo = ModifierCombo(keys: [])
+        }
+        update { imported.apply(to: &$0) }
         migrateShortcutPreferencesIfNeed()
 
         resetKeyboardShortcuts(named: shortcutNamesToReset)

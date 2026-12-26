@@ -1,6 +1,23 @@
 import Foundation
 import KeyboardShortcuts
 
+private extension Preferences {
+    mutating func setInputSourceTrigger(_ trigger: SingleModifierTrigger, for key: String, legacyKey: String?) {
+        var triggers = singleModifierTriggerInputSourceMapping ?? [:]
+        triggers[key] = trigger
+        if let legacyKey {
+            triggers.removeValue(forKey: legacyKey)
+        }
+        singleModifierTriggerInputSourceMapping = triggers
+    }
+
+    mutating func setGroupTrigger(_ trigger: SingleModifierTrigger, for id: String) {
+        var triggers = singleModifierTriggerGroupMapping ?? [:]
+        triggers[id] = trigger
+        singleModifierTriggerGroupMapping = triggers
+    }
+}
+
 extension PreferencesVM {
     private func shortcutPreferenceKey(for inputSource: InputSource) -> String {
         return inputSource.persistentIdentifier
@@ -211,24 +228,13 @@ extension PreferencesVM {
         let key = shortcutPreferenceKey(for: inputSource)
         let legacyKey = legacyShortcutPreferenceKey(for: inputSource)
 
-        update { preferences in
-            var triggerMapping = preferences.singleModifierTriggerInputSourceMapping ?? [:]
-            triggerMapping[key] = trigger
-            if let legacyKey {
-                triggerMapping.removeValue(forKey: legacyKey)
-            }
-            preferences.singleModifierTriggerInputSourceMapping = triggerMapping
-        }
+        update { $0.setInputSourceTrigger(trigger, for: key, legacyKey: legacyKey) }
     }
 
     func updateSingleModifierTrigger(_ trigger: SingleModifierTrigger, for group: HotKeyGroup) {
         guard let id = group.id else { return }
 
-        update { preferences in
-            var triggerMapping = preferences.singleModifierTriggerGroupMapping ?? [:]
-            triggerMapping[id] = trigger
-            preferences.singleModifierTriggerGroupMapping = triggerMapping
-        }
+        update { $0.setGroupTrigger(trigger, for: id) }
     }
 
     func updateModifierCombo(_ combo: ModifierCombo?, for inputSource: InputSource) {
@@ -276,6 +282,9 @@ extension PreferencesVM {
                 duplicateGroupKeys.forEach { groupMapping.removeValue(forKey: $0) }
 
                 inputSourceMapping[key] = combo
+                if combo.keys.count > 1 {
+                    preferences.setInputSourceTrigger(.singlePress, for: key, legacyKey: legacyKey)
+                }
                 if let legacyKey {
                     inputSourceMapping.removeValue(forKey: legacyKey)
                 }
@@ -335,6 +344,9 @@ extension PreferencesVM {
                 duplicateGroupKeys.forEach { groupMapping.removeValue(forKey: $0) }
 
                 groupMapping[id] = combo
+                if combo.keys.count > 1 {
+                    preferences.setGroupTrigger(.singlePress, for: id)
+                }
             } else {
                 groupMapping.removeValue(forKey: id)
             }
@@ -348,7 +360,10 @@ extension PreferencesVM {
         guard let id = group.id else { return }
 
         if !id.isEmpty {
-            KeyboardShortcuts.setShortcut(nil, for: .init(id))
+            let name = KeyboardShortcuts.Name(id)
+            let previous = KeyboardShortcuts.getShortcut(for: name)
+            KeyboardShortcuts.setShortcut(nil, for: name)
+            registerKeyboardShortcutUndo(for: name, restoring: previous)
         }
 
         update { preferences in
@@ -408,15 +423,14 @@ extension PreferencesVM {
     func updateFunctionKeysToggleCombo(_ combo: ModifierCombo?) {
         update { preferences in
             preferences.functionKeysToggleModifierCombo = combo ?? ModifierCombo(keys: [])
+            if let combo, combo.keys.count > 1 {
+                preferences.functionKeysToggleSingleModifierTrigger = .singlePress
+            }
         }
     }
 }
 
-// MARK: - Show Current Input Source Shortcut
-
 extension PreferencesVM {
-    /// Stable identifier used both for the `KeyboardShortcuts.Recorder`/`KeyboardShortcuts.Name`
-    /// and for the `ShortcutBinding` that shows the current input source indicator without switching.
     nonisolated static let showCurrentInputSourceShortcutId = "com.runjuu.isp.show-current-input-source"
 
     func showCurrentInputSourceMode() -> ShortcutTriggerMode {
@@ -452,6 +466,9 @@ extension PreferencesVM {
     func updateShowCurrentInputSourceCombo(_ combo: ModifierCombo?) {
         update { preferences in
             preferences.showCurrentInputSourceModifierCombo = combo ?? ModifierCombo(keys: [])
+            if let combo, combo.keys.count > 1 {
+                preferences.showCurrentInputSourceSingleModifierTrigger = .singlePress
+            }
         }
     }
 }

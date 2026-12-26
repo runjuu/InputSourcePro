@@ -33,7 +33,7 @@ final class UpdateChannelTests: XCTestCase {
         let defaults = UserDefaults.standard
         let domain = defaults.persistentDomain(forName: try XCTUnwrap(Bundle.main.bundleIdentifier))
         defer {
-            for key in ["SUEnableAutomaticChecks", "SUScheduledCheckInterval"] {
+            for key in ["SUEnableAutomaticChecks", "SUScheduledCheckInterval", UpdateChannelSettings.preferenceKey] {
                 defaults.set(domain?[key], forKey: key)
             }
         }
@@ -51,5 +51,44 @@ final class UpdateChannelTests: XCTestCase {
         XCTAssertEqual(preferences.updateCheckFrequency, .weekly)
         updater.updateCheckInterval = TimeInterval(UpdateCheckFrequency.monthly.rawValue)
         XCTAssertEqual(preferences.updateCheckFrequency, .monthly)
+    }
+
+    func testUpdateStatusRequiresACompletedCheckForTheSelectedFeed() throws {
+        let name = "UpdateChannelTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let channel = UpdateChannelSettings(defaults: defaults, isBetaBuild: false)
+        let delegate: any SPUUpdaterDelegate = channel
+        let controller = SPUStandardUpdaterController(
+            startingUpdater: false, updaterDelegate: delegate, userDriverDelegate: nil
+        )
+        let updater = controller.updater
+        XCTAssertEqual(channel.status, .unchecked)
+        try channel.updater(updater, mayPerform: .updates)
+        XCTAssertEqual(channel.status, .checking)
+        delegate.updater?(updater, didAbortWithError: URLError(.notConnectedToInternet))
+        XCTAssertEqual(channel.status, .unchecked)
+
+        let incompatible = NSError(domain: SUSparkleErrorDomain, code: 0, userInfo: [
+            SPUNoUpdateFoundReasonKey: SPUNoUpdateFoundReason.systemIsTooOld.rawValue,
+        ])
+        try channel.updater(updater, mayPerform: .updates)
+        delegate.updaterDidNotFindUpdate?(updater, error: incompatible)
+        XCTAssertEqual(channel.status, .unchecked)
+
+        let latest = NSError(domain: SUSparkleErrorDomain, code: 0, userInfo: [
+            SPUNoUpdateFoundReasonKey: SPUNoUpdateFoundReason.onLatestVersion.rawValue,
+        ])
+        try channel.updater(updater, mayPerform: .updates)
+        delegate.updaterDidNotFindUpdate?(updater, error: latest)
+        delegate.updater?(updater, didAbortWithError: latest)
+        XCTAssertEqual(channel.status, .upToDate)
+
+        channel.receivesBetaUpdates = true
+        XCTAssertEqual(channel.status, .unchecked)
+        try channel.updater(updater, mayPerform: .updates)
+        channel.receivesBetaUpdates = false
+        delegate.updaterDidNotFindUpdate?(updater, error: latest)
+        XCTAssertEqual(channel.status, .unchecked)
     }
 }

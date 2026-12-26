@@ -275,7 +275,9 @@ final class CapsLockStateTests: XCTestCase {
         preferences.isShowCapsLockStatus = false
         XCTAssertFalse(Preferences().isShowCapsLockStatus)
 
-        let data = try JSONEncoder().encode(SettingsBackupPreferences(preferences))
+        var settings = SettingsBackupPreferences()
+        settings.isShowCapsLockStatus = SettingsBackupPreferences(preferences).isShowCapsLockStatus
+        let data = try JSONEncoder().encode(settings)
         let backup = try JSONDecoder().decode(SettingsBackupPreferences.self, from: data)
         preferences.isShowCapsLockStatus = true
         backup.apply(to: &preferences)

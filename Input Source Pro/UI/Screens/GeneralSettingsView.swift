@@ -9,7 +9,6 @@ struct GeneralSettingsView: View {
     @EnvironmentObject var permissionsVM: PermissionsVM
     @EnvironmentObject var indicatorVM: IndicatorVM
 
-    @State var isDetectSpotlightLikeApp = false
     @State private var isShowScriptableImportGuide = false
     @State private var checkUpdatesButtonWidth: CGFloat = 140
 
@@ -18,6 +17,19 @@ struct GeneralSettingsView: View {
             + InputSource.sources.map {
                 PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
             }
+    }
+
+    private var updateBadge: (title: String, symbol: String, colors: [Color]) {
+        switch preferencesVM.updateStatus {
+        case .unchecked, .checking:
+            return ("Updates".i18n(), "arrow.triangle.2.circlepath", [Color(hex: "#8E8E93"), Color(hex: "#636366")])
+        case .upToDate:
+            return ("Input Source Pro is up to date.".i18n(), "checkmark.circle.fill",
+                    [Color(hex: "#34C759"), Color(hex: "#248A3D")])
+        case let .available(version):
+            return (String(format: "Update available: %@".i18n(), version), "arrow.down.circle.fill",
+                    [Color(hex: "#FF9F0A"), Color(hex: "#D97706")])
+        }
     }
 
     var body: some View {
@@ -189,9 +201,6 @@ struct GeneralSettingsView: View {
                                 modifierSelection: preferencesVM.showCurrentInputSourceCombo(),
                                 onModifierSelect: { selection in
                                     preferencesVM.updateShowCurrentInputSourceCombo(selection)
-                                    if let selection, selection.keys.count > 1 {
-                                        preferencesVM.updateShowCurrentInputSourceTrigger(.singlePress)
-                                    }
                                     indicatorVM.refreshShortcut()
                                 },
                                 recorderId: PreferencesVM.showCurrentInputSourceShortcutId,
@@ -240,36 +249,14 @@ struct GeneralSettingsView: View {
                     }
 
                     SettingsSection(title: "") {
-                        let hasUpdater = preferencesVM.updaterController != nil
-                        let hasUpdate = preferencesVM.availableUpdateVersion != nil
-                        let iconGradient: [Color] = {
-                            if hasUpdate {
-                                return [Color(hex: "#FF9F0A"), Color(hex: "#D97706")]
-                            } else if hasUpdater {
-                                return [Color(hex: "#34C759"), Color(hex: "#248A3D")]
-                            } else {
-                                return [Color(hex: "#8E8E93"), Color(hex: "#636366")]
-                            }
-                        }()
-                        let statusTitle: String = {
-                            if let version = preferencesVM.availableUpdateVersion {
-                                return String(format: "Update available: %@".i18n(), version)
-                            } else if hasUpdater {
-                                return "Input Source Pro is up to date.".i18n()
-                            } else {
-                                return "Updates".i18n()
-                            }
-                        }()
-                        let statusSymbol = hasUpdate
-                            ? "arrow.down.circle.fill"
-                            : (hasUpdater ? "checkmark.circle.fill" : "arrow.triangle.2.circlepath")
+                        let badge = updateBadge
 
                         HStack(spacing: 12) {
                             ZStack {
                                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                                     .fill(
                                         LinearGradient(
-                                            colors: iconGradient,
+                                            colors: badge.colors,
                                             startPoint: .top,
                                             endPoint: .bottom
                                         )
@@ -281,16 +268,16 @@ struct GeneralSettingsView: View {
                                     .shadow(color: Color.black.opacity(0.18), radius: 2, x: 0, y: 1)
                                     .frame(width: 28, height: 28)
 
-                                SwiftUI.Image(systemName: statusSymbol)
+                                SwiftUI.Image(systemName: badge.symbol)
                                     .font(.system(size: 16, weight: .semibold))
                                     .foregroundColor(.white)
                             }
 
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(statusTitle)
+                                Text(badge.title)
                                     .font(.body.weight(.medium))
 
-                                Text("Version \(preferencesVM.versionStr) (\(preferencesVM.buildStr))")
+                                Text("Version".i18n() + " \(preferencesVM.versionStr) (\(preferencesVM.buildStr))")
                                     .font(.callout)
                                     .foregroundColor(.secondary)
                             }
@@ -388,15 +375,7 @@ struct GeneralSettingsView: View {
             .padding()
         }
         .settingsScrollBackground()
-        .onAppear(perform: disableIsDetectSpotlightLikeAppIfNeed)
-    }
-
-    func disableIsDetectSpotlightLikeAppIfNeed() {
-        if !permissionsVM.isAccessibilityEnabled && preferencesVM.preferences.isEnhancedModeEnabled {
-            preferencesVM.update {
-                $0.isEnhancedModeEnabled = false
-            }
-        }
+        .onAppear(perform: preferencesVM.disableEnhancedModeIfUnavailable)
     }
 
     func showCurrentInputSourceModeBinding() -> Binding<ShortcutTriggerMode> {

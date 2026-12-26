@@ -2,23 +2,31 @@ import AppKit
 import AXSwift
 import Combine
 import CombineExt
+import KeyboardShortcuts
 import LaunchAtLogin
 import Sparkle
 import SwiftUI
 
 @MainActor
 final class RuntimeRuleChangeNotifier: ObservableObject {
-    @Published private(set) var version = 0
-
-    var changes: AnyPublisher<Void, Never> {
-        $version
-            .dropFirst()
-            .map { _ in () }
-            .eraseToAnyPublisher()
+    enum Scope {
+        case all, browser, terminal
     }
 
-    func notify() {
+    @Published private(set) var version = 0
+    private let subject = PassthroughSubject<Scope, Never>()
+
+    var scopedChanges: AnyPublisher<Scope, Never> {
+        subject.eraseToAnyPublisher()
+    }
+
+    var changes: AnyPublisher<Void, Never> {
+        subject.mapToVoid().eraseToAnyPublisher()
+    }
+
+    func notify(_ scope: Scope = .all) {
         version += 1
+        subject.send(scope)
     }
 }
 
@@ -73,7 +81,8 @@ final class PreferencesVM: ObservableObject {
 
     private var lastPreferencesSnapshot = SettingsBackupPreferences()
     private var isApplyingUndoRedo = false
-    private var lastPreferencesUndoTimestamp: TimeInterval = 0
+    private var continuousEditID: UUID?
+    private var lastUndoEditID: UUID?
 
     var runtimeRuleChanges: AnyPublisher<Void, Never> {
         runtimeRuleChangeNotifier.changes
@@ -87,16 +96,13 @@ final class PreferencesVM: ObservableObject {
     let buildStr = "\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "unknown")"
 
     @Published
-    var automaticallyChecksForUpdates = false
-
-    @Published
     var canChecksForUpdates = false
 
     @Published
-    var availableUpdateVersion: String? = nil
+    private(set) var updateStatus: UpdateStatus = .unchecked
 
     @Published
-    var updateCheckFrequency: UpdateCheckFrequency = .daily
+    private(set) var updateCheckFrequency: UpdateCheckFrequency = .manual
 
     init(permissionsVM: PermissionsVM, container: NSPersistentContainer) {
         self.permissionsVM = permissionsVM
@@ -114,10 +120,15 @@ final class PreferencesVM: ObservableObject {
         .receive(on: DispatchQueue.main)
         .sink { [weak self] _ in
             guard let self else { return }
-            if self.container.viewContext.hasChanges {
-                self.saveContext()
+            let context = self.container.viewContext
+            if context.hasChanges {
+                let changed = [context.insertedObjects, context.updatedObjects, context.deletedObjects].joined()
+                let appRulesChanged = changed.contains { $0 is AppRule }
+                let browserRulesChanged = changed.contains { $0 is BrowserRule }
+                if self.saveContext(), appRulesChanged || browserRulesChanged {
+                    self.notifyRuntimeRulesChanged(appRulesChanged ? .all : .browser)
+                }
             }
-            self.notifyRuntimeRulesChanged()
             self.undoRedoChanges.send(())
         }
         .store(in: cancelBag)
@@ -175,10 +186,39 @@ final class PreferencesVM: ObservableObject {
         preferences = draft
     }
 
+    func disableEnhancedModeIfUnavailable() {
+        guard !permissionsVM.isAccessibilityEnabled, preferences.isEnhancedModeEnabled else { return }
+        lastPreferencesSnapshot.isEnhancedModeEnabled = false
+        update { $0.isEnhancedModeEnabled = false }
+    }
+
+    func syncPreviewAppearance(with colorScheme: ColorScheme) {
+        let mode: Preferences.AppearanceMode = colorScheme == .dark ? .dark : .light
+        guard preferences.isAutoAppearanceMode, preferences.appearanceMode != mode else { return }
+        lastPreferencesSnapshot.appearanceMode = mode
+        update { $0.appearanceMode = mode }
+    }
+
     func resetUndoHistory() {
         undoManager.removeAllActions()
         lastPreferencesSnapshot = SettingsBackupPreferences(preferences)
-        lastPreferencesUndoTimestamp = 0
+        lastUndoEditID = nil
+    }
+
+    func withContinuousEdit(_ id: UUID?, change: () -> Void) {
+        continuousEditID = id
+        defer { continuousEditID = nil }
+        change()
+    }
+
+    func registerKeyboardShortcutUndo(for name: KeyboardShortcuts.Name, restoring shortcut: KeyboardShortcuts.Shortcut?) {
+        let current = KeyboardShortcuts.getShortcut(for: name)
+        guard current != shortcut else { return }
+
+        undoManager.registerUndo(withTarget: self) { vm in
+            KeyboardShortcuts.setShortcut(shortcut, for: name)
+            vm.registerKeyboardShortcutUndo(for: name, restoring: current)
+        }
     }
 
     private func recordPreferencesUndoIfNeeded() {
@@ -188,18 +228,28 @@ final class PreferencesVM: ObservableObject {
 
         let oldSnapshot = lastPreferencesSnapshot
         lastPreferencesSnapshot = newSnapshot
-
-        let now = Date().timeIntervalSinceReferenceDate
-        if now - lastPreferencesUndoTimestamp >= 0.35 || !undoManager.canUndo {
+        if continuousEditID == nil || continuousEditID != lastUndoEditID {
             registerPreferencesUndo(restoring: oldSnapshot)
         }
-        lastPreferencesUndoTimestamp = now
+        lastUndoEditID = continuousEditID
     }
 
     private func registerPreferencesUndo(restoring targetSnapshot: SettingsBackupPreferences) {
+        let changesEnhancedMode = targetSnapshot.isEnhancedModeEnabled != lastPreferencesSnapshot.isEnhancedModeEnabled
+        let changesAppearance = targetSnapshot.appearanceMode != lastPreferencesSnapshot.appearanceMode
+            || targetSnapshot.isAutoAppearanceMode != lastPreferencesSnapshot.isAutoAppearanceMode
         undoManager.registerUndo(withTarget: self) { vm in
             let currentSnapshot = vm.lastPreferencesSnapshot
-            vm.applyPreferencesSnapshotFromUndo(targetSnapshot)
+            var restored = targetSnapshot
+            if !changesAppearance {
+                restored.appearanceMode = currentSnapshot.appearanceMode
+            }
+            if !changesEnhancedMode {
+                restored.isEnhancedModeEnabled = currentSnapshot.isEnhancedModeEnabled
+            } else if !vm.permissionsVM.isAccessibilityEnabled {
+                restored.isEnhancedModeEnabled = false
+            }
+            vm.applyPreferencesSnapshotFromUndo(restored)
             vm.registerPreferencesUndo(restoring: currentSnapshot)
         }
     }
@@ -208,16 +258,21 @@ final class PreferencesVM: ObservableObject {
         isApplyingUndoRedo = true
         defer { isApplyingUndoRedo = false }
 
+        let terminalRulesChanged = snapshot.terminalRules != lastPreferencesSnapshot.terminalRules
+            || snapshot.enabledTerminals != lastPreferencesSnapshot.enabledTerminals
         var draft = preferences
-        snapshot.restoreSnapshot(to: &draft)
+        snapshot.restoreSnapshot(to: &draft, replacing: lastPreferencesSnapshot)
         terminalControl.setEnabledTerminals(draft.enabledTerminals.compactMap(Terminal.init(rawValue:)))
         preferences = draft
         lastPreferencesSnapshot = snapshot
-        lastPreferencesUndoTimestamp = 0
+        lastUndoEditID = nil
+        if terminalRulesChanged {
+            notifyRuntimeRulesChanged(.terminal)
+        }
     }
 
-    func notifyRuntimeRulesChanged() {
-        runtimeRuleChangeNotifier.notify()
+    func notifyRuntimeRulesChanged(_ scope: RuntimeRuleChangeNotifier.Scope = .all) {
+        runtimeRuleChangeNotifier.notify(scope)
     }
 
     @discardableResult
@@ -281,54 +336,27 @@ extension PreferencesVM {
 
 extension PreferencesVM {
     func setupAutoUpdate(startingUpdater: Bool) {
-        updateChannel.onValidUpdateFound = { [weak self] version in
-            self?.availableUpdateVersion = version
-        }
-        updateChannel.onNoUpdateFound = { [weak self] in
-            self?.availableUpdateVersion = nil
-        }
-
-        updaterController = SPUStandardUpdaterController(
+        updateChannel.$status.assign(to: &$updateStatus)
+        let controller = SPUStandardUpdaterController(
             startingUpdater: startingUpdater,
             updaterDelegate: updateChannel,
             userDriverDelegate: nil
         )
+        updaterController = controller
+        let updater = controller.updater
 
-        if let updater = updaterController?.updater {
-            updateCheckFrequency = UpdateCheckFrequency.from(
-                automaticallyChecks: updater.automaticallyChecksForUpdates,
-                interval: updater.updateCheckInterval
-            )
-        }
-
-        updaterController?.updater
-            .publisher(for: \.sessionInProgress)
+        updater.publisher(for: \.sessionInProgress)
             .filter { !$0 }
             .sink { [weak self] _ in self?.isUserInitiatedUpdateSessionInProgress = false }
             .store(in: cancelBag)
 
-        updaterController?.updater
-            .publisher(for: \.automaticallyChecksForUpdates)
+        updater.publisher(for: \.automaticallyChecksForUpdates)
+            .combineLatest(updater.publisher(for: \.updateCheckInterval))
+            .map { UpdateCheckFrequency.from(automaticallyChecks: $0, interval: $1) }
             .removeDuplicates()
-            .sink { [weak self] autoChecks in
-                guard let self else { return }
-                self.automaticallyChecksForUpdates = autoChecks
-                if let interval = self.updaterController?.updater.updateCheckInterval {
-                    self.updateCheckFrequency = UpdateCheckFrequency.from(
-                        automaticallyChecks: autoChecks,
-                        interval: interval
-                    )
-                }
-            }
-            .store(in: cancelBag)
+            .assign(to: &$updateCheckFrequency)
 
-        $automaticallyChecksForUpdates
-            .dropFirst()
-            .sink { [weak self] in self?.updaterController?.updater.automaticallyChecksForUpdates = $0 }
-            .store(in: cancelBag)
-
-        updaterController?.updater
-            .publisher(for: \.canCheckForUpdates)
+        updater.publisher(for: \.canCheckForUpdates)
             .debounce(for: 0.5, scheduler: DispatchQueue.main)
             .assign(to: &$canChecksForUpdates)
     }
@@ -344,12 +372,11 @@ extension PreferencesVM {
     }
 
     func setUpdateCheckFrequency(_ frequency: UpdateCheckFrequency) {
-        updateCheckFrequency = frequency
         guard let updater = updaterController?.updater else { return }
-        updater.automaticallyChecksForUpdates = (frequency != .manual)
         if frequency != .manual {
             updater.updateCheckInterval = TimeInterval(frequency.rawValue)
         }
+        updater.automaticallyChecksForUpdates = frequency != .manual
     }
 }
 
@@ -385,58 +412,12 @@ enum UpdateCheckFrequency: Int, CaseIterable, Identifiable {
 
 extension PreferencesVM {
     func getBrowserURL(_ bundleIdentifier: String?, application: Application?) -> URL? {
-        guard
-            permissionsVM.isAccessibilityEnabled,
-            let bundleIdentifier = bundleIdentifier,
-            let browser = Browser(rawValue: bundleIdentifier)
+        guard preferences.isEnhancedModeEnabled,
+              permissionsVM.isAccessibilityEnabled,
+              let bundleIdentifier,
+              let browser = Browser(rawValue: bundleIdentifier),
+              isBrowserEnabled(browser)
         else { return nil }
-
-        switch browser {
-        case .Safari:
-            guard preferences.isEnableURLSwitchForSafari else { return nil }
-        case .SafariTechnologyPreview:
-            guard preferences.isEnableURLSwitchForSafariTechnologyPreview else { return nil }
-        case .Chrome:
-            guard preferences.isEnableURLSwitchForChrome else { return nil }
-        case .Chromium:
-            guard preferences.isEnableURLSwitchForChromium else { return nil }
-        case .Arc:
-            guard preferences.isEnableURLSwitchForArc else { return nil }
-        case .Edge:
-            guard preferences.isEnableURLSwitchForEdge else { return nil }
-        case .Brave:
-            guard preferences.isEnableURLSwitchForBrave else { return nil }
-        case .BraveBeta:
-            guard preferences.isEnableURLSwitchForBraveBeta else { return nil }
-        case .BraveNightly:
-            guard preferences.isEnableURLSwitchForBraveNightly else { return nil }
-        case .Vivaldi:
-            guard preferences.isEnableURLSwitchForVivaldi else { return nil }
-        case .Opera:
-            guard preferences.isEnableURLSwitchForOpera else { return nil }
-        case .Thorium:
-            guard preferences.isEnableURLSwitchForThorium else { return nil }
-        case .Firefox:
-            guard preferences.isEnableURLSwitchForFirefox else { return nil }
-        case .FirefoxDeveloperEdition:
-            guard preferences.isEnableURLSwitchForFirefoxDeveloperEdition else { return nil }
-        case .FirefoxNightly:
-            guard preferences.isEnableURLSwitchForFirefoxNightly else { return nil }
-        case .Zen:
-            guard preferences.isEnableURLSwitchForZen else { return nil }
-        case .Dia:
-            guard preferences.isEnableURLSwitchForDia else { return nil }
-        case .Helium:
-            guard preferences.isEnableURLSwitchForHelium else { return nil }
-        case .Comet:
-            guard preferences.isEnableURLSwitchForComet else { return nil }
-        case .Aside:
-            guard preferences.isEnableURLSwitchForAside else { return nil }
-        case .Whale:
-            guard preferences.isEnableURLSwitchForWhale else { return nil }
-        case .EgoLite:
-            guard preferences.isEnableURLSwitchForEgoLite else { return nil }
-        }
 
         guard let application,
               let focusedWindow: UIElement = try? application.attribute(.focusedWindow)
@@ -659,8 +640,6 @@ struct Preferences {
 
     @CodableUserDefault(Preferences.Key.functionKeysToggleModifierCombo)
     var functionKeysToggleModifierCombo = ModifierCombo(keys: [])
-
-    // MARK: - Show Current Input Source Shortcut
 
     @CodableUserDefault(Preferences.Key.showCurrentInputSourceShortcutMode)
     var showCurrentInputSourceShortcutMode = ShortcutTriggerMode.keyboardShortcut
@@ -1088,12 +1067,18 @@ extension PreferencesVM {
     }
 }
 
+enum UpdateStatus: Equatable {
+    case unchecked
+    case checking
+    case upToDate
+    case available(String)
+}
+
 @MainActor
 final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
     static let preferenceKey = "receivesBetaUpdates"
     private let defaults: UserDefaults
-    var onValidUpdateFound: ((String) -> Void)?
-    var onNoUpdateFound: (() -> Void)?
+    @Published private(set) var status: UpdateStatus = .unchecked
 
     init(defaults: UserDefaults = .standard, isBetaBuild: Bool = Bundle.main.isBetaBuild) {
         self.defaults = defaults
@@ -1105,7 +1090,11 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
 
     var receivesBetaUpdates: Bool {
         get { defaults.bool(forKey: Self.preferenceKey) }
-        set { defaults.set(newValue, forKey: Self.preferenceKey) }
+        set {
+            guard newValue != receivesBetaUpdates else { return }
+            defaults.set(newValue, forKey: Self.preferenceKey)
+            status = .unchecked
+        }
     }
 
     var feedURL: String {
@@ -1116,16 +1105,29 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
         feedURL
     }
 
-    nonisolated func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
-        let version = item.displayVersionString
-        Task { @MainActor [weak self] in
-            self?.onValidUpdateFound?(version)
+    func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
+        status = .checking
+    }
+
+    func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        guard status == .checking else { return }
+        status = .available(item.displayVersionString)
+    }
+
+    func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) {
+        guard status == .checking else { return }
+        let code = (error as NSError).userInfo[SPUNoUpdateFoundReasonKey] as? Int32
+        switch code.flatMap(SPUNoUpdateFoundReason.init(rawValue:)) {
+        case .onLatestVersion, .onNewerThanLatestVersion:
+            status = .upToDate
+        default:
+            status = .unchecked
         }
     }
 
-    nonisolated func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
-        Task { @MainActor [weak self] in
-            self?.onNoUpdateFound?()
+    func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
+        if status == .checking {
+            status = .unchecked
         }
     }
 }
