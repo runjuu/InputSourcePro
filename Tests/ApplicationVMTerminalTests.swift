@@ -619,6 +619,49 @@ final class ApplicationVMTerminalTests: XCTestCase {
         XCTAssertEqual(prefs.focusedTerminalTTY(.iterm), focusedTTY)
     }
 
+    func testOnlyTheCurrentPaneIsProbedWhenItsPredecessorIsStillQueued() {
+        let reads = Reads()
+        let panes = PassthroughSubject<String, Never>()
+        var received: [String?] = []
+        let subscription = panes
+            .map { pane in TerminalProcess.onQueue { reads.read(pane) } }
+            .switchToLatest()
+            .sink { received.append($0?.pane) }
+        defer { subscription.cancel() }
+
+        let release = DispatchSemaphore(value: 0)
+        TerminalProcess.queue.async { release.wait() }
+        panes.send("A")
+        panes.send("B")
+        release.signal()
+        Self.waitUntil("the current pane arrives") { received == ["B"] }
+        XCTAssertEqual(reads.count("A"), 0)
+        XCTAssertEqual(reads.count("B"), 1)
+    }
+
+    func testFastCommandProbesKeepTheFocusedProgramAndTTY() async throws {
+        let app = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_113)
+        let tty = "/dev/ttys113"
+        let program = TerminalProgram(key: "nvim", pane: tty, tty: tty)
+        let prefs = try Self.inMemoryPreferencesVM()
+        let restore = Self.setTerminalPreferences(prefs, enabled: .iterm, rules: [])
+        defer { restore() }
+        let vm = ApplicationVM(preferencesVM: prefs, environment: .init(
+            frontmostApplication: { app }, focusedApplication: { nil },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: prefs.isTerminalEnabled,
+            probedProgram: { _, _ in TerminalReading(program: program, pane: tty, tty: tty) },
+            terminalPanelFocus: Self.standardTerminalWindow
+        ))
+        try await Self.waitFor("iTerm reads the program") { prefs.focusedTerminalTTY(.iterm) == tty }
+
+        for index in 1 ... 128 {
+            let reading = await vm.verifiedTerminalReading(for: app)
+            guard reading?.program == program, reading?.pane == tty, reading?.tty == tty, reading?.trail == TerminalTrail() else {
+                return XCTFail("Lost the focused program or its pane on read \(index), delivered \(reading != nil)")
+            }
+        }
+    }
+
     func testCommandsOnlyControlTerminalsEnabledWhenTheyArrived() async throws {
         let app = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_113)
         let tty = "/dev/ttys113"
