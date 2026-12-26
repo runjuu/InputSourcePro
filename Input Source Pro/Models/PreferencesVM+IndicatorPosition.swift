@@ -10,6 +10,108 @@ extension IndicatorPosition {
     }
 }
 
+/// Accessibility caret lookups: one at a time per app, and repeated ones less often in an app that answers slowly.
+/// Main queue only. Every request gets a result.
+final class CaretLookups {
+    /// Not the indicator's point: that depends on the indicator asking, and lookups are shared.
+    typealias Position = CursorRectInfo
+    typealias Completion = (_ position: Position?, _ startedAt: TimeInterval, _ endedAt: TimeInterval) -> Void
+
+    static let typingPause: TimeInterval = 0.3
+    /// How much longer than the pause the indicator may lag behind the caret while typing never pauses.
+    static let longestLag: TimeInterval = 3
+
+    private let now: () -> TimeInterval
+    private let secondsSinceInput: () -> TimeInterval
+    private let delay: (TimeInterval) -> AnyPublisher<Void, Never>
+    private let run: (@escaping () -> Position?, @escaping Completion) -> Void
+    private var backoff = CaretQueryBackoff()
+    private var running: [pid_t: Future<Position?, Never>] = [:]
+    private var last: [pid_t: (startedAt: TimeInterval, position: Position?)] = [:]
+    private var focusChanges: [pid_t: TimeInterval] = [:]
+
+    init(
+        now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+        secondsSinceInput: @escaping () -> TimeInterval = CaretLookups.secondsSinceInput,
+        delay: @escaping (TimeInterval) -> AnyPublisher<Void, Never> = { Timer.delay(seconds: $0).mapToVoid().eraseToAnyPublisher() },
+        run: @escaping (@escaping () -> Position?, @escaping Completion) -> Void = CaretLookups.runInBackground
+    ) {
+        self.now = now
+        self.secondsSinceInput = secondsSinceInput
+        self.delay = delay
+        self.run = run
+    }
+
+    func position(in pid: pid_t, repeated: Bool, lookup: @escaping () -> Position?) -> AnyPublisher<Position?, Never> {
+        Deferred { [self] () -> AnyPublisher<Position?, Never> in
+            if let running = running[pid] {
+                // Another lookup would only queue up in the app. The caret may move meanwhile, so decide again afterwards.
+                return running
+                    .flatMap { _ in self.position(in: pid, repeated: repeated, lookup: lookup) }
+                    .eraseToAnyPublisher()
+            }
+            if repeated, let postponed = postponed(in: pid, lookup: lookup) { return postponed }
+
+            let result = Future<Position?, Never> { promise in
+                self.run(lookup) { position, startedAt, endedAt in
+                    self.backoff.noteAnswer(from: pid, startedAt: startedAt, endedAt: endedAt)
+                    self.last[pid] = (startedAt, position)
+                    self.running[pid] = nil
+                    promise(.success(position))
+                }
+            }
+            running[pid] = result
+            return result.eraseToAnyPublisher()
+        }
+        .eraseToAnyPublisher()
+    }
+
+    /// The last position belongs to another field from now on. The pause goes on: it protects the app, not the field.
+    func noteFocusChange(in pid: pid_t) {
+        focusChanges[pid] = now()
+    }
+
+    private func postponed(in pid: pid_t, lookup: @escaping () -> Position?) -> AnyPublisher<Position?, Never>? {
+        guard let pauseEnd = backoff.pauseEnd(for: pid) else { return nil }
+        let time = now()
+        let lastInputAt = time - secondsSinceInput()
+        // A lookup between two key presses delays the second one. If typing never pauses, ask now and then anyway.
+        let wait = max(pauseEnd, min(lastInputAt + Self.typingPause, pauseEnd + Self.longestLag)) - time
+        guard wait > 0 else { return nil }
+
+        IndicatorDiagnostics.record("AX.postponed pid=\(pid) wait=\(wait)")
+        // Without input or another field since the last lookup, the caret is taken to be where it was.
+        if let last = last[pid], last.startedAt >= max(lastInputAt, focusChanges[pid] ?? 0) { return Just(last.position).eraseToAnyPublisher() }
+        guard wait <= Self.longestLag else { return Just(nil).eraseToAnyPublisher() }
+        // No result yet: the indicator stays where it is until then.
+        return delay(wait)
+            .flatMap { self.position(in: pid, repeated: true, lookup: lookup) }
+            .eraseToAnyPublisher()
+    }
+
+    /// Input that can move the caret.
+    private static func secondsSinceInput() -> TimeInterval {
+        let types: [CGEventType] = [
+            .keyDown, .scrollWheel,
+            .leftMouseDown, .leftMouseDragged, .leftMouseUp,
+            .rightMouseDown, .rightMouseDragged, .rightMouseUp,
+            .otherMouseDown, .otherMouseDragged, .otherMouseUp,
+        ]
+        return types.map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }.min() ?? .infinity
+    }
+
+    private static func runInBackground(_ lookup: @escaping () -> Position?, completion: @escaping Completion) {
+        DispatchQueue.global().async {
+            let startedAt = ProcessInfo.processInfo.systemUptime
+            let position = lookup()
+            let endedAt = ProcessInfo.processInfo.systemUptime
+            DispatchQueue.main.async { completion(position, startedAt, endedAt) }
+        }
+    }
+}
+
+let caretLookups = CaretLookups()
+
 extension PreferencesVM {
     func caretLayout(indicatorHeight: CGFloat) -> IndicatorPosition.CaretLayout {
         .init(position: preferences.indicatorCaretPosition ?? .above, height: indicatorHeight)
@@ -224,7 +326,8 @@ extension PreferencesVM {
 
     func getAlwaysOnIndicatorPositionPublisher(
         app: NSRunningApplication,
-        layout: IndicatorPosition.CaretLayout
+        layout: IndicatorPosition.CaretLayout,
+        isRepeated: Bool = true
     ) -> AnyPublisher<IndicatorPositionInfo?, Never> {
         guard preferences.isEnhancedModeEnabled,
               isAbleToQueryLocation(app),
@@ -233,7 +336,7 @@ extension PreferencesVM {
 
         let traceID = UUID().uuidString
         IndicatorDiagnostics.record("position.alwaysOn id=\(traceID) pid=\(app.processIdentifier)")
-        return getPositionAroundInputCursor(app: app, traceID: traceID, layout: layout)
+        return getPositionAroundInputCursor(app: app, traceID: traceID, layout: layout, isRepeated: isRepeated)
             .map { position in
                 position.map { ($0.isContainer ? .inputRect : .inputCursor, $0.point) }
             }
@@ -322,45 +425,47 @@ private extension PreferencesVM {
     func getPositionAroundInputCursor(
         app: NSRunningApplication,
         traceID: String,
-        layout: IndicatorPosition.CaretLayout
-    ) -> AnyPublisher<(point: CGPoint, isContainer: Bool)?, Never> {
+        layout: IndicatorPosition.CaretLayout,
+        isRepeated: Bool = false
+    ) -> AnyPublisher<CursorPosition?, Never> {
         Self.preferredCaretPositionPublisher(
             palette: { CaretPalette.shared.point(for: app, layout: layout) },
             accessibility: {
-                Future<(point: CGPoint, isContainer: Bool)?, Never> { promise in
-                    DispatchQueue.global().async {
-                        let started = ProcessInfo.processInfo.systemUptime
-                        IndicatorDiagnostics.record("AX.begin id=\(traceID) expectedPID=\(app.processIdentifier)")
-                        defer { IndicatorDiagnostics.record("AX.end id=\(traceID) elapsedMs=\((ProcessInfo.processInfo.systemUptime - started) * 1000)") }
-                        guard let rectInfo = systemWideElement.getCursorRectInfo(traceID: traceID),
-                              let screen = NSScreen.getScreenInclude(rect: rectInfo.rect)
-                        else {
-                            IndicatorDiagnostics.record("AX.missing id=\(traceID) reason=no-rect-or-screen")
-                            return promise(.success(nil))
-                        }
-                        IndicatorDiagnostics.record("AX.geometry id=\(traceID) rect=\(rectInfo.rect) container=\(rectInfo.isContainer) screen=\(screen.frame)")
-
-                        if rectInfo.isContainer,
-                           rectInfo.rect.width / screen.frame.width > 0.7 &&
-                           rectInfo.rect.height / screen.frame.height > 0.7
-                        {
-                            IndicatorDiagnostics.record("AX.rejected id=\(traceID) reason=oversized-container")
-                            return promise(.success(nil))
-                        }
-
-                        guard let point = rectInfo.indicatorPoint(
-                            on: NSScreen.screens.map(\.frame),
-                            caretPosition: layout.position,
-                            indicatorHeight: layout.height
-                        ) else {
-                            IndicatorDiagnostics.record("AX.rejected id=\(traceID) reason=offscreen-point point=\(rectInfo.indicatorPoint)")
-                            return promise(.success(nil))
-                        }
-
-                        return promise(.success((point, rectInfo.isContainer)))
-                    }
+                caretLookups.position(in: app.processIdentifier, repeated: isRepeated) {
+                    let started = ProcessInfo.processInfo.systemUptime
+                    IndicatorDiagnostics.record("AX.begin id=\(traceID) expectedPID=\(app.processIdentifier)")
+                    defer { IndicatorDiagnostics.record("AX.end id=\(traceID) elapsedMs=\((ProcessInfo.processInfo.systemUptime - started) * 1000)") }
+                    return systemWideElement.getCursorRectInfo(traceID: traceID)
                 }
-                .receive(on: DispatchQueue.main)
+                .map { rectInfo -> CursorPosition? in
+                    // Checked for every request: the screens may have changed since a shared rectangle was found.
+                    guard let rectInfo = rectInfo,
+                          let screen = NSScreen.getScreenInclude(rect: rectInfo.rect)
+                    else {
+                        IndicatorDiagnostics.record("AX.missing id=\(traceID) reason=no-rect-or-screen")
+                        return nil
+                    }
+                    IndicatorDiagnostics.record("AX.geometry id=\(traceID) rect=\(rectInfo.rect) container=\(rectInfo.isContainer) screen=\(screen.frame)")
+
+                    if rectInfo.isContainer,
+                       rectInfo.rect.width / screen.frame.width > 0.7 &&
+                       rectInfo.rect.height / screen.frame.height > 0.7
+                    {
+                        IndicatorDiagnostics.record("AX.rejected id=\(traceID) reason=oversized-container")
+                        return nil
+                    }
+
+                    guard let point = rectInfo.indicatorPoint(
+                        on: NSScreen.screens.map(\.frame),
+                        caretPosition: layout.position,
+                        indicatorHeight: layout.height
+                    ) else {
+                        IndicatorDiagnostics.record("AX.rejected id=\(traceID) reason=offscreen-point point=\(rectInfo.indicatorPoint)")
+                        return nil
+                    }
+
+                    return (point, rectInfo.isContainer)
+                }
                 .eraseToAnyPublisher()
             },
             awaitingConfirmation: { CaretPalette.shared.suppressesAccessibilityFallback(for: app) },

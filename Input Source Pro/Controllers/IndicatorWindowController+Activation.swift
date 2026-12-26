@@ -332,7 +332,10 @@ extension IndicatorWindowController {
             [.selectedTextChanged, .focusedUIElementChanged],
             [.application, .window] + Role.validInputElms
         )
-        .handleEvents(receiveOutput: { _ in IndicatorDiagnostics.record("caret.trigger pid=\(app.processIdentifier) reason=AX") })
+        .handleEvents(receiveOutput: {
+            IndicatorDiagnostics.record("caret.trigger pid=\(app.processIdentifier) reason=AX")
+            if $0.notification == .focusedUIElementChanged { caretLookups.noteFocusChange(in: app.processIdentifier) }
+        })
         .mapToVoid()
         .merge(with: Timer.interval(seconds: 1)
             .handleEvents(receiveOutput: { _ in IndicatorDiagnostics.record("caret.trigger pid=\(app.processIdentifier) reason=poll") }).mapToVoid())
@@ -554,8 +557,11 @@ extension IndicatorWindowController {
                 {
                     placement = self.pinnedCaretPlacementPublisher(
                         refresh: refresh, isScrolling: Self.caretTrackingEvents(app: app)
-                    ) { [preferencesVM = self.preferencesVM] in
-                        preferencesVM.getAlwaysOnIndicatorPositionPublisher(app: app, layout: $0)
+                    ) { [weak self, preferencesVM = self.preferencesVM] in
+                        // An indicator shown on request is placed once without waiting, then tracked like the rest.
+                        preferencesVM.getAlwaysOnIndicatorPositionPublisher(
+                            app: app, layout: $0, isRepeated: self?.pendingPinnedPlacement == nil
+                        )
                     }
                 } else {
                     placement = refresh.map { .mouse }.eraseToAnyPublisher()
