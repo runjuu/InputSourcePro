@@ -33,14 +33,13 @@ extension PreferencesVM {
     }
 
     func resetBrowserRuleSettings(_ rule: BrowserRule) {
-        if saveContext({
-            rule.inputSourceId = nil
-            rule.isHostKeyboardOverride = false
-            rule.keyboardRestoreStrategyRaw = nil
-            rule.hideIndicator = false
-            rule.forceEnglishPunctuation = false
-            rule.functionKeyMode = nil
-        }) {
+        if !(rule.inputSourceId ?? "").isEmpty { rule.inputSourceId = nil }
+        if rule.isHostKeyboardOverride { rule.isHostKeyboardOverride = false }
+        if rule.keyboardRestoreStrategyRaw != nil { rule.keyboardRestoreStrategyRaw = nil }
+        if rule.hideIndicator { rule.hideIndicator = false }
+        if rule.forceEnglishPunctuation { rule.forceEnglishPunctuation = false }
+        if rule.functionKeyModeRaw != nil { rule.functionKeyMode = nil }
+        if rule.hasChanges, saveContext() {
             notifyRuntimeRulesChanged(.browser)
         }
     }
@@ -61,20 +60,21 @@ extension PreferencesVM {
         hideIndicator: Bool,
         keyboardRestoreStrategy: KeyboardRestoreStrategy?
     ) {
-        if saveContext({
-            if rule.isHostKeyboardOverride,
-               type != .domain || inputSourceId.isEmpty
-                   || BrowserRule.normalizedDomain(rule.value) != BrowserRule.normalizedDomain(value)
-            {
-                rule.isHostKeyboardOverride = false
-            }
-            rule.type = type
-            rule.value = value
-            rule.sample = sample
-            rule.inputSourceId = inputSourceId
-            rule.hideIndicator = hideIndicator
+        if rule.isHostKeyboardOverride,
+           type != .domain || inputSourceId.isEmpty
+               || BrowserRule.normalizedDomain(rule.value) != BrowserRule.normalizedDomain(value)
+        {
+            rule.isHostKeyboardOverride = false
+        }
+        if rule.type != type { rule.type = type }
+        if (rule.value ?? "") != value { rule.value = value }
+        if (rule.sample ?? "") != sample { rule.sample = sample }
+        if (rule.inputSourceId ?? "") != inputSourceId { rule.inputSourceId = inputSourceId }
+        if rule.hideIndicator != hideIndicator { rule.hideIndicator = hideIndicator }
+        if rule.keyboardRestoreStrategy != keyboardRestoreStrategy {
             rule.keyboardRestoreStrategyRaw = keyboardRestoreStrategy?.rawValue
-        }) {
+        }
+        if rule.hasChanges, saveContext() {
             notifyRuntimeRulesChanged(.browser)
         }
     }
@@ -88,6 +88,7 @@ extension PreferencesVM {
     }
 
     func setBrowserRuleDisabled(_ rule: BrowserRule, _ disabled: Bool) {
+        guard rule.disabled != disabled else { return }
         if saveContext({
             rule.disabled = disabled
         }) {
@@ -96,6 +97,7 @@ extension PreferencesVM {
     }
 
     func setBrowserRuleForceEnglishPunctuation(_ rule: BrowserRule, _ forceEnglishPunctuation: Bool) {
+        guard rule.forceEnglishPunctuation != forceEnglishPunctuation else { return }
         if saveContext({
             rule.forceEnglishPunctuation = forceEnglishPunctuation
         }) {
@@ -104,6 +106,7 @@ extension PreferencesVM {
     }
 
     func setBrowserRuleFunctionKeyMode(_ rule: BrowserRule, _ mode: FKeyMode?) {
+        guard rule.functionKeyMode != mode else { return }
         if saveContext({
             rule.functionKeyMode = mode
         }) {
@@ -112,6 +115,7 @@ extension PreferencesVM {
     }
 
     func setBrowserRuleFriendlyName(_ rule: BrowserRule, _ friendlyName: String) {
+        guard (rule.friendlyName ?? "") != friendlyName else { return }
         if saveContext({
             rule.friendlyName = friendlyName
         }) {
@@ -168,15 +172,17 @@ extension PreferencesVM {
                 )
                 return
             }
-            rule.inputSourceId = keyboard.persistentIdentifier
-            rule.isHostKeyboardOverride = true
-            rule.disabled = false
+            let inputSourceId = keyboard.persistentIdentifier
+            if rule.inputSourceId != inputSourceId { rule.inputSourceId = inputSourceId }
+            if !rule.isHostKeyboardOverride { rule.isHostKeyboardOverride = true }
+            if rule.disabled { rule.disabled = false }
+            guard rule.hasChanges else { return }
         } else {
             let assigned = matches.enabled.filter { !($0.inputSourceId ?? "").isEmpty }
             guard !assigned.isEmpty else { return }
             for rule in assigned {
                 rule.inputSourceId = nil
-                rule.isHostKeyboardOverride = false
+                if rule.isHostKeyboardOverride { rule.isHostKeyboardOverride = false }
             }
         }
         if saveContext() {

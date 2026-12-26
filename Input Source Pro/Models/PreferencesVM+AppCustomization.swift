@@ -50,14 +50,13 @@ extension PreferencesVM {
     }
 
     func resetAppRuleSettings(_ rule: AppRule) {
-        if saveContext({
-            rule.inputSourceId = nil
-            rule.doRestoreKeyboard = false
-            rule.doNotRestoreKeyboard = false
-            rule.hideIndicator = false
-            rule.forceEnglishPunctuation = false
-            rule.functionKeyMode = nil
-        }) {
+        if !(rule.inputSourceId ?? "").isEmpty { rule.inputSourceId = nil }
+        if rule.doRestoreKeyboard { rule.doRestoreKeyboard = false }
+        if rule.doNotRestoreKeyboard { rule.doNotRestoreKeyboard = false }
+        if rule.hideIndicator { rule.hideIndicator = false }
+        if rule.forceEnglishPunctuation { rule.forceEnglishPunctuation = false }
+        if rule.functionKeyModeRaw != nil { rule.functionKeyMode = nil }
+        if rule.hasChanges, saveContext() {
             notifyRuntimeRulesChanged()
         }
     }
@@ -72,9 +71,10 @@ extension PreferencesVM {
     func setForceKeyboard(_ appCustomization: AppRule?, _ inputSourceId: String?) {
         guard let appCustomization = appCustomization else { return }
 
-        if saveContext({
+        if (appCustomization.inputSourceId ?? "") != (inputSourceId ?? "") {
             appCustomization.inputSourceId = inputSourceId
-        }) {
+        }
+        if appCustomization.hasChanges, saveContext() {
             notifyRuntimeRulesChanged()
         }
     }
@@ -93,18 +93,19 @@ extension PreferencesVM {
     }
 
     func setKeyboardRestoreStrategy(_ strategy: KeyboardRestoreStrategy?, for apps: Set<AppRule>) {
-        if saveContext({
-            for app in apps {
-                app.doRestoreKeyboard = strategy == .RestorePreviouslyUsedOne
-                app.doNotRestoreKeyboard = strategy == .UseDefaultKeyboardInstead
-            }
-        }) {
+        let restore = strategy == .RestorePreviouslyUsedOne
+        let useDefault = strategy == .UseDefaultKeyboardInstead
+        for app in apps {
+            if app.doRestoreKeyboard != restore { app.doRestoreKeyboard = restore }
+            if app.doNotRestoreKeyboard != useDefault { app.doNotRestoreKeyboard = useDefault }
+        }
+        if apps.contains(where: \.hasChanges), saveContext() {
             notifyRuntimeRulesChanged()
         }
     }
 
     func setHideIndicator(_ appCustomization: AppRule?, _ hideIndicator: Bool) {
-        guard let appCustomization = appCustomization else { return }
+        guard let appCustomization, appCustomization.hideIndicator != hideIndicator else { return }
 
         if saveContext({
             appCustomization.hideIndicator = hideIndicator
@@ -114,7 +115,7 @@ extension PreferencesVM {
     }
 
     func setForceEnglishPunctuation(_ appCustomization: AppRule?, _ forceEnglishPunctuation: Bool) {
-        guard let appCustomization = appCustomization else { return }
+        guard let appCustomization, appCustomization.forceEnglishPunctuation != forceEnglishPunctuation else { return }
 
         if saveContext({
             appCustomization.forceEnglishPunctuation = forceEnglishPunctuation
@@ -124,7 +125,7 @@ extension PreferencesVM {
     }
 
     func setFunctionKeyMode(_ appCustomization: AppRule?, _ mode: FKeyMode?) {
-        guard let appCustomization = appCustomization else { return }
+        guard let appCustomization, appCustomization.functionKeyMode != mode else { return }
 
         if saveContext({
             appCustomization.functionKeyMode = mode
@@ -134,7 +135,7 @@ extension PreferencesVM {
     }
 
     func setDisabled(_ appCustomization: AppRule?, _ disabled: Bool) {
-        guard let appCustomization = appCustomization else { return }
+        guard let appCustomization, appCustomization.disabled != disabled else { return }
 
         if saveContext({
             appCustomization.disabled = disabled
