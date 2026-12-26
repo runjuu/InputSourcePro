@@ -26,10 +26,16 @@ struct CursorRectInfo {
         indicatorHeight: CGFloat
     ) -> CGPoint? {
         guard let topScreen = screenAtTop(in: screens) else { return nil }
-        let above = indicatorPoint.y + indicatorHeight <= topScreen.maxY ? indicatorPoint : nil
+
+        func anchor(at y: CGFloat, inside screen: CGRect) -> CGPoint? {
+            guard y >= screen.minY, y + indicatorHeight <= screen.maxY else { return nil }
+            let x = max(screen.minX, min(indicatorPoint.x, screen.maxX.nextDown))
+            return CGPoint(x: x, y: y)
+        }
+
         let bottomScreen = screen(at: rect.minY, in: screens) ?? topScreen
-        let belowY = rect.minY - indicatorHeight - Self.spacing
-        let below = belowY >= bottomScreen.minY ? CGPoint(x: indicatorPoint.x, y: belowY) : nil
+        let above = anchor(at: indicatorPoint.y, inside: topScreen)
+        let below = anchor(at: rect.minY - indicatorHeight - Self.spacing, inside: bottomScreen)
         return caretPosition == .above ? above ?? below : below ?? above
     }
 
