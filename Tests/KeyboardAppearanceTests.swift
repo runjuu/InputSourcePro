@@ -7,6 +7,29 @@ import XCTest
 
 @MainActor
 final class KeyboardAppearanceTests: XCTestCase {
+    func testColorSwatchesDistinguishSavedValuesAndInheritedColors() {
+        func selection(_ background: String, _ foreground: String, inherited: Bool? = nil) -> SystemColorSchemeRow.Selection {
+            let row = SystemColorSchemeRow(
+                background: .constant(Color(hex: background)),
+                foreground: .constant(Color(hex: foreground)),
+                defaultBackground: .black,
+                defaultForeground: .white,
+                onSelect: { _, _ in },
+                onSwap: {},
+                isDefaultOverride: inherited
+            )
+            return row.selection
+        }
+
+        XCTAssertEqual(selection("000000ff", "ffffffff"), .default)
+        XCTAssertEqual(selection("000000f5", "ffffffff"), .custom)
+        XCTAssertEqual(selection("000000ff", "fffffff5"), .custom)
+        XCTAssertEqual(selection("000000ff", "ffffffff", inherited: false), .custom)
+        XCTAssertEqual(selection("007affff", "ffffffe0"), .preset("blue"))
+        XCTAssertEqual(selection("007affff", "ffffffdf"), .custom)
+        XCTAssertEqual(selection("007affff", "ffffffe0", inherited: true), .default)
+    }
+
     func testOpeningAndReopeningPanelDoesNotCreateRecords() throws {
         try withPreferences { preferencesVM, source in
             let saves = try countSaves(in: preferencesVM.container.viewContext) {

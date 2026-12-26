@@ -92,6 +92,10 @@ private func colorsApproximatelyEqual(_ lhs: Color, _ rhs: Color) -> Bool {
 }
 
 struct SystemColorSchemeRow: View {
+    enum Selection: Equatable {
+        case `default`, preset(String), custom
+    }
+
     @Binding var background: Color
     @Binding var foreground: Color
     let defaultBackground: Color
@@ -103,27 +107,22 @@ struct SystemColorSchemeRow: View {
 
     @State private var showCustomPicker = false
 
-    private var isDefaultSelected: Bool {
-        if let isDefaultOverride {
-            return isDefaultOverride
+    var selection: Selection {
+        if isDefaultOverride ?? (colorsApproximatelyEqual(background, defaultBackground)
+            && colorsApproximatelyEqual(foreground, defaultForeground)) {
+            return .default
         }
-        return colorsApproximatelyEqual(background, defaultBackground)
-            && colorsApproximatelyEqual(foreground, defaultForeground)
-    }
-
-    private var matchedPreset: ColorPreset? {
-        guard !isDefaultSelected else { return nil }
-        return systemColorPresets.first {
+        if let preset = systemColorPresets.first(where: {
             colorsApproximatelyEqual(background, $0.color)
                 && colorsApproximatelyEqual(foreground, $0.foreground)
+        }) {
+            return .preset(preset.id)
         }
-    }
-
-    private var isCustomSelected: Bool {
-        !isDefaultSelected && matchedPreset == nil
+        return .custom
     }
 
     var body: some View {
+        let selected = selection
         HStack(alignment: .top, spacing: 12) {
             Text("Colors".i18n())
                 .padding(.top, 2)
@@ -131,13 +130,13 @@ struct SystemColorSchemeRow: View {
             Spacer(minLength: 12)
 
             HStack(spacing: 6) {
-                defaultSwatchButton
+                defaultSwatchButton(isSelected: selected == .default)
 
                 ForEach(systemColorPresets) { preset in
-                    presetSwatchButton(preset)
+                    presetSwatchButton(preset, isSelected: selected == .preset(preset.id))
                 }
 
-                multicolorSwatchButton
+                multicolorSwatchButton(isSelected: selected == .custom)
             }
             .padding(.bottom, 16)
         }
@@ -157,7 +156,7 @@ struct SystemColorSchemeRow: View {
         }
     }
 
-    private var defaultSwatchButton: some View {
+    private func defaultSwatchButton(isSelected: Bool) -> some View {
         Button(action: {
             NSColorPanel.shared.close()
             if let onSelectDefault {
@@ -182,22 +181,20 @@ struct SystemColorSchemeRow: View {
                 .padding(2)
                 .overlay(
                     Circle()
-                        .stroke(isDefaultSelected ? Color.accentColor : Color.clear, lineWidth: 2)
+                        .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
                 )
         }
         .buttonStyle(.plain)
         .help("Default".i18n())
         .accessibilityLabel("Default".i18n())
-        .accessibilityAddTraits(isDefaultSelected ? .isSelected : [])
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .overlay(alignment: .top) {
-            selectedCaption("Default".i18n(), isSelected: isDefaultSelected)
+            selectedCaption("Default".i18n(), isSelected: isSelected)
         }
     }
 
-    private func presetSwatchButton(_ preset: ColorPreset) -> some View {
-        let isSelected = matchedPreset?.id == preset.id
-
-        return Button(action: {
+    private func presetSwatchButton(_ preset: ColorPreset, isSelected: Bool) -> some View {
+        Button(action: {
             NSColorPanel.shared.close()
             onSelect(preset.color, preset.foreground)
         }) {
@@ -223,7 +220,7 @@ struct SystemColorSchemeRow: View {
         }
     }
 
-    private var multicolorSwatchButton: some View {
+    private func multicolorSwatchButton(isSelected: Bool) -> some View {
         Button(action: { showCustomPicker.toggle() }) {
             Circle()
                 .fill(
@@ -240,15 +237,15 @@ struct SystemColorSchemeRow: View {
                 .padding(2)
                 .overlay(
                     Circle()
-                        .stroke(isCustomSelected ? Color.accentColor : Color.clear, lineWidth: 2)
+                        .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
                 )
         }
         .buttonStyle(.plain)
         .help("Custom".i18n())
         .accessibilityLabel("Custom".i18n())
-        .accessibilityAddTraits(isCustomSelected ? .isSelected : [])
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .overlay(alignment: .topTrailing) {
-            selectedCaption("Custom".i18n(), isSelected: isCustomSelected)
+            selectedCaption("Custom".i18n(), isSelected: isSelected)
         }
         .popover(isPresented: $showCustomPicker, arrowEdge: .bottom) {
             SystemColorSchemeCustomPickerContent(background: $background, foreground: $foreground, onSwap: onSwap)

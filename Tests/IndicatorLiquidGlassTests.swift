@@ -394,6 +394,81 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         }
     }
 
+    func testAppearancePreviewStaysVisibleWhileScrollingToLowerControls() throws {
+        func descendants<T: NSView>(of view: NSView, matching type: T.Type) -> [T] {
+            if let match = view as? T { return [match] }
+            return view.subviews.flatMap { descendants(of: $0, matching: type) }
+        }
+
+        try withRestoredPreferences {
+            let vm = makePreferencesVM()
+            let indicator = makeIndicator(vm)
+            defer { KeyboardShortcuts.removeAllHandlers() }
+            let host = NSHostingView(rootView: AppearanceSettingsView()
+                .environmentObject(vm)
+                .environmentObject(NavigationVM())
+                .environmentObject(indicator))
+            let window = NSWindow(
+                contentRect: NSRect(x: -10000, y: -10000, width: 600, height: 520),
+                styleMask: [.borderless], backing: .buffered, defer: false
+            )
+            window.contentView = host
+            defer { window.orderOut(nil) }
+            for height: CGFloat in [520, 640] {
+                window.setContentSize(CGSize(width: 600, height: height))
+                window.layoutIfNeeded()
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+                host.layoutSubtreeIfNeeded()
+                let scroll = try XCTUnwrap(descendants(of: host, matching: NSScrollView.self).first)
+                let document = try XCTUnwrap(scroll.documentView)
+                let bottom = document.bounds.height - scroll.contentView.bounds.height
+                XCTAssertGreaterThan(bottom, 0)
+                scroll.contentView.scroll(to: .zero)
+                scroll.reflectScrolledClipView(scroll.contentView)
+                host.layoutSubtreeIfNeeded()
+                let preview = try XCTUnwrap(descendants(of: host, matching: NSViewHoverable.self).first {
+                    host.bounds.contains($0.convert($0.bounds, to: host))
+                })
+                for offset in [0, bottom / 2, bottom] {
+                    scroll.contentView.scroll(to: NSPoint(x: 0, y: offset))
+                    scroll.reflectScrolledClipView(scroll.contentView)
+                    host.layoutSubtreeIfNeeded()
+                    XCTAssertEqual(scroll.contentView.bounds.minY, offset, accuracy: 1)
+                    let frame = preview.convert(preview.bounds, to: host)
+                    XCTAssertFalse(frame.isEmpty)
+                    XCTAssertTrue(host.bounds.contains(frame), "Preview at \(frame) outside \(host.bounds)")
+                }
+            }
+        }
+    }
+
+    func testEnablingAppearanceSyncUsesTheCurrentSchemeAndUndoesInOneStep() {
+        withRestoredPreferences {
+            let vm = makePreferencesVM()
+            vm.update {
+                $0.isAutoAppearanceMode = false
+                $0.appearanceMode = .dark
+                $0.indicatorBackground = .background
+                $0.indicatorForgeground = .forgeground
+            }
+            vm.resetUndoHistory()
+            let toggle = AppearanceSettingsView.syncAppearanceBinding(for: vm, colorScheme: .light)
+            toggle.wrappedValue = true
+            XCTAssertTrue(vm.preferences.isAutoAppearanceMode)
+            XCTAssertEqual(vm.preferences.appearanceMode, .light)
+            XCTAssertEqual(vm.preferences.indicatorBackgroundColor.hexWithAlpha, "fffffff2")
+            XCTAssertEqual(vm.preferences.indicatorForgegroundColor.hexWithAlpha, "000000ff")
+
+            vm.undoManager.undo()
+            XCTAssertFalse(vm.preferences.isAutoAppearanceMode)
+            XCTAssertEqual(vm.preferences.appearanceMode, .dark)
+            XCTAssertFalse(vm.undoManager.canUndo)
+            vm.undoManager.redo()
+            XCTAssertTrue(vm.preferences.isAutoAppearanceMode)
+            XCTAssertEqual(vm.preferences.appearanceMode, .light)
+        }
+    }
+
     func testShortcutPreviewsUseLiveAppearanceAndIconRoundness() throws {
         guard #available(macOS 26.0, *) else {
             throw XCTSkip("Liquid Glass requires macOS 26.0 or newer")
@@ -415,17 +490,7 @@ final class IndicatorLiquidGlassTests: XCTestCase {
                 $0.indicatorGlassCornerRoundness = 0.5
                 $0.appearanceMode = .dark
             }
-            let application = ApplicationVM(preferencesVM: vm, environment: .init(
-                frontmostApplication: { nil }, focusedApplication: { nil },
-                runningApplications: Empty().eraseToAnyPublisher(),
-                isTerminalEnabled: { _ in false },
-                probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) },
-                terminalPanelFocus: .live
-            ))
-            let indicator = IndicatorVM(
-                permissionsVM: vm.permissionsVM, preferencesVM: vm,
-                applicationVM: application, inputSourceVM: InputSourceVM(preferencesVM: vm)
-            )
+            let indicator = makeIndicator(vm)
             defer { KeyboardShortcuts.removeAllHandlers() }
             for automatic in [true, false] {
                 vm.preferences.isAutoAppearanceMode = automatic
@@ -464,6 +529,26 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         XCTAssertEqual(try tintAlpha(.black), 0.325, accuracy: 0.001)
         XCTAssertEqual(try tintAlpha(.black.withAlphaComponent(0.05)), 0.024, accuracy: 0.001)
         XCTAssertEqual(try tintAlpha(.red.withAlphaComponent(0)), 0)
+    }
+
+    func testZeroTintRecognizesOnlyTheStoredDefaultBackground() throws {
+        guard #available(macOS 26.0, *) else {
+            throw XCTSkip("Liquid Glass requires macOS 26.0 or newer")
+        }
+
+        func tint(_ background: String, in mode: Preferences.AppearanceMode) throws -> NSColor? {
+            let config = IndicatorViewConfig(
+                inputSource: InputSource.getCurrentInputSource(), kind: .title, size: .medium,
+                bgColor: NSColor(hex: background), textColor: .white, appearanceMode: mode, glassTint: 0
+            )
+            return try XCTUnwrap(config.render() as? NSGlassEffectView).tintColor
+        }
+
+        XCTAssertNil(try tint("000000ff", in: .dark))
+        XCTAssertNil(try tint("fffffff2", in: .light))
+        XCTAssertNotNil(try tint("000000f5", in: .dark))
+        XCTAssertNotNil(try tint("010000ff", in: .dark))
+        XCTAssertNotNil(try tint("fffffef2", in: .light))
     }
 
     func testGlassTintAndCornerRoundnessOnMacOS26() throws {
@@ -1042,6 +1127,20 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         XCTAssertEqual(fast.stiffness, baseStiffness * 4, accuracy: 0.001)
         XCTAssertEqual(fast.damping, baseDamping * 2, accuracy: 0.001)
         XCTAssertEqual(fastRatio, baseRatio, accuracy: 0.0001)
+    }
+
+    private func makeIndicator(_ vm: PreferencesVM) -> IndicatorVM {
+        let application = ApplicationVM(preferencesVM: vm, environment: .init(
+            frontmostApplication: { nil }, focusedApplication: { nil },
+            runningApplications: Empty().eraseToAnyPublisher(),
+            isTerminalEnabled: { _ in false },
+            probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) },
+            terminalPanelFocus: .live
+        ))
+        return IndicatorVM(
+            permissionsVM: vm.permissionsVM, preferencesVM: vm,
+            applicationVM: application, inputSourceVM: InputSourceVM(preferencesVM: vm)
+        )
     }
 
     private func makePreferencesVM() -> PreferencesVM {
