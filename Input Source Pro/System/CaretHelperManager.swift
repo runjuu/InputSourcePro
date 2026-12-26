@@ -35,7 +35,12 @@ final class CaretHelperManager: ObservableObject {
     private var runningProcess: Process?
     private var refreshTask: Task<Void, Never>?
     private var stopTask: Task<Void, Never>?
+    /// The user cancelled setup or chose to uninstall, or an update failed: only the next setup may start the helper.
     private var setupCancelled = false
+    private var retryTask: Task<Void, Never>?
+    private var failedAttempts = 0
+    private var activeSince: TimeInterval?
+    private static let maxRetries = 5
     private var revision = 0
     private let command: (([String]) async throws -> String)?
     private let helperURL: URL?
@@ -43,6 +48,8 @@ final class CaretHelperManager: ObservableObject {
     private let startTracking: @MainActor () async -> Bool
     private let isTrackingConnected: @MainActor () -> Bool
     private let stopTracking: @MainActor () -> Void
+    private let retrySleep: (TimeInterval) async throws -> Void
+    private let uptime: () -> TimeInterval
 
     var isBusy: Bool { operation != nil }
 
@@ -50,13 +57,17 @@ final class CaretHelperManager: ObservableObject {
          helperURL: URL? = nil, installedURL: URL? = nil,
          startTracking: @escaping @MainActor () async -> Bool = { await CaretPalette.shared.startAndWaitForConnection() },
          isTrackingConnected: @escaping @MainActor () -> Bool = { CaretPalette.shared.isConnected },
-         stopTracking: @escaping @MainActor () -> Void = { CaretPalette.shared.stop() }) {
+         stopTracking: @escaping @MainActor () -> Void = { CaretPalette.shared.stop() },
+         retrySleep: @escaping (TimeInterval) async throws -> Void = { try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) },
+         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.command = command
         self.helperURL = helperURL
         self.installedURL = installedURL
         self.startTracking = startTracking
         self.isTrackingConnected = isTrackingConnected
         self.stopTracking = stopTracking
+        self.retrySleep = retrySleep
+        self.uptime = uptime
     }
 
     func configure(preferences: PreferencesVM, permissions: PermissionsVM) {
@@ -79,22 +90,28 @@ final class CaretHelperManager: ObservableObject {
             .filter { _ in !InputSourceSwitcher.isHandlingTemporaryInputWindowActivation }
             .sink { [weak self] _ in Task { await self?.refresh() } }
             .store(in: &subscriptions)
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
+            .sink { [weak self] _ in Task { await self?.retryAfterWake() } }
+            .store(in: &subscriptions)
         NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
             .sink { [weak self] _ in self?.stopSourceOnExit() }
             .store(in: &subscriptions)
         CaretPalette.shared.changes
-            .sink { [weak self] in
-                guard let self = self, self.isActive, self.canActivate, !self.isBusy,
-                      !CaretPalette.shared.isConnected else { return }
-                self.isActive = false
-                self.error = "Cursor Helper disconnected. Choose Set up to reconnect it."
-            }
+            .sink { [weak self] in self?.checkConnection() }
             .store(in: &subscriptions)
+    }
+
+    func checkConnection() {
+        guard isActive, canActivate, !isBusy, !isTrackingConnected() else { return }
+        isActive = false
+        error = "Cursor Helper disconnected. Choose Set up to reconnect it."
+        scheduleRetry()
     }
 
     func updateAvailability(enhanced: Bool, allowed: Bool) {
         canActivate = enhanced && allowed
         guard !canActivate else { return }
+        resetRetries()
         stopTracking()
         isActive = false
         guard stopTask == nil, !isBusy else { return }
@@ -131,10 +148,12 @@ final class CaretHelperManager: ObservableObject {
             guard !isBusy, requestedRevision == revision else { return }
             status = newStatus
             if !status.isReady || !status.selected {
-                stopTracking()
+                // Stopping publishes a disconnect synchronously; it must not be taken for a lost helper.
                 isActive = false
+                stopTracking()
             }
-            if status.isReady, canActivate, !isActive, error == nil, !setupCancelled {
+            if status.isReady, canActivate, !isActive, !setupCancelled,
+               error == nil || (retryTask == nil && failedAttempts <= Self.maxRetries) {
                 await activate(allowPermission: false)
             }
         } catch {
@@ -142,7 +161,38 @@ final class CaretHelperManager: ObservableObject {
         }
     }
 
+    func retryAfterWake() async {
+        resetRetries()
+        // While tracking runs, CaretPalette asks for `resume()` itself.
+        if !isActive { await refresh() }
+    }
+
+    private func resetRetries() {
+        retryTask?.cancel()
+        retryTask = nil
+        failedAttempts = 0
+    }
+
+    /// Retries after 5, 10, 20, 40 and 80 seconds, then waits for a wake, a settings change or the user.
+    private func scheduleRetry() {
+        // A helper that connects but soon crashes again must still run out of retries.
+        if let activeSince = activeSince, uptime() - activeSince >= 60 { failedAttempts = 0 }
+        activeSince = nil
+        retryTask?.cancel()
+        retryTask = nil
+        failedAttempts += 1
+        guard failedAttempts <= Self.maxRetries else { return }
+        let delay = 5 * pow(2, Double(failedAttempts - 1))
+        retryTask = Task { [weak self, retrySleep] in
+            try? await retrySleep(delay)
+            guard !Task.isCancelled, let self = self else { return }
+            self.retryTask = nil
+            await self.refresh()
+        }
+    }
+
     func setup() async {
+        resetRetries()
         await activate(allowPermission: true, reopenSettings: true)
     }
 
@@ -180,6 +230,7 @@ final class CaretHelperManager: ObservableObject {
                 stopTracking()
                 isActive = false
                 _ = try await run(["install", helper.path])
+                operation = .activating
                 try await checkActivationStatus()
             }
             if needsInitialPermission || !status.enabled {
@@ -212,6 +263,7 @@ final class CaretHelperManager: ObservableObject {
                 throw Failure("The cursor helper could not start. Try again.")
             }
             isActive = true
+            activeSince = uptime()
         } catch {
             await abortActivation(error)
         }
@@ -234,6 +286,8 @@ final class CaretHelperManager: ObservableObject {
             try await checkActivationStatus()
             guard status.isReady, status.selected, connected, isTrackingConnected() else { throw reconnectFailure }
             isActive = true
+            activeSince = uptime()
+            error = nil
         } catch {
             await abortActivation(error)
         }
@@ -248,8 +302,11 @@ final class CaretHelperManager: ObservableObject {
         stopTracking()
         isActive = false
         if canActivate, !setupCancelled { self.error = error.localizedDescription }
+        // Every install stops the helper and saves another backup, so do not repeat a failed one by itself.
+        if canActivate, operation == .installing { setupCancelled = true }
         _ = try? await run(["stop"])
         if let current = try? await readStatus() { status = current }
+        if canActivate, !setupCancelled { scheduleRetry() }
     }
 
     private func stopSourceOnExit() {
@@ -266,6 +323,7 @@ final class CaretHelperManager: ObservableObject {
     func uninstall() async {
         guard !isBusy else { return }
         operation = .removing
+        setupCancelled = true
         revision += 1
         defer { operation = nil }
         await waitForStop()
