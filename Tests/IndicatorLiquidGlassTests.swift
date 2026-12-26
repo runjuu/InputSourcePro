@@ -496,7 +496,6 @@ final class IndicatorLiquidGlassTests: XCTestCase {
 
             func expect(_ mode: Preferences.AppearanceMode, automatic: Bool, line: UInt = #line) {
                 host.layoutSubtreeIfNeeded()
-                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
                 XCTAssertEqual(vm.preferences.isAutoAppearanceMode, automatic, "\(type(of: pane))", line: line)
                 XCTAssertEqual(vm.preferences.appearanceMode, mode, "\(type(of: pane))", line: line)
             }

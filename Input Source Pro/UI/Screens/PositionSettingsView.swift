@@ -222,6 +222,9 @@ struct PositionSettingsView: View {
         }
         .onAppear { preferencesVM.syncPreviewAppearance(with: colorScheme) }
         .onChange(of: colorScheme) { preferencesVM.syncPreviewAppearance(with: $0) }
+        .onChange(of: preferencesVM.preferences.isAutoAppearanceMode) { _ in
+            preferencesVM.syncPreviewAppearance(with: colorScheme)
+        }
         .settingsScrollBackground()
     }
 
