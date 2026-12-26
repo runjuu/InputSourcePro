@@ -139,6 +139,20 @@ final class BrowserRuleMenuItemTests: XCTestCase {
         XCTAssertEqual(own.inputSourceId, "")
     }
 
+    func testMenuRuleWinsOverAnImportedRuleWithoutACreationDate() throws {
+        let preferencesVM = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+        let context = preferencesVM.container.viewContext
+        let imported = #"{"typeValue": \#(BrowserRuleType.domainSuffix.rawValue), "value": "google.com"}"#
+        try JSONDecoder().decode(SettingsBackupBrowserRule.self, from: Data(imported.utf8)).insert(in: context)
+        try context.save()
+
+        chooseDefaultKeyboard(preferencesVM)
+
+        XCTAssertEqual(try rules(preferencesVM).map(\.value), ["docs.google.com", "google.com"])
+        XCTAssertEqual(preferencesVM.getBrowserRule(url: url)?.type, .domain)
+        XCTAssertEqual(preferencesVM.getBrowserRule(url: otherURL)?.type, .domainSuffix)
+    }
+
     func testEarliestCreatedRuleWinsRegardlessOfInsertionOrder() throws {
         let preferencesVM = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
         for time in 101...110 {
