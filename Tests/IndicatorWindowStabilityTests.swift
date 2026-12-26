@@ -311,7 +311,11 @@ final class IndicatorWindowLayoutTests: XCTestCase {
         let group = try XCTUnwrap(controller.normalView as? LiquidGlassIndicatorGroupView)
         let pill = try XCTUnwrap(group.capsLockPill as? NSGlassEffectView)
         XCTAssertFalse(pill.isHidden)
-        XCTAssertGreaterThan(pill.frame.minX, group.mainPill.frame.maxX)
+        if group.userInterfaceLayoutDirection == .rightToLeft {
+            XCTAssertLessThan(pill.frame.maxX, group.mainPill.frame.minX)
+        } else {
+            XCTAssertGreaterThan(pill.frame.minX, group.mainPill.frame.maxX)
+        }
         XCTAssertEqual(try XCTUnwrap(pill.contentView).alphaValue, 0.6, accuracy: 0.01)
         XCTAssertEqual(group.glassContainer.spacing, 0)
     }

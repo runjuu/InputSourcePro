@@ -366,9 +366,11 @@ final class IndicatorLiquidGlassTests: XCTestCase {
             shortcut.layoutSubtreeIfNeeded()
             let badge = try XCTUnwrap(previews(in: shortcut).first)
             let bounds = badge.convert(badge.bounds, to: shortcut)
+            let trailing = shortcut.userInterfaceLayoutDirection == .rightToLeft ? CGRectEdge.minXEdge : .maxXEdge
+            let column = shortcut.bounds.divided(atDistance: shortcutWidth, from: trailing).remainder
             XCTAssertGreaterThan(bounds.width, 0)
-            XCTAssertGreaterThanOrEqual(bounds.minX, 0)
-            XCTAssertLessThanOrEqual(bounds.maxX, shortcut.bounds.width - shortcutWidth)
+            XCTAssertGreaterThanOrEqual(bounds.minX, column.minX)
+            XCTAssertLessThanOrEqual(bounds.maxX, column.maxX)
 
             let collapsed = NSHostingView(rootView: CustomizedIndicatorView(inputSource: source)
                 .environmentObject(vm).frame(width: paneWidth / 2))

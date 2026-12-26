@@ -87,7 +87,7 @@ class IndicatorViewController: NSViewController {
                 case .floatingWindow:
                     view.addSubview(normalView)
                     normalView.snp.makeConstraints { make in
-                        make.leading.equalToSuperview().inset(glassWindowInset)
+                        make.left.equalToSuperview().inset(glassWindowInset)
                         make.bottom.equalToSuperview().inset(glassWindowInset)
                         make.size.equalTo(normalView.fittingSize)
                     }
@@ -110,7 +110,7 @@ class IndicatorViewController: NSViewController {
                 view.addSubview(alwaysOnView)
 
                 alwaysOnView.snp.makeConstraints { make in
-                    make.leading.equalToSuperview().offset(caretContentOffset.x + glassWindowInset)
+                    make.left.equalToSuperview().offset(caretContentOffset.x + glassWindowInset)
                     make.bottom.equalToSuperview().offset(-(caretContentOffset.y + glassWindowInset))
                 }
             }
@@ -235,7 +235,7 @@ class IndicatorViewController: NSViewController {
                 caretContentOffset = layout.contentOffset
             }
             alwaysOnView?.snp.updateConstraints {
-                $0.leading.equalToSuperview().offset(caretContentOffset.x + glassWindowInset)
+                $0.left.equalToSuperview().offset(caretContentOffset.x + glassWindowInset)
                 $0.bottom.equalToSuperview().offset(-(caretContentOffset.y + glassWindowInset))
             }
             window.setFrame(frame, display: true)
