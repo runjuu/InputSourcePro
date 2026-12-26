@@ -316,6 +316,77 @@ final class IndicatorWindowLayoutTests: XCTestCase {
         XCTAssertEqual(group.glassContainer.spacing, 0)
     }
 
+    func testVisibleCapsLockMergeImmediatelyFollowsMovedAnchor() throws {
+        guard #available(macOS 26.0, *) else {
+            throw XCTSkip("Liquid Glass requires macOS 26.0 or newer")
+        }
+        for destination in [CGPoint(x: 600, y: 300), CGPoint(x: 200, y: 200)] {
+            let controller = IndicatorViewController()
+            let panel = FloatWindowController()
+            panel.contentViewController = controller
+            defer { panel.close() }
+            let window = try XCTUnwrap(panel.window)
+            var config = config(title: "")
+            config.badge = nil
+            config.showsCapsLock = true
+            controller.prepare(config: config)
+            controller.refresh(at: CGPoint(x: 600, y: 200))
+            window.alphaValue = 0
+            panel.active()
+            XCTAssertTrue(window.isVisible)
+
+            config.showsCapsLock = false
+            controller.prepare(config: config)
+            controller.refresh(at: destination)
+            let indicator = try XCTUnwrap(controller.normalView)
+            let frame = window.convertToScreen(indicator.convert(indicator.bounds, to: nil))
+            XCTAssertEqual(frame.origin, destination)
+        }
+    }
+
+    func testAnimationNoneImmediatelyShowsAndHidesFloatingCapsLock() throws {
+        guard #available(macOS 26.0, *) else {
+            throw XCTSkip("Liquid Glass requires macOS 26.0 or newer")
+        }
+        let defaults = UserDefaults.standard
+        let arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        var overrides = arguments
+        overrides[UpdateChannelSettings.preferenceKey] = false
+        overrides["indicatorAnimationStyle"] = try JSONEncoder().encode(IndicatorAnimationStyle.none)
+        overrides["isShowCapsLockStatus"] = true
+        defaults.setVolatileDomain(overrides, forName: UserDefaults.argumentDomain)
+        defer { defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain) }
+        let preferences = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+        XCTAssertEqual(preferences.preferences.indicatorAnimationStyle, IndicatorAnimationStyle.none)
+
+        let controller = IndicatorViewController()
+        let panel = FloatWindowController()
+        panel.contentViewController = controller
+        defer { panel.close() }
+        let window = try XCTUnwrap(panel.window)
+        let point = CGPoint(x: 600, y: 200)
+        var config = preferences.indicatorConfig(for: InputSource.getCurrentInputSource())
+        config.capsLockGlassStyle = .separated
+        controller.prepare(config: config)
+        controller.refresh(at: point)
+        let initialFrame = window.frame
+        window.alphaValue = 0
+        panel.active()
+        XCTAssertTrue(window.isVisible)
+
+        config.showsCapsLock = true
+        controller.prepare(config: config)
+        controller.refresh(at: point)
+        let group = try XCTUnwrap(controller.normalView as? LiquidGlassIndicatorGroupView)
+        XCTAssertEqual(group.glassContainer.spacing, 0)
+        XCTAssertGreaterThan(window.frame.width, initialFrame.width)
+
+        config.showsCapsLock = false
+        controller.prepare(config: config)
+        controller.refresh(at: point)
+        XCTAssertEqual(window.frame, initialFrame)
+    }
+
     func testCapsLockMergeAlignsFinalContentAtLatestTopRightCorner() async throws {
         guard #available(macOS 26.0, *) else {
             throw XCTSkip("Liquid Glass requires macOS 26.0 or newer")

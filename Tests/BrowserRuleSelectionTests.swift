@@ -201,12 +201,75 @@ final class BrowserRuleSelectionTests: XCTestCase {
         }
     }
 
-    private func installTerminalRule(_ rule: TerminalRule) throws {
+    private func restoreDefaultsAfterTest(_ keys: [String]) throws {
         let defaults = UserDefaults.standard
         let domain = try XCTUnwrap(Bundle.main.bundleIdentifier)
-        let previous = defaults.persistentDomain(forName: domain)?["terminalRules"]
-        addTeardownBlock { defaults.set(previous, forKey: "terminalRules") }
+        let previous = defaults.persistentDomain(forName: domain)
+        addTeardownBlock {
+            for key in keys { defaults.set(previous?[key], forKey: key) }
+        }
+    }
+
+    private func installTerminalRule(_ rule: TerminalRule) throws {
+        try restoreDefaultsAfterTest(["terminalRules"])
         preferencesVM.update { $0.terminalRules = [rule] }
+    }
+
+    func testBrowserListOffersEnhancedModeForConfiguredSafari() throws {
+        try restoreDefaultsAfterTest(["isDetectSpotlightLikeApp", "isEnableURLSwitchForSafari"])
+        preferencesVM.permissionsVM.isAccessibilityEnabled = true
+        preferencesVM.update {
+            $0.isEnableURLSwitchForSafari = true
+            $0.isEnhancedModeEnabled = false
+        }
+        let list = BrowserRulesListColumn()
+            .environmentObject(RulesLayoutState())
+            .environment(\.managedObjectContext, context)
+        let window = detailWindow(list)
+        defer { window.orderOut(nil) }
+        let content = try XCTUnwrap(window.contentView)
+
+        func enableButton(in view: NSView) -> NSButton? {
+            if let button = view as? NSButton, button.title == "Enable".i18n() { return button }
+            return view.subviews.lazy.compactMap { enableButton(in: $0) }.first
+        }
+
+        let button = try XCTUnwrap(enableButton(in: content))
+        button.performClick(nil)
+        XCTAssertTrue(preferencesVM.preferences.isEnhancedModeEnabled)
+        XCTAssertTrue(preferencesVM.isBrowserEnabled(.Safari))
+        ApplicationVMTerminalTests.waitUntil("The Enhanced Mode prompt disappears", timeout: 2) {
+            enableButton(in: content) == nil
+        }
+    }
+
+    func testSelectingTerminalRulePreservesImportedProgramUntilEdited() throws {
+        let rule = TerminalRule(program: " nvim ", hideIndicator: true)
+        try installTerminalRule(rule)
+        preferencesVM.resetUndoHistory()
+        let window = detailWindow(TerminalRuleDetailPane(selectedRuleIds: .constant([rule.id])))
+        defer { window.orderOut(nil) }
+        let content = try XCTUnwrap(window.contentView)
+
+        func programField(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable { return field }
+            return view.subviews.lazy.compactMap { programField(in: $0) }.first
+        }
+
+        ApplicationVMTerminalTests.waitUntil("The terminal process appears", timeout: 2) {
+            programField(in: content)?.stringValue == rule.program
+        }
+        XCTAssertEqual(preferencesVM.terminalRules.first?.program, rule.program)
+        XCTAssertFalse(preferencesVM.undoManager.canUndo)
+
+        let field = try XCTUnwrap(programField(in: content))
+        XCTAssertTrue(window.makeFirstResponder(field))
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        editor.insertText(" vim ", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        ApplicationVMTerminalTests.waitUntil("The edited process is saved", timeout: 2) {
+            self.preferencesVM.terminalRules.first?.program == "vim"
+        }
+        XCTAssertTrue(preferencesVM.undoManager.canUndo)
     }
 
     func testTerminalDetailFollowsReplacementWithSameID() throws {
@@ -376,6 +439,61 @@ final class BrowserRuleSelectionTests: XCTestCase {
         checkTitle(initial.name)
         clear()
         checkTitle(PickerItem.empty.title)
+    }
+
+    func testEarlierURLRuleKeepsPriorityUntilMenuAssignsHostKeyboard() throws {
+        let url = URL(string: "https://docs.example.org/fr")!
+        let keyboard = try XCTUnwrap(InputSource.sources.first)
+        let regex = makeRule(type: .urlRegex, value: #"docs\.example\.org/fr"#)
+        regex.inputSourceId = keyboard.persistentIdentifier
+        try context.save()
+        let exact = makeRule(type: .domain, value: "docs.example.org", hideIndicator: false)
+        exact.inputSourceId = keyboard.persistentIdentifier
+        try context.save()
+
+        XCTAssertTrue(preferencesVM.getBrowserRule(url: url) === regex)
+        XCTAssertTrue(preferencesVM.getBrowserRule(url: URL(string: "https://docs.example.org/en")!) === exact)
+        choose(keyboard, for: url)
+        XCTAssertTrue(preferencesVM.getBrowserRule(url: url) === exact)
+        choose(nil, for: url)
+        XCTAssertTrue(preferencesVM.getBrowserRule(url: url) === regex)
+        XCTAssertTrue(regex.hideIndicator)
+        XCTAssertEqual(regex.forcedKeyboard, keyboard)
+    }
+
+    func testNoHostOverrideClearsAllEnabledExactKeyboardsInOneUndo() throws {
+        let url = URL(string: "https://docs.example.org/page")!
+        let keyboard = try XCTUnwrap(InputSource.sources.first)
+        let first = makeRule(type: .domain, value: "docs.example.org")
+        let second = makeRule(type: .domain, value: "DOCS.example.org.", hideIndicator: false)
+        second.forceEnglishPunctuation = true
+        let disabled = makeRule(type: .domain, value: "docs.example.org", disabled: true)
+        let suffix = makeRule(type: .domainSuffix, value: "example.org")
+        let regex = makeRule(type: .urlRegex, value: "example.org/page")
+        let sibling = makeRule(type: .domain, value: "work.example.org")
+        for rule in [first, second, disabled, suffix, regex, sibling] {
+            rule.inputSourceId = keyboard.persistentIdentifier
+        }
+        try context.save()
+        preferencesVM.resetUndoHistory()
+        var changes = 0
+        let observation = preferencesVM.runtimeRuleChanges.sink { changes += 1 }
+        defer { observation.cancel() }
+
+        choose(nil, for: url)
+
+        XCTAssertNil(first.inputSourceId)
+        XCTAssertNil(second.inputSourceId)
+        XCTAssertTrue(first.hideIndicator)
+        XCTAssertTrue(second.forceEnglishPunctuation)
+        XCTAssertTrue(disabled.disabled)
+        for rule in [disabled, suffix, regex, sibling] {
+            XCTAssertEqual(rule.forcedKeyboard, keyboard)
+        }
+        XCTAssertEqual(changes, 1)
+        preferencesVM.undoManager.undo()
+        XCTAssertEqual(first.forcedKeyboard, keyboard)
+        XCTAssertEqual(second.forcedKeyboard, keyboard)
     }
 
     func testMenuReusesClearedExactRule() throws {

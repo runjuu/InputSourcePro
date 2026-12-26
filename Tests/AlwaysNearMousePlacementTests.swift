@@ -144,6 +144,30 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
         subscription.cancel()
     }
 
+    func testPinnedLabelWaitsForItsOwnBelowCaretPosition() {
+        let layouts = CurrentValueSubject<IndicatorPosition.CaretLayout, Never>(.init(position: .below, height: 8))
+        let dot = PassthroughSubject<PreferencesVM.IndicatorPositionInfo?, Never>()
+        let label = PassthroughSubject<PreferencesVM.IndicatorPositionInfo?, Never>()
+        var placements: [Placement] = []
+        let subscription = IndicatorWindowController.caretPlacementPublisher(
+            isScrolling: Just(false).eraseToAnyPublisher(),
+            layouts: layouts.eraseToAnyPublisher()
+        ) { layout in
+            (layout.height == 8 ? dot : label).eraseToAnyPublisher()
+        }
+        .sink { placements.append($0) }
+        defer { subscription.cancel() }
+
+        let dotPoint = CGPoint(x: 401, y: 286)
+        let labelPoint = CGPoint(x: 401, y: 258)
+        dot.send((.inputCursor, dotPoint))
+        XCTAssertEqual(placements, [.caret(dotPoint)])
+        layouts.send(.init(position: .below, height: 36))
+        XCTAssertEqual(placements, [.caret(dotPoint)], "The label must not be drawn at the dot's point")
+        label.send((.inputCursor, labelPoint))
+        XCTAssertEqual(placements, [.caret(dotPoint), .caret(labelPoint)])
+    }
+
     func testFunctionKeyBadgesRemainReadableAtCaretUntilExpiry() {
         let controller = IndicatorViewController()
         let inputSource = InputSource.getCurrentInputSource()

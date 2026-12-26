@@ -284,14 +284,49 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
             $0.indicatorOpacity = 1
         }
         vm.resetUndoHistory()
-        vm.update { $0.indicatorOpacity = 0.5 }
         UserDefaults.standard.set(false, forKey: "isShowIconInMenuBar")
+        vm.update { $0.indicatorOpacity = 0.5 }
 
         vm.undoManager.undo()
         XCTAssertEqual(vm.preferences.indicatorOpacity, 1)
         XCTAssertFalse(vm.preferences.isShowIconInMenuBar)
         vm.undoManager.redo()
         XCTAssertEqual(vm.preferences.indicatorOpacity, 0.5)
+        XCTAssertFalse(vm.preferences.isShowIconInMenuBar)
+    }
+
+    func testUndoAndRedoKeepExternalChangesBetweenSettingsEdits() {
+        let vm = makePreferencesVM(restoring: ["isShowIconInMenuBar", "indicatorOpacity", "isShowCapsLockStatus"])
+        vm.update {
+            $0.isShowIconInMenuBar = true
+            $0.indicatorOpacity = 1
+            $0.isShowCapsLockStatus = true
+        }
+        vm.resetUndoHistory()
+        vm.undoManager.groupsByEvent = false
+        vm.undoManager.beginUndoGrouping()
+        vm.update { $0.indicatorOpacity = 0.5 }
+        vm.undoManager.endUndoGrouping()
+
+        UserDefaults.standard.set(false, forKey: "isShowIconInMenuBar")
+        vm.undoManager.beginUndoGrouping()
+        let bindings = ObservedObject(wrappedValue: vm).projectedValue
+        bindings.preferences.isShowCapsLockStatus.wrappedValue = false
+        vm.undoManager.endUndoGrouping()
+
+        vm.undoManager.undo()
+        XCTAssertTrue(vm.preferences.isShowCapsLockStatus)
+        XCTAssertFalse(vm.preferences.isShowIconInMenuBar)
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.5)
+        vm.undoManager.undo()
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 1)
+        XCTAssertFalse(vm.preferences.isShowIconInMenuBar)
+
+        vm.undoManager.redo()
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.5)
+        XCTAssertFalse(vm.preferences.isShowIconInMenuBar)
+        vm.undoManager.redo()
+        XCTAssertFalse(vm.preferences.isShowCapsLockStatus)
         XCTAssertFalse(vm.preferences.isShowIconInMenuBar)
     }
 
