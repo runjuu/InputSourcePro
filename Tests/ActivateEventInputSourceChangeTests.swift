@@ -97,6 +97,33 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
         XCTAssertNil(IndicatorWindowController.statusBadge(for: .showCurrentInputSource))
     }
 
+    func testSourceChangeWithoutAWindowDismissesManualLabel() throws {
+        try withIndicatorController { controller in
+            controller.preferencesVM.preferences.isEnhancedModeEnabled = false
+            controller.preferencesVM.preferences.indicatorPosition = .screenCorner
+            let app = ApplicationVMTerminalTests.FakeApp(bundleIdentifier: "example.windowless", pid: 999_987)
+            let kind = AppKind.normal(app: app, info: (focusedElement: nil, isFocusOnInputContainer: false))
+            let window = try XCTUnwrap(controller.window)
+            let shown = expectation(description: "Manual label shown on screen")
+            let manual = controller.autoHidePublisher(
+                event: .showCurrentInputSource, inputSource: TestInputSource("first"), appKind: kind
+            ).sink { _ in shown.fulfill() }
+            wait(for: [shown], timeout: 2)
+            XCTAssertTrue(window.isVisible)
+            manual.cancel()
+
+            let changed = TestInputSource("second")
+            let finished = expectation(description: "Automatic placement finished")
+            let automatic = controller.autoHidePublisher(
+                event: .inputSourceChanges(changed, .system), inputSource: changed, appKind: kind
+            ).sink(receiveCompletion: { _ in finished.fulfill() }, receiveValue: { _ in })
+            defer { automatic.cancel() }
+            XCTAssertTrue(window.isVisible)
+            wait(for: [finished], timeout: 2)
+            XCTAssertFalse(window.isVisible)
+        }
+    }
+
     func testManualLabelSurvivesLateCaretAndCapsOnlyMarkerAllowsAutomaticLabels() throws {
         try withIndicatorController { controller in
             let preferences = controller.preferencesVM
@@ -122,6 +149,58 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
             controller.updateDefaultIndicatorSuppression(alwaysOnPosition: point)
             XCTAssertEqual(controller.window?.isVisible, false)
             automatic.cancel()
+        }
+    }
+
+    func testPinnedManualLabelAndFunctionBadgeFitAtRightScreenEdge() throws {
+        try withIndicatorController { controller in
+            controller.preferencesVM.preferences.isAlwaysDisplayIndicatorNearMouse = true
+            controller.preferencesVM.preferences.isShowCapsLockStatus = false
+            let screen = try XCTUnwrap(NSScreen.main).frame
+            let point = CGPoint(x: screen.maxX - 4, y: floor(screen.midY))
+            let window = try XCTUnwrap(controller.window)
+            let source = TestInputSource("A")
+            controller.updateIndicator(event: .inputSourceChanges(source, .noChanges), inputSource: source)
+            controller.apply(placement: .caret(point))
+            let dot = try XCTUnwrap(controller.indicatorVC.alwaysOnView)
+            XCTAssertGreaterThan(dot.alphaValue, 0)
+            XCTAssertEqual(window.convertToScreen(dot.convert(dot.bounds, to: nil)).midX, point.x)
+
+            for event in [IndicatorVM.ActivateEvent.showCurrentInputSource, .functionKeyModeChanges(.functionKeys)] {
+                controller.updateIndicator(event: event, inputSource: source)
+                controller.apply(placement: .caret(point))
+                let label = try XCTUnwrap(controller.indicatorVC.normalView)
+                XCTAssertGreaterThan(label.alphaValue, 0)
+                let visible = window.convertToScreen(label.convert(label.bounds, to: nil))
+                XCTAssertTrue(screen.contains(visible), "\(event) at \(visible) exceeds \(screen)")
+                XCTAssertEqual(visible.maxX, screen.maxX, accuracy: 1)
+                XCTAssertEqual(visible.minY, point.y)
+            }
+        }
+    }
+
+    func testCaretLabelKeepsTrailingCapsLockOnScreenWhenItWidens() throws {
+        try withIndicatorController { controller in
+            let screen = try XCTUnwrap(NSScreen.main).frame
+            let window = try XCTUnwrap(controller.window)
+            var config = IndicatorViewConfig(
+                inputSource: TestInputSource("A"), kind: .title, size: .medium,
+                bgColor: .black, textColor: .white, animationStyle: .none
+            )
+            controller.indicatorVC.prepare(config: config)
+            let width = try XCTUnwrap(controller.getAppSize()).width
+            let point = CGPoint(x: screen.maxX - width, y: floor(screen.midY))
+            controller.moveIndicator(position: (.inputRect, point))
+
+            config.showsCapsLock = true
+            controller.indicatorVC.prepare(config: config)
+            controller.moveIndicator(position: (.inputRect, point))
+            let group = try XCTUnwrap(controller.indicatorVC.normalView)
+            let visible = window.convertToScreen(group.convert(group.bounds, to: nil))
+            XCTAssertGreaterThan(visible.width, width)
+            XCTAssertTrue(screen.contains(visible), "Caps Lock at \(visible) exceeds \(screen)")
+            XCTAssertEqual(visible.maxX, screen.maxX, accuracy: 1)
+            XCTAssertEqual(visible.minY, point.y)
         }
     }
 
