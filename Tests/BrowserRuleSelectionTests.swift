@@ -1294,6 +1294,15 @@ final class BrowserRuleSelectionTests: XCTestCase {
         }
     }
 
+    func testUndoRestoresWhitespaceRemovedFromImportedProgram() throws {
+        try installTerminalRule(TerminalRule(program: " nvim ", hideIndicator: true))
+        let controller = try makeRulesWindow()
+        controller.navigationVM.selection = .terminalRules
+        try checkRuleTextUndo(in: controller, replacing: " nvim ", with: "nvim") {
+            preferencesVM.terminalRules.first?.program
+        }
+    }
+
     private func checkRuleTextUndo(
         in controller: PreferencesWindowController, replacing original: String, with replacement: String,
         storedValue: () -> String?
@@ -1323,6 +1332,9 @@ final class BrowserRuleSelectionTests: XCTestCase {
         XCTAssertFalse(preferencesVM.undoManager.canUndo)
         XCTAssertTrue(preferencesVM.undoManager.canRedo)
         XCTAssertTrue(window.tryToPerform(try XCTUnwrap(redo.action), with: redo))
+        ApplicationVMTerminalTests.waitUntil("Redo restores the field", timeout: 2) {
+            field.stringValue == replacement
+        }
         XCTAssertEqual(storedValue(), replacement)
     }
 
