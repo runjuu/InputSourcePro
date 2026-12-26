@@ -1247,6 +1247,31 @@ final class CaretPaletteTests: XCTestCase {
         }
     }
 
+    func testFieldSpanningStackedDisplaysFitsEachSideOnItsOwnScreen() {
+        let lower = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let upper = lower.offsetBy(dx: 0, dy: 900)
+        func check(bottom: CGFloat, top: CGFloat, above: CGFloat, below: CGFloat, line: UInt = #line) {
+            let field = CursorRectInfo(
+                rect: CGRect(x: 200, y: bottom, width: 500, height: top - bottom), kind: .container
+            )
+            for screens in [[lower, upper], [upper, lower]] {
+                XCTAssertEqual(field.indicatorPoint(
+                    on: screens, caretPosition: .above, indicatorHeight: 24
+                ), CGPoint(x: 200, y: above), line: line)
+                XCTAssertEqual(field.indicatorPoint(
+                    on: screens, caretPosition: .below, indicatorHeight: 24
+                ), CGPoint(x: 200, y: below), line: line)
+            }
+        }
+
+        check(bottom: 10, top: 1010, above: 1016, below: 1016)
+        check(bottom: 790, top: 1790, above: 760, below: 760)
+        check(bottom: 300, top: 900.25, above: 906.25, below: 270)
+        check(bottom: 899.75, top: 1500, above: 1506, below: 869.75)
+        check(bottom: 900, top: 1500, above: 1506, below: 1506)
+        check(bottom: -10, top: 1010, above: 1016, below: 1016)
+    }
+
     func testPlacementAtSharedDisplayEdgesIsIndependentOfScreenOrder() {
         let main = CGRect(x: 0, y: 0, width: 1440, height: 900)
         let right = main.offsetBy(dx: 1440, dy: 300)
