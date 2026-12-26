@@ -23,10 +23,10 @@ struct PixelAlignedWindowLayout {
         if let screen {
             let aligned = screen.backingAlignedRect(
                 CGRect(origin: origin, size: compactSize),
-                options: [.alignMinXNearest, .alignMinYNearest, .alignWidthOutward, .alignHeightNearest]
+                options: [.alignMinXNearest, .alignMinYNearest, .alignWidthOutward, .alignHeightOutward]
             )
             origin.x = max(screen.frame.minX, min(aligned.minX, screen.frame.maxX - aligned.width))
-            origin.y = aligned.minY
+            origin.y = max(screen.frame.minY, min(aligned.minY, screen.frame.maxY - aligned.height))
         }
 
         self.init(
