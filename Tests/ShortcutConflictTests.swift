@@ -4,6 +4,17 @@ import KeyboardShortcuts
 import XCTest
 @testable import Input_Source_Pro
 
+@MainActor
+func unusedTestShortcut() throws -> KeyboardShortcuts.Shortcut {
+    let stored = Set(KeyboardShortcuts.storedNames.compactMap { KeyboardShortcuts.getShortcut(for: $0) })
+    let keys: [KeyboardShortcuts.Key] = [.f20, .f19, .f18, .f17, .f16, .f15, .f14, .f13]
+    for key in keys {
+        let shortcut = KeyboardShortcuts.Shortcut(key, modifiers: [.command, .option, .control, .shift])
+        if !stored.contains(shortcut) { return shortcut }
+    }
+    throw XCTSkip("The available test shortcuts are already assigned")
+}
+
 final class ShortcutConflictTests: XCTestCase {
     private let abc = ShortcutAssignment(id: "abc", displayName: "ABC", shortcut: "⌘⇧A")
     private let pinyin = ShortcutAssignment(id: "pinyin", displayName: "Pinyin", shortcut: "⌘⇧B")
@@ -410,10 +421,14 @@ final class ShortcutConflictTests: XCTestCase {
         ])
         defer { restore() }
         vm.update(undoable: false) {
-            $0.shortcutModeInputSourceMapping = [sourceID: .keyboardShortcut]
-            $0.shortcutModeGroupMapping = [groupID: .keyboardShortcut]
+            var layoutModes = $0.shortcutModeInputSourceMapping ?? [:]
+            layoutModes[sourceID] = .keyboardShortcut
+            $0.shortcutModeInputSourceMapping = layoutModes
+            var groupModes = $0.shortcutModeGroupMapping ?? [:]
+            groupModes[groupID] = .keyboardShortcut
+            $0.shortcutModeGroupMapping = groupModes
         }
-        let shortcut = KeyboardShortcuts.Shortcut(.f20, modifiers: [.command, .option, .control, .shift])
+        let shortcut = try unusedTestShortcut()
         KeyboardShortcuts.setShortcut(nil, for: sourceName)
         KeyboardShortcuts.setShortcut(shortcut, for: groupName)
         let indicator = makeIndicator(vm)
@@ -458,10 +473,16 @@ final class ShortcutConflictTests: XCTestCase {
         defer { restore() }
         vm.update(undoable: false) {
             $0.shortcutOwnerIDs = []
-            $0.shortcutModeInputSourceMapping = Dictionary(uniqueKeysWithValues: layouts.map { ($0, .keyboardShortcut) })
-            $0.functionKeysToggleShortcutMode = .keyboardShortcut
+            var layoutModes = $0.shortcutModeInputSourceMapping ?? [:]
+            for id in layouts {
+                layoutModes[id] = .keyboardShortcut
+            }
+            $0.shortcutModeInputSourceMapping = layoutModes
+            if returningID == PreferencesVM.functionKeysToggleShortcutId {
+                $0.functionKeysToggleShortcutMode = .keyboardShortcut
+            }
         }
-        let shortcut = KeyboardShortcuts.Shortcut(.f20, modifiers: [.command, .option, .control, .shift])
+        let shortcut = try unusedTestShortcut()
         KeyboardShortcuts.setShortcut(shortcut, for: current)
         KeyboardShortcuts.setShortcut(nil, for: returning)
         let indicator = makeIndicator(vm)
@@ -485,14 +506,17 @@ final class ShortcutConflictTests: XCTestCase {
         let vm = try ApplicationVMTerminalTests.inMemoryPreferencesVM(inputSourceNotificationCenter: center)
         let sourceID = try XCTUnwrap(InputSource.sources.first?.persistentIdentifier)
         let source = KeyboardShortcuts.Name(sourceID)
-        let display = KeyboardShortcuts.Name(PreferencesVM.showCurrentInputSourceShortcutId)
+        let displayID = PreferencesVM.showCurrentInputSourceShortcutId
+        let display = KeyboardShortcuts.Name(displayID)
         let restore = try saveShortcuts([source, display], keys: ["showCurrentInputSourceShortcutMode"])
         defer { restore() }
         vm.update(undoable: false) {
-            $0.shortcutModeInputSourceMapping = [sourceID: .keyboardShortcut]
+            var layoutModes = $0.shortcutModeInputSourceMapping ?? [:]
+            layoutModes[sourceID] = .keyboardShortcut
+            $0.shortcutModeInputSourceMapping = layoutModes
             $0.showCurrentInputSourceShortcutMode = .keyboardShortcut
         }
-        let shortcut = KeyboardShortcuts.Shortcut(.f20, modifiers: [.command, .option, .control, .shift])
+        let shortcut = try unusedTestShortcut()
         KeyboardShortcuts.setShortcut(shortcut, for: display)
         KeyboardShortcuts.setShortcut(nil, for: source)
         let indicator = makeIndicator(vm)
@@ -516,17 +540,20 @@ final class ShortcutConflictTests: XCTestCase {
 
         KeyboardShortcuts.setShortcut(shortcut, for: source)
         await post(Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String))
-        XCTAssertTrue(indicator.shortcutConflicts.isEmpty)
+        XCTAssertNil(indicator.shortcutConflicts[sourceID])
+        XCTAssertNil(indicator.shortcutConflicts[displayID])
         XCTAssertEqual(redraws, 0)
 
         let enabledChanged = Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String)
         await post(enabledChanged)
-        XCTAssertEqual(indicator.shortcutConflicts, [sourceID: PreferencesVM.showCurrentInputSourceShortcutId])
+        XCTAssertEqual(indicator.shortcutConflicts[sourceID], displayID)
+        XCTAssertNil(indicator.shortcutConflicts[displayID])
         XCTAssertEqual(redraws, 1)
 
         KeyboardShortcuts.setShortcut(nil, for: source)
         await post(enabledChanged)
-        XCTAssertTrue(indicator.shortcutConflicts.isEmpty)
+        XCTAssertNil(indicator.shortcutConflicts[sourceID])
+        XCTAssertNil(indicator.shortcutConflicts[displayID])
         XCTAssertEqual(redraws, 2)
     }
 

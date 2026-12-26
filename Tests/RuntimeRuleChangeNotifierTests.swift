@@ -494,7 +494,7 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         vm.addHotKeyGroup(inputSources: [])
         let group = try XCTUnwrap(vm.getHotKeyGroups().first)
         let name = KeyboardShortcuts.Name(try XCTUnwrap(group.id))
-        let shortcut = KeyboardShortcuts.Shortcut(.f20, modifiers: [.command, .option, .control, .shift])
+        let shortcut = try unusedTestShortcut()
         KeyboardShortcuts.setShortcut(shortcut, for: name)
         defer {
             KeyboardShortcuts.removeAllHandlers()
