@@ -94,7 +94,8 @@ extension PreferencesVM {
             glassTint: preferences.indicatorGlassTint,
             glassCornerRoundness: preferences.effectiveIndicatorGlassCornerRoundness,
             alwaysActiveGlass: preferences.isIndicatorAlwaysActiveGlass,
-            capsLockGlassStyle: preferences.indicatorCapsLockGlassStyle ?? .connected
+            capsLockGlassStyle: preferences.indicatorCapsLockGlassStyle ?? .connected,
+            animationStyle: preferences.indicatorAnimationStyle ?? .pop
         )
     }
 }
@@ -127,6 +128,7 @@ struct IndicatorViewConfig {
     var glassCornerRoundness: Double = 0.5
     var alwaysActiveGlass: Bool = true
     var capsLockGlassStyle: IndicatorCapsLockGlassStyle = .connected
+    var animationStyle: IndicatorAnimationStyle = .pop
 
     var appearance: NSAppearance? {
         appearanceMode.flatMap { NSAppearance(named: $0 == .dark ? .darkAqua : .aqua) }

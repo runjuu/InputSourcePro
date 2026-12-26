@@ -59,6 +59,7 @@ class IndicatorViewController: NSViewController {
                oldConfig.kind == newConfig.kind,
                oldConfig.capsLockGlassStyle == newConfig.capsLockGlassStyle,
                oldConfig.badge == nil, newConfig.badge == nil,
+               layout == .preview || newConfig.animationStyle != .none,
                !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             {
                 capsLockTransition = newConfig.showsCapsLock ? .separate : .merge
@@ -144,6 +145,11 @@ class IndicatorViewController: NSViewController {
 
         switch capsLockTransition {
         case .merge:
+            if let point, let window = view.window, let size = fittingSize {
+                let origin = CGPoint(x: point.x.rounded(), y: point.y.rounded())
+                let current = window.frame.insetBy(dx: glassWindowInset, dy: glassWindowInset)
+                guard current.contains(CGRect(origin: origin, size: size)) else { return false }
+            }
             capsLockTransition = .merging(at: point)
             groupView.animateMergeCapsLockOut { [weak self, weak groupView] in
                 guard let self, self.normalView === groupView,
@@ -156,10 +162,7 @@ class IndicatorViewController: NSViewController {
                 }
             }
         case let .merging(previous):
-            if let point, let previous, let window = view.window {
-                capsLockTransition = .merging(at: point)
-                window.setFrameOrigin(window.frame.offsetBy(dx: point.x - previous.x, dy: point.y - previous.y).origin)
-            }
+            return point == previous
         default:
             return false
         }

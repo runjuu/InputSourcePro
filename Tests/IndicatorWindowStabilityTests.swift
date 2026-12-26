@@ -321,27 +321,57 @@ final class IndicatorWindowLayoutTests: XCTestCase {
             throw XCTSkip("Liquid Glass requires macOS 26.0 or newer")
         }
         for destination in [CGPoint(x: 600, y: 300), CGPoint(x: 200, y: 200)] {
-            let controller = IndicatorViewController()
-            let panel = FloatWindowController()
-            panel.contentViewController = controller
-            defer { panel.close() }
-            let window = try XCTUnwrap(panel.window)
-            var config = config(title: "")
-            config.badge = nil
-            config.showsCapsLock = true
-            controller.prepare(config: config)
-            controller.refresh(at: CGPoint(x: 600, y: 200))
-            window.alphaValue = 0
-            panel.active()
-            XCTAssertTrue(window.isVisible)
-
-            config.showsCapsLock = false
-            controller.prepare(config: config)
-            controller.refresh(at: destination)
-            let indicator = try XCTUnwrap(controller.normalView)
-            let frame = window.convertToScreen(indicator.convert(indicator.bounds, to: nil))
-            XCTAssertEqual(frame.origin, destination)
+            try withVisibleCapsLockTurningOff { controller, window, size in
+                controller.refresh(at: destination)
+                let indicator = try XCTUnwrap(controller.normalView)
+                let frame = window.convertToScreen(indicator.convert(indicator.bounds, to: nil))
+                XCTAssertEqual(frame.origin, destination)
+                XCTAssertEqual(frame.width, size.width, accuracy: 1)
+            }
         }
+    }
+
+    func testVisibleCapsLockMergesAtUnchangedLeftCenterAndRightAnchors() throws {
+        guard #available(macOS 26.0, *) else {
+            throw XCTSkip("Liquid Glass requires macOS 26.0 or newer")
+        }
+        for alignment: CGFloat in [0, 0.5, 1] {
+            try withVisibleCapsLockTurningOff { controller, window, size in
+                let originalFrame = window.frame
+                let finalWidth = ceil(size.width) + 2 * controller.glassWindowInset
+                let shift = (originalFrame.width - finalWidth) * alignment
+                controller.refresh(at: CGPoint(x: 600 + shift, y: 200))
+                if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                    XCTAssertEqual(window.frame.width, finalWidth)
+                } else {
+                    XCTAssertEqual(window.frame, originalFrame)
+                }
+            }
+        }
+    }
+
+    private func withVisibleCapsLockTurningOff(
+        _ check: (IndicatorViewController, NSWindow, CGSize) throws -> Void
+    ) throws {
+        let controller = IndicatorViewController()
+        let panel = FloatWindowController()
+        panel.contentViewController = controller
+        defer { panel.close() }
+        let window = try XCTUnwrap(panel.window)
+        var config = config(title: "")
+        config.badge = nil
+        config.showsCapsLock = true
+        controller.prepare(config: config)
+        controller.refresh(at: CGPoint(x: 600, y: 200))
+        window.alphaValue = 0
+        panel.active()
+        XCTAssertTrue(window.isVisible)
+
+        config.showsCapsLock = false
+        controller.prepare(config: config)
+        let size = try XCTUnwrap(controller.fittingSize)
+        XCTAssertLessThan(ceil(size.width) + 2 * controller.glassWindowInset, window.frame.width)
+        try check(controller, window, size)
     }
 
     func testAnimationNoneImmediatelyShowsAndHidesFloatingCapsLock() throws {
@@ -353,7 +383,6 @@ final class IndicatorWindowLayoutTests: XCTestCase {
         var overrides = arguments
         overrides[UpdateChannelSettings.preferenceKey] = false
         overrides["indicatorAnimationStyle"] = try JSONEncoder().encode(IndicatorAnimationStyle.none)
-        overrides["isShowCapsLockStatus"] = true
         defaults.setVolatileDomain(overrides, forName: UserDefaults.argumentDomain)
         defer { defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain) }
         let preferences = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
