@@ -1042,6 +1042,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
             terminalPanelFocus: Self.standardTerminalWindow,
             ttyOwner: { writerAlive ? ($0, tty, 0) : nil }, jobState: { _, _ in .foreground },
             temporaryInputWindowInProgress: { windowOpen },
+            isTemporaryInputWindowActivation: { $0 === temporaryWindow },
             temporaryInputWindowRestored: restored.handleEvents(receiveSubscription: { _ in handbackWaits += 1 }).eraseToAnyPublisher(),
             inputSourceForReconciliation: { liveSource }
         ))

@@ -85,6 +85,9 @@ final class ApplicationVM: ObservableObject {
         /// Where a controlling program's process stands on its tty.
         var jobState: (pid_t, String) -> TerminalProcess.JobState = TerminalProcess.jobState
         var temporaryInputWindowInProgress: () -> Bool = { false }
+        var isTemporaryInputWindowActivation: @MainActor (NSRunningApplication) -> Bool = {
+            InputSourceSwitcher.isTemporaryInputWindowApplicationActivation($0)
+        }
         var temporaryInputWindowRestored: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher()
         var inputSourceForReconciliation: @MainActor () -> InputSource = { InputSourceSwitcher.inputSourceForReconciliation() }
         var hasKeyboardFocus: (pid_t) -> Bool = { _ in true }
@@ -175,7 +178,7 @@ extension ApplicationVM {
                     isOwn: frontmost?.processIdentifier == ProcessInfo.processInfo.processIdentifier,
                     panel: preferencesVM.terminalPanel
                 ) { environment.focusedApplication() ?? frontmost }
-                guard let app, !InputSourceSwitcher.isTemporaryInputWindowApplicationActivation(app) else { return nil }
+                guard let app, !environment.isTemporaryInputWindowActivation(app) else { return nil }
                 return app
             },
             watchedTerminal: { app in Terminal(app).flatMap { environment.isTerminalEnabled($0) ? $0 : nil } },
@@ -990,8 +993,8 @@ extension ApplicationVM {
                 }
                 return AppKind.from(app, preferencesVM: self.preferencesVM)
             }
-            .filter { appKind in
-                !InputSourceSwitcher.isTemporaryInputWindowApplicationActivation(appKind.getApp())
+            .filter { [environment] appKind in
+                !environment.isTemporaryInputWindowActivation(appKind.getApp())
             }
             .sink { [weak self] in self?.appKind = $0 }
             .store(in: cancelBag)
