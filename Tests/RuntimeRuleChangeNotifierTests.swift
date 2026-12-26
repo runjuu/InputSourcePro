@@ -157,6 +157,102 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         XCTAssertEqual(vm.preferences.isShowIconInMenuBar, !initialIcon)
     }
 
+    func testReturningSlidersToLegacyValuesPreservesRawSettingsAndRedo() {
+        let vm = makePreferencesVM(restoring: [
+            "indicatorSize", "indicatorCustomSize", "indicatorPositionSpacing", "indicatorCustomSpacing",
+            "indicatorGlassCornerRoundness", "indicatorIconGlassCornerRoundness",
+            "indicatorAnimationSpeed", "indicatorHideDelay", "isShowIconInMenuBar",
+        ])
+        vm.update(undoable: false) {
+            $0.indicatorSize = .medium
+            $0.indicatorCustomSize = 0
+            $0.indicatorPositionSpacing = .s
+            $0.indicatorCustomSpacing = -1
+            $0.indicatorGlassCornerRoundness = -1
+            $0.indicatorIconGlassCornerRoundness = -1
+            $0.indicatorAnimationSpeed = 4
+            $0.indicatorHideDelay = 0.1
+        }
+        let initialIcon = vm.preferences.isShowIconInMenuBar
+        vm.update { $0.isShowIconInMenuBar.toggle() }
+        vm.undoManager.undo()
+
+        func drag(_ away: (inout Preferences) -> Void, back: (inout Preferences) -> Void) {
+            let id = UUID()
+            vm.withContinuousEdit(id) { vm.update(away) }
+            vm.withContinuousEdit(id) { vm.update(back) }
+            vm.endContinuousEdit(id)
+        }
+
+        drag {
+            $0.indicatorSize = .large
+            $0.indicatorCustomSize = 36
+        } back: {
+            $0.indicatorSize = .medium
+            $0.indicatorCustomSize = 24
+        }
+        XCTAssertEqual(vm.preferences.indicatorCustomSize, 0)
+        drag {
+            $0.indicatorPositionSpacing = .xl
+            $0.indicatorCustomSpacing = 0.21
+        } back: {
+            $0.indicatorPositionSpacing = .s
+            $0.indicatorCustomSpacing = 0.05
+        }
+        XCTAssertEqual(vm.preferences.indicatorCustomSpacing, -1)
+        drag { $0.indicatorGlassCornerRoundness = 0 } back: { $0.indicatorGlassCornerRoundness = 0.5 }
+        drag { $0.indicatorIconGlassCornerRoundness = 0 } back: { $0.indicatorIconGlassCornerRoundness = 1 }
+        drag { $0.indicatorAnimationSpeed = 1 } back: { $0.indicatorAnimationSpeed = 2 }
+        drag { $0.indicatorHideDelay = 2 } back: { $0.indicatorHideDelay = 0.5 }
+        XCTAssertEqual(vm.preferences.indicatorGlassCornerRoundness, -1)
+        XCTAssertEqual(vm.preferences.indicatorIconGlassCornerRoundness, -1)
+        XCTAssertEqual(vm.preferences.indicatorAnimationSpeed, 4)
+        XCTAssertEqual(vm.preferences.indicatorHideDelay, 0.1)
+        XCTAssertFalse(vm.undoManager.canUndo)
+        guard vm.undoManager.canRedo else { return XCTFail("Returning to legacy values erased Redo") }
+        vm.undoManager.redo()
+        XCTAssertEqual(vm.preferences.isShowIconInMenuBar, !initialIcon)
+    }
+
+    func testReturningToImplicitSizePresetKeepsLaterChanges() {
+        let vm = makePreferencesVM(restoring: ["indicatorCustomSize", "indicatorSize"])
+        vm.update(undoable: false) {
+            $0.indicatorSize = nil
+            $0.indicatorCustomSize = 0
+        }
+        let drag = UUID()
+        vm.withContinuousEdit(drag) {
+            vm.update {
+                $0.indicatorSize = .medium
+                $0.indicatorCustomSize = 24
+            }
+        }
+        vm.update(undoable: false) { $0.indicatorCustomSize = 27 }
+        vm.endContinuousEdit(drag)
+
+        XCTAssertNil(vm.preferences.indicatorSize)
+        XCTAssertEqual(vm.preferences.indicatorCustomSize, 27)
+        XCTAssertFalse(vm.undoManager.canUndo)
+    }
+
+    func testChangingOnlyTheSizePresetStillUndoesAndRedoes() {
+        let vm = makePreferencesVM(restoring: ["indicatorCustomSize", "indicatorSize"])
+        vm.update(undoable: false) {
+            $0.indicatorSize = .small
+            $0.indicatorCustomSize = 24
+        }
+        let drag = UUID()
+        vm.withContinuousEdit(drag) { vm.update { $0.indicatorSize = .medium } }
+        vm.endContinuousEdit(drag)
+
+        vm.undoManager.undo()
+        XCTAssertEqual(vm.preferences.indicatorSize, .small)
+        XCTAssertEqual(vm.preferences.indicatorCustomSize, 24)
+        vm.undoManager.redo()
+        XCTAssertEqual(vm.preferences.indicatorSize, .medium)
+        XCTAssertEqual(vm.preferences.indicatorCustomSize, 24)
+    }
+
     func testReturningSliderToStartKeepsUnrelatedChangesOutOfUndo() {
         let vm = makePreferencesVM(restoring: ["indicatorOpacity", "isShowIconInMenuBar", "isShowCapsLockStatus"])
         vm.update(undoable: false) { $0.indicatorOpacity = 1 }
