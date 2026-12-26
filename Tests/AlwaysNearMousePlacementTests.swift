@@ -14,6 +14,49 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
     private let dotLayout = IndicatorPosition.CaretLayout(position: .below, height: 8)
     private let labelLayout = IndicatorPosition.CaretLayout(position: .below, height: 36)
 
+    func testManualShortcutUsesScreenAlignmentWithoutAWindow() throws {
+        let frame = try XCTUnwrap((NSScreen.getScreenWithMouse() ?? NSScreen.main)?.visibleFrame)
+        let size = CGSize(width: 80, height: 30)
+        let center = CGPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2)
+        for mode in [IndicatorPosition.screenCorner, .windowCorner] {
+            let result = try windowlessPosition(for: .showCurrentInputSource, mode: mode, size: size)
+            XCTAssertEqual(result?.kind, .screenCorner, "\(mode)")
+            XCTAssertEqual(result?.point, center, "\(mode)")
+        }
+    }
+
+    func testAutomaticIndicatorStaysHiddenWithoutAWindow() throws {
+        let event = IndicatorVM.ActivateEvent.appChanges(current: nil, prev: nil, inputSourceDidChange: true)
+        for mode in [IndicatorPosition.screenCorner, .windowCorner] {
+            XCTAssertNil(try windowlessPosition(for: event, mode: mode, size: CGSize(width: 80, height: 30)), "\(mode)")
+        }
+    }
+
+    private func windowlessPosition(
+        for event: IndicatorVM.ActivateEvent, mode: IndicatorPosition, size: CGSize
+    ) throws -> PreferencesVM.IndicatorPositionInfo? {
+        let keys = ["isDetectSpotlightLikeApp", "indicatorPosition", "indicatorPositionAlignment"]
+        let defaults = UserDefaults.standard
+        let domain = Bundle.main.bundleIdentifier.flatMap { defaults.persistentDomain(forName: $0) } ?? [:]
+        defer { for key in keys { defaults.set(domain[key], forKey: key) } }
+
+        let preferences = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+        preferences.preferences.isEnhancedModeEnabled = false
+        preferences.preferences.indicatorPosition = mode
+        preferences.preferences.indicatorPositionAlignment = .center
+        let app = ApplicationVMTerminalTests.FakeApp(bundleIdentifier: "example.windowless", pid: 999_987)
+        let positioned = expectation(description: "Windowless app placement")
+        var result: PreferencesVM.IndicatorPositionInfo?
+        let subscription = preferences.getIndicatorPositionPublisher(appSize: size, app: app, event: event)
+            .sink {
+                result = $0
+                positioned.fulfill()
+            }
+        defer { subscription.cancel() }
+        wait(for: [positioned], timeout: 2)
+        return result
+    }
+
     func testScrollingHidesCaret() {
         XCTAssertEqual(
             IndicatorWindowController.AlwaysNearMouse.placement(isScrolling: true, position: (.inputCursor, point)),

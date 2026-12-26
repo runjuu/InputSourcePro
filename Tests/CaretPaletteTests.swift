@@ -1232,6 +1232,23 @@ final class CaretPaletteTests: XCTestCase {
         check(y: 300, side: .below, height: 24, expectedY: 270)
     }
 
+    func testPlacementAtSharedDisplayEdgesIsIndependentOfScreenOrder() {
+        let main = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let right = main.offsetBy(dx: 1440, dy: 300)
+        let upper = main.offsetBy(dx: 0, dy: 900)
+        let firstColumn = CursorRectInfo(rect: CGRect(x: 1440, y: 305, width: 1, height: 20), kind: .caret)
+        let firstRow = CursorRectInfo(rect: CGRect(x: 300, y: 880, width: 1, height: 20), kind: .caret)
+
+        for screens in [[main, right, upper], [upper, right, main]] {
+            XCTAssertEqual(firstColumn.indicatorPoint(
+                on: screens, caretPosition: .below, indicatorHeight: 24
+            ), CGPoint(x: 1440.5, y: 331))
+            XCTAssertEqual(firstRow.indicatorPoint(
+                on: screens, caretPosition: .above, indicatorHeight: 24
+            ), CGPoint(x: 300.5, y: 850))
+        }
+    }
+
     func testRejectsASampleWhoseTopIsAboveTheScreen() {
         // Ghostty's quick terminal sliding in from above: the caret's foot is on screen, its top is not yet.
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)

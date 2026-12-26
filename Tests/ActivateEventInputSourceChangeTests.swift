@@ -223,6 +223,48 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
         }
     }
 
+    func testMouseSmoothingKeepsTheOldLabelUntilTheBadgeHasAPosition() throws {
+        try XCTSkipIf(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        try withIndicatorController { controller in
+            controller.preferencesVM.preferences.isAlwaysDisplayIndicatorNearMouse = true
+            controller.preferencesVM.preferences.isShowCapsLockStatus = false
+            controller.preferencesVM.preferences.indicatorCustomSize = 36
+            let window = try XCTUnwrap(controller.window)
+            let reply = PassthroughSubject<PreferencesVM.IndicatorPositionInfo?, Never>()
+            let subscription = controller.pinnedCaretPlacementPublisher(
+                refresh: controller.pinnedContentPublisher(), isScrolling: Just(false).eraseToAnyPublisher()
+            ) { _ in reply.eraseToAnyPublisher() }
+            .sink { controller.apply(placement: $0) }
+            defer { subscription.cancel() }
+
+            controller.indicatorVC.prepare(config: .init(
+                inputSource: TestInputSource("A"), kind: .title, size: .small, bgColor: nil, textColor: nil
+            ))
+            reply.send(nil)
+            controller.apply(placement: .mouse)
+            let timer = try XCTUnwrap(controller.mouseFollowTimer)
+            let screen = try XCTUnwrap(NSScreen.getScreenWithMouse()).visibleFrame
+            let size = try XCTUnwrap(controller.getAppSize())
+            let point = IndicatorPosition.pointNearMouse(
+                mouseLocation: CGPoint(x: screen.maxX - 1, y: screen.midY), size: size, visibleFrame: screen
+            )
+            let frame = CGRect(origin: point, size: size)
+            _ = controller.mouseSmoother.updateTarget(frame, within: screen, immediate: true)
+            _ = controller.mouseSmoother.updateTarget(frame.offsetBy(dx: 0, dy: 100), within: screen, immediate: false)
+            timer.fire()
+            let labelWidth = window.frame.width
+
+            controller.indicatorVM.functionKeyModeChangeSubject.send(.functionKeys)
+            timer.fire()
+            XCTAssertEqual(window.frame.width, labelWidth)
+            XCTAssertLessThanOrEqual(window.frame.maxX, screen.maxX)
+
+            reply.send(nil)
+            XCTAssertGreaterThan(window.frame.width, labelWidth)
+            XCTAssertLessThanOrEqual(window.frame.maxX, screen.maxX)
+        }
+    }
+
     func testIndependentTriggersActivateWithoutAppSwitchTriggerOrTextFocus() {
         let events: [IndicatorVM.ActivateEvent] = [
             .inputSourceChanges(InputSource.getCurrentInputSource(), .system),
@@ -609,5 +651,6 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
         }
 
         override var persistentIdentifier: String { identifier }
+        override var name: String { identifier }
     }
 }
