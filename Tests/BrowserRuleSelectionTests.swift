@@ -681,6 +681,13 @@ final class BrowserRuleSelectionTests: XCTestCase {
         reset()
         XCTAssertEqual(published, 1)
         ApplicationVMTerminalTests.waitUntil("Detail clears all rule actions", timeout: 2) { displaysActions(false) }
+
+        let defaultKeyboard = keyboardPicker(in: content, containing: keyboard.name)
+        let functionKeys = keyboardPicker(in: content, containing: "Use Function Keys".i18n())
+        let restore = keyboardPicker(in: content, containing: KeyboardRestoreStrategy.RestorePreviouslyUsedOne.name)
+        XCTAssertEqual(defaultKeyboard?.cell?.accessibilityLabel(), "Default Keyboard".i18n())
+        XCTAssertEqual(functionKeys?.cell?.accessibilityLabel(), "Function Keys".i18n())
+        XCTAssertEqual(restore?.cell?.accessibilityLabel(), "Keyboard Restore Strategy".i18n())
     }
 
     private func chooseForApp(_ keyboard: InputSource?) {
