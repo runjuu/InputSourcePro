@@ -72,10 +72,7 @@ struct AboutSettingsView: View {
 
     private var headerCard: some View {
         HStack(spacing: 16) {
-            SwiftUI.Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 64, height: 64)
+            AppIconPicker(choice: preferencesVM.binding(\.appIconChoice))
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("Input Source Pro")
@@ -88,12 +85,102 @@ struct AboutSettingsView: View {
                 Text("Created by Runju & Die2".i18n())
                     .font(.callout)
                     .foregroundColor(.secondary)
+
+                if let issue = preferencesVM.appIconIssue {
+                    HStack {
+                        if issue == .customFinderIcon {
+                            Text("Your custom Finder icon is unchanged.".i18n())
+                        } else {
+                            Text("Couldn’t update the icon in Finder.".i18n())
+                            Button("Retry".i18n(), action: preferencesVM.retryAppIconUpdate)
+                                .buttonStyle(.link)
+                        }
+                    }
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             Spacer()
         }
         .padding(.vertical, 6)
         .padding(.horizontal, 4)
+    }
+}
+
+private struct AppIconPicker: View {
+    @Binding var choice: AppIconChoice
+    @State private var isPresented = false
+
+    var body: some View {
+        Button { isPresented.toggle() } label: {
+            VStack(spacing: 0) {
+                preview(choice, size: 64)
+                HStack(spacing: 3) {
+                    Text("Change".i18n()).font(.caption)
+                    SwiftUI.Image(systemName: "chevron.down")
+                        .font(.system(size: 8, weight: .semibold))
+                }
+                .foregroundStyle(Color.accentColor)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Change app icon".i18n())
+        .accessibilityValue(choice.title)
+        .help("Change app icon".i18n())
+        .popover(isPresented: $isPresented, arrowEdge: .bottom) {
+            VStack(spacing: 12) {
+                Text("App Icon".i18n()).font(.headline)
+                HStack(spacing: 12) {
+                    ForEach(AppIconChoice.allCases, id: \.self) { item in
+                        option(item)
+                    }
+                }
+            }
+            .padding(16)
+        }
+    }
+
+    private func option(_ item: AppIconChoice) -> some View {
+        let selected = item == choice
+        return Button {
+            if choice != item { choice = item }
+            isPresented = false
+        } label: {
+            VStack(spacing: 4) {
+                preview(item, size: 60)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(selected ? Color.accentColor : Color.clear, lineWidth: 2)
+                    }
+                Text(item.title)
+                    .font(.callout)
+                    .fontWeight(selected ? .medium : .regular)
+                    .foregroundStyle(selected ? Color.accentColor : Color.primary)
+            }
+            .frame(minWidth: 80)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(item.image == nil)
+        .accessibilityLabel(item.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func preview(_ item: AppIconChoice, size: CGFloat) -> some View {
+        let image = item.image.map(SwiftUI.Image.init(nsImage:)) ?? SwiftUI.Image(systemName: "app")
+        return image.resizable()
+            .interpolation(.high)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
+private extension AppIconChoice {
+    var title: String {
+        self == .original ? "Original".i18n() : "Liquid Glass".i18n()
     }
 }
 

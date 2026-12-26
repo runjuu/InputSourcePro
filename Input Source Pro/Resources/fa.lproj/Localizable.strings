@@ -193,6 +193,13 @@
 "Default Keyboard for Address Bar" = "صفحه‌کلید پیش‌فرض برای نوار آدرس";
 
 "Version" = "نسخه";
+"Change" = "تغییر";
+"Change app icon" = "تغییر آیکون برنامه";
+"App Icon" = "آیکون برنامه";
+"Original" = "اصلی";
+"Your custom Finder icon is unchanged." = "آیکون سفارشی شما در Finder تغییر نکرد.";
+"Couldn’t update the icon in Finder." = "آیکون در Finder به‌روز نشد.";
+"Retry" = "تلاش دوباره";
 "Created by Runju & Die2" = "ساختهٔ Runju و Die2";
 "Check Updates" = "بررسی به‌روزرسانی‌ها";
 "Automatically Check for Updates" = "بررسی خودکار برای به‌روزرسانی‌ها";

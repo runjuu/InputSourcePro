@@ -193,6 +193,13 @@
 "Default Keyboard for Address Bar" = "アドレスバー用のデフォルトキーボード";
 
 "Version" = "バージョン";
+"Change" = "変更";
+"Change app icon" = "アプリアイコンを変更";
+"App Icon" = "アプリアイコン";
+"Original" = "オリジナル";
+"Your custom Finder icon is unchanged." = "Finder で設定したカスタムアイコンは変更されません。";
+"Couldn’t update the icon in Finder." = "Finder のアイコンを更新できませんでした。";
+"Retry" = "再試行";
 "Created by Runju & Die2" = "開発者：Runju、Die2";
 "Check Updates" = "アップデートを確認";
 "Automatically Check for Updates" = "自動的にアップデートを確認";

@@ -193,6 +193,13 @@
 "Default Keyboard for Address Bar" = "주소창의 기본 키보드";
 
 "Version" = "버전";
+"Change" = "변경";
+"Change app icon" = "앱 아이콘 변경";
+"App Icon" = "앱 아이콘";
+"Original" = "기본";
+"Your custom Finder icon is unchanged." = "Finder에서 설정한 사용자 지정 아이콘은 그대로 유지됩니다.";
+"Couldn’t update the icon in Finder." = "Finder에서 아이콘을 변경할 수 없습니다.";
+"Retry" = "다시 시도";
 "Created by Runju & Die2" = "Runju 및 Die2 제작";
 "Check Updates" = "업데이트 확인";
 "Automatically Check for Updates" = "자동 업데이트 확인";

@@ -193,6 +193,13 @@
 "Default Keyboard for Address Bar" = "網址列預設輸入法";
 
 "Version" = "版本";
+"Change" = "更改";
+"Change app icon" = "更改應用程式圖示";
+"App Icon" = "應用程式圖示";
+"Original" = "原版";
+"Your custom Finder icon is unchanged." = "已保留你在 Finder 中設定的自訂圖示。";
+"Couldn’t update the icon in Finder." = "無法更新 Finder 中的圖示。";
+"Retry" = "重試";
 "Created by Runju & Die2" = "由 Runju 和 Die2 開發";
 "Check Updates" = "檢查更新";
 "Automatically Check for Updates" = "自動檢查更新";

@@ -193,6 +193,13 @@
 "Default Keyboard for Address Bar" = "地址栏默认输入法";
 
 "Version" = "版本";
+"Change" = "更改";
+"Change app icon" = "更改应用图标";
+"App Icon" = "应用图标";
+"Original" = "原版";
+"Your custom Finder icon is unchanged." = "已保留你在访达中设置的自定义图标。";
+"Couldn’t update the icon in Finder." = "无法更新访达中的图标。";
+"Retry" = "重试";
 "Created by Runju & Die2" = "由 Runju 和 Die2 开发";
 "Check Updates" = "检查更新";
 "Automatically Check for Updates" = "自动检查更新";

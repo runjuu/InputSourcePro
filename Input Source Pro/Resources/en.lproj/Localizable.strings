@@ -193,6 +193,13 @@
 "Default Keyboard for Address Bar" = "Default Keyboard for Address Bar";
 
 "Version" = "Version";
+"Change" = "Change";
+"Change app icon" = "Change app icon";
+"App Icon" = "App Icon";
+"Original" = "Original";
+"Your custom Finder icon is unchanged." = "Your custom Finder icon is unchanged.";
+"Couldn’t update the icon in Finder." = "Couldn’t update the icon in Finder.";
+"Retry" = "Retry";
 "Created by Runju & Die2" = "Created by Runju & Die2";
 "Check Updates" = "Check Updates";
 "Automatically Check for Updates" = "Automatically Check for Updates";
