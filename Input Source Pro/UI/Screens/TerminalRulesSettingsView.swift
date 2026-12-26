@@ -101,6 +101,7 @@ struct TerminalRulesListColumn: View {
                             }
                         }
                     }
+                    .id(rulesSelection.terminalListID)
                     .hideRuleListScrollBackground()
                     .onDeleteCommand(perform: requestRemoveRules)
                 }
@@ -113,7 +114,6 @@ struct TerminalRulesListColumn: View {
                 isRemoveDisabled: rulesSelection.selectedTerminalRuleIds.isEmpty
             )
         }
-        .background(editor)
         .alert(
             String(format: "Delete %@ Rules?".i18n(), "\(rulesSelection.selectedTerminalRuleIds.count)"),
             isPresented: $showBulkDeleteConfirmation
@@ -128,6 +128,8 @@ struct TerminalRulesListColumn: View {
         .reconcileRuleSelection(
             $rulesSelection.selectedTerminalRuleIds,
             visible: filteredRules.map(\.id),
+            listID: rulesSelection.terminalListID,
+            editor: editor,
             query: rulesSelection.terminalSearchQuery,
             selectionQuery: $selectionQuery
         )
@@ -140,7 +142,7 @@ struct TerminalRulesListColumn: View {
             inputSourceId: nil
         )
         preferencesVM.saveTerminalRule(rule)
-        rulesSelection.selectedTerminalRuleIds = [rule.id]
+        rulesSelection.selectAddedTerminalRule(rule.id)
         rulesSelection.focusPrimaryFieldNonce &+= 1
     }
 
@@ -151,7 +153,7 @@ struct TerminalRulesListColumn: View {
         copy.createdAt = Date()
         preferencesVM.saveTerminalRule(copy)
         rulesSelection.terminalSearchQuery = ""
-        rulesSelection.selectedTerminalRuleIds = [copy.id]
+        rulesSelection.selectAddedTerminalRule(copy.id)
     }
 
     func addRule() {

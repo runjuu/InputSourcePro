@@ -388,14 +388,32 @@ final class BrowserRuleSelectionTests: XCTestCase {
         }
 
         try XCTUnwrap(buttons.min { $0.key < $1.key }?.value).trigger()
-        ApplicationVMTerminalTests.waitUntil("Only the new rule is selected and visible", timeout: 2) {
-            guard let table = self.ruleList(in: content) else { return false }
-            return table.numberOfRows == rules.count + 1
-                && table.selectedRowIndexes == IndexSet(integer: rules.count)
-                && table.rows(in: table.visibleRect).contains(rules.count)
-        }
+        waitForLastRowSelection(rules.count, in: content)
         XCTAssertEqual(selection.terminalSearchQuery, "")
         XCTAssertEqual(selection.selectedTerminalRuleIds, [try XCTUnwrap(preferencesVM.terminalRules.last).id])
+    }
+
+    func testAddingAnExistingAppRevealsThatRule() throws {
+        for i in 0..<60 {
+            _ = preferencesVM.addAppCustomization(URL(fileURLWithPath: "/A\(i).app"), bundleId: "test.app.\(i)")
+        }
+        let url = URL(fileURLWithPath: "/Z.app")
+        _ = preferencesVM.addAppCustomization(url, bundleId: "test.last")
+        let selection = RulesSelectionState()
+        let list = AppRulesListColumn()
+            .environment(\.managedObjectContext, context)
+            .environmentObject(selection)
+            .environmentObject(RulesLayoutState())
+        let window = detailWindow(list)
+        defer { window.orderOut(nil) }
+        let content = try XCTUnwrap(window.contentView)
+        ApplicationVMTerminalTests.waitUntil("The first app is selected", timeout: 2) {
+            ruleList(in: content)?.selectedRow == 0
+        }
+
+        let existing = preferencesVM.addAppCustomization(url, bundleId: "test.last")
+        selection.selectAddedApps([existing])
+        waitForLastRowSelection(60, in: content)
     }
 
     func testDuplicatingBrowserRuleRevealsSelectionInLongList() throws {
@@ -490,6 +508,15 @@ final class BrowserRuleSelectionTests: XCTestCase {
         return view.subviews.lazy.compactMap { self.ruleList(in: $0) }.first
     }
 
+    private func waitForLastRowSelection(_ row: Int, in content: NSView) {
+        ApplicationVMTerminalTests.waitUntil("Only row \(row) is selected and visible", timeout: 2) {
+            guard let table = self.ruleList(in: content) else { return false }
+            return table.numberOfRows == row + 1
+                && table.selectedRowIndexes == IndexSet(integer: row)
+                && table.rows(in: table.visibleRect).contains(row)
+        }
+    }
+
     private func performWhileComposing(_ action: ListAction, in settings: some View) throws {
         preferencesVM.resetUndoHistory()
         var buttons = [CGFloat: PrimitiveButtonStyleConfiguration]()
@@ -502,7 +529,8 @@ final class BrowserRuleSelectionTests: XCTestCase {
 
         let expectedValue = action == .reselect ? action.secondRuleValue : nil
         try commitMarkedText(in: window, replacing: "", switchingTo: expectedValue, selectFirst: true) {
-            let table = try XCTUnwrap(ruleList(in: XCTUnwrap(window.contentView)))
+            let content = try XCTUnwrap(window.contentView)
+            let table = try XCTUnwrap(ruleList(in: content))
             let targetRow = action == .add || action == .duplicate ? table.numberOfRows : 1
             switch action {
             case .add:
@@ -524,10 +552,7 @@ final class BrowserRuleSelectionTests: XCTestCase {
                 }
             }
             window.layoutIfNeeded()
-            ApplicationVMTerminalTests.waitUntil("Row \(targetRow) is selected and visible", timeout: 2) {
-                table.numberOfRows == targetRow + 1 && table.selectedRow == targetRow
-                    && table.rows(in: table.visibleRect).contains(targetRow)
-            }
+            waitForLastRowSelection(targetRow, in: content)
         }
     }
 

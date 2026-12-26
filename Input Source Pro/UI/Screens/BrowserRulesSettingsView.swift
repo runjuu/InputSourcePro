@@ -122,6 +122,7 @@ struct BrowserRulesListColumn: View {
                             }
                         }
                     }
+                    .id(rulesSelection.browserListID)
                     .hideRuleListScrollBackground()
                     .onDeleteCommand(perform: requestRemoveRules)
                 }
@@ -134,7 +135,6 @@ struct BrowserRulesListColumn: View {
                 isRemoveDisabled: rulesSelection.selectedBrowserRules.isEmpty
             )
         }
-        .background(editor)
         .alert(
             String(format: "Delete %@ Rules?".i18n(), "\(rulesSelection.selectedBrowserRules.count)"),
             isPresented: $showBulkDeleteConfirmation
@@ -149,6 +149,8 @@ struct BrowserRulesListColumn: View {
         .reconcileRuleSelection(
             $rulesSelection.selectedBrowserRules,
             visible: filteredRules,
+            listID: rulesSelection.browserListID,
+            editor: editor,
             query: rulesSelection.browserSearchQuery,
             selectionQuery: $selectionQuery
         )
@@ -167,7 +169,7 @@ struct BrowserRulesListColumn: View {
             hideIndicator: false,
             keyboardRestoreStrategy: nil
         )
-        rulesSelection.selectedBrowserRules = [rule]
+        rulesSelection.selectAddedBrowserRule(rule)
         rulesSelection.focusPrimaryFieldNonce &+= 1
     }
 
@@ -194,7 +196,7 @@ struct BrowserRulesListColumn: View {
             preferencesVM.setBrowserRuleDisabled(copy, true)
         }
         rulesSelection.browserSearchQuery = ""
-        rulesSelection.selectedBrowserRules = [copy]
+        rulesSelection.selectAddedBrowserRule(copy)
     }
 
     func addRule() {

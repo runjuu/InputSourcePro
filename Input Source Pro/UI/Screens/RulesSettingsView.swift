@@ -16,6 +16,20 @@ struct RuleListEditor: View {
         anchor.onReceive(selectionChanges) { apply in apply() }
     }
 
+    func revealSelection<ID: Hashable>(_ selection: Binding<Set<ID>>, in proxy: ScrollViewProxy) {
+        DispatchQueue.main.async {
+            guard let window = anchor.view.window, let id = selection.wrappedValue.first else { return }
+            // AppKit replaces estimated row heights after the first scroll lays out the new row.
+            window.layoutIfNeeded()
+            proxy.scrollTo(id, anchor: .center)
+            DispatchQueue.main.async {
+                guard selection.wrappedValue.contains(id) else { return }
+                window.layoutIfNeeded()
+                proxy.scrollTo(id)
+            }
+        }
+    }
+
     func commitMarkedText() {
         Self.commitMarkedText(in: anchor.view.window)
     }
@@ -109,10 +123,11 @@ struct AppRulesListColumn: View {
                     .fixedSize()
             }
         }
-        .background(editor)
         .reconcileRuleSelection(
             $rulesSelection.selectedApps,
             visible: apps,
+            listID: rulesSelection.appListID,
+            editor: editor,
             query: rulesSelection.appSearchQuery,
             selectionQuery: $selectionQuery
         )
@@ -150,9 +165,10 @@ struct AppRulesListColumn: View {
         let handleSelection: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK else { return }
             rulesSelection.appSearchQuery = ""
-            rulesSelection.selectedApps = Set(panel.urls.map {
+            let apps = panel.urls.map {
                 preferencesVM.addAppCustomization($0, bundleId: $0.bundleId())
-            })
+            }
+            rulesSelection.selectAddedApps(Set(apps))
         }
 
         if let window = NSApp.keyWindow ?? NSApp.mainWindow {
@@ -186,7 +202,7 @@ struct AppRulesListColumn: View {
     func selectRunningApp(_ app: NSRunningApplication) {
         rulesSelection.appSearchQuery = ""
         if let appRule = preferencesVM.addAppCustomization(app) {
-            rulesSelection.selectedApps = Set([appRule])
+            rulesSelection.selectAddedApps([appRule])
         }
     }
 }

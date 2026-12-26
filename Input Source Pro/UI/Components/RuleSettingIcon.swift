@@ -191,6 +191,26 @@ final class RulesSelectionState: ObservableObject {
     @Published var focusPrimaryFieldNonce: Int = 0
     @Published var openBrowserTogglesNonce: Int = 0
     @Published var openTerminalTogglesNonce: Int = 0
+
+    // SwiftUI keeps offscreen rows selected in the old table when Add replaces the selection.
+    private(set) var appListID = UUID()
+    private(set) var browserListID = UUID()
+    private(set) var terminalListID = UUID()
+
+    func selectAddedApps(_ apps: Set<AppRule>) {
+        appListID = UUID()
+        selectedApps = apps
+    }
+
+    func selectAddedBrowserRule(_ rule: BrowserRule) {
+        browserListID = UUID()
+        selectedBrowserRules = [rule]
+    }
+
+    func selectAddedTerminalRule(_ id: UUID) {
+        terminalListID = UUID()
+        selectedTerminalRuleIds = [id]
+    }
 }
 
 @MainActor
@@ -693,6 +713,8 @@ extension View {
     func reconcileRuleSelection<ID: Hashable>(
         _ selection: Binding<Set<ID>>,
         visible: [ID],
+        listID: UUID,
+        editor: RuleListEditor,
         query: String,
         selectionQuery: Binding<String?>
     ) -> some View {
@@ -707,25 +729,14 @@ extension View {
         }
 
         return ScrollViewReader { proxy in
-            self.onAppear {
-                reconcile(visible, selectFirst: true)
-                selectionQuery.wrappedValue = query
-            }
-            .onChange(of: query) { selectionQuery.wrappedValue = $0 }
-            .onChange(of: visible) { ids in
-                reconcile(ids, selectFirst: false)
-                guard ids.count > visible.count else { return }
-                DispatchQueue.main.async {
-                    let added = selection.wrappedValue.subtracting(visible)
-                    guard let id = ids.first(where: added.contains) else { return }
-                    // AppKit replaces estimated row heights after the first scroll lays out the new row.
-                    proxy.scrollTo(id)
-                    DispatchQueue.main.async {
-                        guard selection.wrappedValue.contains(id) else { return }
-                        proxy.scrollTo(id)
-                    }
+            self.background(editor)
+                .onAppear {
+                    reconcile(visible, selectFirst: true)
+                    selectionQuery.wrappedValue = query
                 }
-            }
+                .onChange(of: query) { selectionQuery.wrappedValue = $0 }
+                .onChange(of: visible) { reconcile($0, selectFirst: false) }
+                .onChange(of: listID) { _ in editor.revealSelection(selection, in: proxy) }
         }
     }
 

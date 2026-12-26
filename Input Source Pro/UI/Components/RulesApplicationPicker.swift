@@ -12,6 +12,7 @@ struct ApplicationPicker: View {
     var onDeleteSelected: (() -> Void)? = nil
 
     @EnvironmentObject var preferencesVM: PreferencesVM
+    @EnvironmentObject private var rulesSelection: RulesSelectionState
 
     @State private var isDropTargeted = false
 
@@ -70,6 +71,7 @@ struct ApplicationPicker: View {
                         }
                     )
                 }
+                .id(rulesSelection.appListID)
                 .hideRuleListScrollBackground()
                 .onDeleteCommand {
                     onDeleteSelected?()
@@ -125,7 +127,7 @@ struct ApplicationPicker: View {
             }
             if !addedRules.isEmpty {
                 searchQuery = ""
-                selectedApp = Set(addedRules)
+                rulesSelection.selectAddedApps(Set(addedRules))
             }
         }
         return true
