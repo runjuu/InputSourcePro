@@ -286,6 +286,35 @@ final class AppLaunchBehaviorTests: XCTestCase {
         XCTAssertTrue(PreferencesWindowController.hasSavedWindowFrame(in: defaults))
     }
 
+    func testPreferencesRestoresRulesListWidthInBothLayoutDirections() {
+        for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+            let controller = PreferencesSplitViewController()
+            controller.splitView.userInterfaceLayoutDirection = direction
+            let sidebar = NSSplitViewItem(sidebarWithViewController: NSViewController())
+            sidebar.canCollapse = false
+            sidebar.minimumThickness = 200
+            sidebar.maximumThickness = 200
+            let list = NSSplitViewItem(contentListWithViewController: NSViewController())
+            list.canCollapse = false
+            list.minimumThickness = 220
+            let detail = NSSplitViewItem(viewController: NSViewController())
+            detail.minimumThickness = 265
+            for item in [sidebar, list, detail] {
+                item.viewController.view = NSView()
+                controller.addSplitViewItem(item)
+            }
+            let window = NSWindow(contentViewController: controller)
+            window.setContentSize(NSSize(width: 840, height: 640))
+            window.layoutIfNeeded()
+
+            let restoredWidth = controller.restoreRulesListWidth(304)
+            window.layoutIfNeeded()
+
+            XCTAssertEqual(controller.splitView.arrangedSubviews[1].frame.width, 304, "Layout direction \(direction)")
+            XCTAssertEqual(restoredWidth, 304)
+        }
+    }
+
     func testCursorLagFixRequiresRebootOnlyOnSuccess() {
         XCTAssertTrue(CursorLagFixView.shouldRequireReboot(exitCode: 0))
         XCTAssertFalse(CursorLagFixView.shouldRequireReboot(exitCode: 1))

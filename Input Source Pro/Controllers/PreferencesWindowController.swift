@@ -2,13 +2,33 @@ import AppKit
 import Combine
 import SwiftUI
 
-private final class PreferencesSplitViewController: NSSplitViewController {
+final class PreferencesSplitViewController: NSSplitViewController {
     var onRulesListWidthChanged: ((CGFloat) -> Void)?
 
     override func splitViewDidResizeSubviews(_ notification: Notification) {
         super.splitViewDidResizeSubviews(notification)
         guard splitViewItems.count == 3, splitView.arrangedSubviews.count == 3 else { return }
         onRulesListWidthChanged?(splitView.arrangedSubviews[1].frame.width)
+    }
+
+    func restoreRulesListWidth(_ targetWidth: CGFloat) -> CGFloat {
+        splitView.layoutSubtreeIfNeeded()
+        let listMin = splitViewItems[1].minimumThickness
+        let detailMin = splitViewItems[2].minimumThickness
+        let dividerThickness = splitView.dividerThickness
+        let sidebarEnd = splitView.arrangedSubviews[0].frame.width + dividerThickness
+        let totalWidth = splitView.bounds.width
+        let maxMiddle = max(listMin, totalWidth - sidebarEnd - detailMin - dividerThickness)
+        let finalMiddleWidth = min(max(targetWidth, listMin), maxMiddle)
+
+        let dividerPosition: CGFloat
+        if splitView.userInterfaceLayoutDirection == .rightToLeft {
+            dividerPosition = totalWidth - sidebarEnd - finalMiddleWidth
+        } else {
+            dividerPosition = sidebarEnd + finalMiddleWidth
+        }
+        splitView.setPosition(dividerPosition, ofDividerAt: 1)
+        return finalMiddleWidth
     }
 }
 
@@ -246,25 +266,9 @@ class PreferencesWindowController: NSWindowController {
                     splitViewController.addSplitViewItem(rulesListItem)
                     splitViewController.addSplitViewItem(rulesDetailItem)
 
-                    splitViewController.splitView.layoutSubtreeIfNeeded()
-
                     let saved = UserDefaults.standard.double(forKey: Self.rulesListWidthDefaultsKey)
                     let targetWidth = saved > 0 ? CGFloat(saved) : max(listMin, 270)
-                    let splitView = splitViewController.splitView
-                    let dividerThickness = splitView.dividerThickness
-                    let sidebarEnd = splitView.arrangedSubviews[0].frame.width + dividerThickness
-                    let totalWidth = splitView.bounds.width
-                    let maxMiddle = max(listMin, totalWidth - sidebarEnd - detailMin - dividerThickness)
-                    let finalMiddleWidth = min(max(targetWidth, listMin), maxMiddle)
-
-                    let dividerPosition: CGFloat
-                    if splitView.userInterfaceLayoutDirection == .rightToLeft {
-                        dividerPosition = totalWidth - sidebarEnd - finalMiddleWidth
-                    } else {
-                        dividerPosition = sidebarEnd + finalMiddleWidth
-                    }
-                    splitView.setPosition(dividerPosition, ofDividerAt: 1)
-                    rulesLayout.rulesListWidth = finalMiddleWidth
+                    rulesLayout.rulesListWidth = preferencesSplitViewController.restoreRulesListWidth(targetWidth)
                 }
 
                 updateToolbarItems(for: nav)

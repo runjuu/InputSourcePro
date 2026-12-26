@@ -397,11 +397,6 @@ final class IndicatorLiquidGlassTests: XCTestCase {
     }
 
     func testAppearancePreviewStaysVisibleWhileScrollingToLowerControls() throws {
-        func descendants<T: NSView>(of view: NSView, matching type: T.Type) -> [T] {
-            if let match = view as? T { return [match] }
-            return view.subviews.flatMap { descendants(of: $0, matching: type) }
-        }
-
         try withRestoredPreferences {
             let vm = makePreferencesVM()
             let indicator = makeIndicator(vm)
@@ -532,6 +527,55 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         withRestoredPreferences {
             check(AppearanceSettingsView())
             check(PositionSettingsView())
+        }
+    }
+
+    func testCursorPositionPickerRequiresAnActiveCaretMode() {
+        withRestoredPreferences {
+            let vm = makePreferencesVM()
+            vm.update(undoable: false) {
+                $0.isEnhancedModeEnabled = true
+                $0.indicatorPosition = .nearMouse
+                $0.isAlwaysDisplayIndicatorNearMouse = true
+                $0.isEnableAlwaysOnIndicator = false
+                $0.tryToDisplayIndicatorNearCursor = true
+                $0.isShowCapsLockStatus = true
+                $0.isKeepCapsLockIndicatorVisible = false
+            }
+            let indicator = makeIndicator(vm)
+            defer { KeyboardShortcuts.removeAllHandlers() }
+            let host = NSHostingView(rootView: PositionSettingsView()
+                .environmentObject(vm)
+                .environmentObject(vm.permissionsVM)
+                .environmentObject(NavigationVM())
+                .environmentObject(indicator))
+            host.frame = CGRect(x: 0, y: 0, width: 650, height: 900)
+
+            @MainActor func expectEnabled(_ enabled: Bool, line: UInt = #line) {
+                host.layoutSubtreeIfNeeded()
+                let picker = descendants(of: host, matching: NSPopUpButton.self).first {
+                    $0.itemTitles == IndicatorPosition.CaretPosition.allCases.map(\.name)
+                }
+                XCTAssertEqual(picker?.isEnabled, enabled, line: line)
+            }
+
+            expectEnabled(false)
+            vm.update(undoable: false) { $0.isEnableAlwaysOnIndicator = true }
+            expectEnabled(true)
+            vm.update(undoable: false) { $0.isEnhancedModeEnabled = false }
+            expectEnabled(false)
+            vm.update(undoable: false) {
+                $0.isEnhancedModeEnabled = true
+                $0.isEnableAlwaysOnIndicator = false
+                $0.indicatorPosition = .windowCorner
+            }
+            expectEnabled(true)
+            vm.update(undoable: false) { $0.tryToDisplayIndicatorNearCursor = false }
+            expectEnabled(false)
+            vm.update(undoable: false) { $0.isKeepCapsLockIndicatorVisible = true }
+            expectEnabled(true)
+            vm.update(undoable: false) { $0.indicatorPosition = .nearMouse }
+            expectEnabled(false)
         }
     }
 
@@ -1196,6 +1240,11 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         XCTAssertEqual(fastRatio, baseRatio, accuracy: 0.0001)
     }
 
+    private func descendants<T: NSView>(of view: NSView, matching type: T.Type) -> [T] {
+        if let match = view as? T { return [match] }
+        return view.subviews.flatMap { descendants(of: $0, matching: type) }
+    }
+
     private func makeIndicator(_ vm: PreferencesVM) -> IndicatorVM {
         let application = ApplicationVM(preferencesVM: vm, environment: .init(
             frontmostApplication: { nil }, focusedApplication: { nil },
@@ -1224,6 +1273,12 @@ final class IndicatorLiquidGlassTests: XCTestCase {
             "appearanceMode",
             "isAutoAppearanceMode",
             "isShowCapsLockStatus",
+            "isKeepCapsLockIndicatorVisible",
+            "isDetectSpotlightLikeApp",
+            "indicatorPosition",
+            "isAlwaysDisplayIndicatorNearMouse",
+            "isEnableAlwaysOnIndicator",
+            "tryToDisplayIndicatorNearCursor",
             "indicatorCapsLockGlassStyle",
             "indicatorBackground",
             "indicatorForgeground",
