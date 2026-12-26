@@ -2,6 +2,7 @@ import AppKit
 import AXSwift
 import Combine
 import CombineExt
+import KeyboardShortcuts
 import os
 
 @MainActor
@@ -29,6 +30,8 @@ final class IndicatorVM: ObservableObject {
     let functionKeyModeChangeSubject = PassthroughSubject<FKeyMode, Never>()
 
     let showCurrentInputSourceSubject = PassthroughSubject<Void, Never>()
+
+    @Published private(set) var shortcutsConflictingWithDisplay: Set<String> = []
 
     @Published
     private(set) var state: State
@@ -355,7 +358,11 @@ extension IndicatorVM {
             .sink { [weak self] _ in
                 guard let self = self else { return }
 
-                self.shortcutTriggerManager.updateBindings(self.shortcutBindings())
+                let registrations = ShortcutConflict.registrations(for: self.shortcutBindings()) {
+                    KeyboardShortcuts.getShortcut(for: .init($0))
+                }
+                self.shortcutsConflictingWithDisplay = registrations.conflictingIDs
+                self.shortcutTriggerManager.updateBindings(registrations.active)
             }
             .store(in: cancelBag)
 

@@ -359,6 +359,55 @@ final class ShortcutConflictTests: XCTestCase {
         XCTAssertEqual(conflict, "ABC / Pinyin")
     }
 
+    func testRestoredKeyboardShortcutCannotSwitchLayoutsWhileDisplayingCurrentSource() {
+        let displayID = PreferencesVM.showCurrentInputSourceShortcutId
+        let shortcut = KeyboardShortcuts.Shortcut(.d, modifiers: [.command, .shift])
+        let source = ShortcutBinding(
+            id: "restored", mode: .keyboardShortcut, modifierCombo: nil,
+            singleModifierTrigger: .singlePress, onTrigger: {}
+        )
+        let display = ShortcutBinding(
+            id: displayID, mode: .keyboardShortcut, modifierCombo: nil,
+            singleModifierTrigger: .singlePress, onTrigger: {}
+        )
+        var saved = [source.id: shortcut, displayID: shortcut]
+
+        let unavailable = ShortcutConflict.registrations(for: [display]) { saved[$0] }
+        XCTAssertEqual(unavailable.active.map(\.id), [displayID])
+        XCTAssertTrue(unavailable.conflictingIDs.isEmpty)
+
+        let restored = ShortcutConflict.registrations(for: [source, display]) { saved[$0] }
+        XCTAssertEqual(restored.active.map(\.id), [displayID])
+        XCTAssertEqual(restored.conflictingIDs, [source.id])
+
+        saved[displayID] = nil
+        let cleared = ShortcutConflict.registrations(for: [source, display]) { saved[$0] }
+        XCTAssertTrue(cleared.active.contains { $0.id == source.id })
+        XCTAssertTrue(cleared.conflictingIDs.isEmpty)
+    }
+
+    func testDisplayConflictsOnlyWithBindingsInTheSameMode() {
+        let combo = ModifierCombo(keys: [.rightOption])
+        let shortcut = KeyboardShortcuts.Shortcut(.d, modifiers: [.command, .shift])
+        let display = ShortcutBinding(
+            id: PreferencesVM.showCurrentInputSourceShortcutId, mode: .singleModifier, modifierCombo: combo,
+            singleModifierTrigger: .singlePress, onTrigger: {}
+        )
+        let group = ShortcutBinding(
+            id: UUID().uuidString, mode: .keyboardShortcut, modifierCombo: combo,
+            singleModifierTrigger: .singlePress, onTrigger: {}
+        )
+        let source = ShortcutBinding(
+            id: "restored", mode: .singleModifier, modifierCombo: combo,
+            singleModifierTrigger: .doublePress, onTrigger: {}
+        )
+
+        let restored = ShortcutConflict.registrations(for: [display, group, source]) { _ in shortcut }
+
+        XCTAssertEqual(restored.active.map(\.id), [display.id, group.id])
+        XCTAssertEqual(restored.conflictingIDs, [source.id])
+    }
+
     func testFindsConflictAgainstShowCurrentInputSourceShortcut() {
         let showCurrent = ShortcutAssignment(
             id: PreferencesVM.showCurrentInputSourceShortcutId,

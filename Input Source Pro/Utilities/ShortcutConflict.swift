@@ -18,6 +18,13 @@ enum ShortcutConflict {
         let shortcut: Shortcut?
     }
 
+    static func registrations(
+        for bindings: [ShortcutBinding],
+        keyboardShortcut: (String) -> KeyboardShortcuts.Shortcut?
+    ) -> (active: [ShortcutBinding], conflictingIDs: Set<String>) {
+        (bindings, [])
+    }
+
     static func owner<Shortcut: Equatable>(
         of shortcut: Shortcut,
         excluding currentId: String,
