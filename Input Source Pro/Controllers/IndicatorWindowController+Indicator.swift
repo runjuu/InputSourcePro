@@ -30,7 +30,18 @@ extension IndicatorWindowController {
     ) {
         lastMovePositionKind = position.kind
         IndicatorDiagnostics.record("indicator.move kind=\(position.kind) point=\(position.point) before=\(String(describing: window?.frame)) fitting=\(String(describing: getAppSize()))")
-        indicatorVC.refresh(at: position.point, displayMode: displayMode)
+        var point = position.point
+        if position.kind.isInputArea, displayMode == .normal || indicatorVC.config?.badge != nil,
+           let width = getAppSize()?.width
+        {
+            let screens = NSScreen.screens
+            let screen = screens.first { $0.frame.contains(point) }
+                ?? screens.first { $0.frame.insetBy(dx: -1, dy: -1).contains(point) }
+            if let frame = screen?.frame {
+                point.x = max(frame.minX, min(point.x, frame.maxX - width))
+            }
+        }
+        indicatorVC.refresh(at: point, displayMode: displayMode)
         IndicatorDiagnostics.record("indicator.moved frame=\(String(describing: window?.frame))")
     }
 }
