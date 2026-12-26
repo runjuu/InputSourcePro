@@ -39,9 +39,9 @@ class FloatWindow: NSPanel {
             defer: flag
         )
 
+        isFloatingPanel = true
         level = .screenSaver
 
-        isFloatingPanel = true
         hasShadow = false
         isOpaque = false
         backgroundColor = .clear
