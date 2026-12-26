@@ -498,12 +498,10 @@ struct TerminalRuleDetailPane: View {
                 .scrollBounceBehaviorBasedOnSize()
             }
         }
-        .onAppear {
-            syncFromSelection(keepDraft: false)
-        }
-        .onChange(of: selectedRules) { [previousID = singleRule?.id] _ in
-            syncFromSelection(keepDraft: previousID == singleRule?.id)
-        }
+        .modifier(RuleSelectionSync(selection: selectedRules) { previous in
+            let keepDraft = previous?.count == 1 && previous?.first?.id == singleRule?.id
+            syncFromSelection(keepDraft: keepDraft)
+        })
         .onReceive(preferencesVM.undoRedoChanges) { _ in
             syncFromSelection(keepDraft: true)
         }

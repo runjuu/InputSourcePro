@@ -1,13 +1,23 @@
+import Combine
 import SwiftUI
 
-struct RuleListEditor: NSViewRepresentable {
-    private let anchor = NSView()
+struct RuleListEditor: View {
+    private struct Anchor: NSViewRepresentable {
+        let view = NSView()
 
-    func makeNSView(context: Context) -> NSView { anchor }
-    func updateNSView(_ nsView: NSView, context: Context) {}
+        func makeNSView(context: Context) -> NSView { view }
+        func updateNSView(_ nsView: NSView, context: Context) {}
+    }
+
+    private let anchor = Anchor()
+    private let selectionChanges = PassthroughSubject<() -> Void, Never>()
+
+    var body: some View {
+        anchor.onReceive(selectionChanges) { apply in apply() }
+    }
 
     func commitMarkedText() {
-        Self.commitMarkedText(in: anchor.window)
+        Self.commitMarkedText(in: anchor.view.window)
     }
 
     static func commitMarkedText(in window: NSWindow?) {
@@ -23,11 +33,27 @@ struct RuleListEditor: NSViewRepresentable {
         Binding(
             get: { selection.wrappedValue },
             set: { ids in
-                guard ids != selection.wrappedValue else { return }
-                commitMarkedText()
-                selection.wrappedValue = ids
+                selectionChanges.send {
+                    guard ids != selection.wrappedValue else { return }
+                    commitMarkedText()
+                    selection.wrappedValue = ids
+                }
             }
         )
+    }
+}
+
+struct RuleSelectionSync<Selection: Equatable>: ViewModifier {
+    let selection: Selection
+    let sync: (Selection?) -> Void
+    @State private var previous: Selection?
+
+    func body(content: Content) -> some View {
+        content.onReceive(Just(selection)) { current in
+            guard previous != current else { return }
+            sync(previous)
+            previous = current
+        }
     }
 }
 
@@ -38,6 +64,7 @@ struct AppRulesListColumn: View {
     @FetchRequest(sortDescriptors: [NSSortDescriptor(key: "bundleName", ascending: true)])
     private var appCustomizations: FetchedResults<AppRule>
     @State private var ruleChangeVersion = 0
+    @State private var editor = RuleListEditor()
     @State private var selectionQuery: String?
     @State private var showBulkDeleteConfirmation = false
 
@@ -65,7 +92,7 @@ struct AppRulesListColumn: View {
                 filteredApps: apps,
                 snapshot: snapshot,
                 hasApps: !appCustomizations.isEmpty,
-                selectedApp: $rulesSelection.selectedApps,
+                selectedApp: editor.selection($rulesSelection.selectedApps),
                 searchQuery: $rulesSelection.appSearchQuery,
                 listWidth: rulesLayout.rulesListWidth,
                 onAdd: selectApp,
@@ -82,6 +109,7 @@ struct AppRulesListColumn: View {
                     .fixedSize()
             }
         }
+        .background(editor)
         .reconcileRuleSelection(
             $rulesSelection.selectedApps,
             visible: apps,

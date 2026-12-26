@@ -211,10 +211,9 @@ struct ApplicationDetail: View {
                 .scrollBounceBehaviorBasedOnSize()
             }
         }
-        .onAppear(perform: syncFromSelection)
-        .onChange(of: selectedApp) { _ in
+        .modifier(RuleSelectionSync(selection: selectedApp) { _ in
             syncFromSelection()
-        }
+        })
         .onChange(of: preferencesVM.preferences.isRestorePreviouslyUsedInputSource) { _ in
             updateRestoreStrategyItem()
         }

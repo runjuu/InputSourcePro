@@ -716,10 +716,9 @@ struct BrowserRuleDetailPane: View {
                 .scrollBounceBehaviorBasedOnSize()
             }
         }
-        .onAppear(perform: syncFromSelection)
-        .onChange(of: selectedRules) { _ in
+        .modifier(RuleSelectionSync(selection: selectedRules) { _ in
             syncFromSelection()
-        }
+        })
         .onChange(of: rulesSelection.focusPrimaryFieldNonce) { _ in
             if singleRule != nil {
                 DispatchQueue.main.async {
