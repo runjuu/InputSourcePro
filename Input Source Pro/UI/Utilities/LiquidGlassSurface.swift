@@ -314,6 +314,7 @@ struct EditableSliderValueBadge: View {
     let value: Double
     let range: ClosedRange<Double>
     let unit: String
+    let accessibilityLabelText: String
     var decimalPlaces: Int = 0
     var minWidth: CGFloat = 54
     let onCommit: (Double) -> Void
@@ -343,6 +344,7 @@ struct EditableSliderValueBadge: View {
             if initialText != nil {
                 HStack(spacing: 1) {
                     TextField("", text: $draftText)
+                        .accessibilityLabel(accessibilityLabelText)
                         .textFieldStyle(.plain)
                         .font(.callout.monospacedDigit())
                         .multilineTextAlignment(.trailing)
@@ -369,8 +371,9 @@ struct EditableSliderValueBadge: View {
                         .stroke(Color.accentColor.opacity(0.7), lineWidth: 1.5)
                 )
             } else {
+                let displayValue = formattedValue + unit
                 Button(action: beginEdit) {
-                    Text("\(formattedValue)\(unit)")
+                    Text(displayValue)
                         .font(.callout.monospacedDigit())
                         .foregroundColor(.primary)
                         .padding(.horizontal, 8)
@@ -390,6 +393,8 @@ struct EditableSliderValueBadge: View {
                     updateCursor(pushed: hovered)
                 }
                 .help("Click to edit value".i18n())
+                .accessibilityLabel(accessibilityLabelText)
+                .accessibilityValue(displayValue)
                 .accessibilityHint("Click to edit value".i18n())
             }
         }

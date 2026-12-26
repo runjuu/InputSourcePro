@@ -184,7 +184,9 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         value: Double, range: ClosedRange<Double>, unit: String, draft: String? = nil
     ) throws -> [Double] {
         var commits = [Double]()
-        let badge = EditableSliderValueBadge(value: value, range: range, unit: unit) { commits.append($0) }
+        let badge = EditableSliderValueBadge(
+            value: value, range: range, unit: unit, accessibilityLabelText: "Value"
+        ) { commits.append($0) }
         let host = NSHostingView(rootView: badge)
         let panel = NSPanel(
             contentRect: CGRect(origin: .zero, size: host.fittingSize), styleMask: [.borderless, .nonactivatingPanel],

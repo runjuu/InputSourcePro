@@ -258,6 +258,7 @@ struct AppearanceSettingsView: View {
                                     value: currentSizeHeight,
                                     range: 14 ... 44,
                                     unit: "",
+                                    accessibilityLabelText: "Size".i18n(),
                                     minWidth: 54
                                 ) { newValue in
                                     preferencesVM.update {
@@ -302,6 +303,7 @@ struct AppearanceSettingsView: View {
                                     value: currentOpacity * 100,
                                     range: 20 ... 100,
                                     unit: "%",
+                                    accessibilityLabelText: "Opacity".i18n(),
                                     minWidth: 54
                                 ) { newValue in
                                     preferencesVM.update {
@@ -339,6 +341,7 @@ struct AppearanceSettingsView: View {
                                         value: currentGlassRoundnessPercent,
                                         range: 0 ... 100,
                                         unit: "%",
+                                        accessibilityLabelText: "Corner Roundness".i18n(),
                                         minWidth: 54
                                     ) { newValue in
                                         preferencesVM.update {
@@ -441,6 +444,7 @@ struct AppearanceSettingsView: View {
                                         value: currentGlassTintPercent,
                                         range: 0 ... 100,
                                         unit: "%",
+                                        accessibilityLabelText: "Glass Tint".i18n(),
                                         minWidth: 54
                                     ) { newValue in
                                         preferencesVM.update {
@@ -527,6 +531,7 @@ struct AppearanceSettingsView: View {
                                     value: currentAnimationSpeed,
                                     range: Preferences.indicatorAnimationSpeedRange,
                                     unit: "x",
+                                    accessibilityLabelText: "Animation Speed".i18n(),
                                     decimalPlaces: 1,
                                     minWidth: 54
                                 ) { newValue in
@@ -570,6 +575,7 @@ struct AppearanceSettingsView: View {
                                     value: currentHideDelay,
                                     range: Preferences.indicatorHideDelayRange,
                                     unit: "s",
+                                    accessibilityLabelText: "Hide Delay".i18n(),
                                     decimalPlaces: 1,
                                     minWidth: 54
                                 ) { newValue in

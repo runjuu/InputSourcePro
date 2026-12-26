@@ -114,6 +114,7 @@ struct PositionSettingsView: View {
                                         value: currentSpacingPercent,
                                         range: 0 ... 21,
                                         unit: "%",
+                                        accessibilityLabelText: "Spacing".i18n(),
                                         minWidth: 50
                                     ) { newValue in
                                         let apply = {
