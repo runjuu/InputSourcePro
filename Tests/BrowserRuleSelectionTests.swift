@@ -299,9 +299,110 @@ final class BrowserRuleSelectionTests: XCTestCase {
         XCTAssertEqual(preferencesVM.terminalRules.map(\.program), [first.program, second.program])
     }
 
+    func testAddingBrowserRuleCommitsMarkedTextToOriginalRule() throws {
+        try checkBrowserComposition(.add)
+    }
+
+    func testDuplicatingBrowserRuleCopiesCommittedText() throws {
+        try checkBrowserComposition(.duplicate)
+    }
+
+    func testSelectingBrowserRowCommitsMarkedTextToOriginalRule() throws {
+        try checkBrowserComposition(.select)
+    }
+
+    func testAddingTerminalRuleCommitsMarkedTextToOriginalRule() throws {
+        try checkTerminalComposition(.add)
+    }
+
+    func testDuplicatingTerminalRuleCopiesCommittedText() throws {
+        try checkTerminalComposition(.duplicate)
+    }
+
+    func testSelectingTerminalRowCommitsMarkedTextToOriginalRule() throws {
+        try checkTerminalComposition(.select)
+    }
+
+    private enum ListAction { case add, duplicate, select }
+
+    private func checkBrowserComposition(_ action: ListAction) throws {
+        let first = makeRule(type: .domain, value: "")
+        if action == .select { _ = makeRule(type: .domain, value: "") }
+        try context.save()
+        try performWhileComposing(action, in: BrowserRulesSettingsView())
+
+        let rules = try context.fetch(BrowserRule.fetchRequest())
+        XCTAssertEqual(rules.count, 2)
+        XCTAssertEqual(first.value, "漢字")
+        XCTAssertEqual(rules.first { $0 != first }?.value, action == .duplicate ? "漢字" : "")
+    }
+
+    private func checkTerminalComposition(_ action: ListAction) throws {
+        try installTerminalRule(TerminalRule(program: ""))
+        if action == .select { preferencesVM.saveTerminalRule(TerminalRule(program: "")) }
+        try performWhileComposing(action, in: TerminalRulesSettingsView())
+        XCTAssertEqual(preferencesVM.terminalRules.map(\.program), ["漢字", action == .duplicate ? "漢字" : ""])
+    }
+
+    private struct ListButton: PrimitiveButtonStyle {
+        @Environment(\.controlSize) private var size
+        let capture: (CGFloat, Configuration) -> Void
+
+        func makeBody(configuration: Configuration) -> some View {
+            Button(configuration)
+                .buttonStyle(.automatic)
+                .background(GeometryReader { geometry in
+                    Color.clear.onAppear {
+                        if size == .regular { capture(geometry.frame(in: .global).minX, configuration) }
+                    }
+                })
+        }
+    }
+
+    private func performWhileComposing(_ action: ListAction, in settings: some View) throws {
+        preferencesVM.resetUndoHistory()
+        var buttons = [CGFloat: PrimitiveButtonStyleConfiguration]()
+        let view = settings
+            .environment(\.managedObjectContext, context)
+            .environment(\.layoutDirection, .leftToRight)
+            .buttonStyle(ListButton { buttons[$0] = $1 })
+        let window = detailWindow(view, width: 800)
+        defer { window.orderOut(nil) }
+
+        func ruleList(in view: NSView) -> NSTableView? {
+            if let table = view as? NSTableView { return table }
+            return view.subviews.lazy.compactMap { ruleList(in: $0) }.first
+        }
+
+        try commitMarkedText(in: window, replacing: "", switchingTo: nil, selectFirst: true) {
+            let table = try XCTUnwrap(ruleList(in: XCTUnwrap(window.contentView)))
+            switch action {
+            case .add:
+                try XCTUnwrap(buttons.min { $0.key < $1.key }?.value).trigger()
+            case .duplicate:
+                let row = table.convert(table.rect(ofRow: 0), to: nil)
+                let event = try XCTUnwrap(NSEvent.mouseEvent(
+                    with: .rightMouseDown, location: NSPoint(x: row.midX, y: row.midY),
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+                ))
+                let menu = try XCTUnwrap(table.menu(for: event))
+                menu.update()
+                let index = try XCTUnwrap(menu.items.firstIndex { $0.title == "Duplicate".i18n() })
+                menu.performActionForItem(at: index)
+            case .select:
+                table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+            }
+            window.layoutIfNeeded()
+            ApplicationVMTerminalTests.waitUntil("The second row is selected", timeout: 2) {
+                table.numberOfRows == 2 && table.selectedRow == 1
+            }
+        }
+    }
+
     private func commitMarkedText(
-        in window: NSWindow, replacing original: String, switchingTo other: String,
-        selectFirst: Bool, select: () -> Void
+        in window: NSWindow, replacing original: String, switchingTo other: String?,
+        selectFirst: Bool, select: () throws -> Void
     ) throws {
         let content = try XCTUnwrap(window.contentView)
         func textField(in view: NSView, showing text: String) -> NSTextField? {
@@ -322,9 +423,10 @@ final class BrowserRuleSelectionTests: XCTestCase {
         XCTAssertTrue(editor.hasMarkedText())
         XCTAssertFalse(preferencesVM.undoManager.canUndo)
 
-        if selectFirst { select() }
+        if selectFirst { try select() }
         XCTAssertTrue(window.makeFirstResponder(nil))
-        if !selectFirst { select() }
+        if !selectFirst { try select() }
+        guard let other else { return }
         ApplicationVMTerminalTests.waitUntil("The second rule appears", timeout: 2) {
             textField(in: content, showing: other) != nil
         }
@@ -565,13 +667,13 @@ final class BrowserRuleSelectionTests: XCTestCase {
         item.forceKeyboard(item)
     }
 
-    private func detailWindow(_ detail: some View) -> NSWindow {
+    private func detailWindow(_ detail: some View, width: CGFloat = 470) -> NSWindow {
         let view = detail
             .environmentObject(preferencesVM!)
             .environmentObject(preferencesVM.permissionsVM)
             .environmentObject(RulesSelectionState())
         let window = NSWindow(contentViewController: NSHostingController(rootView: view))
-        window.setContentSize(NSSize(width: 470, height: 800))
+        window.setContentSize(NSSize(width: width, height: 800))
         window.layoutIfNeeded()
         return window
     }
