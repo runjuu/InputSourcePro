@@ -5,6 +5,10 @@ import SwiftUI
 import XCTest
 @testable import Input_Source_Pro
 
+private extension PreferencesVM {
+    func endContinuousEdit(_ id: UUID) {}
+}
+
 @MainActor
 final class RuntimeRuleChangeNotifierTests: XCTestCase {
     private var cancellables: Set<AnyCancellable> = []
@@ -136,6 +140,51 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         XCTAssertEqual(vm.preferences.isActiveWhenSwitchApp, initialTrigger)
     }
 
+    func testReturningSliderToStartPreservesUndoAndRedo() {
+        let vm = makePreferencesVM(restoring: ["indicatorOpacity", "isShowIconInMenuBar"])
+        vm.update(undoable: false) { $0.indicatorOpacity = 1 }
+        let initialIcon = vm.preferences.isShowIconInMenuBar
+        vm.update { $0.isShowIconInMenuBar.toggle() }
+        vm.undoManager.undo()
+
+        let drag = UUID()
+        vm.withContinuousEdit(drag) { vm.update { $0.indicatorOpacity = 0.5 } }
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.5)
+        XCTAssertTrue(vm.undoManager.canRedo)
+        vm.withContinuousEdit(drag) { vm.update { $0.indicatorOpacity = 1 } }
+        vm.endContinuousEdit(drag)
+
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 1)
+        XCTAssertFalse(vm.undoManager.canUndo)
+        guard vm.undoManager.canRedo else { return XCTFail("Returning to the start erased Redo") }
+        vm.undoManager.redo()
+        XCTAssertEqual(vm.preferences.isShowIconInMenuBar, !initialIcon)
+    }
+
+    func testReturningSliderToStartKeepsUnrelatedChangesOutOfUndo() {
+        let vm = makePreferencesVM(restoring: ["indicatorOpacity", "isShowIconInMenuBar", "isShowCapsLockStatus"])
+        vm.update(undoable: false) { $0.indicatorOpacity = 1 }
+        let initialIcon = vm.preferences.isShowIconInMenuBar
+        let initialCapsLock = vm.preferences.isShowCapsLockStatus
+        vm.undoManager.groupsByEvent = false
+        vm.undoManager.beginUndoGrouping()
+        vm.update { $0.isShowIconInMenuBar.toggle() }
+        vm.undoManager.endUndoGrouping()
+        vm.undoManager.groupsByEvent = true
+
+        let drag = UUID()
+        vm.withContinuousEdit(drag) { vm.update { $0.indicatorOpacity = 0.5 } }
+        vm.update(undoable: false) { $0.isShowCapsLockStatus.toggle() }
+        vm.withContinuousEdit(drag) { vm.update { $0.indicatorOpacity = 1 } }
+        vm.endContinuousEdit(drag)
+
+        vm.undoManager.undo()
+        XCTAssertEqual(vm.preferences.isShowIconInMenuBar, initialIcon)
+        XCTAssertEqual(vm.preferences.isShowCapsLockStatus, !initialCapsLock)
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 1)
+        XCTAssertFalse(vm.undoManager.canUndo)
+    }
+
     func testSliderDragsEachUndoInOneStep() {
         let vm = makePreferencesVM(restoring: ["indicatorOpacity", "isShowIconInMenuBar"])
         vm.update { $0.indicatorOpacity = 1 }
@@ -154,13 +203,15 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         vm.undoManager.groupsByEvent = false
         vm.undoManager.beginUndoGrouping()
         setOpacity(0.3, drag: firstDrag)
-        vm.undoManager.endUndoGrouping()
-        vm.undoManager.beginUndoGrouping()
         setOpacity(0.4, drag: firstDrag)
-        setOpacity(0.5, drag: secondDrag)
+        vm.endContinuousEdit(firstDrag)
         vm.undoManager.endUndoGrouping()
         vm.undoManager.beginUndoGrouping()
+        setOpacity(0.5, drag: secondDrag)
         setOpacity(0.6, drag: secondDrag)
+        vm.endContinuousEdit(secondDrag)
+        vm.undoManager.endUndoGrouping()
+        vm.undoManager.beginUndoGrouping()
         vm.update { $0.isShowIconInMenuBar.toggle() }
         vm.undoManager.endUndoGrouping()
 
@@ -362,6 +413,7 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
                 $0.indicatorSize = .large
             }
         }
+        vm.endContinuousEdit(drag)
 
         vm.undoManager.undo()
         XCTAssertFalse(vm.preferences.isShowIconInMenuBar)
