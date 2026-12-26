@@ -343,6 +343,21 @@ final class BrowserRuleSelectionTests: XCTestCase {
         try checkTerminalComposition(.duplicate)
     }
 
+    func testAddingTerminalRuleRevealsSelectionInLongList() throws {
+        try restoreDefaultsAfterTest(["terminalRules"])
+        preferencesVM.update {
+            $0.terminalRules = [TerminalRule(program: "")] + (1..<60).map { TerminalRule(program: "cmd\($0)") }
+        }
+        try performWhileComposing(.add, in: TerminalRulesSettingsView())
+    }
+
+    func testDuplicatingBrowserRuleRevealsSelectionInLongList() throws {
+        _ = makeRule(type: .domain, value: "")
+        for i in 1..<60 { _ = makeRule(type: .domain, value: "site\(i).example") }
+        try context.save()
+        try performWhileComposing(.duplicate, in: BrowserRulesSettingsView())
+    }
+
     func testSelectingTerminalRowCommitsMarkedTextToOriginalRule() throws {
         try checkTerminalComposition(.select)
     }
@@ -441,6 +456,7 @@ final class BrowserRuleSelectionTests: XCTestCase {
         let expectedValue = action == .reselect ? action.secondRuleValue : nil
         try commitMarkedText(in: window, replacing: "", switchingTo: expectedValue, selectFirst: true) {
             let table = try XCTUnwrap(ruleList(in: XCTUnwrap(window.contentView)))
+            let targetRow = action == .add || action == .duplicate ? table.numberOfRows : 1
             switch action {
             case .add:
                 try XCTUnwrap(buttons.min { $0.key < $1.key }?.value).trigger()
@@ -461,8 +477,9 @@ final class BrowserRuleSelectionTests: XCTestCase {
                 }
             }
             window.layoutIfNeeded()
-            ApplicationVMTerminalTests.waitUntil("The second row is selected", timeout: 2) {
-                table.numberOfRows == 2 && table.selectedRow == 1
+            ApplicationVMTerminalTests.waitUntil("Row \(targetRow) is selected and visible", timeout: 2) {
+                table.numberOfRows == targetRow + 1 && table.selectedRow == targetRow
+                    && table.rows(in: table.visibleRect).contains(targetRow)
             }
         }
     }
