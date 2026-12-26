@@ -97,6 +97,14 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
         XCTAssertNil(IndicatorWindowController.statusBadge(for: .showCurrentInputSource))
     }
 
+    func testBothIndicatorsAppearAbovePopUpMenus() throws {
+        try withIndicatorController { controller in
+            let menuLevel = NSWindow.Level.popUpMenu.rawValue
+            XCTAssertGreaterThan(try XCTUnwrap(controller.window).level.rawValue, menuLevel)
+            XCTAssertGreaterThan(try XCTUnwrap(controller.alwaysOnIndicator.window).level.rawValue, menuLevel)
+        }
+    }
+
     func testSourceChangeWithoutAWindowDismissesManualLabel() throws {
         try withIndicatorController { controller in
             controller.preferencesVM.preferences.isEnhancedModeEnabled = false
