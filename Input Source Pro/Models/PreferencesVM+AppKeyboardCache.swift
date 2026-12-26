@@ -10,43 +10,26 @@ extension PreferencesVM {
     }
 
     func appNeedCacheKeyboard(_ appKind: AppKind) -> Bool {
-        // A controlled pane keeps its own source instead (`TerminalControlTracker`).
-        if let terminalRule = appKind.getTerminalInfo()?.rule,
-           let keyboardRestoreStrategy = terminalRule.keyboardRestoreStrategy
-        {
-            switch keyboardRestoreStrategy {
-            case .RestorePreviouslyUsedOne:
-                return true
-            case .UseDefaultKeyboardInstead:
-                return false
-            }
-        }
+        let override = restoreOverride(
+            for: appKind.getApp().bundleId(),
+            terminal: appKind.getTerminalInfo()?.rule,
+            browser: appKind.getBrowserInfo()?.rule,
+            controlled: appKind.controlledShellTTY != nil || controlledTerminalPane(appKind) != nil
+        )
+        return override.map { $0 == .RestorePreviouslyUsedOne } ?? preferences.isRestorePreviouslyUsedInputSource
+    }
 
-        if appKind.controlledShellTTY != nil
-            || controlledTerminalPane(appKind) != nil
-            || appKind.getTerminalInfo()?.rule?.forcedKeyboard != nil
-        {
-            return false
-        }
-
-        if let browserRule = appKind.getBrowserInfo()?.rule,
-           let keyboardRestoreStrategy = browserRule.keyboardRestoreStrategy
-        {
-            switch keyboardRestoreStrategy {
-            case .RestorePreviouslyUsedOne:
-                return true
-            case .UseDefaultKeyboardInstead:
-                return false
-            }
-        }
-
-        if let appRule = getActiveAppCustomization(app: appKind.getApp()),
-           let strategy = keyboardRestoreStrategy(for: appRule)
-        {
-            return strategy == .RestorePreviouslyUsedOne
-        }
-
-        return preferences.isRestorePreviouslyUsedInputSource
+    private func restoreOverride(
+        for bundleId: String?,
+        terminal: TerminalRule? = nil,
+        browser: BrowserRule? = nil,
+        controlled: Bool = false
+    ) -> KeyboardRestoreStrategy? {
+        if let strategy = terminal?.keyboardRestoreStrategy { return strategy }
+        if controlled || terminal?.forcedKeyboard != nil { return .UseDefaultKeyboardInstead }
+        if let strategy = browser?.keyboardRestoreStrategy { return strategy }
+        guard let app = getAppCustomization(bundleId: bundleId), !app.disabled else { return nil }
+        return keyboardRestoreStrategy(for: app)
     }
 
     func cacheKeyboardFor(_ appKind: AppKind, keyboard: InputSource) {
@@ -67,6 +50,26 @@ extension PreferencesVM {
 
     func clearKeyboardCache() {
         appKeyboardCache.clear()
+    }
+
+    func clearInheritedKeyboardCache() {
+        lazy var rules = terminalRules
+        appKeyboardCache.clear { key in
+            let strategy: KeyboardRestoreStrategy?
+            switch key.rule {
+            case let .terminal(id, program):
+                guard let rule = rules.first(where: { $0.id == id }), !rule.disabled,
+                      rule.normalizedProgram == program else { return false }
+                strategy = restoreOverride(for: key.bundleId, terminal: rule)
+            case let .browser(id):
+                guard let rule = try? container.viewContext.existingObject(with: id) as? BrowserRule,
+                      !rule.disabled else { return false }
+                strategy = restoreOverride(for: key.bundleId, browser: rule)
+            case nil:
+                strategy = restoreOverride(for: key.bundleId)
+            }
+            return strategy == .RestorePreviouslyUsedOne
+        }
     }
 
     enum AppAutoSwitchKeyboardStatus {

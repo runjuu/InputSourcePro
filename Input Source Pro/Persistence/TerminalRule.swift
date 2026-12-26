@@ -38,10 +38,12 @@ struct TerminalRule: Codable, Equatable, Identifiable {
         }
     }
 
+    var normalizedProgram: String { Self.normalized(program) }
+
     /// Exact match against the program's key or name, ignoring case and
     /// surrounding whitespace.
     func matches(_ program: TerminalProgram) -> Bool {
-        let value = Self.normalized(self.program)
+        let value = normalizedProgram
         guard !value.isEmpty else { return false }
 
         return [program.key, program.name].contains { $0.map(Self.normalized) == value }

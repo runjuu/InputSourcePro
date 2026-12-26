@@ -179,7 +179,7 @@ final class IndicatorVM: ObservableObject {
             .removeDuplicates()
             .filter { $0 == false }
             .sink { [weak self] _ in
-                self?.preferencesVM.clearKeyboardCache()
+                self?.preferencesVM.clearInheritedKeyboardCache()
             }
             .store(in: cancelBag)
     }
