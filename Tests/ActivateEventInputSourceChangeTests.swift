@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import Combine
 import XCTest
 @testable import Input_Source_Pro
@@ -255,6 +256,37 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
             XCTAssertTrue(screen.contains(visible), "Caps Lock at \(visible) exceeds \(screen)")
             XCTAssertEqual(visible.maxX, screen.maxX, accuracy: 1)
             XCTAssertEqual(visible.minY, point.y)
+        }
+    }
+
+    func testPinnedContentRefreshesWhenEnabledLayoutsChangeWithoutSwitching() throws {
+        let center = NotificationCenter()
+        try withIndicatorController(inputSourceNotificationCenter: center) { controller in
+            let source = controller.indicatorVM.state.inputSource
+            var rendered: [InputSource?] = []
+            let subscription = controller.pinnedContentPublisher().sink {
+                rendered.append(controller.indicatorVC.config?.inputSource)
+            }
+            defer { subscription.cancel() }
+
+            @MainActor func flushUpdates() {
+                let delivered = expectation(description: "Delivered layout notifications and indicator updates")
+                DispatchQueue.main.async {
+                    DispatchQueue.main.async { delivered.fulfill() }
+                }
+                wait(for: [delivered], timeout: 1)
+            }
+
+            flushUpdates()
+            XCTAssertEqual(rendered, [source])
+            let changed = Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String)
+            center.post(name: changed, object: nil)
+            flushUpdates()
+            XCTAssertEqual(rendered, [source, source])
+            center.post(name: changed, object: nil)
+            center.post(name: changed, object: nil)
+            flushUpdates()
+            XCTAssertEqual(rendered, [source, source, source])
         }
     }
 
@@ -683,7 +715,10 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
         subscription.cancel()
     }
 
-    private func withIndicatorController(_ body: (IndicatorWindowController) throws -> Void) throws {
+    private func withIndicatorController(
+        inputSourceNotificationCenter: NotificationCenter = NotificationCenter(),
+        _ body: (IndicatorWindowController) throws -> Void
+    ) throws {
         let keys = [
             "isDetectSpotlightLikeApp", "isEnableAlwaysOnIndicator", "tryToDisplayIndicatorNearCursor",
             "isAlwaysDisplayIndicatorNearMouse", "indicatorPosition", "indicatorAnimationStyle",
@@ -694,7 +729,9 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
         let domain = Bundle.main.bundleIdentifier.flatMap { defaults.persistentDomain(forName: $0) } ?? [:]
         defer { for key in keys { defaults.set(domain[key], forKey: key) } }
 
-        let preferences = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+        let preferences = try ApplicationVMTerminalTests.inMemoryPreferencesVM(
+            inputSourceNotificationCenter: inputSourceNotificationCenter
+        )
         preferences.preferences.isEnhancedModeEnabled = true
         preferences.preferences.tryToDisplayIndicatorNearCursor = false
         preferences.preferences.isEnableAlwaysOnIndicator = true
