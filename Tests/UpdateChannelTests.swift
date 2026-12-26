@@ -29,18 +29,28 @@ final class UpdateChannelTests: XCTestCase {
         XCTAssertTrue(UpdateChannelSettings(defaults: defaults, isBetaBuild: false).receivesBetaUpdates)
     }
 
-    func testEnablingWeeklyChecksFromManualShowsSparklesActualSchedule() throws {
+    private func preserveUpdateDefaults() throws {
         let defaults = UserDefaults.standard
         let domain = defaults.persistentDomain(forName: try XCTUnwrap(Bundle.main.bundleIdentifier))
-        defer {
-            for key in ["SUEnableAutomaticChecks", "SUScheduledCheckInterval", UpdateChannelSettings.preferenceKey] {
+        let keys = ["SUEnableAutomaticChecks", "SUScheduledCheckInterval", UpdateChannelSettings.preferenceKey]
+        addTeardownBlock {
+            for key in keys {
                 defaults.set(domain?[key], forKey: key)
             }
         }
+    }
+
+    private func makeStoppedUpdater() throws -> (PreferencesVM, SPUUpdater) {
+        try preserveUpdateDefaults()
+        UserDefaults.standard.set(true, forKey: UpdateChannelSettings.preferenceKey)
         let container = NSPersistentContainer(name: "Main", managedObjectModel: PreferencesVM.managedObjectModel)
         let preferences = PreferencesVM(permissionsVM: PermissionsVM(), container: container)
         preferences.setupAutoUpdate(startingUpdater: false)
-        let updater = try XCTUnwrap(preferences.updaterController?.updater)
+        return (preferences, try XCTUnwrap(preferences.updaterController?.updater))
+    }
+
+    func testEnablingWeeklyChecksFromManualShowsSparklesActualSchedule() throws {
+        let (preferences, updater) = try makeStoppedUpdater()
         preferences.setUpdateCheckFrequency(.daily)
         preferences.setUpdateCheckFrequency(.manual)
         XCTAssertEqual(preferences.updateCheckFrequency, .manual)
@@ -51,6 +61,62 @@ final class UpdateChannelTests: XCTestCase {
         XCTAssertEqual(preferences.updateCheckFrequency, .weekly)
         updater.updateCheckInterval = TimeInterval(UpdateCheckFrequency.monthly.rawValue)
         XCTAssertEqual(preferences.updateCheckFrequency, .monthly)
+    }
+
+    func testUndoAndRedoUpdateFrequencyRestoreManualAndExactInterval() throws {
+        let (preferences, updater) = try makeStoppedUpdater()
+        let customInterval: TimeInterval = 172800
+        updater.updateCheckInterval = customInterval
+        updater.automaticallyChecksForUpdates = false
+        XCTAssertFalse(preferences.undoManager.canUndo)
+        preferences.setUpdateCheckFrequency(.manual)
+        XCTAssertFalse(preferences.undoManager.canUndo)
+
+        preferences.setUpdateCheckFrequency(.weekly)
+        preferences.undoManager.undo()
+        XCTAssertEqual(preferences.updateCheckFrequency, .manual)
+        XCTAssertFalse(updater.automaticallyChecksForUpdates)
+        XCTAssertEqual(updater.updateCheckInterval, customInterval)
+
+        preferences.undoManager.redo()
+        XCTAssertEqual(preferences.updateCheckFrequency, .weekly)
+        XCTAssertTrue(updater.automaticallyChecksForUpdates)
+        XCTAssertEqual(updater.updateCheckInterval, 604800)
+    }
+
+    func testBetaToggleUndoAndRedoPersistTheSelectedChannel() throws {
+        let (preferences, _) = try makeStoppedUpdater()
+        XCTAssertTrue(preferences.receivesBetaUpdates)
+        preferences.receivesBetaUpdates = true
+        XCTAssertFalse(preferences.undoManager.canUndo)
+
+        preferences.receivesBetaUpdates = false
+        XCTAssertFalse(UpdateChannelSettings().receivesBetaUpdates)
+        preferences.undoManager.undo()
+        XCTAssertTrue(preferences.receivesBetaUpdates)
+        XCTAssertTrue(UpdateChannelSettings().receivesBetaUpdates)
+        preferences.undoManager.redo()
+        XCTAssertFalse(preferences.receivesBetaUpdates)
+        XCTAssertFalse(UpdateChannelSettings().receivesBetaUpdates)
+    }
+
+    func testManualChecksRejectOnlyBackgroundRequestsAfterFeedChange() throws {
+        try preserveUpdateDefaults()
+        let channel = UpdateChannelSettings()
+        let controller = SPUStandardUpdaterController(
+            startingUpdater: false, updaterDelegate: channel, userDriverDelegate: nil
+        )
+        let updater = controller.updater
+        channel.receivesBetaUpdates.toggle()
+        updater.automaticallyChecksForUpdates = false
+        XCTAssertThrowsError(try channel.updater(updater, mayPerform: .updatesInBackground))
+        XCTAssertEqual(channel.status, .unchecked)
+        try channel.updater(updater, mayPerform: .updates)
+        XCTAssertEqual(channel.status, .checking)
+        channel.updater(updater, didAbortWithError: URLError(.cancelled))
+        updater.automaticallyChecksForUpdates = true
+        try channel.updater(updater, mayPerform: .updatesInBackground)
+        XCTAssertEqual(channel.status, .checking)
     }
 
     func testUpdateStatusRequiresACompletedCheckForTheSelectedFeed() throws {
