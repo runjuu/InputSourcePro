@@ -617,16 +617,20 @@ extension PreferencesVM {
     func importSettingsBackup(_ backup: SettingsBackup) throws {
         try backup.validate()
 
+        var didReplaceRecords = false
         undoManager.disableUndoRegistration()
         defer {
             undoManager.enableUndoRegistration()
-            resetUndoHistory()
+            if didReplaceRecords {
+                resetUndoHistory()
+            }
         }
 
         let shortcutNamesToReset = currentSettingsBackupShortcutNames()
             .union(backup.settingsBackupShortcutNames)
 
         try replacePersistedRecords(with: backup)
+        didReplaceRecords = true
 
         var imported = backup.preferences
         if imported.showCurrentInputSourceShortcutMode == nil {
