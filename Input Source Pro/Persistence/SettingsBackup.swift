@@ -109,6 +109,7 @@ struct SettingsBackupApp: Codable {
 struct SettingsBackupPreferences: Codable, Equatable {
     var isLaunchAtLogin: Bool?
     var isShowIconInMenuBar: Bool?
+    var appIconChoice: AppIconChoice?
     var isEnhancedModeEnabled: Bool?
     var isCJKVFixEnabled: Bool?
     var cJKVFixStrategy: CJKVFixStrategy?
@@ -193,6 +194,7 @@ struct SettingsBackupPreferences: Codable, Equatable {
     init(_ preferences: Preferences) {
         isLaunchAtLogin = preferences.isLaunchAtLogin
         isShowIconInMenuBar = preferences.isShowIconInMenuBar
+        appIconChoice = preferences.appIconChoice
         isEnhancedModeEnabled = preferences.isEnhancedModeEnabled
         isCJKVFixEnabled = preferences.isCJKVFixEnabled
         cJKVFixStrategy = preferences.cJKVFixStrategy
@@ -311,6 +313,7 @@ struct SettingsBackupPreferences: Codable, Equatable {
 
         set(\.isLaunchAtLogin, \.isLaunchAtLogin)
         set(\.isShowIconInMenuBar, \.isShowIconInMenuBar)
+        set(\.appIconChoice, \.appIconChoice)
         set(\.isEnhancedModeEnabled, \.isEnhancedModeEnabled)
         set(\.isCJKVFixEnabled, \.isCJKVFixEnabled)
         set(\.cJKVFixStrategy, \.cJKVFixStrategy)

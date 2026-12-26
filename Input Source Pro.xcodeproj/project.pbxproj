@@ -62,6 +62,7 @@
 		4A2A1790280BA7FA00E13249 /* Color.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A2A1767280BA7FA00E13249 /* Color.swift */; };
 		4A2A1792280BA7FA00E13249 /* FloatWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A2A176A280BA7FA00E13249 /* FloatWindowController.swift */; };
 		4A2A1793280BA7FA00E13249 /* FloatWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A2A176B280BA7FA00E13249 /* FloatWindow.swift */; };
+		BBE250010000000000000002 /* AppIconController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBE250010000000000000001 /* AppIconController.swift */; };
 		4A2A1794280BA7FA00E13249 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A2A176D280BA7FA00E13249 /* AppDelegate.swift */; };
 		4A2A1795280BA7FA00E13249 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A2A176E280BA7FA00E13249 /* main.swift */; };
 		4A2A1796280BA7FA00E13249 /* AppMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A2A176F280BA7FA00E13249 /* AppMenu.swift */; };
@@ -207,6 +208,7 @@
 		D60000722F20000000000072 /* AppURLActionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60000712F20000000000071 /* AppURLActionTests.swift */; };
 		B2B47B303FC2E0E3F112FE83 /* TerminalRuleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72E7D43758A68D8E4428ADFB /* TerminalRuleTests.swift */; };
 		AC10000D000000000000000D /* ApplicationVMTerminalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC10000E000000000000000E /* ApplicationVMTerminalTests.swift */; };
+		BBE250020000000000000002 /* AppIconTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBE250020000000000000001 /* AppIconTests.swift */; };
 		D60000822F20000000000082 /* AppLaunchBehaviorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60000812F20000000000081 /* AppLaunchBehaviorTests.swift */; };
 		D60001022F20000000000102 /* AppKindComparisonTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60001012F20000000000101 /* AppKindComparisonTests.swift */; };
 		D60001122F20000000000112 /* FeedbackVMTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60001112F20000000000111 /* FeedbackVMTests.swift */; };
@@ -322,6 +324,7 @@
 		4A2A1767280BA7FA00E13249 /* Color.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Color.swift; sourceTree = "<group>"; };
 		4A2A176A280BA7FA00E13249 /* FloatWindowController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = FloatWindowController.swift; sourceTree = "<group>"; };
 		4A2A176B280BA7FA00E13249 /* FloatWindow.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = FloatWindow.swift; sourceTree = "<group>"; };
+		BBE250010000000000000001 /* AppIconController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconController.swift; sourceTree = "<group>"; };
 		4A2A176D280BA7FA00E13249 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		4A2A176E280BA7FA00E13249 /* main.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		4A2A176F280BA7FA00E13249 /* AppMenu.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppMenu.swift; sourceTree = "<group>"; };
@@ -463,6 +466,7 @@
 		D60000712F20000000000071 /* AppURLActionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppURLActionTests.swift; sourceTree = "<group>"; };
 		72E7D43758A68D8E4428ADFB /* TerminalRuleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalRuleTests.swift; sourceTree = "<group>"; };
 		AC10000E000000000000000E /* ApplicationVMTerminalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationVMTerminalTests.swift; sourceTree = "<group>"; };
+		BBE250020000000000000001 /* AppIconTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconTests.swift; sourceTree = "<group>"; };
 		D60000812F20000000000081 /* AppLaunchBehaviorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLaunchBehaviorTests.swift; sourceTree = "<group>"; };
 		D60001012F20000000000101 /* AppKindComparisonTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppKindComparisonTests.swift; sourceTree = "<group>"; };
 		D60001112F20000000000111 /* FeedbackVMTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackVMTests.swift; sourceTree = "<group>"; };
@@ -655,6 +659,7 @@
 		4A2A176C280BA7FA00E13249 /* System */ = {
 			isa = PBXGroup;
 			children = (
+				BBE250010000000000000001 /* AppIconController.swift */,
 				4A2A176D280BA7FA00E13249 /* AppDelegate.swift */,
 				D70000022F20000000000002 /* CaretPalette.swift */,
 				D72000022F20000000000001 /* CaretFocusObserver.swift */,
@@ -914,6 +919,7 @@
 				D60000712F20000000000071 /* AppURLActionTests.swift */,
 				72E7D43758A68D8E4428ADFB /* TerminalRuleTests.swift */,
 				AC10000E000000000000000E /* ApplicationVMTerminalTests.swift */,
+				BBE250020000000000000001 /* AppIconTests.swift */,
 				D60000812F20000000000081 /* AppLaunchBehaviorTests.swift */,
 				D60001912F20000000000191 /* ActivateEventInputSourceChangeTests.swift */,
 				D60003112F20000000000311 /* ScreenLockStateTests.swift */,
@@ -1198,6 +1204,7 @@
 				D579258C2A1AB0A4003B83EA /* NSRunningApplication+WindowInfo.swift in Sources */,
 				4A2A177D280BA7FA00E13249 /* Main.xcdatamodeld in Sources */,
 				4A2A1795280BA7FA00E13249 /* main.swift in Sources */,
+				BBE250010000000000000002 /* AppIconController.swift in Sources */,
 				4A2A1794280BA7FA00E13249 /* AppDelegate.swift in Sources */,
 				D60000622F20000000000062 /* AppURLAction.swift in Sources */,
 				D5CC44942A33F143007FF839 /* TroubleshootingSettingsView.swift in Sources */,
@@ -1310,6 +1317,7 @@
 				D60000722F20000000000072 /* AppURLActionTests.swift in Sources */,
 				B2B47B303FC2E0E3F112FE83 /* TerminalRuleTests.swift in Sources */,
 				AC10000D000000000000000D /* ApplicationVMTerminalTests.swift in Sources */,
+				BBE250020000000000000002 /* AppIconTests.swift in Sources */,
 				D60000822F20000000000082 /* AppLaunchBehaviorTests.swift in Sources */,
 				D60001922F20000000000192 /* ActivateEventInputSourceChangeTests.swift in Sources */,
 				D60003122F20000000000312 /* ScreenLockStateTests.swift in Sources */,

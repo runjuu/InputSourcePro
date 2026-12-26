@@ -44,6 +44,9 @@ final class PreferencesVM: ObservableObject {
 
     var permissionsVM: PermissionsVM
 
+    private let appIconController: AppIconController?
+    @Published private(set) var appIconIssue: AppIconController.Issue?
+
     private let updateChannel = UpdateChannelSettings()
 
     var receivesBetaUpdates: Bool {
@@ -123,10 +126,12 @@ final class PreferencesVM: ObservableObject {
     init(
         permissionsVM: PermissionsVM,
         container: NSPersistentContainer,
+        appIconController: AppIconController? = nil,
         inputSourceNotificationCenter: NotificationCenter = DistributedNotificationCenter.default()
     ) {
         self.permissionsVM = permissionsVM
         self.container = container
+        self.appIconController = appIconController
         mainStorage = MainStorage(container: container)
         enabledInputSourceChanges = inputSourceNotificationCenter
             .publisher(for: Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String))
@@ -138,6 +143,14 @@ final class PreferencesVM: ObservableObject {
         container.viewContext.undoManager = undoManager
         terminalControl.setEnabledTerminals(preferences.enabledTerminals.compactMap(Terminal.init(rawValue:)))
         watchKeyboardConfigsChange()
+
+        if let appIconController {
+            $preferences
+                .map(\.appIconChoice)
+                .removeDuplicates()
+                .map(appIconController.apply)
+                .assign(to: &$appIconIssue)
+        }
 
         enabledInputSourceChanges
             .sink { [weak self] in self?.objectWillChange.send() }
@@ -167,7 +180,8 @@ final class PreferencesVM: ObservableObject {
     convenience init(permissionsVM: PermissionsVM) {
         self.init(
             permissionsVM: permissionsVM,
-            container: NSPersistentContainer(name: "Main", managedObjectModel: Self.managedObjectModel)
+            container: NSPersistentContainer(name: "Main", managedObjectModel: Self.managedObjectModel),
+            appIconController: AppIconController()
         )
 
         setupAutoUpdate(startingUpdater: true)
@@ -204,6 +218,10 @@ final class PreferencesVM: ObservableObject {
         migrateShortcutPreferencesIfNeed()
         undoManager.enableUndoRegistration()
         resetUndoHistory()
+    }
+
+    func retryAppIconUpdate() {
+        appIconIssue = appIconController?.apply(preferences.appIconChoice)
     }
 
     func binding<Value>(_ path: WritableKeyPath<Preferences, Value>) -> Binding<Value> {
@@ -524,6 +542,7 @@ struct Preferences {
 
         static let isLaunchAtLogin = "isLaunchAtLogin"
         static let isShowIconInMenuBar = "isShowIconInMenuBar"
+        static let appIconChoice = "appIconChoice"
         static let isEnhancedModeEnabled = "isDetectSpotlightLikeApp"
         static let isCJKVFixEnabled = "isCJKVFixEnabled"
         static let cJKVFixStrategy = "cJKVFixStrategy"
@@ -629,6 +648,14 @@ struct Preferences {
 
     @UserDefault(Preferences.Key.isShowIconInMenuBar)
     var isShowIconInMenuBar = true
+
+    @UserDefault(Preferences.Key.appIconChoice)
+    private var appIconRaw = AppIconChoice.original.rawValue
+
+    var appIconChoice: AppIconChoice {
+        get { AppIconChoice(rawValue: appIconRaw) ?? .original }
+        set { appIconRaw = newValue.rawValue }
+    }
 
     @UserDefault(Preferences.Key.isEnhancedModeEnabled)
     var isEnhancedModeEnabled = false
