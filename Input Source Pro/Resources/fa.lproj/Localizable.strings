@@ -376,6 +376,10 @@
 "This turns off additional cursor support and removes the helper from this Mac. Standard cursor tracking will remain available." = "این کار پشتیبانی بیشتر از مکان‌نما را خاموش و ابزار کمکی را از این مک حذف می‌کند. ردیابی استاندارد مکان‌نما همچنان در دسترس خواهد بود.";
 "Set up additional cursor support" = "راه‌اندازی پشتیبانی بیشتر از مکان‌نما";
 "Additional cursor support is on." = "پشتیبانی بیشتر از مکان‌نما روشن است.";
+"Installing Cursor Helper…" = "در حال نصب Cursor Helper…";
+"Waiting for permission…" = "در انتظار مجوز…";
+"Starting cursor support…" = "در حال راه‌اندازی پشتیبانی بیشتر از مکان‌نما…";
+"Uninstalling Cursor Helper…" = "در حال حذف نصب Cursor Helper…";
 "Install Cursor Helper to keep the indicator next to the text cursor in more apps." = "برای نگه داشتن نشانگر کنار مکان‌نمای متن در برنامه‌های بیشتر، Cursor Helper را نصب کنید.";
 "macOS treats the helper as an input method, so its permission dialog warns about access to what you type. Cursor Helper uses the cursor’s position and does not read or record your text." = "سیستم macOS این ابزار را به عنوان روش ورودی می‌شناسد و پنجره مجوز درباره دسترسی به متن تایپ‌شده هشدار می‌دهد. Cursor Helper تنها از موقعیت مکان‌نما استفاده می‌کند و متن شما را نمی‌خواند یا ثبت نمی‌کند.";
 "In System Settings, choose Allow to enable Cursor Helper." = "در تنظیمات سیستم گزینه Allow را برای فعال‌سازی Cursor Helper انتخاب کنید.";

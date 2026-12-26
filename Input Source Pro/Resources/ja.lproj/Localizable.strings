@@ -376,6 +376,10 @@
 "This turns off additional cursor support and removes the helper from this Mac. Standard cursor tracking will remain available." = "これにより追加のカーソルサポートがオフになり、この Mac からヘルパーが削除されます。標準のカーソル追従は引き続き利用できます。";
 "Set up additional cursor support" = "追加のカーソルサポートを設定";
 "Additional cursor support is on." = "追加のカーソルサポートがオンです。";
+"Installing Cursor Helper…" = "Cursor Helper をインストール中…";
+"Waiting for permission…" = "許可を待っています…";
+"Starting cursor support…" = "追加のカーソルサポートを開始中…";
+"Uninstalling Cursor Helper…" = "Cursor Helper をアンインストール中…";
 "Install Cursor Helper to keep the indicator next to the text cursor in more apps." = "より多くのアプリでインジケーターをテキストカーソルの近くに保つため、Cursor Helper をインストールします。";
 "macOS treats the helper as an input method, so its permission dialog warns about access to what you type. Cursor Helper uses the cursor’s position and does not read or record your text." = "macOS はヘルパーを入力メソッドとして扱うため、権限ダイアログに入力内容へのアクセスに関する警告が表示されます。Cursor Helper はカーソルの位置のみを使用し、テキストを読み取ったり記録したりしません。";
 "In System Settings, choose Allow to enable Cursor Helper." = "システム設定で「許可」を選択し、Cursor Helper を有効にしてください。";

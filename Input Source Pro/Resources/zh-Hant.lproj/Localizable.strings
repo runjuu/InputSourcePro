@@ -383,6 +383,10 @@
 "This turns off additional cursor support and removes the helper from this Mac. Standard cursor tracking will remain available." = "這將關閉增強游標跟隨支援並從此 Mac 移除輔助程式。標準游標追蹤仍會保持可用。";
 "Set up additional cursor support" = "設定增強游標跟隨支援";
 "Additional cursor support is on." = "增強游標跟隨支援已開啟。";
+"Installing Cursor Helper…" = "正在安裝 Cursor Helper…";
+"Waiting for permission…" = "正在等待授權…";
+"Starting cursor support…" = "正在啟動增強游標跟隨支援…";
+"Uninstalling Cursor Helper…" = "正在解除安裝 Cursor Helper…";
 "Install Cursor Helper to keep the indicator next to the text cursor in more apps." = "安裝 Cursor Helper 以讓指示器在更多應用程式中保持在文字游標旁。";
 "macOS treats the helper as an input method, so its permission dialog warns about access to what you type. Cursor Helper uses the cursor’s position and does not read or record your text." = "macOS 會將此輔助程式視為輸入法，因此權限對話框會警告可能存取您的輸入內容。Cursor Helper 僅使用游標位置，不會讀取或記錄您的文字。";
 "In System Settings, choose Allow to enable Cursor Helper." = "請在「系統設定」中選擇「允許」以啟用 Cursor Helper。";

@@ -376,6 +376,10 @@
 "This turns off additional cursor support and removes the helper from this Mac. Standard cursor tracking will remain available." = "추가 커서 지원이 꺼지고 이 Mac에서 도우미가 제거됩니다. 기본 커서 추적은 계속 사용할 수 있습니다.";
 "Set up additional cursor support" = "추가 커서 지원 설정";
 "Additional cursor support is on." = "추가 커서 지원이 켜져 있습니다.";
+"Installing Cursor Helper…" = "Cursor Helper 설치 중…";
+"Waiting for permission…" = "권한 허용 대기 중…";
+"Starting cursor support…" = "추가 커서 지원 시작 중…";
+"Uninstalling Cursor Helper…" = "Cursor Helper 제거 중…";
 "Install Cursor Helper to keep the indicator next to the text cursor in more apps." = "더 많은 앱에서 표시기를 텍스트 커서 옆에 유지하려면 Cursor Helper를 설치하세요.";
 "macOS treats the helper as an input method, so its permission dialog warns about access to what you type. Cursor Helper uses the cursor’s position and does not read or record your text." = "macOS는 도우미를 입력기로 취급하므로 권한 대화상자에 입력 내용 접근 경고가 표시됩니다. Cursor Helper는 커서 위치만 사용하며 텍스트를 읽거나 기록하지 않습니다.";
 "In System Settings, choose Allow to enable Cursor Helper." = "시스템 설정에서 허용을 선택하여 Cursor Helper를 활성화하세요.";

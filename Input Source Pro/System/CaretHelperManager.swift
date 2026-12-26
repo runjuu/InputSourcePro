@@ -17,10 +17,10 @@ final class CaretHelperManager: ObservableObject {
         case installing, permission, activating, removing
         var title: String {
             switch self {
-            case .installing: return "Installing helper…"
-            case .permission: return "Waiting for permission…"
-            case .activating: return "Starting cursor support…"
-            case .removing: return "Uninstalling helper…"
+            case .installing: return "Installing Cursor Helper…".i18n()
+            case .permission: return "Waiting for permission…".i18n()
+            case .activating: return "Starting cursor support…".i18n()
+            case .removing: return "Uninstalling Cursor Helper…".i18n()
             }
         }
     }
