@@ -1,5 +1,6 @@
 import Combine
 import CoreData
+import KeyboardShortcuts
 import SwiftUI
 import XCTest
 @testable import Input_Source_Pro
@@ -1242,6 +1243,89 @@ final class ApplicationVMTerminalTests: XCTestCase {
         XCTAssertTrue(rule.doRestoreKeyboard)
         XCTAssertFalse(rule.doNotRestoreKeyboard)
         XCTAssertTrue(preferencesVM.appNeedCacheKeyboard(app))
+    }
+
+    func testTerminalRuleRestoresOnlyForTheSameProgramAfterEdits() throws {
+        restoreDefaultsAfterTest(["terminalRules", "enabledTerminals", "systemWideDefaultKeyboardId"])
+        let vm = try Self.inMemoryPreferencesVM()
+        let source = try XCTUnwrap(InputSource.sources.first)
+        let ghostty = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_021)
+        var rule = TerminalRule(program: "vim")
+        rule.keyboardRestoreStrategy = .RestorePreviouslyUsedOne
+        vm.update {
+            $0.terminalRules = [rule]
+            $0.enabledTerminals = [Terminal.ghostty.rawValue]
+            $0.systemWideDefaultKeyboardId = ""
+        }
+
+        vm.terminalPrograms[.ghostty] = TerminalProgram(key: "vim")
+        vm.cacheKeyboardFor(AppKind.from(ghostty, preferencesVM: vm), keyboard: source)
+        rule.program = "  ViM\n"
+        vm.saveTerminalRule(rule)
+        vm.terminalPrograms[.ghostty] = TerminalProgram(key: "editor", name: "vim", pane: "B")
+        XCTAssertEqual(vm.getAppAutoSwitchKeyboard(AppKind.from(ghostty, preferencesVM: vm))?.inputSource, source)
+
+        rule.program = "nvim"
+        vm.saveTerminalRule(rule)
+        vm.terminalPrograms[.ghostty] = TerminalProgram(key: "nvim")
+        let nvim = AppKind.from(ghostty, preferencesVM: vm)
+        XCTAssertEqual(nvim.getTerminalInfo()?.rule?.id, rule.id)
+        XCTAssertNil(vm.getAppAutoSwitchKeyboard(nvim))
+    }
+
+    func testDisablingGlobalRestoreKeepsOnlyExplicitRuleChoices() throws {
+        restoreDefaultsAfterTest(["terminalRules", "isRestorePreviouslyUsedInputSource", "systemWideDefaultKeyboardId"])
+        let vm = try Self.inMemoryPreferencesVM()
+        let source = try XCTUnwrap(InputSource.sources.first)
+        let ghostty = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_022)
+        var rule = TerminalRule(program: "vim")
+        rule.keyboardRestoreStrategy = .RestorePreviouslyUsedOne
+        vm.update {
+            $0.terminalRules = [rule]
+            $0.isRestorePreviouslyUsedInputSource = true
+            $0.systemWideDefaultKeyboardId = ""
+        }
+        let terminal = AppKind.terminal(app: ghostty, info: (nil, true, TerminalProgram(key: "vim"), rule))
+        let shell = AppKind.normal(app: ghostty, info: (nil, true))
+        let app = AppKind.normal(app: .current, info: (nil, true))
+        let appRule = try XCTUnwrap(vm.addAppCustomization(.current))
+        vm.setKeyboardRestoreStrategy(.RestorePreviouslyUsedOne, for: [appRule])
+        let safari = FakeApp(bundleIdentifier: Browser.Safari.rawValue, pid: 999_023)
+        let url = try XCTUnwrap(URL(string: "https://docs.example.org"))
+        let browserRule = vm.addBrowserRule(
+            type: .domain, value: "docs.example.org", sample: url.absoluteString,
+            inputSourceId: "", hideIndicator: false, keyboardRestoreStrategy: .RestorePreviouslyUsedOne
+        )
+        let browser = AppKind.browser(app: safari, info: (nil, true, url, browserRule, false))
+
+        let application = ApplicationVM(preferencesVM: vm, environment: .init(
+            frontmostApplication: { nil }, focusedApplication: { nil },
+            runningApplications: Empty().eraseToAnyPublisher(), isTerminalEnabled: { _ in false },
+            probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) },
+            terminalPanelFocus: Self.standardTerminalWindow
+        ))
+        let indicator = IndicatorVM(
+            permissionsVM: vm.permissionsVM, preferencesVM: vm, applicationVM: application,
+            inputSourceVM: InputSourceVM(preferencesVM: vm)
+        )
+        defer { KeyboardShortcuts.removeAllHandlers() }
+        withExtendedLifetime(indicator) {
+            for context in [terminal, app, browser, shell] {
+                vm.cacheKeyboardFor(context, keyboard: source)
+                XCTAssertEqual(vm.getAppAutoSwitchKeyboard(context)?.inputSource, source)
+            }
+            vm.update { $0.isRestorePreviouslyUsedInputSource = false }
+            XCTAssertEqual(vm.getAppAutoSwitchKeyboard(terminal)?.inputSource, source)
+            XCTAssertEqual(vm.getAppAutoSwitchKeyboard(app)?.inputSource, source)
+            XCTAssertEqual(vm.getAppAutoSwitchKeyboard(browser)?.inputSource, source)
+            vm.update { $0.isRestorePreviouslyUsedInputSource = true }
+            XCTAssertNil(vm.getAppAutoSwitchKeyboard(shell))
+
+            vm.clearKeyboardCache()
+            XCTAssertNil(vm.getAppAutoSwitchKeyboard(terminal))
+            XCTAssertNil(vm.getAppAutoSwitchKeyboard(app))
+            XCTAssertNil(vm.getAppAutoSwitchKeyboard(browser))
+        }
     }
 
     func testTerminalRuleWithoutForcedKeyboardFallsBackToRestoreSetting() throws {
