@@ -477,15 +477,15 @@ extension IndicatorWindowController {
             .handleEvents(receiveCancel: { [weak self] in self?.pendingPinnedPlacement = nil })
             .eraseToAnyPublisher()
 
-        // Re-render when the indicator's look changes in Settings (style, size,
-        // colours, per-keyboard customisation). A @Published value is delivered
-        // before its property is updated, so hop to the main queue first.
-        let styleChanged = Publishers.Merge3(
+        // @Published emits before assignment. Schedule one refresh on the main
+        // queue even when an enabled layout change also updates shortcut owners.
+        let styleChanged = Publishers.Merge4(
+            preferencesVM.enabledInputSourceChanges,
             preferencesVM.$preferences.dropFirst().mapToVoid().eraseToAnyPublisher(),
             preferencesVM.$keyboardConfigs.dropFirst().mapToVoid().eraseToAnyPublisher(),
             indicatorVM.$isCapsLockOn.dropFirst().mapToVoid().eraseToAnyPublisher()
         )
-        .receive(on: DispatchQueue.main)
+        .throttle(for: .zero, scheduler: DispatchQueue.main, latest: true)
         .prepend(())
 
         // Take the input source from the emitted state for the same reason:
