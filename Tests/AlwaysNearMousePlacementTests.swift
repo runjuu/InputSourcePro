@@ -13,6 +13,26 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
 
     private let point = CGPoint(x: 10, y: 20)
 
+    func testWindowFocusAloneInvalidatesTheDisplayedCaret() {
+        typealias Tracker = IndicatorWindowController.AlwaysNearMouse
+        XCTAssertTrue(CaretFocusObserver.focusNotifications.contains(.focusedWindowChanged))
+        let changes = PassthroughSubject<Tracker.Trigger, Never>()
+        let reply = PassthroughSubject<PreferencesVM.IndicatorPositionInfo?, Never>()
+        var placements: [Placement] = []
+        let subscription = Tracker.placementPublisher(
+            isScrolling: Empty().eraseToAnyPublisher(), changes: changes.eraseToAnyPublisher(),
+            getPosition: { reply.eraseToAnyPublisher() }
+        ).sink { placements.append($0) }
+        defer { subscription.cancel() }
+        changes.send(Tracker.trigger(for: nil))
+        reply.send((.inputCursor, point))
+        XCTAssertEqual(placements.last, .caret(point))
+        changes.send(Tracker.trigger(for: .focusedWindowChanged))
+        XCTAssertEqual(placements.last, .hidden)
+        reply.send(nil)
+        XCTAssertEqual(placements.last, .mouse)
+    }
+
     func testScrollingHidesCaret() {
         XCTAssertEqual(
             IndicatorWindowController.AlwaysNearMouse.placement(isScrolling: true, position: (.inputCursor, point)),

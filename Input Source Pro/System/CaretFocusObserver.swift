@@ -2,6 +2,9 @@ import AppKit
 import AXSwift
 
 final class CaretFocusObserver {
+    // Some editors expose only window focus when switching between documents.
+    static let focusNotifications: [AXNotification] = [.focusedUIElementChanged, .focusedWindowChanged]
+
     struct Focus: Equatable {
         let element: UIElement?
         let state: CaretPalette.TextFocus
@@ -52,7 +55,7 @@ final class CaretFocusObserver {
         let application = UIElement(AXUIElementCreateApplication(pid))
         application.messagingTimeout = 0.25
         let observer = try AXSwift.Observer(processID: pid) { _, _, _ in changed() }
-        for notification: AXNotification in [.focusedUIElementChanged, .focusedWindowChanged] {
+        for notification in focusNotifications {
             do {
                 try observer.addNotification(notification, forElement: application)
             } catch AXError.notificationUnsupported {

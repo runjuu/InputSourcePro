@@ -259,14 +259,11 @@ extension IndicatorWindowController {
     private static func caretTrackingEvents(app: NSRunningApplication) -> AnyPublisher<AlwaysNearMouse.Trigger, Never> {
         // Polling may be seconds apart in a slow app, so a focus change right after activation must not be missed.
         app.watchAX(
-            [.selectedTextChanged, .focusedUIElementChanged],
+            [.selectedTextChanged] + CaretFocusObserver.focusNotifications,
             [.application, .window] + Role.validInputElms,
             attachImmediately: true
         )
-        .map { event -> AlwaysNearMouse.Trigger in
-            guard let notification = event.notification else { return .refresh }
-            return notification == .selectedTextChanged ? .text : .focus
-        }
+        .map { AlwaysNearMouse.trigger(for: $0.notification) }
         .replaceEmpty(with: .refresh)
         .merge(with: Timer.interval(seconds: 1).mapTo(.poll))
         .merge(with: CaretPalette.shared.changes.mapTo(.helper))
@@ -300,6 +297,11 @@ extension IndicatorWindowController {
         }
 
         typealias Trigger = CaretQueryGate<Placement>.Trigger
+
+        static func trigger(for notification: AXNotification?) -> Trigger {
+            guard let notification else { return .refresh }
+            return notification == .selectedTextChanged ? .text : .focus
+        }
 
         static func placementPublisher(
             isScrolling: AnyPublisher<Bool, Never>,
