@@ -25,6 +25,28 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
         }
     }
 
+    func testWindowLabelStaysOnScreenWhenWindowCenterMovesOffscreen() throws {
+        let display = try XCTUnwrap(NSScreen.screens.max { $0.frame.maxX < $1.frame.maxX })
+        let size = CGSize(width: 80, height: 30)
+        let vm = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+        let key = "indicatorPositionAlignment"
+        let defaults = UserDefaults.standard
+        let saved = defaults.persistentDomain(forName: try XCTUnwrap(Bundle.main.bundleIdentifier))?[key]
+        defer { defaults.set(saved, forKey: key) }
+        vm.preferences.indicatorPositionAlignment = .center
+
+        let frame = CGRect(x: display.frame.maxX - 300, y: display.frame.midY - 100, width: 400, height: 200)
+        let initial = try XCTUnwrap(vm.windowCornerPosition(size: size, windowBounds: frame))
+        XCTAssertEqual(initial.kind, .windowCorner)
+        XCTAssertEqual(initial.point, CGPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2))
+
+        for dx: CGFloat in [80, 200] {
+            let moved = try XCTUnwrap(vm.windowCornerPosition(size: size, windowBounds: frame.offsetBy(dx: dx, dy: 0)))
+            XCTAssertTrue(display.visibleFrame.contains(CGRect(origin: moved.point, size: size)))
+            XCTAssertEqual(moved.point.x, display.visibleFrame.maxX - size.width, accuracy: 1)
+        }
+    }
+
     func testAutomaticIndicatorStaysHiddenWithoutAWindow() throws {
         let event = IndicatorVM.ActivateEvent.appChanges(current: nil, prev: nil, inputSourceDidChange: true)
         for mode in [IndicatorPosition.screenCorner, .windowCorner] {

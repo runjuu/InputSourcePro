@@ -240,6 +240,15 @@ extension PreferencesVM {
             .eraseToAnyPublisher()
     }
 
+    func windowCornerPosition(size: CGSize, windowBounds: CGRect) -> IndicatorPositionInfo? {
+        guard NSScreen.getScreenInclude(rect: windowBounds) != nil else { return nil }
+        let point = getPositionWithin(
+            rect: windowBounds, size: size,
+            alignment: preferences.indicatorPositionAlignment ?? .bottomRight
+        )
+        return (.windowCorner, point)
+    }
+
     func getIndicatorBasePosition(
         appSize: CGSize,
         app: NSRunningApplication,
@@ -258,10 +267,10 @@ extension PreferencesVM {
                         }
                         .eraseToAnyPublisher()
                 case .windowCorner:
-                    return self.getPositionRelativeToAppWindow(size: appSize, app)
-                        .map {
-                            guard let position = $0 else { return nil }
-                            return (.windowCorner, position)
+                    return app.getWindowInfoPublisher()
+                        .map { [weak self] window in
+                            guard let window else { return nil }
+                            return self?.windowCornerPosition(size: appSize, windowBounds: window.bounds)
                         }
                         .eraseToAnyPublisher()
                 case .screenCorner:
@@ -369,26 +378,6 @@ private extension PreferencesVM {
 
             return AnyCancellable {}
         }
-    }
-
-    func getPositionRelativeToAppWindow(
-        size: CGSize,
-        _ app: NSRunningApplication
-    ) -> AnyPublisher<CGPoint?, Never> {
-        app.getWindowInfoPublisher()
-            .map { [weak self] windowInfo -> CGPoint? in
-                guard let self = self,
-                      let windowBounds = windowInfo?.bounds,
-                      NSScreen.getScreenInclude(rect: windowBounds) != nil
-                else { return nil }
-
-                return self.getPositionWithin(
-                    rect: windowBounds,
-                    size: size,
-                    alignment: self.preferences.indicatorPositionAlignment ?? .bottomRight
-                )
-            }
-            .eraseToAnyPublisher()
     }
 
     func screenCornerPosition(

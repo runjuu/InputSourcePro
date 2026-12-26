@@ -1232,6 +1232,21 @@ final class CaretPaletteTests: XCTestCase {
         check(y: 300, side: .below, height: 24, expectedY: 270)
     }
 
+    func testTallEditorRejectsLabelWhenOnlyTheDotFits() {
+        let main = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let left = main.offsetBy(dx: -1440, dy: -300)
+        let editor = CursorRectInfo(
+            rect: CGRect(x: left.minX + 300, y: left.minY, width: 600, height: 870), kind: .container
+        )
+        for side in IndicatorPosition.CaretPosition.allCases {
+            XCTAssertNil(editor.indicatorPoint(on: [main, left], caretPosition: side, indicatorHeight: 36))
+            XCTAssertEqual(
+                editor.indicatorPoint(on: [main, left], caretPosition: side, indicatorHeight: 8),
+                CGPoint(x: editor.rect.minX, y: editor.rect.maxY + 6)
+            )
+        }
+    }
+
     func testPlacementAtSharedDisplayEdgesIsIndependentOfScreenOrder() {
         let main = CGRect(x: 0, y: 0, width: 1440, height: 900)
         let right = main.offsetBy(dx: 1440, dy: 300)
