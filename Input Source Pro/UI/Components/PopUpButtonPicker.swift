@@ -144,14 +144,41 @@ struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
     }
 }
 
+extension PopUpButtonPicker where Item == PickerItem {
+    init(inputSourceIDs: [String?], width: CGFloat? = nil, onSelect: @escaping (PickerItem) -> Void) {
+        let sources = InputSource.sources
+        let empty = PickerItem.empty
+        let mixed = PickerItem.mixed
+        let resolvedIDs = Set(inputSourceIDs.map { id in
+            guard let id, !id.isEmpty else { return empty.id }
+            return InputSource.resolvePersistedIdentifier(id, in: sources)?.persistentIdentifier ?? empty.id
+        })
+        let selectedID = resolvedIDs.count > 1 ? mixed.id : resolvedIDs.first ?? empty.id
+        let items = (resolvedIDs.count > 1 ? [mixed, empty] : [empty]) + sources.map {
+            PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
+        }
+
+        self.init(
+            items: items,
+            width: width,
+            isItemEnabled: { $0.id != mixed.id },
+            isItemSelected: { $0.id == selectedID },
+            getTitle: { $0.title },
+            getImage: { InputSource.menuIconImage(forPersistentId: $0.id, in: sources) },
+            getToolTip: { $0.toolTip },
+            onSelect: onSelect
+        )
+    }
+}
+
 extension InputSource {
     @MainActor
     private static var menuIconCache: [String: NSImage] = [:]
 
     @MainActor
-    static func menuIconImage(forPersistentId id: String?, height: CGFloat = 14) -> NSImage? {
+    static func menuIconImage(forPersistentId id: String?, in sources: [InputSource]? = nil, height: CGFloat = 14) -> NSImage? {
         guard let id, !id.isEmpty, id != PickerItem.mixed.id,
-              let source = sources.first(where: { $0.persistentIdentifier == id || $0.id == id })
+              let source = (sources ?? Self.sources).first(where: { $0.persistentIdentifier == id || $0.id == id })
         else { return nil }
 
         if #available(macOS 26.0, *),

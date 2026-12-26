@@ -19,16 +19,11 @@ struct ApplicationDetail: View {
 
     @EnvironmentObject var preferencesVM: PreferencesVM
 
-    @State private var isDisabled = false
-    @State var forceKeyboard: PickerItem?
+    @State private var ruleChangeVersion = 0
     @State var restoreStrategyItem: PickerItem?
     @State var hideIndicator = NSToggleViewState.off
     @State var forceEnglishPunctuation = NSToggleViewState.off
     @State var functionKeyModeItem: PickerItem?
-
-    var mixed: Bool {
-        Set(selectedApp.map { $0.forcedKeyboard?.persistentIdentifier }).count > 1
-    }
 
     var isFunctionKeyModeMixed: Bool {
         Set(selectedApp.map { $0.functionKeyMode }).count > 1
@@ -36,13 +31,6 @@ struct ApplicationDetail: View {
 
     private var restoreStrategies: Set<KeyboardRestoreStrategy?> {
         Set(selectedApp.map { preferencesVM.keyboardRestoreStrategy(for: $0) })
-    }
-
-    var items: [PickerItem] {
-        [mixed ? PickerItem.mixed : nil, PickerItem.empty].compactMap { $0 }
-            + InputSource.sources.map {
-                PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
-            }
     }
 
     var functionKeyItems: [PickerItem] {
@@ -77,6 +65,7 @@ struct ApplicationDetail: View {
     }
 
     var body: some View {
+        let _ = ruleChangeVersion
         Group {
             if selectedApp.isEmpty {
                 RuleDetailEmptyState(
@@ -92,7 +81,7 @@ struct ApplicationDetail: View {
                         if selectedApp.count == 1, let app = selectedApp.first {
                             RuleDetailContextHeader(
                                 title: app.displayName,
-                                isDisabled: isDisabled,
+                                isDisabled: app.disabled,
                                 iconSize: 36,
                                 icon: {
                                     if let image = app.image {
@@ -138,12 +127,7 @@ struct ApplicationDetail: View {
                                 .fontWeight(.medium)
 
                             PopUpButtonPicker<PickerItem>(
-                                items: items,
-                                isItemEnabled: { $0.id != "mixed" },
-                                isItemSelected: { $0 == forceKeyboard },
-                                getTitle: { $0.title },
-                                getImage: { InputSource.menuIconImage(forPersistentId: $0.id) },
-                                getToolTip: { $0.toolTip },
+                                inputSourceIDs: selectedApp.map(\.inputSourceId),
                                 onSelect: handleSelect
                             )
                         }
@@ -232,31 +216,16 @@ struct ApplicationDetail: View {
             updateRestoreStrategyItem()
         }
         .onReceive(preferencesVM.runtimeRuleChanges) {
+            ruleChangeVersion &+= 1
             syncFromSelection()
         }
     }
 
     private func syncFromSelection() {
-        isDisabled = selectedApp.first?.disabled == true
-        updateForceKeyboardId()
         updateRestoreStrategyItem()
         updateHideIndicatorState()
         updateForceEnglishPunctuationState()
         updateFunctionKeyModeItem()
-    }
-
-    func updateForceKeyboardId() {
-        if mixed {
-            forceKeyboard = PickerItem.mixed
-        } else if let keyboard = selectedApp.first?.forcedKeyboard {
-            forceKeyboard = PickerItem(
-                id: keyboard.persistentIdentifier,
-                title: keyboard.name,
-                toolTip: keyboard.persistentIdentifier
-            )
-        } else {
-            forceKeyboard = PickerItem.empty
-        }
     }
 
     func updateRestoreStrategyItem() {

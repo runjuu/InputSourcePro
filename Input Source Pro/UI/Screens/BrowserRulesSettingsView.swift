@@ -247,13 +247,6 @@ struct BrowserAddressBarPopoverView: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
     @EnvironmentObject var permissionsVM: PermissionsVM
 
-    private var inputSourceItems: [PickerItem] {
-        [PickerItem.empty]
-            + InputSource.sources.map {
-                PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
-            }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
@@ -266,14 +259,8 @@ struct BrowserAddressBarPopoverView: View {
             }
 
             PopUpButtonPicker<PickerItem>(
-                items: inputSourceItems,
+                inputSourceIDs: [preferencesVM.preferences.browserAddressDefaultKeyboardId],
                 width: 220,
-                isItemSelected: {
-                    $0.id == (preferencesVM.browserAddressDefaultKeyboard?.persistentIdentifier ?? PickerItem.empty.id)
-                },
-                getTitle: { $0.title },
-                getImage: { InputSource.menuIconImage(forPersistentId: $0.id) },
-                getToolTip: { $0.toolTip },
                 onSelect: { selected in
                     preferencesVM.update {
                         $0.browserAddressDefaultKeyboardId = selected.id
@@ -413,8 +400,7 @@ struct BrowserRuleDetailPane: View {
     @State private var friendlyName: String = ""
     @State private var sampleValue: String = ""
     @State private var ruleType: BrowserRuleType = .domainSuffix
-    @State private var isDisabled = false
-    @State private var inputSourceItem: PickerItem? = PickerItem.empty
+    @State private var ruleChangeVersion = 0
     @State private var functionKeyModeItem: PickerItem? = nil
     @State private var restoreStrategyItem: PickerItem? = nil
     @State private var hideIndicatorState = NSToggleViewState.off
@@ -422,10 +408,6 @@ struct BrowserRuleDetailPane: View {
 
     private var singleRule: BrowserRule? {
         selectedRules.count == 1 ? selectedRules.first : nil
-    }
-
-    private var isKeyboardMixed: Bool {
-        Set(selectedRules.map { $0.forcedKeyboard?.persistentIdentifier }).count > 1
     }
 
     private var isFunctionKeyModeMixed: Bool {
@@ -438,13 +420,6 @@ struct BrowserRuleDetailPane: View {
 
     private var ruleTypes: [BrowserRuleType] {
         BrowserRuleType.allCases
-    }
-
-    private var inputSourceItems: [PickerItem] {
-        [isKeyboardMixed ? PickerItem.mixed : nil, PickerItem.empty].compactMap { $0 }
-            + InputSource.sources.map {
-                PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
-            }
     }
 
     private var functionKeyDefaultItem: PickerItem {
@@ -487,6 +462,7 @@ struct BrowserRuleDetailPane: View {
     }
 
     var body: some View {
+        let _ = ruleChangeVersion
         Group {
             if selectedRules.isEmpty {
                 RuleDetailEmptyState(
@@ -503,7 +479,7 @@ struct BrowserRuleDetailPane: View {
                             let displayTitle = rule.displayTitle.isEmpty ? "New Rule".i18n() : rule.displayTitle
                             RuleDetailContextHeader(
                                 title: displayTitle,
-                                isDisabled: isDisabled,
+                                isDisabled: rule.disabled,
                                 iconSize: 32,
                                 icon: {
                                     ZStack {
@@ -654,12 +630,7 @@ struct BrowserRuleDetailPane: View {
                                 .fontWeight(.medium)
 
                             PopUpButtonPicker<PickerItem>(
-                                items: inputSourceItems,
-                                isItemEnabled: { $0.id != "mixed" },
-                                isItemSelected: { $0 == inputSourceItem },
-                                getTitle: { $0.title },
-                                getImage: { InputSource.menuIconImage(forPersistentId: $0.id) },
-                                getToolTip: { $0.toolTip },
+                                inputSourceIDs: selectedRules.map(\.inputSourceId),
                                 onSelect: handleSelectKeyboard
                             )
                         }
@@ -759,6 +730,7 @@ struct BrowserRuleDetailPane: View {
             }
         }
         .onReceive(preferencesVM.runtimeRuleChanges) {
+            ruleChangeVersion &+= 1
             syncActions()
         }
         .onReceive(preferencesVM.undoRedoChanges) { _ in
@@ -783,19 +755,6 @@ struct BrowserRuleDetailPane: View {
     }
 
     private func syncActions() {
-        isDisabled = singleRule?.disabled == true
-        if isKeyboardMixed {
-            inputSourceItem = PickerItem.mixed
-        } else if let inputSource = selectedRules.first?.forcedKeyboard {
-            inputSourceItem = PickerItem(
-                id: inputSource.persistentIdentifier,
-                title: inputSource.name,
-                toolTip: inputSource.persistentIdentifier
-            )
-        } else {
-            inputSourceItem = PickerItem.empty
-        }
-
         let strategies = Set(selectedRules.map(\.keyboardRestoreStrategy))
         if strategies.count > 1 {
             restoreStrategyItem = PickerItem.mixed

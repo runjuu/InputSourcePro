@@ -291,7 +291,6 @@ struct TerminalRuleDetailPane: View {
 
     @FocusState private var isProgramFocused: Bool
     @State private var program: String = ""
-    @State private var inputSourceItem: PickerItem? = PickerItem.empty
     @State private var functionKeyModeItem: PickerItem? = nil
     @State private var restoreStrategyItem: PickerItem? = nil
     @State private var hideIndicatorState = NSToggleViewState.off
@@ -305,23 +304,12 @@ struct TerminalRuleDetailPane: View {
         selectedRules.count == 1 ? selectedRules.first : nil
     }
 
-    private var isKeyboardMixed: Bool {
-        Set(selectedRules.map { $0.forcedKeyboard?.persistentIdentifier }).count > 1
-    }
-
     private var isFunctionKeyModeMixed: Bool {
         Set(selectedRules.map(\.functionKeyMode)).count > 1
     }
 
     private var isRestoreStrategyMixed: Bool {
         Set(selectedRules.map(\.keyboardRestoreStrategy)).count > 1
-    }
-
-    private var inputSourceItems: [PickerItem] {
-        [isKeyboardMixed ? PickerItem.mixed : nil, PickerItem.empty].compactMap { $0 }
-            + InputSource.sources.map {
-                PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
-            }
     }
 
     private var functionKeyDefaultItem: PickerItem {
@@ -438,12 +426,7 @@ struct TerminalRuleDetailPane: View {
                                 .fontWeight(.medium)
 
                             PopUpButtonPicker<PickerItem>(
-                                items: inputSourceItems,
-                                isItemEnabled: { $0.id != "mixed" },
-                                isItemSelected: { $0 == inputSourceItem },
-                                getTitle: { $0.title },
-                                getImage: { InputSource.menuIconImage(forPersistentId: $0.id) },
-                                getToolTip: { $0.toolTip },
+                                inputSourceIDs: selectedRules.map(\.inputSourceId),
                                 onSelect: handleSelectKeyboard
                             )
                         }
@@ -548,18 +531,6 @@ struct TerminalRuleDetailPane: View {
             program = storedProgram
         }
 
-        if isKeyboardMixed {
-            inputSourceItem = PickerItem.mixed
-        } else if let inputSource = selectedRules.first?.forcedKeyboard {
-            inputSourceItem = PickerItem(
-                id: inputSource.persistentIdentifier,
-                title: inputSource.name,
-                toolTip: inputSource.persistentIdentifier
-            )
-        } else {
-            inputSourceItem = PickerItem.empty
-        }
-
         let modeSet = Set(selectedRules.map(\.functionKeyMode))
         if modeSet.count > 1 {
             functionKeyModeItem = PickerItem.mixed
@@ -605,7 +576,6 @@ struct TerminalRuleDetailPane: View {
     }
 
     private func handleSelectKeyboard(_ selection: PickerItem) {
-        inputSourceItem = selection
         let updated = selectedRules.map { rule -> TerminalRule in
             var copy = rule
             copy.inputSourceId = selection == PickerItem.empty ? nil : selection.id
