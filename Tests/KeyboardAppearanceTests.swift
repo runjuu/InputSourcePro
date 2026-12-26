@@ -282,6 +282,49 @@ final class KeyboardAppearanceTests: XCTestCase {
         }
     }
 
+    func testResettingInheritedColorsPreservesRedo() throws {
+        try withPreferences { preferencesVM, source in
+            _ = try insertConfig(preferencesVM, source: source, text: nil, background: nil)
+            preferencesVM.resetUndoHistory()
+            preferencesVM.updateKeyboardConfig(source) { $0.textColor = Color(hex: "00ff00ff") }
+            preferencesVM.undoManager.undo()
+            flushUI()
+            XCTAssertNil(try persistedColors(preferencesVM, source: source).text)
+
+            preferencesVM.resetKeyboardColors(source)
+
+            XCTAssertFalse(preferencesVM.undoManager.canUndo)
+            guard preferencesVM.undoManager.canRedo else { return XCTFail("Resetting inherited colors erased Redo") }
+            preferencesVM.undoManager.redo()
+            flushUI()
+            XCTAssertEqual(try persistedColors(preferencesVM, source: source).text, "00ff00ff")
+        }
+    }
+
+    func testReapplyingTheSameKeyboardPalettePreservesRedo() throws {
+        try withPreferences { preferencesVM, source in
+            _ = try insertConfig(preferencesVM, source: source, text: "FFFFFFE0", background: "007aff")
+            preferencesVM.resetUndoHistory()
+            preferencesVM.resetKeyboardColors(source)
+            preferencesVM.undoManager.undo()
+            flushUI()
+            XCTAssertEqual(try persistedColors(preferencesVM, source: source).background, "007aff")
+
+            preferencesVM.updateKeyboardConfig(source) {
+                $0.textColor = Color(hex: "ffffffe0")
+                $0.bgColor = Color(hex: "007affff")
+            }
+
+            XCTAssertFalse(preferencesVM.undoManager.canUndo)
+            guard preferencesVM.undoManager.canRedo else { return XCTFail("Reapplying the same palette erased Redo") }
+            preferencesVM.undoManager.redo()
+            flushUI()
+            let stored = try persistedColors(preferencesVM, source: source)
+            XCTAssertNil(stored.text)
+            XCTAssertNil(stored.background)
+        }
+    }
+
     func testExistingOverrideRemainsFixedInAutomaticAndManualModes() throws {
         try withPreferences { preferencesVM, source in
             let config = try insertConfig(preferencesVM, source: source, text: nil, background: "00ff00ff")
