@@ -5,11 +5,6 @@ struct KeyboardCustomization: View {
 
     let inputSource: InputSource
 
-    let columns = [
-        GridItem(.fixed(100), alignment: .trailing),
-        GridItem(.flexible(minimum: 50, maximum: .infinity), alignment: .leading),
-    ]
-
     let indicatorColumns = [
         GridItem(.flexible(minimum: 50, maximum: .infinity), alignment: .center),
         GridItem(.flexible(minimum: 50, maximum: .infinity), alignment: .center),
@@ -19,37 +14,8 @@ struct KeyboardCustomization: View {
         VStack(alignment: .leading) {
             ZStack {
                 LazyVGrid(columns: indicatorColumns) {
-                    DumpIndicatorView(config: IndicatorViewConfig(
-                        inputSource: inputSource,
-                        kind: .alwaysOn,
-                        size: preferencesVM.preferences.indicatorSize ?? .medium,
-                        bgColor: NSColor(bgColor.wrappedValue),
-                        textColor: NSColor(textColor.wrappedValue),
-                        appearanceMode: preferencesVM.preferences.appearanceMode,
-                        customSize: CGFloat(preferencesVM.preferences.effectiveIndicatorSizeHeight),
-                        opacity: preferencesVM.preferences.indicatorOpacity,
-                        glassStyle: preferencesVM.preferences.indicatorGlassStyle ?? .clear,
-                        glassTint: preferencesVM.preferences.indicatorGlassTint,
-                        glassCornerRoundness: preferencesVM.preferences.effectiveIndicatorGlassCornerRoundness(for: .alwaysOn),
-                        alwaysActiveGlass: preferencesVM.preferences.isIndicatorAlwaysActiveGlass
-                    ))
-                    .fixedSize()
-
-                    DumpIndicatorView(config: IndicatorViewConfig(
-                        inputSource: inputSource,
-                        kind: preferencesVM.preferences.indicatorKind,
-                        size: preferencesVM.preferences.indicatorSize ?? .medium,
-                        bgColor: NSColor(bgColor.wrappedValue),
-                        textColor: NSColor(textColor.wrappedValue),
-                        appearanceMode: preferencesVM.preferences.appearanceMode,
-                        customSize: CGFloat(preferencesVM.preferences.effectiveIndicatorSizeHeight),
-                        opacity: preferencesVM.preferences.indicatorOpacity,
-                        glassStyle: preferencesVM.preferences.indicatorGlassStyle ?? .clear,
-                        glassTint: preferencesVM.preferences.indicatorGlassTint,
-                        glassCornerRoundness: preferencesVM.preferences.effectiveIndicatorGlassCornerRoundness,
-                        alwaysActiveGlass: preferencesVM.preferences.isIndicatorAlwaysActiveGlass
-                    ))
-                    .fixedSize()
+                    CustomizedIndicatorView(inputSource: inputSource, kind: .alwaysOn)
+                    CustomizedIndicatorView(inputSource: inputSource)
 
                     Text("Always-On Indicator Style")
                         .font(.caption)
@@ -92,6 +58,13 @@ struct KeyboardCustomization: View {
                 defaultForeground: preferencesVM.preferences.appearanceMode == .dark
                     ? IndicatorColor.forgeground.dark
                     : IndicatorColor.forgeground.light,
+                onSelect: { background, foreground in
+                    preferencesVM.updateKeyboardConfig(inputSource) {
+                        $0.bgColor = background
+                        $0.textColor = foreground
+                    }
+                },
+                onSwap: { Self.swapColors(for: inputSource, preferencesVM: preferencesVM) },
                 isDefaultOverride: isUsingGlobalColors,
                 onSelectDefault: { preferencesVM.resetKeyboardColors(inputSource) }
             )
@@ -109,8 +82,16 @@ struct KeyboardCustomization: View {
         let bindings = makeBindings(for: inputSource, preferencesVM: preferencesVM)
         return SystemColorSchemeCustomPickerContent(
             background: bindings.background,
-            foreground: bindings.foreground
+            foreground: bindings.foreground,
+            onSwap: { Self.swapColors(for: inputSource, preferencesVM: preferencesVM) }
         )
+    }
+
+    private static func swapColors(for inputSource: InputSource, preferencesVM: PreferencesVM) {
+        let appearance = NSAppearance(named: preferencesVM.preferences.appearanceMode == .dark ? .darkAqua : .aqua)
+        appearance?.performAsCurrentDrawingAppearance {
+            preferencesVM.swapKeyboardColors(inputSource)
+        }
     }
 
     private static func makeBindings(

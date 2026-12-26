@@ -148,6 +148,29 @@ final class KeyboardAppearanceTests: XCTestCase {
         }
     }
 
+    func testBlueSwatchAndDefaultEachSaveBothColorsTogether() throws {
+        try withPreferences { preferencesVM, source in
+            try withPanel(preferencesVM, source: source) { view in
+                let size = CGSize(width: 600, height: view.fittingSize.height)
+                let blueSaves = try countSaves(in: preferencesVM.container.viewContext) {
+                    try click(in: view, size: size, at: CGPoint(x: 304, y: 46))
+                }
+                XCTAssertEqual(blueSaves, 1)
+                let stored = try persistedColors(preferencesVM, source: source)
+                XCTAssertEqual(stored.text, "ffffffe0")
+                XCTAssertEqual(stored.background, "007affff")
+
+                let resetSaves = try countSaves(in: preferencesVM.container.viewContext) {
+                    try click(in: view, size: size, at: CGPoint(x: 274, y: 46))
+                }
+                XCTAssertEqual(resetSaves, 1)
+                let reset = try persistedColors(preferencesVM, source: source)
+                XCTAssertNil(reset.text)
+                XCTAssertNil(reset.background)
+            }
+        }
+    }
+
     func testConsecutiveEditsReuseTheConfigAndPreserveTheOtherColor() throws {
         try withPreferences { preferencesVM, source in
             preferencesVM.updateKeyboardConfig(source) { $0.textColor = Color(hex: "00ff00ff") }
@@ -157,6 +180,22 @@ final class KeyboardAppearanceTests: XCTestCase {
             let stored = try persistedColors(preferencesVM, source: source)
             XCTAssertEqual(stored.text, "00ff00ff")
             XCTAssertEqual(stored.background, "ff0000ff")
+        }
+    }
+
+    func testCustomPickerSwapsThePreviewColorsInOneSave() throws {
+        try withPreferences { preferencesVM, source in
+            NSApp.appearance = NSAppearance(named: .aqua)
+            try withCustomColorPicker(preferencesVM, source: source) { view in
+                let size = view.fittingSize
+                let saves = try countSaves(in: preferencesVM.container.viewContext) {
+                    try click(in: view, size: size, at: CGPoint(x: size.width / 2, y: 24))
+                }
+                XCTAssertEqual(saves, 1)
+                let stored = try persistedColors(preferencesVM, source: source)
+                XCTAssertEqual(stored.text, "2255eeff")
+                XCTAssertEqual(stored.background, "eeeeeeff")
+            }
         }
     }
 
@@ -275,7 +314,9 @@ final class KeyboardAppearanceTests: XCTestCase {
     }
 
     private func withPanel(_ preferencesVM: PreferencesVM, source: InputSource, _ body: (NSView) throws -> Void) rethrows {
-        let host = NSHostingView(rootView: KeyboardCustomization(inputSource: source).environmentObject(preferencesVM))
+        let host = NSHostingView(rootView: KeyboardCustomization(inputSource: source)
+            .environmentObject(preferencesVM)
+            .environment(\.layoutDirection, .leftToRight))
         let window = NSWindow(
             contentRect: NSRect(x: -10000, y: -10000, width: 600, height: 450),
             styleMask: [.borderless], backing: .buffered, defer: false
@@ -304,6 +345,23 @@ final class KeyboardAppearanceTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         flushUI()
         try body(host)
+    }
+
+    private func click(in view: NSView, size: CGSize, at location: CGPoint) throws {
+        let window = try XCTUnwrap(view.window)
+        window.setContentSize(size)
+        window.alphaValue = 0
+        window.orderBack(nil)
+        window.layoutIfNeeded()
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(
+                with: type, location: location, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+            ))
+            window.sendEvent(event)
+        }
+        flushUI()
     }
 
     private func colorWells(in view: NSView) -> [NSColorWell] {

@@ -91,13 +91,13 @@ private func colorsApproximatelyEqual(_ lhs: Color, _ rhs: Color) -> Bool {
         && abs(a.alphaComponent - b.alphaComponent) < 0.05
 }
 
-/// System Settings-style circular color row:
-/// Default (Clear Glass) -> 8 system swatches -> Multicolor custom picker (Background + Color) at the end.
 struct SystemColorSchemeRow: View {
     @Binding var background: Color
     @Binding var foreground: Color
     let defaultBackground: Color
     let defaultForeground: Color
+    let onSelect: (_ background: Color, _ foreground: Color) -> Void
+    let onSwap: () -> Void
     var isDefaultOverride: Bool? = nil
     var onSelectDefault: (() -> Void)? = nil
 
@@ -163,8 +163,7 @@ struct SystemColorSchemeRow: View {
             if let onSelectDefault {
                 onSelectDefault()
             } else {
-                background = defaultBackground
-                foreground = defaultForeground
+                onSelect(defaultBackground, defaultForeground)
             }
         }) {
             Circle()
@@ -200,8 +199,7 @@ struct SystemColorSchemeRow: View {
 
         return Button(action: {
             NSColorPanel.shared.close()
-            background = preset.color
-            foreground = preset.foreground
+            onSelect(preset.color, preset.foreground)
         }) {
             Circle()
                 .fill(preset.color)
@@ -253,7 +251,7 @@ struct SystemColorSchemeRow: View {
             selectedCaption("Custom".i18n(), isSelected: isCustomSelected)
         }
         .popover(isPresented: $showCustomPicker, arrowEdge: .bottom) {
-            SystemColorSchemeCustomPickerContent(background: $background, foreground: $foreground)
+            SystemColorSchemeCustomPickerContent(background: $background, foreground: $foreground, onSwap: onSwap)
         }
     }
 }
@@ -261,6 +259,7 @@ struct SystemColorSchemeRow: View {
 struct SystemColorSchemeCustomPickerContent: View {
     @Binding var background: Color
     @Binding var foreground: Color
+    let onSwap: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -282,6 +281,12 @@ struct SystemColorSchemeCustomPickerContent: View {
                     .labelsHidden()
                     .accessibilityLabel("Color".i18n())
             }
+
+            Button("Swap Colors".i18n()) {
+                NSColorPanel.shared.close()
+                onSwap()
+            }
+            .frame(maxWidth: .infinity)
         }
         .padding(14)
         .frame(width: 180)

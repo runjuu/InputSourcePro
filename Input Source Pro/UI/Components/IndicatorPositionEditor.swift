@@ -101,7 +101,6 @@ struct IndicatorPositionEditor: View {
                 alignment: position == .nearMouse ? .center : selectedAlignment
             ) {
                 IndicatorView()
-                    .fixedSize()
                     .padding(.horizontal, alignmentHPadding)
                     .padding(.vertical, alignmentVPadding)
             }
@@ -244,8 +243,6 @@ private extension IndicatorPosition.Alignment {
     }
 }
 
-/// Top-right corner L-badge whose outer arc matches `outerRadius` so the four
-/// corner alignment indicators stay concentric with their enclosing window or screen.
 private struct ConcentricCornerBadge: Shape {
     var outerRadius: CGFloat
     let thickness: CGFloat = 8
@@ -261,9 +258,7 @@ private struct ConcentricCornerBadge: Shape {
         let armCap = thickness / 2
 
         var path = Path()
-        // Start at top-left inner end of horizontal arm
         path.move(to: CGPoint(x: rect.minX + armCap, y: rect.minY))
-        // Top edge to top-right outer curve
         path.addLine(to: CGPoint(x: rect.maxX - r, y: rect.minY))
         path.addArc(
             center: CGPoint(x: rect.maxX - r, y: rect.minY + r),
@@ -272,7 +267,6 @@ private struct ConcentricCornerBadge: Shape {
             endAngle: .degrees(0),
             clockwise: false
         )
-        // Right edge down to bottom-right cap
         path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - armCap))
         path.addArc(
             center: CGPoint(x: rect.maxX - armCap, y: rect.maxY - armCap),
@@ -281,7 +275,6 @@ private struct ConcentricCornerBadge: Shape {
             endAngle: .degrees(180),
             clockwise: false
         )
-        // Inner vertical edge up to inner curve
         path.addLine(to: CGPoint(x: rect.maxX - thickness, y: rect.minY + thickness + innerR))
         path.addArc(
             center: CGPoint(x: rect.maxX - thickness - innerR, y: rect.minY + thickness + innerR),
@@ -290,7 +283,6 @@ private struct ConcentricCornerBadge: Shape {
             endAngle: .degrees(-90),
             clockwise: true
         )
-        // Inner horizontal edge back to left cap
         path.addLine(to: CGPoint(x: rect.minX + armCap, y: rect.minY + thickness))
         path.addArc(
             center: CGPoint(x: rect.minX + armCap, y: rect.minY + armCap),

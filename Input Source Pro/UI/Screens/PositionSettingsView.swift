@@ -208,11 +208,7 @@ struct PositionSettingsView: View {
                                 }
                             )
                             .fixedSize()
-                            .disabled(
-                                !preferencesVM.preferences.isEnhancedModeEnabled
-                                    || (!preferencesVM.preferences.tryToDisplayIndicatorNearCursor
-                                        && !preferencesVM.preferences.isEnableAlwaysOnIndicator)
-                            )
+                            .disabled(!isCursorPositionEnabled)
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
@@ -225,28 +221,16 @@ struct PositionSettingsView: View {
             .padding()
             .padding(.bottom)
         }
-        .onAppear(perform: updatePreviewModeOnAppear)
-        .onChange(of: colorScheme) { _ in
-            updatePreviewModeOnAppear()
-        }
+        .onAppear { preferencesVM.syncPreviewAppearance(with: colorScheme) }
+        .onChange(of: colorScheme) { preferencesVM.syncPreviewAppearance(with: $0) }
         .settingsScrollBackground()
     }
 
-    func updatePreviewModeOnAppear() {
-        if preferencesVM.preferences.isAutoAppearanceMode {
-            preferencesVM.preferences.appearanceMode = colorScheme == .dark ? .dark : .light
-        }
-    }
-
-    func resetColors() {
-        if preferencesVM.preferences.appearanceMode == .light {
-            preferencesVM.preferences.indicatorForgegroundColor = IndicatorColor.forgeground.light
-            preferencesVM.preferences.indicatorBackgroundColor = IndicatorColor.background.light
-        }
-
-        if preferencesVM.preferences.appearanceMode == .dark {
-            preferencesVM.preferences.indicatorForgegroundColor = IndicatorColor.forgeground.dark
-            preferencesVM.preferences.indicatorBackgroundColor = IndicatorColor.background.dark
-        }
+    private var isCursorPositionEnabled: Bool {
+        let preferences = preferencesVM.preferences
+        return preferences.isEnhancedModeEnabled
+            && (preferences.tryToDisplayIndicatorNearCursor
+                || preferences.isEnableAlwaysOnIndicator
+                || (preferences.isShowCapsLockStatus && preferences.isKeepCapsLockIndicatorVisible))
     }
 }

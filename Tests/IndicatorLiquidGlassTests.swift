@@ -1,5 +1,7 @@
 import AppKit
+import Carbon
 import Combine
+import KeyboardShortcuts
 import SwiftUI
 import XCTest
 @testable import Input_Source_Pro
@@ -92,6 +94,44 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         }
     }
 
+    func testIconOnlyDistinguishesKeyboardVariants() throws {
+        guard #available(macOS 26.0, *) else {
+            throw XCTSkip("Liquid Glass requires macOS 26.0 or newer")
+        }
+
+        let installed = TISCreateInputSourceList(nil, true).takeRetainedValue() as NSArray
+        let sources = try XCTUnwrap(installed as? [TISInputSource])
+        let layouts = [
+            ["Dvorak", "DVORAK-QWERTYCMD", "Dvorak-Left", "Dvorak-Right"],
+            ["Canadian", "Canadian-CSA"],
+            ["French", "French-numerical"],
+            ["SwissGerman", "SwissFrench"],
+            ["Turkish-Standard", "Turkish-QWERTY-PC"],
+            ["Serbian", "Serbian-Latin"],
+            ["Devanagari", "Devanagari-QWERTY"],
+        ]
+        let vietnamese = ["Telex", "VNI", "VIQR", "SimpleTelex"].map { "com.apple.inputmethod.VietnameseIM.Vietnamese" + $0 }
+        let families = layouts.map { $0.map { "com.apple.keylayout." + $0 } } + [vietnamese]
+        for family in families {
+            var glyphs = Set<Data>()
+            for id in family {
+                let source = try XCTUnwrap(sources.first { $0.id == id }, id)
+                let config = IndicatorViewConfig(
+                    inputSource: InputSource(tisInputSource: source), kind: .icon, size: .medium,
+                    bgColor: .black, textColor: .white
+                )
+                let glass = try XCTUnwrap(config.render() as? NSGlassEffectView)
+                glass.setFrameSize(glass.fittingSize)
+                glass.layoutSubtreeIfNeeded()
+                let content = try XCTUnwrap(glass.contentView)
+                let bitmap = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+                content.cacheDisplay(in: content.bounds, to: bitmap)
+                let glyph = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+                XCTAssertTrue(glyphs.insert(glyph).inserted, "Duplicate icon for \(id)")
+            }
+        }
+    }
+
     func testAlwaysOnDotRemainsCompactWithoutCapsLock() throws {
         let config = IndicatorViewConfig(
             inputSource: InputSource.getCurrentInputSource(),
@@ -131,7 +171,7 @@ final class IndicatorLiquidGlassTests: XCTestCase {
 
     func testLeavingSliderBadgeUneditedPreservesFractionalValue() throws {
         var commits = [Double]()
-        let badge = EditableSliderValueBadge(value: 31.5, range: 14 ... 44, unit: "px") { commits.append($0) }
+        let badge = EditableSliderValueBadge(value: 31.5, range: 14 ... 44, unit: "") { commits.append($0) }
         let host = NSHostingView(rootView: badge)
         let panel = NSPanel(
             contentRect: CGRect(origin: .zero, size: host.fittingSize), styleMask: [.borderless, .nonactivatingPanel],
@@ -192,7 +232,7 @@ final class IndicatorLiquidGlassTests: XCTestCase {
 
     func testSettingsBackupRoundTripsContinuousIndicatorPreferencesAndResetsLegacyOverrides() {
         withRestoredPreferences {
-            var source = Preferences()
+            let source = Preferences()
             source.indicatorSize = .large
             source.indicatorCustomSize = 31.5
             source.indicatorOpacity = 0.72
@@ -204,8 +244,22 @@ final class IndicatorLiquidGlassTests: XCTestCase {
             XCTAssertEqual(backup.indicatorOpacity, 0.72)
             XCTAssertEqual(backup.indicatorCustomSpacing, 0.16)
 
+            var indicator = SettingsBackupPreferences()
+            indicator.indicatorSize = backup.indicatorSize
+            indicator.indicatorCustomSize = backup.indicatorCustomSize
+            indicator.indicatorOpacity = backup.indicatorOpacity
+            indicator.indicatorPositionSpacing = backup.indicatorPositionSpacing
+            indicator.indicatorCustomSpacing = backup.indicatorCustomSpacing
+
             var restored = Preferences()
-            backup.apply(to: &restored)
+            restored.indicatorSize = .small
+            restored.indicatorCustomSize = 18
+            restored.indicatorOpacity = 1
+            restored.indicatorPositionSpacing = .xs
+            restored.indicatorCustomSpacing = 0
+            indicator.apply(to: &restored)
+            XCTAssertEqual(restored.indicatorSize, .large)
+            XCTAssertEqual(restored.indicatorPositionSpacing, .l)
             XCTAssertEqual(restored.indicatorCustomSize, 31.5)
             XCTAssertEqual(restored.indicatorOpacity, 0.72)
             XCTAssertEqual(restored.indicatorCustomSpacing, 0.16)
@@ -218,6 +272,178 @@ final class IndicatorLiquidGlassTests: XCTestCase {
             XCTAssertEqual(restored.indicatorCustomSize, 0)
             XCTAssertEqual(restored.indicatorPositionSpacing, .xs)
             XCTAssertEqual(restored.indicatorCustomSpacing, -1)
+        }
+    }
+
+    func testCapsLockStyleAndKeyboardColorsApplyOnlyToInputSourceIndicators() throws {
+        guard #available(macOS 26.0, *) else {
+            throw XCTSkip("Liquid Glass requires macOS 26.0 or newer")
+        }
+
+        try withRestoredPreferences {
+            let vm = makePreferencesVM()
+            vm.update {
+                $0.indicatorInfo = .iconOnly
+                $0.isAutoAppearanceMode = false
+                $0.appearanceMode = .dark
+                $0.indicatorBackground = .background
+                $0.indicatorForgeground = .forgeground
+                $0.isShowCapsLockStatus = true
+                $0.indicatorCapsLockGlassStyle = .separated
+            }
+            let source = InputSource.getCurrentInputSource()
+            let keyboard = KeyboardConfig(context: vm.container.viewContext)
+            keyboard.id = source.persistentIdentifier
+            keyboard.bgColorHex = "00ff00ff"
+            keyboard.textColorHex = "ff0000ff"
+            vm.keyboardConfigs = [keyboard]
+
+            let active = vm.indicatorConfig(for: source, isCapsLockOn: true)
+            let group = try XCTUnwrap(active.render() as? LiquidGlassIndicatorGroupView)
+            XCTAssertEqual(group.glassContainer.spacing, 0)
+            XCTAssertEqual(active.bgColor?.hex, "00ff00")
+            XCTAssertEqual(active.textColor?.hex, "ff0000")
+
+            let badge = vm.indicatorConfig(
+                for: source, badge: .init(glyph: .text("F"), title: "Function Keys"), isCapsLockOn: true
+            )
+            XCTAssertTrue(badge.render() is NSGlassEffectView)
+            XCTAssertFalse(badge.showsCapsLock)
+            XCTAssertEqual(badge.bgColor?.hex, "000000")
+            XCTAssertEqual(badge.textColor?.hex, "ffffff")
+
+            vm.preferences.isShowCapsLockStatus = false
+            XCTAssertTrue(vm.indicatorConfig(for: source, isCapsLockOn: true).render() is NSGlassEffectView)
+        }
+    }
+
+    func testPersistentGlassTintFollowsAppearanceWithoutReplacingTheView() throws {
+        guard #available(macOS 26.0, *) else {
+            throw XCTSkip("Liquid Glass requires macOS 26.0 or newer")
+        }
+        let config = IndicatorViewConfig(
+            inputSource: InputSource.getCurrentInputSource(), kind: .title, size: .medium,
+            bgColor: IndicatorColor.background.dynamicColor, textColor: IndicatorColor.forgeground.dynamicColor,
+            glassTint: 1
+        )
+        let glass = try XCTUnwrap(config.render() as? NSGlassEffectView)
+        for (mode, white) in [(NSAppearance.Name.aqua, 1.0), (.darkAqua, 0.0), (.aqua, 1.0)] {
+            glass.appearance = NSAppearance(named: mode)
+            glass.effectiveAppearance.performAsCurrentDrawingAppearance {
+                XCTAssertEqual(glass.tintColor?.usingColorSpace(.sRGB)?.redComponent, CGFloat(white))
+            }
+        }
+    }
+
+    func testLongIndicatorPreviewsFitSettingsColumnsAtMaximumSize() throws {
+        final class LongNameSource: InputSource {
+            override var name: String { "Kashmiri (Devanagari) – InScript" }
+        }
+
+        func previews(in view: NSView) -> [NSView] {
+            if view is NSViewHoverable { return view.subviews }
+            return view.subviews.flatMap { previews(in: $0) }
+        }
+
+        try withRestoredPreferences {
+            let vm = makePreferencesVM()
+            vm.update {
+                $0.indicatorInfo = .iconAndTitle
+                $0.indicatorCustomSize = 44
+            }
+            let source = LongNameSource(tisInputSource: InputSource.getCurrentInputSource().tisInputSource)
+            let config = vm.indicatorConfig(for: source)
+            let idealWidth = try XCTUnwrap(config.render()).fittingSize.width
+            let shortcutWidth: CGFloat = 288
+            let paneWidth: CGFloat = 600
+            XCTAssertGreaterThan(idealWidth, paneWidth - shortcutWidth)
+            let shortcut = NSHostingView(rootView: HStack {
+                DumpIndicatorView(config: config)
+                Spacer()
+                Color.clear.frame(width: shortcutWidth)
+            }.padding().frame(width: paneWidth, height: 120))
+            shortcut.frame.size = shortcut.fittingSize
+            shortcut.layoutSubtreeIfNeeded()
+            let badge = try XCTUnwrap(previews(in: shortcut).first)
+            let bounds = badge.convert(badge.bounds, to: shortcut)
+            XCTAssertGreaterThan(bounds.width, 0)
+            XCTAssertGreaterThanOrEqual(bounds.minX, 0)
+            XCTAssertLessThanOrEqual(bounds.maxX, shortcut.bounds.width - shortcutWidth)
+
+            let collapsed = NSHostingView(rootView: CustomizedIndicatorView(inputSource: source)
+                .environmentObject(vm).frame(width: paneWidth / 2))
+            collapsed.frame.size = collapsed.fittingSize
+            collapsed.layoutSubtreeIfNeeded()
+            let sample = try XCTUnwrap(previews(in: collapsed).first)
+            let compactFrame = sample.convert(sample.bounds, to: collapsed)
+            XCTAssertGreaterThan(compactFrame.width, 0)
+            XCTAssertGreaterThanOrEqual(compactFrame.minX, 0)
+            XCTAssertLessThanOrEqual(compactFrame.maxX, collapsed.bounds.width)
+
+            let appearance = NSHostingView(rootView: KeyboardCustomization(inputSource: source)
+                .environmentObject(vm).frame(width: paneWidth))
+            appearance.frame.size = appearance.fittingSize
+            appearance.layoutSubtreeIfNeeded()
+            let samples = previews(in: appearance)
+            XCTAssertEqual(samples.count, 2)
+            let full = try XCTUnwrap(samples.max { $0.bounds.width < $1.bounds.width })
+            let frame = full.convert(full.bounds, to: appearance)
+            XCTAssertGreaterThan(frame.width, 0)
+            XCTAssertGreaterThanOrEqual(frame.minX, 14)
+            XCTAssertLessThanOrEqual(frame.maxX, appearance.bounds.width - 14)
+        }
+    }
+
+    func testShortcutPreviewsUseLiveAppearanceAndIconRoundness() throws {
+        guard #available(macOS 26.0, *) else {
+            throw XCTSkip("Liquid Glass requires macOS 26.0 or newer")
+        }
+
+        func previews(in view: NSView) -> [NSGlassEffectView] {
+            if let preview = view as? NSViewHoverable {
+                return preview.subviews.compactMap { $0 as? NSGlassEffectView }
+            }
+            return view.subviews.flatMap { previews(in: $0) }
+        }
+
+        try withRestoredPreferences {
+            let vm = makePreferencesVM()
+            vm.update {
+                $0.indicatorInfo = .iconOnly
+                $0.indicatorCustomSize = 24
+                $0.indicatorIconGlassCornerRoundness = 1
+                $0.indicatorGlassCornerRoundness = 0.5
+                $0.appearanceMode = .dark
+            }
+            let application = ApplicationVM(preferencesVM: vm, environment: .init(
+                frontmostApplication: { nil }, focusedApplication: { nil },
+                runningApplications: Empty().eraseToAnyPublisher(),
+                isTerminalEnabled: { _ in false },
+                probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) },
+                terminalPanelFocus: .live
+            ))
+            let indicator = IndicatorVM(
+                permissionsVM: vm.permissionsVM, preferencesVM: vm,
+                applicationVM: application, inputSourceVM: InputSourceVM(preferencesVM: vm)
+            )
+            defer { KeyboardShortcuts.removeAllHandlers() }
+            for automatic in [true, false] {
+                vm.preferences.isAutoAppearanceMode = automatic
+                let host = NSHostingView(rootView: KeyboardsSettingsView()
+                    .environmentObject(vm)
+                    .environmentObject(indicator)
+                    .environmentObject(vm.permissionsVM)
+                    .environment(\.managedObjectContext, vm.container.viewContext))
+                host.appearance = NSAppearance(named: .aqua)
+                host.frame = CGRect(x: 0, y: 0, width: 720, height: 800)
+                host.layoutSubtreeIfNeeded()
+                let badges = previews(in: host)
+                XCTAssertGreaterThanOrEqual(badges.count, 2)
+                XCTAssertEqual(try XCTUnwrap(badges.first).cornerRadius, 12, accuracy: 0.01)
+                for badge in badges {
+                    XCTAssertEqual(badge.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), automatic ? .aqua : .darkAqua)
+                }
+            }
         }
     }
 
@@ -325,8 +551,20 @@ final class IndicatorLiquidGlassTests: XCTestCase {
             XCTAssertEqual(backup.indicatorIconGlassCornerRoundness, 0.35)
             XCTAssertEqual(backup.isIndicatorAlwaysActiveGlass, false)
 
+            var glass = SettingsBackupPreferences()
+            glass.indicatorGlassStyle = backup.indicatorGlassStyle
+            glass.indicatorGlassTint = backup.indicatorGlassTint
+            glass.indicatorGlassCornerRoundness = backup.indicatorGlassCornerRoundness
+            glass.indicatorIconGlassCornerRoundness = backup.indicatorIconGlassCornerRoundness
+            glass.isIndicatorAlwaysActiveGlass = backup.isIndicatorAlwaysActiveGlass
+
             var restored = Preferences()
-            backup.apply(to: &restored)
+            restored.indicatorGlassStyle = .clear
+            restored.indicatorGlassTint = 0
+            restored.indicatorGlassCornerRoundness = 0
+            restored.indicatorIconGlassCornerRoundness = 0
+            restored.isIndicatorAlwaysActiveGlass = true
+            glass.apply(to: &restored)
             XCTAssertEqual(restored.indicatorGlassStyle, .regular)
             XCTAssertEqual(restored.indicatorGlassTint, 0.65)
             XCTAssertEqual(restored.indicatorGlassCornerRoundness, 0.85)
@@ -397,8 +635,6 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         XCTAssertLessThan(extracted.size.height, 14)
 
         let rep = try XCTUnwrap(rgbaBitmapRep(for: extracted))
-        // Bottom-left of the L glyph (vertical stem + horizontal base) is opaque,
-        // while top-right of the L glyph is transparent.
         let w = rep.pixelsWide
         let h = rep.pixelsHigh
         let bottomLeftAlpha = alphaAt(rep: rep, x: max(1, w / 6), y: max(1, h - h / 6))
@@ -652,11 +888,14 @@ final class IndicatorLiquidGlassTests: XCTestCase {
             let source = Preferences()
             source.indicatorHideDelay = 2.4
 
-            let data = try JSONEncoder().encode(SettingsBackupPreferences(source))
+            var backup = SettingsBackupPreferences()
+            backup.indicatorHideDelay = SettingsBackupPreferences(source).indicatorHideDelay
+            let data = try JSONEncoder().encode(backup)
             let decoded = try JSONDecoder().decode(SettingsBackupPreferences.self, from: data)
             XCTAssertEqual(decoded.indicatorHideDelay, 2.4)
 
             var restored = Preferences()
+            restored.indicatorHideDelay = 1.2
             decoded.apply(to: &restored)
             XCTAssertEqual(restored.indicatorHideDelay, 2.4, accuracy: 0.001)
 
@@ -701,7 +940,6 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         XCTAssertEqual(hiddenCount, 1)
         cancellable.cancel()
 
-        // Hover should schedule 0.15s delay and hide before the longer timeout fires.
         requestedDelays.removeAll()
         timeoutSubject = PassthroughSubject<Void, Never>()
         hoverDelaySubject = PassthroughSubject<Void, Never>()
@@ -761,11 +999,14 @@ final class IndicatorLiquidGlassTests: XCTestCase {
             let source = Preferences()
             source.indicatorAnimationSpeed = 1.5
 
-            let data = try JSONEncoder().encode(SettingsBackupPreferences(source))
+            var backup = SettingsBackupPreferences()
+            backup.indicatorAnimationSpeed = SettingsBackupPreferences(source).indicatorAnimationSpeed
+            let data = try JSONEncoder().encode(backup)
             let decoded = try JSONDecoder().decode(SettingsBackupPreferences.self, from: data)
             XCTAssertEqual(decoded.indicatorAnimationSpeed, 1.5)
 
             var restored = Preferences()
+            restored.indicatorAnimationSpeed = 0.75
             decoded.apply(to: &restored)
             XCTAssertEqual(restored.indicatorAnimationSpeed, 1.5, accuracy: 0.001)
 
@@ -803,8 +1044,23 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         XCTAssertEqual(fastRatio, baseRatio, accuracy: 0.0001)
     }
 
+    private func makePreferencesVM() -> PreferencesVM {
+        let container = NSPersistentContainer(name: "Main", managedObjectModel: PreferencesVM.managedObjectModel)
+        let store = NSPersistentStoreDescription()
+        store.type = NSInMemoryStoreType
+        container.persistentStoreDescriptions = [store]
+        container.loadPersistentStores { _, error in XCTAssertNil(error) }
+        return PreferencesVM(permissionsVM: PermissionsVM(), container: container)
+    }
+
     private func withRestoredPreferences(_ body: () throws -> Void) rethrows {
         let keys = [
+            "appearanceMode",
+            "isAutoAppearanceMode",
+            "isShowCapsLockStatus",
+            "indicatorCapsLockGlassStyle",
+            "indicatorBackground",
+            "indicatorForgeground",
             "indicatorInfo",
             "indicatorSize",
             "indicatorCustomSize",

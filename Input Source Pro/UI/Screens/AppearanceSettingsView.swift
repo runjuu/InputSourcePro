@@ -179,34 +179,7 @@ struct AppearanceSettingsView: View {
                     accessibilityLabel: "Appearance".i18n()
                 )
 
-                ItemSection {
-                    IndicatorView(previewCapsLockOverride: previewCapsLockOverride)
-                        .fixedSize()
-                        .background(
-                            GeometryReader { proxy in
-                                Color.clear
-                                    .onAppear {
-                                        if previewCapsLockOverride == nil {
-                                            previewBaseWidth = proxy.size.width
-                                        }
-                                    }
-                                    .onChange(of: proxy.size.width) { newWidth in
-                                        if previewCapsLockOverride == nil {
-                                            previewBaseWidth = newWidth
-                                        }
-                                    }
-                            }
-                        )
-                        .frame(
-                            width: previewCapsLockOverride != nil ? previewBaseWidth : nil,
-                            alignment: .leading
-                        )
-                        .opacity(previewOpacity)
-                        .scaleEffect(previewScale)
-                        .offset(y: previewOffsetY)
-                }
-                .frame(height: 116)
-                .environment(\.colorScheme, preferencesVM.preferences.appearanceMode == .dark ? .dark : .light)
+                indicatorPreview
 
                 SettingsSection(title: "Indicator") {
                     VStack(spacing: 0) {
@@ -243,9 +216,9 @@ struct AppearanceSettingsView: View {
                                     value: sizeSliderBinding,
                                     range: 14 ... 44,
                                     ticks: [
-                                        SliderTickPoint(value: 18, label: "S"),
-                                        SliderTickPoint(value: 24, label: "M"),
-                                        SliderTickPoint(value: 36, label: "L"),
+                                        SliderTickPoint(value: 18, label: "S".i18n()),
+                                        SliderTickPoint(value: 24, label: "M".i18n()),
+                                        SliderTickPoint(value: 36, label: "L".i18n()),
                                     ],
                                     accessibilityLabelText: "Size".i18n()
                                 )
@@ -254,7 +227,7 @@ struct AppearanceSettingsView: View {
                                 EditableSliderValueBadge(
                                     value: currentSizeHeight,
                                     range: 14 ... 44,
-                                    unit: "px",
+                                    unit: "",
                                     minWidth: 54
                                 ) { newValue in
                                     preferencesVM.update {
@@ -325,7 +298,7 @@ struct AppearanceSettingsView: View {
                                         range: 0 ... 100,
                                         ticks: [
                                             SliderTickPoint(value: 0, label: "Compact".i18n()),
-                                            SliderTickPoint(value: 50, label: "Default".i18n()),
+                                            SliderTickPoint(value: 50, label: "Balanced".i18n()),
                                             SliderTickPoint(value: 100, label: "Capsule".i18n()),
                                         ],
                                         accessibilityLabelText: "Corner Roundness".i18n()
@@ -595,7 +568,20 @@ struct AppearanceSettingsView: View {
                             background: $preferencesVM.preferences.indicatorBackgroundColor,
                             foreground: $preferencesVM.preferences.indicatorForgegroundColor,
                             defaultBackground: defaultBackgroundColor,
-                            defaultForeground: defaultForegroundColor
+                            defaultForeground: defaultForegroundColor,
+                            onSelect: { background, foreground in
+                                preferencesVM.update {
+                                    $0.indicatorBackgroundColor = background
+                                    $0.indicatorForgegroundColor = foreground
+                                }
+                            },
+                            onSwap: {
+                                preferencesVM.update {
+                                    let background = $0.indicatorBackgroundColor
+                                    $0.indicatorBackgroundColor = $0.indicatorForgegroundColor
+                                    $0.indicatorForgegroundColor = background
+                                }
+                            }
                         )
                     }
                 }
@@ -624,10 +610,10 @@ struct AppearanceSettingsView: View {
                                         Spacer()
 
                                         CustomizedIndicatorView(inputSource: inputSource)
-                                            .fixedSize()
                                             .allowsHitTesting(false)
 
                                         SwiftUI.Image(systemName: "chevron.right")
+                                            .fixedSize()
                                             .font(.system(size: 11, weight: .semibold))
                                             .foregroundColor(.secondary)
                                             .rotationEffect(.degrees(isExpanded ? 90 : 0))
@@ -656,13 +642,43 @@ struct AppearanceSettingsView: View {
             .padding(.bottom)
         }
         .settingsScrollBackground()
-        .onAppear(perform: updatePreviewModeOnAppear)
-        .onChange(of: colorScheme) { _ in
-            updatePreviewModeOnAppear()
-        }
+        .onAppear { preferencesVM.syncPreviewAppearance(with: colorScheme) }
+        .onChange(of: colorScheme) { preferencesVM.syncPreviewAppearance(with: $0) }
         .onDisappear {
             NSColorPanel.shared.close()
         }
+    }
+
+    private var indicatorPreview: some View {
+        GeometryReader { container in
+            let isReplaying = previewCapsLockOverride != nil
+            let baseWidth = previewBaseWidth ?? container.size.width
+            let inset = max(0, (container.size.width - baseWidth) / 2)
+            IndicatorView(previewCapsLockOverride: previewCapsLockOverride)
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear
+                            .onAppear {
+                                if !isReplaying {
+                                    previewBaseWidth = proxy.size.width
+                                }
+                            }
+                            .onChange(of: proxy.size.width) { newWidth in
+                                if !isReplaying {
+                                    previewBaseWidth = newWidth
+                                }
+                            }
+                    }
+                )
+                .opacity(previewOpacity)
+                .scaleEffect(previewScale)
+                .offset(y: previewOffsetY)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isReplaying ? .leading : .center)
+                .padding(.leading, isReplaying ? inset : 0)
+        }
+        .frame(height: 116)
+        .itemSectionStyle()
+        .environment(\.colorScheme, preferencesVM.preferences.appearanceMode == .dark ? .dark : .light)
     }
 
     private var defaultBackgroundColor: Color {
@@ -675,24 +691,6 @@ struct AppearanceSettingsView: View {
         preferencesVM.preferences.appearanceMode == .dark
             ? IndicatorColor.forgeground.dark
             : IndicatorColor.forgeground.light
-    }
-
-    func updatePreviewModeOnAppear() {
-        if preferencesVM.preferences.isAutoAppearanceMode {
-            preferencesVM.preferences.appearanceMode = colorScheme == .dark ? .dark : .light
-        }
-    }
-
-    func resetColors() {
-        if preferencesVM.preferences.appearanceMode == .light {
-            preferencesVM.preferences.indicatorForgegroundColor = IndicatorColor.forgeground.light
-            preferencesVM.preferences.indicatorBackgroundColor = IndicatorColor.background.light
-        }
-
-        if preferencesVM.preferences.appearanceMode == .dark {
-            preferencesVM.preferences.indicatorForgegroundColor = IndicatorColor.forgeground.dark
-            preferencesVM.preferences.indicatorBackgroundColor = IndicatorColor.background.dark
-        }
     }
 
     private func previewCapsLockAnimation() {
