@@ -1,5 +1,6 @@
 import Combine
 import CoreData
+import KeyboardShortcuts
 import SwiftUI
 import XCTest
 @testable import Input_Source_Pro
@@ -1065,6 +1066,64 @@ final class BrowserRuleSelectionTests: XCTestCase {
         try restoredContext.save()
         let replacement = try XCTUnwrap(restoredContext.fetch(BrowserRule.fetchRequest()).first)
         XCTAssertEqual(replacement.displayTitle, "Example")
+    }
+
+    func testClearingUnfocusedRuleSearchRemovesOnlyTheCurrentFilter() throws {
+        try restoreDefaultsAfterTest([
+            "shortcutOwnerIDs", "PreferencesRulesListWidth", "NSWindow Frame \(PreferencesWindowController.frameAutosaveName)",
+        ])
+        defer { KeyboardShortcuts.removeAllHandlers() }
+
+        let application = ApplicationVM(preferencesVM: preferencesVM, environment: .init(
+            frontmostApplication: { nil }, focusedApplication: { nil },
+            runningApplications: Empty().eraseToAnyPublisher(), isTerminalEnabled: { _ in false },
+            probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) }, terminalPanelFocus: .live
+        ))
+        let inputSource = MenuInputSourceVM(preferencesVM: preferencesVM)
+        let indicator = IndicatorVM(
+            permissionsVM: preferencesVM.permissionsVM, preferencesVM: preferencesVM,
+            applicationVM: application, inputSourceVM: inputSource
+        )
+        let navigation = NavigationVM()
+        navigation.selection = .appRules
+        let controller = PreferencesWindowController(
+            navigationVM: navigation, permissionsVM: preferencesVM.permissionsVM,
+            preferencesVM: preferencesVM, indicatorVM: indicator, feedbackVM: FeedbackVM(), inputSourceVM: inputSource
+        )
+        let selection = controller.rulesSelection
+        selection.appSearchQuery = "Restored"
+        selection.browserSearchQuery = "Docs"
+        selection.terminalSearchQuery = "vim"
+        let toolbar = try XCTUnwrap(controller.window?.toolbar)
+        let item = try XCTUnwrap(controller.toolbar(
+            toolbar, itemForItemIdentifier: .rulesSearch, willBeInsertedIntoToolbar: true
+        ) as? NSSearchToolbarItem)
+        let field = item.searchField
+        let clear = try XCTUnwrap((field.cell as? NSSearchFieldCell)?.cancelButtonCell)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 200, height: 28), styleMask: .titled, backing: .buffered, defer: true
+        )
+        window.contentView = field
+        XCTAssertEqual(field.stringValue, "Restored")
+        clear.performClick(field)
+        XCTAssertEqual(field.stringValue, "")
+        XCTAssertEqual(selection.appSearchQuery, "")
+
+        XCTAssertTrue(window.makeFirstResponder(field))
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        editor.insertText("Abc", replacementRange: NSRange(location: 0, length: 0))
+        XCTAssertEqual(selection.appSearchQuery, "Abc")
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        XCTAssertEqual(selection.appSearchQuery, "Abc")
+        clear.performClick(field)
+        XCTAssertEqual(field.stringValue, "")
+        XCTAssertEqual(selection.appSearchQuery, "")
+
+        XCTAssertTrue(window.makeFirstResponder(field))
+        navigation.selection = .browserRules
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        XCTAssertEqual(selection.browserSearchQuery, "Docs")
+        XCTAssertEqual(selection.terminalSearchQuery, "vim")
     }
 
     func testFilteredRulesStaySelectedWhileEditingUntilTheSearchChanges() throws {
