@@ -240,6 +240,9 @@ struct TickedSlider: View {
     }
 
     private func handleEditingChanged(_ editing: Bool) {
+        if let dragID {
+            preferencesVM.endContinuousEdit(dragID)
+        }
         dragID = editing ? UUID() : nil
         lastSnappedTick = editing ? matchedTick(for: value) : nil
     }
@@ -303,6 +306,7 @@ struct TickedSlider: View {
         .onChange(of: value) { newValue in
             handleValueChange(newValue)
         }
+        .onDisappear { handleEditingChanged(false) }
     }
 }
 

@@ -287,15 +287,26 @@ struct SettingsBackupPreferences: Codable, Equatable {
     }
 
     func restoreSnapshot(to preferences: inout Preferences, replacing current: Self) {
-        func set<Value: Equatable>(_ path: WritableKeyPath<Preferences, Value>, _ field: KeyPath<Self, Value?>) {
+        forEachChange(replacing: current) { apply, _ in apply(&preferences) }
+    }
+
+    func restoreSnapshot(to snapshot: inout Self, replacing current: Self) {
+        forEachChange(replacing: current) { _, apply in apply(&snapshot) }
+    }
+
+    private func forEachChange(
+        replacing current: Self,
+        _ apply: ((inout Preferences) -> Void, (inout Self) -> Void) -> Void
+    ) {
+        func set<Value: Equatable>(_ path: WritableKeyPath<Preferences, Value>, _ field: WritableKeyPath<Self, Value?>) {
             guard let value = self[keyPath: field], current[keyPath: field] != value else { return }
-            preferences[keyPath: path] = value
+            apply({ $0[keyPath: path] = value }, { $0[keyPath: field] = value })
         }
 
-        func set<Value: Equatable>(_ path: WritableKeyPath<Preferences, Value?>, _ field: KeyPath<Self, Value?>) {
+        func set<Value: Equatable>(_ path: WritableKeyPath<Preferences, Value?>, _ field: WritableKeyPath<Self, Value?>) {
             let value = self[keyPath: field]
             guard current[keyPath: field] != value else { return }
-            preferences[keyPath: path] = value
+            apply({ $0[keyPath: path] = value }, { $0[keyPath: field] = value })
         }
 
         set(\.isLaunchAtLogin, \.isLaunchAtLogin)
@@ -311,10 +322,12 @@ struct SettingsBackupPreferences: Codable, Equatable {
         set(\.isRestorePreviouslyUsedInputSource, \.isRestorePreviouslyUsedInputSource)
         set(\.isFunctionKeysEnabled, \.isFunctionKeysEnabled)
         if let owners = shortcutOwnerIDs, let replaced = current.shortcutOwnerIDs, owners != replaced {
-            let active = preferences.shortcutOwnerIDs ?? []
-            preferences.shortcutOwnerIDs = active
-                .subtracting(replaced.subtracting(owners))
-                .union(owners.subtracting(replaced))
+            apply({ preferences in
+                let active = preferences.shortcutOwnerIDs ?? []
+                preferences.shortcutOwnerIDs = active
+                    .subtracting(replaced.subtracting(owners))
+                    .union(owners.subtracting(replaced))
+            }, { $0.shortcutOwnerIDs = owners })
         } else {
             set(\.shortcutOwnerIDs, \.shortcutOwnerIDs)
         }

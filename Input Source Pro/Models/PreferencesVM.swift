@@ -84,20 +84,21 @@ final class PreferencesVM: ObservableObject {
     let undoRedoChanges = PassthroughSubject<Void, Never>()
     let enabledInputSourceChanges: AnyPublisher<Void, Never>
 
-    private final class PreferencesEdit {
-        var changes: [(before: SettingsBackupPreferences, after: SettingsBackupPreferences)] = []
+    private struct ContinuousEdit {
+        let id: UUID
+        var before: SettingsBackupPreferences
+        var after: SettingsBackupPreferences
 
-        func append(before: SettingsBackupPreferences, after: SettingsBackupPreferences) {
-            if changes.last?.after == before {
-                changes[changes.count - 1].after = after
-            } else {
-                changes.append((before, after))
+        mutating func append(before next: SettingsBackupPreferences, after latest: SettingsBackupPreferences) {
+            if after != next {
+                next.restoreSnapshot(to: &before, replacing: after)
             }
+            after = latest
         }
     }
 
     private var continuousEditID: UUID?
-    private var lastContinuousEdit: (id: UUID, edit: PreferencesEdit)?
+    private var pendingContinuousEdit: ContinuousEdit?
 
     var runtimeRuleChanges: AnyPublisher<Void, Never> {
         runtimeRuleChangeNotifier.changes
@@ -242,13 +243,20 @@ final class PreferencesVM: ObservableObject {
 
     func resetUndoHistory() {
         undoManager.removeAllActions()
-        lastContinuousEdit = nil
+        pendingContinuousEdit = nil
     }
 
     func withContinuousEdit(_ id: UUID?, change: () -> Void) {
         continuousEditID = id
         defer { continuousEditID = nil }
         change()
+    }
+
+    func endContinuousEdit(_ id: UUID) {
+        guard let edit = pendingContinuousEdit, edit.id == id else { return }
+        pendingContinuousEdit = nil
+        guard edit.before != edit.after else { return }
+        registerPreferencesUndo(before: edit.before, after: edit.after)
     }
 
     func registerKeyboardShortcutUndo(for name: KeyboardShortcuts.Name, restoring shortcut: KeyboardShortcuts.Shortcut?) {
@@ -262,28 +270,34 @@ final class PreferencesVM: ObservableObject {
     }
 
     private func recordPreferencesUndo(before: SettingsBackupPreferences, after: SettingsBackupPreferences) {
-        if let lastContinuousEdit, lastContinuousEdit.id == continuousEditID {
-            lastContinuousEdit.edit.append(before: before, after: after)
-            return
+        if let edit = pendingContinuousEdit {
+            if edit.id == continuousEditID {
+                pendingContinuousEdit?.append(before: before, after: after)
+                return
+            }
+            endContinuousEdit(edit.id)
         }
 
-        let edit = PreferencesEdit()
-        edit.append(before: before, after: after)
-        lastContinuousEdit = continuousEditID.map { ($0, edit) }
+        if let continuousEditID {
+            pendingContinuousEdit = ContinuousEdit(id: continuousEditID, before: before, after: after)
+        } else {
+            registerPreferencesUndo(before: before, after: after)
+        }
+    }
+
+    private func registerPreferencesUndo(before: SettingsBackupPreferences, after: SettingsBackupPreferences) {
         undoManager.registerUndo(withTarget: self) { vm in
             vm.update { draft in
-                for (before, after) in edit.changes.reversed() {
-                    var target = before
-                    var replacing = after
-                    if before.isAutoAppearanceMode != after.isAutoAppearanceMode {
-                        replacing.appearanceMode = draft.appearanceMode
-                    }
-                    if before.isEnhancedModeEnabled != after.isEnhancedModeEnabled,
-                       !vm.permissionsVM.isAccessibilityEnabled {
-                        target.isEnhancedModeEnabled = false
-                    }
-                    target.restoreSnapshot(to: &draft, replacing: replacing)
+                var target = before
+                var replacing = after
+                if before.isAutoAppearanceMode != after.isAutoAppearanceMode {
+                    replacing.appearanceMode = draft.appearanceMode
                 }
+                if before.isEnhancedModeEnabled != after.isEnhancedModeEnabled,
+                   !vm.permissionsVM.isAccessibilityEnabled {
+                    target.isEnhancedModeEnabled = false
+                }
+                target.restoreSnapshot(to: &draft, replacing: replacing)
             }
         }
     }

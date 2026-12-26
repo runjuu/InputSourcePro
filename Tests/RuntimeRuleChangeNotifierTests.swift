@@ -5,10 +5,6 @@ import SwiftUI
 import XCTest
 @testable import Input_Source_Pro
 
-private extension PreferencesVM {
-    func endContinuousEdit(_ id: UUID) {}
-}
-
 @MainActor
 final class RuntimeRuleChangeNotifierTests: XCTestCase {
     private var cancellables: Set<AnyCancellable> = []
