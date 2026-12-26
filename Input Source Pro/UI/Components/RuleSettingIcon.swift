@@ -193,6 +193,39 @@ final class RulesSelectionState: ObservableObject {
     @Published var openTerminalTogglesNonce: Int = 0
 }
 
+@MainActor
+final class RuleListSnapshot {
+    private lazy var sources = InputSource.sources
+
+    func keyboard(for id: String?) -> InputSource? {
+        guard let id, !id.isEmpty else { return nil }
+        return InputSource.resolvePersistedIdentifier(id, in: sources)
+    }
+
+    func warning(for rule: BrowserRule) -> String? {
+        let hasMissingKeyboard = !(rule.inputSourceId ?? "").isEmpty && rule.forcedKeyboard(in: sources) == nil
+        return RuleWarningReason.browserRuleWarning(
+            value: rule.value,
+            hasConfiguredAction: rule.hasConfiguredAction(in: sources),
+            hasMissingKeyboard: hasMissingKeyboard
+        )
+    }
+
+    func warning(for rule: TerminalRule) -> String? {
+        let keyboard = keyboard(for: rule.inputSourceId)
+        let hasAnyAction = keyboard != nil
+            || rule.hideIndicator
+            || rule.forceEnglishPunctuation
+            || rule.keyboardRestoreStrategy != nil
+            || rule.functionKeyMode != nil
+        return RuleWarningReason.terminalRuleWarning(
+            program: rule.program,
+            hasConfiguredAction: hasAnyAction,
+            hasMissingKeyboard: !(rule.inputSourceId ?? "").isEmpty && keyboard == nil
+        )
+    }
+}
+
 enum RuleSearchFilter {
     static func matches(query: String, fields: [String?]) -> Bool {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)

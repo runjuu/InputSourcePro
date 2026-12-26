@@ -41,27 +41,29 @@ struct AppRulesListColumn: View {
     @State private var selectionQuery: String?
     @State private var showBulkDeleteConfirmation = false
 
-    private var filteredApps: [AppRule] {
+    private func filteredApps(in snapshot: RuleListSnapshot) -> [AppRule] {
         let query = rulesSelection.appSearchQuery
         let retained = selectionQuery == query ? rulesSelection.selectedApps : []
         return appCustomizations.filter {
             retained.contains($0) || RuleSearchFilter.matches(
                 query: query,
-                fields: [$0.displayName, $0.bundleId, $0.forcedKeyboard?.name]
+                fields: [$0.displayName, $0.bundleId, snapshot.keyboard(for: $0.inputSourceId)?.name]
             )
         }
     }
 
     private var visibleSelection: Set<AppRule> {
-        rulesSelection.selectedApps.intersection(filteredApps)
+        rulesSelection.selectedApps.intersection(filteredApps(in: RuleListSnapshot()))
     }
 
     var body: some View {
         let _ = ruleChangeVersion
-        let apps = filteredApps
+        let snapshot = RuleListSnapshot()
+        let apps = filteredApps(in: snapshot)
         VStack(alignment: .leading, spacing: 0) {
             ApplicationPicker(
                 filteredApps: apps,
+                snapshot: snapshot,
                 hasApps: !appCustomizations.isEmpty,
                 selectedApp: $rulesSelection.selectedApps,
                 searchQuery: $rulesSelection.appSearchQuery,

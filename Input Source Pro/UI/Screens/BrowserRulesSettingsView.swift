@@ -22,41 +22,33 @@ struct BrowserRulesListColumn: View {
             .contains(where: preferencesVM.isBrowserEnabled)
     }
 
-    private func ruleHasWarning(_ rule: BrowserRule) -> Bool {
-        let hasMissingKeyboard = !(rule.inputSourceId ?? "").isEmpty && rule.forcedKeyboard == nil
-        return RuleWarningReason.browserRuleWarning(
-            value: rule.value,
-            hasConfiguredAction: rule.hasConfiguredAction,
-            hasMissingKeyboard: hasMissingKeyboard
-        ) != nil
-    }
-
-    private var visibleRules: [BrowserRule] {
+    private func visibleRules(in snapshot: RuleListSnapshot) -> [BrowserRule] {
         let query = rulesSelection.browserSearchQuery
         let retained = selectionQuery == query ? rulesSelection.selectedBrowserRules : []
         return browserRules.filter {
             retained.contains($0) || RuleSearchFilter.matches(
                 query: query,
-                fields: [$0.friendlyName, $0.value, $0.type.name, $0.sample, $0.forcedKeyboard?.name]
+                fields: [$0.friendlyName, $0.value, $0.type.name, $0.sample, snapshot.keyboard(for: $0.inputSourceId)?.name]
             )
         }
     }
 
     private var visibleSelection: Set<BrowserRule> {
-        rulesSelection.selectedBrowserRules.intersection(visibleRules)
+        rulesSelection.selectedBrowserRules.intersection(visibleRules(in: RuleListSnapshot()))
     }
 
     var body: some View {
         let _ = ruleChangeVersion
-        let filteredRules = visibleRules
+        let snapshot = RuleListSnapshot()
+        let filteredRules = visibleRules(in: snapshot)
         let activeColumns = RuleActiveIconColumns(
             hideIndicator: filteredRules.contains { $0.hideIndicator },
             forceEnglishPunctuation: filteredRules.contains { $0.forceEnglishPunctuation },
             restoreStrategy: filteredRules.contains { $0.keyboardRestoreStrategy != nil },
             functionKeyMode: filteredRules.contains { $0.functionKeyMode != nil },
-            warningBeforeKeyboard: filteredRules.contains { ruleHasWarning($0) && $0.forcedKeyboard != nil },
-            forcedKeyboard: filteredRules.contains { $0.forcedKeyboard != nil },
-            warningOnly: filteredRules.contains { ruleHasWarning($0) && $0.forcedKeyboard == nil }
+            warningBeforeKeyboard: filteredRules.contains { snapshot.warning(for: $0) != nil && snapshot.keyboard(for: $0.inputSourceId) != nil },
+            forcedKeyboard: filteredRules.contains { snapshot.keyboard(for: $0.inputSourceId) != nil },
+            warningOnly: filteredRules.contains { snapshot.warning(for: $0) != nil && snapshot.keyboard(for: $0.inputSourceId) == nil }
         )
         let alignIcons = activeColumns.shouldAlign(inListWidth: rulesLayout.rulesListWidth)
 
@@ -107,7 +99,8 @@ struct BrowserRulesListColumn: View {
                             isSelected: rulesSelection.selectedBrowserRules.contains(rule),
                             alignIcons: alignIcons,
                             activeColumns: activeColumns,
-                            rule: rule
+                            rule: rule,
+                            snapshot: snapshot
                         )
                         .contextMenu {
                             Button(rule.disabled ? "Enable".i18n() : "Disable".i18n()) {

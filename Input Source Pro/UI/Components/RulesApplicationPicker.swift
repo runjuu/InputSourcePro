@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct ApplicationPicker: View {
     let filteredApps: [AppRule]
+    let snapshot: RuleListSnapshot
     let hasApps: Bool
     @Binding var selectedApp: Set<AppRule>
     @Binding var searchQuery: String
@@ -24,11 +25,11 @@ struct ApplicationPicker: View {
             restoreStrategy: filteredApps.contains { preferencesVM.keyboardRestoreStrategy(for: $0) != nil },
             functionKeyMode: filteredApps.contains { $0.functionKeyMode != nil },
             warningBeforeKeyboard: filteredApps.contains {
-                preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: $0.bundleId) && $0.forcedKeyboard != nil
+                preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: $0.bundleId) && snapshot.keyboard(for: $0.inputSourceId) != nil
             },
-            forcedKeyboard: filteredApps.contains { $0.forcedKeyboard != nil },
+            forcedKeyboard: filteredApps.contains { snapshot.keyboard(for: $0.inputSourceId) != nil },
             warningOnly: filteredApps.contains {
-                preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: $0.bundleId) && $0.forcedKeyboard == nil
+                preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: $0.bundleId) && snapshot.keyboard(for: $0.inputSourceId) == nil
             }
         )
         let alignIcons = activeColumns.shouldAlign(inListWidth: listWidth)
@@ -54,6 +55,7 @@ struct ApplicationPicker: View {
                 List(filteredApps, id: \.self, selection: $selectedApp) { app in
                     ApplicationPickerRow(
                         app: app,
+                        snapshot: snapshot,
                         isSelected: selectedApp.contains(app),
                         alignIcons: alignIcons,
                         activeColumns: activeColumns,
@@ -132,6 +134,7 @@ struct ApplicationPicker: View {
 
 private struct ApplicationPickerRow: View {
     @ObservedObject var app: AppRule
+    let snapshot: RuleListSnapshot
 
     @EnvironmentObject var preferencesVM: PreferencesVM
 
@@ -172,6 +175,7 @@ private struct ApplicationPickerRow: View {
             Spacer(minLength: 4)
 
             HStack(spacing: 6) {
+                let forcedKeyboard = snapshot.keyboard(for: app.inputSourceId)
                 let hasWarning = preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: app.bundleId)
 
                 RuleIconSlot(isVisible: app.hideIndicator, aligned: alignIcons && activeColumns.hideIndicator) {
@@ -225,13 +229,13 @@ private struct ApplicationPickerRow: View {
                 }
 
                 RuleIconSlot(
-                    isVisible: hasWarning && app.forcedKeyboard != nil,
+                    isVisible: hasWarning && forcedKeyboard != nil,
                     aligned: alignIcons && activeColumns.warningBeforeKeyboard
                 ) {
                     RuleWarningIcon(toolTip: "Enhanced Mode Required".i18n())
                 }
 
-                if let forcedKeyboard = app.forcedKeyboard {
+                if let forcedKeyboard {
                     InputSourceIconView(inputSource: forcedKeyboard, height: keyboardIconSize)
                         .foregroundColor(.primary)
                         .opacity(isSelected ? 0.92 : 0.85)

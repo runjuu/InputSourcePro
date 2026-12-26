@@ -6,6 +6,7 @@ struct BrowserRuleRow: View {
     var activeColumns: RuleActiveIconColumns = RuleActiveIconColumns()
 
     @ObservedObject var rule: BrowserRule
+    let snapshot: RuleListSnapshot
     @EnvironmentObject var preferencesVM: PreferencesVM
 
     let imgSize: CGFloat = 16
@@ -25,17 +26,8 @@ struct BrowserRuleRow: View {
             .accessibilityLabel(displayTitle.isEmpty ? "New Rule".i18n() : displayTitle)
             .padding(.top, 1)
 
-            let hasAnyAction = rule.forcedKeyboard != nil
-                || rule.hideIndicator
-                || rule.forceEnglishPunctuation
-                || rule.keyboardRestoreStrategy != nil
-                || rule.functionKeyMode != nil
-            let hasMissingKeyboard = !(rule.inputSourceId ?? "").isEmpty && rule.forcedKeyboard == nil
-            let warningMessage = RuleWarningReason.browserRuleWarning(
-                value: rule.value,
-                hasConfiguredAction: hasAnyAction,
-                hasMissingKeyboard: hasMissingKeyboard
-            )
+            let forcedKeyboard = snapshot.keyboard(for: rule.inputSourceId)
+            let warningMessage = snapshot.warning(for: rule)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(displayTitle.isEmpty ? "New Rule".i18n() : displayTitle)
@@ -110,13 +102,13 @@ struct BrowserRuleRow: View {
                 }
 
                 RuleIconSlot(
-                    isVisible: hasWarning && rule.forcedKeyboard != nil,
+                    isVisible: hasWarning && forcedKeyboard != nil,
                     aligned: alignIcons && activeColumns.warningBeforeKeyboard
                 ) {
                     RuleWarningIcon(toolTip: warningMessage)
                 }
 
-                if let forcedKeyboard = rule.forcedKeyboard {
+                if let forcedKeyboard {
                     InputSourceIconView(inputSource: forcedKeyboard, height: imgSize)
                         .foregroundColor(.primary)
                         .opacity(isSelected ? 0.92 : 0.85)

@@ -60,7 +60,7 @@ extension BrowserRule {
     }
 
     @MainActor
-    private func hasConfiguredAction(in sources: @autoclosure () -> [InputSource]) -> Bool {
+    func hasConfiguredAction(in sources: @autoclosure () -> [InputSource]) -> Bool {
         hideIndicator || forceEnglishPunctuation || functionKeyMode != nil || keyboardRestoreStrategy != nil
             || forcedKeyboard(in: sources()) != nil
     }

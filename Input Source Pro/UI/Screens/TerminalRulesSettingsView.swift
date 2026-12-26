@@ -14,45 +14,32 @@ struct TerminalRulesListColumn: View {
             .contains(where: preferencesVM.isTerminalEnabled)
     }
 
-    private func ruleHasWarning(_ rule: TerminalRule) -> Bool {
-        let hasAnyAction = rule.forcedKeyboard != nil
-            || rule.hideIndicator
-            || rule.forceEnglishPunctuation
-            || rule.keyboardRestoreStrategy != nil
-            || rule.functionKeyMode != nil
-        let hasMissingKeyboard = !(rule.inputSourceId ?? "").isEmpty && rule.forcedKeyboard == nil
-        return RuleWarningReason.terminalRuleWarning(
-            program: rule.program,
-            hasConfiguredAction: hasAnyAction,
-            hasMissingKeyboard: hasMissingKeyboard
-        ) != nil
-    }
-
-    private var visibleRules: [TerminalRule] {
+    private func visibleRules(in snapshot: RuleListSnapshot) -> [TerminalRule] {
         let query = rulesSelection.terminalSearchQuery
         let retained = selectionQuery == query ? rulesSelection.selectedTerminalRuleIds : []
         return preferencesVM.terminalRules.filter {
             retained.contains($0.id) || RuleSearchFilter.matches(
                 query: query,
-                fields: [$0.program, $0.forcedKeyboard?.name]
+                fields: [$0.program, snapshot.keyboard(for: $0.inputSourceId)?.name]
             )
         }
     }
 
     private var visibleSelection: Set<UUID> {
-        rulesSelection.selectedTerminalRuleIds.intersection(visibleRules.map(\.id))
+        rulesSelection.selectedTerminalRuleIds.intersection(visibleRules(in: RuleListSnapshot()).map(\.id))
     }
 
     var body: some View {
-        let filteredRules = visibleRules
+        let snapshot = RuleListSnapshot()
+        let filteredRules = visibleRules(in: snapshot)
         let activeColumns = RuleActiveIconColumns(
             hideIndicator: filteredRules.contains { $0.hideIndicator },
             forceEnglishPunctuation: filteredRules.contains { $0.forceEnglishPunctuation },
             restoreStrategy: filteredRules.contains { $0.keyboardRestoreStrategy != nil },
             functionKeyMode: filteredRules.contains { $0.functionKeyMode != nil },
-            warningBeforeKeyboard: filteredRules.contains { ruleHasWarning($0) && $0.forcedKeyboard != nil },
-            forcedKeyboard: filteredRules.contains { $0.forcedKeyboard != nil },
-            warningOnly: filteredRules.contains { ruleHasWarning($0) && $0.forcedKeyboard == nil }
+            warningBeforeKeyboard: filteredRules.contains { snapshot.warning(for: $0) != nil && snapshot.keyboard(for: $0.inputSourceId) != nil },
+            forcedKeyboard: filteredRules.contains { snapshot.keyboard(for: $0.inputSourceId) != nil },
+            warningOnly: filteredRules.contains { snapshot.warning(for: $0) != nil && snapshot.keyboard(for: $0.inputSourceId) == nil }
         )
         let alignIcons = activeColumns.shouldAlign(inListWidth: rulesLayout.rulesListWidth)
 
@@ -89,7 +76,8 @@ struct TerminalRulesListColumn: View {
                             isSelected: rulesSelection.selectedTerminalRuleIds.contains(rule.id),
                             alignIcons: alignIcons,
                             activeColumns: activeColumns,
-                            rule: rule
+                            rule: rule,
+                            snapshot: snapshot
                         )
                         .contextMenu {
                             Button(rule.disabled ? "Enable".i18n() : "Disable".i18n()) {
