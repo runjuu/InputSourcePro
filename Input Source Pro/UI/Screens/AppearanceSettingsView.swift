@@ -740,7 +740,20 @@ struct AppearanceSettingsView: View {
     }
 
     static func previewSlideOffsetY(for preferences: Preferences) -> CGFloat {
-        (preferences.indicatorCaretPosition ?? .above) == .below ? -8 : 8
+        let usesCaret = preferences.isAlwaysDisplayIndicatorNearMouseEnabled
+            ? preferences.isAlwaysOnIndicatorEnabled
+            : preferences.isEnhancedModeEnabled && preferences.tryToDisplayIndicatorNearCursor
+        let position: IndicatorActuallyPositionKind
+        if usesCaret {
+            position = .inputCursor
+        } else {
+            switch preferences.indicatorPosition ?? .nearMouse {
+            case .nearMouse: position = .nearMouse
+            case .windowCorner: position = .windowCorner
+            case .screenCorner: position = .screenCorner
+            }
+        }
+        return -IndicatorWindowController.slideOffsetY(for: position, preferences: preferences)
     }
 
     private func replayPreviewAnimation(for style: IndicatorAnimationStyle) {

@@ -162,26 +162,27 @@ class IndicatorWindowController: FloatWindowController {
         case .pop:
             return centeredScaleTransform(isPresenting ? 0.88 : 0.90, in: view)
         case .slide:
-            return CATransform3DMakeTranslation(0, resolvedSlideOffsetY(), 0)
+            let offset = Self.slideOffsetY(for: lastMovePositionKind, preferences: preferencesVM.preferences)
+            return CATransform3DMakeTranslation(0, offset, 0)
         }
     }
 
-    private func resolvedSlideOffsetY() -> CGFloat {
-        if lastMovePositionKind?.isInputArea == true {
-            return (preferencesVM.preferences.indicatorCaretPosition ?? .above) == .below ? 6 : -6
-        }
-        if lastMovePositionKind == .nearMouse {
+    static func slideOffsetY(for position: IndicatorActuallyPositionKind?, preferences: Preferences) -> CGFloat {
+        switch position {
+        case .inputCursor, .inputRect:
+            return preferences.indicatorCaretPosition == .below ? 6 : -6
+        case .nearMouse:
             return 5
-        }
-        if lastMovePositionKind == .windowCorner || lastMovePositionKind == .screenCorner {
-            switch preferencesVM.preferences.indicatorPositionAlignment ?? .bottomRight {
+        case .windowCorner, .screenCorner:
+            switch preferences.indicatorPositionAlignment ?? .bottomRight {
             case .topLeft, .topCenter, .topRight:
                 return 6
             default:
                 return -6
             }
+        case .floatingApp, nil:
+            return -6
         }
-        return -6
     }
 
     private func centeredScaleTransform(_ scale: CGFloat, in view: NSView) -> CATransform3D {
