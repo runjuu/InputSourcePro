@@ -12,7 +12,9 @@ extension KeyboardConfig {
         }
 
         set {
-            textColorHex = newValue?.hexWithAlpha
+            let hex = newValue?.hexWithAlpha
+            guard self.textColor?.hexWithAlpha != hex else { return }
+            textColorHex = hex
         }
     }
 
@@ -26,7 +28,9 @@ extension KeyboardConfig {
         }
 
         set {
-            bgColorHex = newValue?.hexWithAlpha
+            let hex = newValue?.hexWithAlpha
+            guard self.bgColor?.hexWithAlpha != hex else { return }
+            bgColorHex = hex
         }
     }
 }
