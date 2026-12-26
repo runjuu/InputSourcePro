@@ -34,16 +34,6 @@ struct BrowserRuleEditView: View {
             + KeyboardRestoreStrategy.allCases.map { PickerItem(id: $0.rawValue, title: $0.name, toolTip: nil) }
     }
 
-    var sampleURL: URL? {
-        guard !sampleValue.isEmpty else { return nil }
-
-        if sampleValue.starts(with: "http://") || sampleValue.starts(with: "https://") {
-            return URL(string: sampleValue)
-        } else {
-            return URL(string: "http://\(sampleValue)")
-        }
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 5) {
@@ -98,7 +88,7 @@ struct BrowserRuleEditView: View {
                             .alignedView(width: $width, alignment: .trailing)
                         HStack {
                             TextField(ruleType.placeholder, text: $value)
-                            if let url = sampleURL, !value.isEmpty {
+                            if let url = BrowserRule.sampleURL(from: sampleValue), !value.isEmpty {
                                 let isValid = BrowserRule.validate(type: ruleType, url: url, value: value)
                                 RuleSettingIcon(
                                     systemName: isValid ? "checkmark.diamond.fill" : "xmark.diamond.fill",

@@ -102,6 +102,14 @@ extension BrowserRule {
         return rules.first { !$0.disabled && $0.validate(url: url) && $0.hasConfiguredAction(in: sources) }
     }
 
+    static func sampleURL(from sampleValue: String) -> URL? {
+        guard !sampleValue.isEmpty else { return nil }
+        if sampleValue.starts(with: "http://") || sampleValue.starts(with: "https://") {
+            return URL(string: sampleValue)
+        }
+        return URL(string: "http://\(sampleValue)")
+    }
+
     static func validate(type: BrowserRuleType, url: URL, value: String?) -> Bool {
         switch type {
         case .domainSuffix:

@@ -450,14 +450,6 @@ struct BrowserRuleDetailPane: View {
             + restoreStrategyOptionItems
     }
 
-    private var sampleURL: URL? {
-        guard !sampleValue.isEmpty else { return nil }
-        if sampleValue.starts(with: "http://") || sampleValue.starts(with: "https://") {
-            return URL(string: sampleValue)
-        }
-        return URL(string: "http://\(sampleValue)")
-    }
-
     var body: some View {
         let _ = ruleChangeVersion
         Group {
@@ -565,6 +557,7 @@ struct BrowserRuleDetailPane: View {
                                         .textFieldStyle(.roundedBorder)
                                         .focused($isValueFocused)
 
+                                    let sampleURL = BrowserRule.sampleURL(from: sampleValue)
                                     QuestionButton(
                                         helpText: "Validate".i18n(),
                                         content: {

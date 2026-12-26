@@ -92,6 +92,17 @@ final class BrowserRuleSelectionTests: XCTestCase {
         XCTAssertEqual(loads, 1)
     }
 
+    func testSampleURLMatchesTheAddressUsedForBrowserRules() throws {
+        XCTAssertNil(BrowserRule.sampleURL(from: "https://"))
+        XCTAssertEqual(BrowserRule.sampleURL(from: "example.org:8001/docs")?.absoluteString, "http://example.org:8001/docs")
+
+        let domain = try XCTUnwrap(BrowserRule.sampleURL(from: "HTTPS://example.org/path"))
+        XCTAssertTrue(BrowserRule.validate(type: .domain, url: domain, value: "example.org"))
+
+        let page = try XCTUnwrap(BrowserRule.sampleURL(from: "https://example.org/docs?q=%23#title"))
+        XCTAssertTrue(BrowserRule.validate(type: .urlRegex, url: page, value: #"^https://example\.org/docs\?q=%23$"#))
+    }
+
     func testURLRegexWithEmptyPatternMatchesNothing() {
         let emptyRegex = makeRule(type: .urlRegex, value: "   ", hideIndicator: true)
 
