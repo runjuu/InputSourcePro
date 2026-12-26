@@ -222,6 +222,51 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
         }
     }
 
+    func testBadgeFollowsMouseDuringATypingPauseButNotDuringScrolling() {
+        typealias Tracker = IndicatorWindowController.AlwaysNearMouse
+        let changes = PassthroughSubject<Tracker.Trigger, Never>()
+        let scrolling = PassthroughSubject<Bool, Never>()
+        let badge = CurrentValueSubject<Bool, Never>(false)
+        let reply = PassthroughSubject<PreferencesVM.IndicatorPositionInfo?, Never>()
+        var placements: [Placement] = []
+        var time: TimeInterval = 0
+        var queries = 0
+        let subscription = Tracker.placementPublisher(
+            isScrolling: scrolling.eraseToAnyPublisher(), changes: changes.eraseToAnyPublisher(),
+            badgeVisible: badge.eraseToAnyPublisher(), now: { time }
+        ) {
+            queries += 1
+            return reply.eraseToAnyPublisher()
+        }.sink { placements.append($0) }
+        defer { subscription.cancel() }
+
+        changes.send(.refresh)
+        time += 0.05
+        reply.send((.inputCursor, point))
+        changes.send(.text)
+        XCTAssertEqual(placements, [.mouse, .caret(point), .hidden])
+        badge.send(true)
+        for _ in 0..<6 {
+            time += 0.18
+            changes.send(.text)
+            XCTAssertEqual(placements.last, .mouse)
+        }
+        badge.send(false)
+        XCTAssertEqual(placements.last, .hidden)
+        XCTAssertEqual(queries, 1, "The badge must not interrupt the typing pause")
+
+        badge.send(true)
+        scrolling.send(true)
+        XCTAssertEqual(placements.last, .hidden)
+        scrolling.send(false)
+        XCTAssertEqual(placements.last, .mouse)
+        reply.send((.inputCursor, point))
+        XCTAssertEqual(placements.last, .caret(point))
+        badge.send(false)
+        XCTAssertEqual(placements.last, .caret(point))
+        XCTAssertEqual(queries, 2)
+    }
+
     func testFunctionKeyBadgesRemainReadableAtCaretUntilExpiry() {
         let controller = IndicatorViewController()
         let inputSource = InputSource.getCurrentInputSource()

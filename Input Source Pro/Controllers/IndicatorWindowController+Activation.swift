@@ -306,12 +306,16 @@ extension IndicatorWindowController {
         static func placementPublisher(
             isScrolling: AnyPublisher<Bool, Never>,
             changes: AnyPublisher<Trigger, Never> = Empty().eraseToAnyPublisher(),
+            badgeVisible: AnyPublisher<Bool, Never> = Just(false).eraseToAnyPublisher(),
+            now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
             helper: @escaping () -> Placement? = { nil },
             getPosition: @escaping () -> AnyPublisher<PreferencesVM.IndicatorPositionInfo?, Never>
         ) -> AnyPublisher<Placement, Never> {
-            AnyPublisher<Placement, Never>.create { subscriber in
+            let scrolling = isScrolling.share(replay: 1)
+            let placements = AnyPublisher<Placement, Never>.create { subscriber in
                 var lastPlacement = Placement.mouse
                 let gate = CaretQueryGate<Placement>(
+                    now: now,
                     delay: { Timer.delay(seconds: $0) },
                     helper: helper,
                     query: {
@@ -325,7 +329,7 @@ extension IndicatorWindowController {
                         subscriber.send(placement ?? (lastPlacement == .mouse ? .mouse : .hidden))
                     }
                 )
-                let events = isScrolling
+                let events = scrolling
                     .map { $0 ? Trigger.scrolling : .resumed }
                     .merge(with: changes)
                     .prepend(.activated)
@@ -336,8 +340,14 @@ extension IndicatorWindowController {
                     events.cancel()
                 }
             }
-            .removeDuplicates()
-            .eraseToAnyPublisher()
+            // A short-lived shortcut badge can expire entirely during a typing pause.
+            // Follow the pointer until a fresh caret arrives, except while scrolling.
+            return Publishers.CombineLatest3(scrolling.prepend(false), placements, badgeVisible)
+                .map { scrolling, placement, badge in
+                    badge && !scrolling && placement == .hidden ? .mouse : placement
+                }
+                .removeDuplicates()
+                .eraseToAnyPublisher()
         }
     }
 
@@ -380,6 +390,7 @@ extension IndicatorWindowController {
                     .eraseToAnyPublisher()
             }
             .prepend(nil)
+            .share(replay: 1)
             .eraseToAnyPublisher()
 
         // Re-render when the indicator's look changes in Settings (style, size,
@@ -444,9 +455,11 @@ extension IndicatorWindowController {
                    let app = appKind?.getApp(),
                    self.preferencesVM.isAbleToQueryLocation(app)
                 {
-                    placement = self.caretPlacementPublisher(app: app)
-                        .share(replay: 1)
-                        .eraseToAnyPublisher()
+                    placement = self.caretPlacementPublisher(
+                        app: app, badgeVisible: badge.map { $0 != nil }.removeDuplicates().eraseToAnyPublisher()
+                    )
+                    .share(replay: 1)
+                    .eraseToAnyPublisher()
                 } else {
                     placement = Just(.mouse).eraseToAnyPublisher()
                 }
@@ -484,7 +497,9 @@ extension IndicatorWindowController {
 
     /// Where the always-on indicator would put the indicator for this app, driven
     /// by the same signals it uses (caret changes, a 1s poll, scrolling).
-    private func caretPlacementPublisher(app: NSRunningApplication) -> AnyPublisher<AlwaysNearMouse.Placement, Never> {
+    private func caretPlacementPublisher(
+        app: NSRunningApplication, badgeVisible: AnyPublisher<Bool, Never> = Just(false).eraseToAnyPublisher()
+    ) -> AnyPublisher<AlwaysNearMouse.Placement, Never> {
         let isScrolling = NSEvent.watch(matching: [.scrollWheel])
             .flatMapLatest { _ in
                 Timer.delay(seconds: 0.3).mapTo(false).prepend(true)
@@ -496,6 +511,7 @@ extension IndicatorWindowController {
         return AlwaysNearMouse.placementPublisher(
             isScrolling: isScrolling,
             changes: Self.caretTrackingEvents(app: app),
+            badgeVisible: badgeVisible,
             helper: {
                 guard CaretPalette.shared.isEnabled, !NSApplication.isSpotlightLikeApp(app.bundleIdentifier) else { return nil }
                 if let point = CaretPalette.shared.point(for: app) { return .caret(point) }
