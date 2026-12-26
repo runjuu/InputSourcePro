@@ -41,29 +41,7 @@ class BrowserRuleMenuItem: NSMenuItem {
     }
 
     @objc func forceKeyboard(_: Any) {
-        let inputSourceId = inputSource?.persistentIdentifier ?? ""
-        let host = url.host ?? ""
-
-        if let browserRule = browserRule {
-            preferencesVM.updateBrowserRule(
-                browserRule,
-                type: .domain,
-                value: host,
-                sample: url.absoluteString,
-                inputSourceId: inputSourceId,
-                hideIndicator: browserRule.hideIndicator,
-                keyboardRestoreStrategy: browserRule.keyboardRestoreStrategy
-            )
-        } else {
-            preferencesVM.addBrowserRule(
-                type: .domain,
-                value: host,
-                sample: url.absoluteString,
-                inputSourceId: inputSourceId,
-                hideIndicator: false,
-                keyboardRestoreStrategy: nil
-            )
-        }
+        preferencesVM.setBrowserKeyboard(inputSource?.persistentIdentifier ?? "", for: url)
 
         if let inputSource {
             inputSourceVM.select(inputSource: inputSource, app: app)

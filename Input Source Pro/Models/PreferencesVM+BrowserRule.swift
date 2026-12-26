@@ -9,11 +9,12 @@ extension PreferencesVM {
         sample: String,
         inputSourceId: String,
         hideIndicator: Bool,
-        keyboardRestoreStrategy: KeyboardRestoreStrategy?
+        keyboardRestoreStrategy: KeyboardRestoreStrategy?,
+        createdAt: Date = Date()
     ) {
         let rule = BrowserRule(context: container.viewContext)
 
-        rule.createdAt = Date()
+        rule.createdAt = createdAt
         rule.type = type
         rule.value = value
         rule.sample = sample
@@ -55,6 +56,42 @@ extension PreferencesVM {
         }
     }
 
+    /// Sets the keyboard for this website only, leaving a broader rule that matches it unchanged.
+    func setBrowserKeyboard(_ inputSourceId: String, for url: URL) {
+        let rules = getBrowserRules()
+        let matched = BrowserRule.firstEnabledRule(matching: url, in: rules)
+        let own = BrowserRule.firstEnabledRule(matching: url, in: rules.filter { $0.type == .domain })
+        let host = url.host ?? ""
+        // Earlier rules win. Use a whole second because settings backups drop fractions.
+        let createdAt = matched?.createdAt?.addingTimeInterval(-1) ?? Date()
+
+        if let own {
+            if own !== matched {
+                own.createdAt = createdAt
+            }
+
+            updateBrowserRule(
+                own,
+                type: .domain,
+                value: host,
+                sample: url.absoluteString,
+                inputSourceId: inputSourceId,
+                hideIndicator: own.hideIndicator,
+                keyboardRestoreStrategy: own.keyboardRestoreStrategy
+            )
+        } else {
+            addBrowserRule(
+                type: .domain,
+                value: host,
+                sample: url.absoluteString,
+                inputSourceId: inputSourceId,
+                hideIndicator: matched?.hideIndicator ?? false,
+                keyboardRestoreStrategy: matched?.keyboardRestoreStrategy,
+                createdAt: createdAt
+            )
+        }
+    }
+
     func toggleBrowserRule(_ rule: BrowserRule) {
         if saveContext({
             rule.disabled.toggle()
@@ -65,6 +102,7 @@ extension PreferencesVM {
 
     private func getBrowserRules() -> [BrowserRule] {
         let request = NSFetchRequest<BrowserRule>(entityName: "BrowserRule")
+        request.sortDescriptors = [NSSortDescriptor(key: "createdAt", ascending: true)]
 
         do {
             return try container.viewContext.fetch(request)

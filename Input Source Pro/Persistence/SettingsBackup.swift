@@ -449,7 +449,8 @@ struct SettingsBackupBrowserRule: Codable {
 
     func insert(in context: NSManagedObjectContext) {
         let rule = BrowserRule(context: context)
-        rule.createdAt = createdAt
+        // Rules apply in this order, and a rule without a date could never be overridden from the menu.
+        rule.createdAt = createdAt ?? Date()
         rule.disabled = disabled ?? false
         rule.hideIndicator = hideIndicator ?? false
         rule.inputSourceId = inputSourceId
