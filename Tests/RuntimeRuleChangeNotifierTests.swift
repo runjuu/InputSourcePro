@@ -517,6 +517,50 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         XCTAssertEqual(vm.preferences.indicatorSize, .large)
     }
 
+    func testSyncedAppearancePreviewPreservesUndoAndRedo() {
+        let vm = makePreferencesVM(restoring: ["isAutoAppearanceMode", "appearanceMode", "indicatorOpacity"])
+        vm.update(undoable: false) {
+            $0.isAutoAppearanceMode = true
+            $0.appearanceMode = .light
+            $0.indicatorOpacity = 1
+        }
+        let picker = AppearanceSettingsView.appearanceModeBinding(for: vm)
+        vm.undoManager.groupsByEvent = false
+        vm.undoManager.beginUndoGrouping()
+        vm.update { $0.indicatorOpacity = 0.5 }
+        vm.undoManager.endUndoGrouping()
+        vm.undoManager.groupsByEvent = true
+
+        picker.wrappedValue = .dark
+        XCTAssertEqual(vm.preferences.appearanceMode, .dark)
+        vm.syncPreviewAppearance(with: .light)
+        vm.undoManager.undo()
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 1)
+        XCTAssertEqual(vm.preferences.appearanceMode, .light)
+        XCTAssertFalse(vm.undoManager.canUndo)
+
+        picker.wrappedValue = .dark
+        guard vm.undoManager.canRedo else { return XCTFail("Previewing a color scheme erased Redo") }
+        vm.undoManager.redo()
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.5)
+        XCTAssertEqual(vm.preferences.appearanceMode, .dark)
+    }
+
+    func testManualAppearanceSelectionUndoesAndRedoes() {
+        let vm = makePreferencesVM(restoring: ["isAutoAppearanceMode", "appearanceMode"])
+        vm.update(undoable: false) {
+            $0.isAutoAppearanceMode = false
+            $0.appearanceMode = .light
+        }
+        let picker = AppearanceSettingsView.appearanceModeBinding(for: vm)
+        picker.wrappedValue = .dark
+        XCTAssertEqual(vm.preferences.appearanceMode, .dark)
+        vm.undoManager.undo()
+        XCTAssertEqual(vm.preferences.appearanceMode, .light)
+        vm.undoManager.redo()
+        XCTAssertEqual(vm.preferences.appearanceMode, .dark)
+    }
+
     func testUndoTurningOnSyncRestoresTheManualAppearance() {
         let vm = makePreferencesVM(restoring: ["isAutoAppearanceMode", "appearanceMode"])
         vm.update {

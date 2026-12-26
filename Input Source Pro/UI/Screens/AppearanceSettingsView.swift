@@ -18,17 +18,6 @@ struct AppearanceSettingsView: View {
     @State private var previewCapsLockGeneration = 0
 
     var body: some View {
-        let appearanceModeBinding = Binding(
-            get: {
-                preferencesVM.preferences.appearanceMode ?? .dark
-            },
-            set: { newValue in
-                preferencesVM.update {
-                    $0.appearanceMode = newValue
-                }
-            }
-        )
-
         VStack(spacing: 0) {
             VStack(spacing: 18) {
                 LiquidGlassSegmentedPicker(
@@ -36,7 +25,7 @@ struct AppearanceSettingsView: View {
                         LiquidGlassSegmentedOption(value: Preferences.AppearanceMode.light, title: "In Light Mode".i18n()),
                         LiquidGlassSegmentedOption(value: Preferences.AppearanceMode.dark, title: "In Dark Mode".i18n()),
                     ],
-                    selection: appearanceModeBinding,
+                    selection: Self.appearanceModeBinding(for: preferencesVM),
                     accessibilityLabel: "Appearance".i18n()
                 )
 
@@ -55,6 +44,17 @@ struct AppearanceSettingsView: View {
         .onDisappear {
             NSColorPanel.shared.close()
         }
+    }
+
+    static func appearanceModeBinding(for preferencesVM: PreferencesVM) -> Binding<Preferences.AppearanceMode> {
+        Binding(
+            get: { preferencesVM.preferences.appearanceMode ?? .dark },
+            set: { newValue in
+                preferencesVM.update {
+                    $0.appearanceMode = newValue
+                }
+            }
+        )
     }
 
     static func syncAppearanceBinding(for preferencesVM: PreferencesVM, colorScheme: ColorScheme) -> Binding<Bool> {
