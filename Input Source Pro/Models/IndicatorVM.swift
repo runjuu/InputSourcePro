@@ -361,7 +361,9 @@ extension IndicatorVM {
                 let registrations = ShortcutConflict.registrations(for: self.shortcutBindings()) {
                     KeyboardShortcuts.getShortcut(for: .init($0))
                 }
-                self.shortcutsConflictingWithDisplay = registrations.conflictingIDs
+                if self.shortcutsConflictingWithDisplay != registrations.conflictingIDs {
+                    self.shortcutsConflictingWithDisplay = registrations.conflictingIDs
+                }
                 self.shortcutTriggerManager.updateBindings(registrations.active)
             }
             .store(in: cancelBag)

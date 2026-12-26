@@ -22,7 +22,25 @@ enum ShortcutConflict {
         for bindings: [ShortcutBinding],
         keyboardShortcut: (String) -> KeyboardShortcuts.Shortcut?
     ) -> (active: [ShortcutBinding], conflictingIDs: Set<String>) {
-        (bindings, [])
+        guard let display = bindings.first(where: { $0.id == PreferencesVM.showCurrentInputSourceShortcutId })
+        else { return (bindings, []) }
+
+        let conflicts: [ShortcutBinding]
+        switch display.mode {
+        case .keyboardShortcut:
+            guard let shortcut = keyboardShortcut(display.id) else { return (bindings, []) }
+            conflicts = bindings.filter {
+                $0.id != display.id && $0.mode == .keyboardShortcut && keyboardShortcut($0.id) == shortcut
+            }
+        case .singleModifier:
+            guard let combo = display.modifierCombo, !combo.keys.isEmpty else { return (bindings, []) }
+            conflicts = bindings.filter {
+                $0.id != display.id && $0.mode == .singleModifier && $0.modifierCombo == combo
+            }
+        }
+
+        let conflictingIDs = Set(conflicts.map(\.id))
+        return (bindings.filter { !conflictingIDs.contains($0.id) }, conflictingIDs)
     }
 
     static func owner<Shortcut: Equatable>(

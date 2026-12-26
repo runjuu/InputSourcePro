@@ -390,6 +390,11 @@ struct ShortcutControlsRow: View {
     @State private var lastAcceptedKeyboardShortcut: KeyboardShortcuts.Shortcut?
     @State private var conflictOwnerName: String?
 
+    private var displayConflictOwnerName: String? {
+        indicatorVM.shortcutsConflictingWithDisplay.contains(recorderId)
+            ? "Display Current Input Source".i18n() : nil
+    }
+
     var body: some View {
         let isComboSelection = (modifierSelection?.keys.count ?? 0) > 1
         let triggerOptions = isComboSelection
@@ -433,8 +438,8 @@ struct ShortcutControlsRow: View {
                 }
             }
 
-            if let conflictOwnerName {
-                Text(ShortcutConflict.message(with: conflictOwnerName))
+            if let owner = conflictOwnerName ?? displayConflictOwnerName {
+                Text(ShortcutConflict.message(with: owner))
                     .font(.caption)
                     .foregroundColor(.red)
                     .fixedSize(horizontal: false, vertical: true)
