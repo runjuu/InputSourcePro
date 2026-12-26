@@ -821,18 +821,7 @@ struct IndicatorViewConfig {
             let isDark = targetAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let defaultColor = NSColor(isDark ? IndicatorColor.background.dark : IndicatorColor.background.light)
 
-            let srgbColor = color?.usingColorSpace(.sRGB)
-            let matchesDefault: Bool
-            if let srgbColor, let target = defaultColor.usingColorSpace(.sRGB) {
-                matchesDefault = abs(srgbColor.redComponent - target.redComponent) < 0.02
-                    && abs(srgbColor.greenComponent - target.greenComponent) < 0.02
-                    && abs(srgbColor.blueComponent - target.blueComponent) < 0.02
-                    && abs(srgbColor.alphaComponent - target.alphaComponent) < 0.5 / 255
-            } else {
-                matchesDefault = color == nil
-            }
-
-            if matchesDefault {
+            if color == nil || color?.hexWithAlpha == defaultColor.hexWithAlpha {
                 guard tintStrength > 0.005 else {
                     resolvedTint = nil
                     return
@@ -842,7 +831,7 @@ struct IndicatorViewConfig {
                 return
             }
 
-            if let tint = srgbColor ?? color {
+            if let tint = color?.usingColorSpace(.sRGB) ?? color {
                 let tintAlpha = (0.18 + tintStrength * 0.60) * min(tint.alphaComponent, 1.0) * resolvedAlpha
                 resolvedTint = tint.withAlphaComponent(tintAlpha)
             }

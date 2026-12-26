@@ -18,11 +18,58 @@ struct AppearanceSettingsView: View {
     @State private var previewCapsLockGeneration = 0
     @State private var previewBaseWidth: CGFloat? = nil
 
-    static func syncAppearanceBinding(for preferencesVM: PreferencesVM, colorScheme: ColorScheme) -> Binding<Bool> {
-        preferencesVM.binding(\.isAutoAppearanceMode)
+    var body: some View {
+        let appearanceModeBinding = Binding(
+            get: {
+                preferencesVM.preferences.appearanceMode ?? .dark
+            },
+            set: { newValue in
+                preferencesVM.update {
+                    $0.appearanceMode = newValue
+                }
+            }
+        )
+
+        VStack(spacing: 0) {
+            VStack(spacing: 18) {
+                LiquidGlassSegmentedPicker(
+                    options: [
+                        LiquidGlassSegmentedOption(value: Preferences.AppearanceMode.light, title: "In Light Mode".i18n()),
+                        LiquidGlassSegmentedOption(value: Preferences.AppearanceMode.dark, title: "In Dark Mode".i18n()),
+                    ],
+                    selection: appearanceModeBinding,
+                    accessibilityLabel: "Appearance".i18n()
+                )
+
+                indicatorPreview
+            }
+            .padding([.horizontal, .top])
+
+            settings
+        }
+        .settingsScrollBackground()
+        .onAppear { preferencesVM.syncPreviewAppearance(with: colorScheme) }
+        .onChange(of: colorScheme) { preferencesVM.syncPreviewAppearance(with: $0) }
+        .onDisappear {
+            NSColorPanel.shared.close()
+        }
     }
 
-    var body: some View {
+    static func syncAppearanceBinding(for preferencesVM: PreferencesVM, colorScheme: ColorScheme) -> Binding<Bool> {
+        Binding(
+            get: { preferencesVM.preferences.isAutoAppearanceMode },
+            set: { enabled in
+                preferencesVM.update {
+                    $0.isAutoAppearanceMode = enabled
+                    if enabled {
+                        $0.appearanceMode = colorScheme == .dark ? .dark : .light
+                    }
+                }
+            }
+        )
+    }
+
+    private var settings: some View {
         let infoBinding = Binding(
             get: {
                 preferencesVM.preferences.indicatorInfo ?? .iconAndTitle
@@ -161,30 +208,8 @@ struct AppearanceSettingsView: View {
         }()
         let indicatorPickerWidth = max(140, ceil(indicatorPickerTitleWidth) + 44)
 
-        let appearanceModeBinding = Binding(
-            get: {
-                preferencesVM.preferences.appearanceMode ?? .dark
-            },
-            set: { newValue in
-                preferencesVM.update {
-                    $0.appearanceMode = newValue
-                }
-            }
-        )
-
-        ScrollView {
+        return ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                LiquidGlassSegmentedPicker(
-                    options: [
-                        LiquidGlassSegmentedOption(value: Preferences.AppearanceMode.light, title: "In Light Mode".i18n()),
-                        LiquidGlassSegmentedOption(value: Preferences.AppearanceMode.dark, title: "In Dark Mode".i18n()),
-                    ],
-                    selection: appearanceModeBinding,
-                    accessibilityLabel: "Appearance".i18n()
-                )
-
-                indicatorPreview
-
                 SettingsSection(title: "Indicator") {
                     VStack(spacing: 0) {
                         HStack(spacing: 12) {
@@ -644,12 +669,6 @@ struct AppearanceSettingsView: View {
             }
             .padding()
             .padding(.bottom)
-        }
-        .settingsScrollBackground()
-        .onAppear { preferencesVM.syncPreviewAppearance(with: colorScheme) }
-        .onChange(of: colorScheme) { preferencesVM.syncPreviewAppearance(with: $0) }
-        .onDisappear {
-            NSColorPanel.shared.close()
         }
     }
 

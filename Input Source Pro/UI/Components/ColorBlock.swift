@@ -80,17 +80,6 @@ private let systemColorPresets: [ColorPreset] = [
     ColorPreset(id: "black", name: "Black", color: Color(hex: "#1C1C1E"), foreground: .white.opacity(0.88)),
 ]
 
-private func colorsApproximatelyEqual(_ lhs: Color, _ rhs: Color) -> Bool {
-    guard let a = NSColor(lhs).usingColorSpace(.sRGB),
-          let b = NSColor(rhs).usingColorSpace(.sRGB)
-    else { return false }
-
-    return abs(a.redComponent - b.redComponent) < 0.03
-        && abs(a.greenComponent - b.greenComponent) < 0.03
-        && abs(a.blueComponent - b.blueComponent) < 0.03
-        && abs(a.alphaComponent - b.alphaComponent) < 0.05
-}
-
 struct SystemColorSchemeRow: View {
     enum Selection: Equatable {
         case `default`, preset(String), custom
@@ -108,13 +97,13 @@ struct SystemColorSchemeRow: View {
     @State private var showCustomPicker = false
 
     var selection: Selection {
-        if isDefaultOverride ?? (colorsApproximatelyEqual(background, defaultBackground)
-            && colorsApproximatelyEqual(foreground, defaultForeground)) {
+        let backgroundHex = background.hexWithAlpha
+        let foregroundHex = foreground.hexWithAlpha
+        if isDefaultOverride ?? (backgroundHex == defaultBackground.hexWithAlpha && foregroundHex == defaultForeground.hexWithAlpha) {
             return .default
         }
         if let preset = systemColorPresets.first(where: {
-            colorsApproximatelyEqual(background, $0.color)
-                && colorsApproximatelyEqual(foreground, $0.foreground)
+            backgroundHex == $0.color.hexWithAlpha && foregroundHex == $0.foreground.hexWithAlpha
         }) {
             return .preset(preset.id)
         }
