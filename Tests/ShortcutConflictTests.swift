@@ -436,6 +436,49 @@ final class ShortcutConflictTests: XCTestCase {
         XCTAssertEqual(redraws, 2)
     }
 
+    func testReturningLayoutDoesNotAlsoFireTheFunctionKeysShortcut() {
+        var calls: [String] = []
+        func binding(_ id: String) -> ShortcutBinding {
+            ShortcutBinding(
+                id: id, mode: .keyboardShortcut, modifierCombo: nil,
+                singleModifierTrigger: .singlePress, onTrigger: { calls.append(id) }
+            )
+        }
+        let source = binding("fr")
+        let toggle = binding(PreferencesVM.functionKeysToggleShortcutId)
+        let shortcut = KeyboardShortcuts.Shortcut(.f, modifiers: [.control, .option])
+        var saved = [source.id: shortcut, toggle.id: shortcut]
+        let restored = ShortcutConflict.registrations(for: [source, toggle]) { saved[$0] }
+
+        for binding in restored.active where saved[binding.id] == shortcut {
+            binding.onTrigger()
+        }
+        XCTAssertEqual(calls, [toggle.id])
+        XCTAssertEqual(restored.conflictingIDs, [source.id])
+
+        saved[toggle.id] = nil
+        let cleared = ShortcutConflict.registrations(for: [source, toggle]) { saved[$0] }
+        XCTAssertTrue(cleared.active.contains { $0.id == source.id })
+        XCTAssertTrue(cleared.conflictingIDs.isEmpty)
+    }
+
+    func testReturningLayoutDoesNotTakeOverAGroupModifierShortcut() {
+        let combo = ModifierCombo(keys: [.rightOption])
+        let source = ShortcutBinding(
+            id: "fr", mode: .singleModifier, modifierCombo: combo,
+            singleModifierTrigger: .singlePress, onTrigger: {}
+        )
+        let group = ShortcutBinding(
+            id: UUID().uuidString, mode: .singleModifier, modifierCombo: combo,
+            singleModifierTrigger: .doublePress, onTrigger: {}
+        )
+
+        let restored = ShortcutConflict.registrations(for: [source, group]) { _ in nil }
+
+        XCTAssertEqual(restored.active.map(\.id), [group.id])
+        XCTAssertEqual(restored.conflictingIDs, [source.id])
+    }
+
     func testRestoredKeyboardShortcutCannotSwitchLayoutsWhileDisplayingCurrentSource() {
         let displayID = PreferencesVM.showCurrentInputSourceShortcutId
         let shortcut = KeyboardShortcuts.Shortcut(.d, modifiers: [.command, .shift])
