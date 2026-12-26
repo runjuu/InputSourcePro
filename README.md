@@ -1,10 +1,6 @@
 <p align="center">
   <a href="https://inputsource.pro" target="_blank">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="./imgs/app-icon-dark.png">
-      <source media="(prefers-color-scheme: light)" srcset="./imgs/app-icon-light.png">
-      <img height="168" src="./imgs/app-icon-light.png" alt="Input Source Pro Logo">
-    </picture>
+    <img height="200" src="https://inputsource.pro/img/app-icon.png" alt="Input Source Pro Logo">
   </a>
 </p>
 
