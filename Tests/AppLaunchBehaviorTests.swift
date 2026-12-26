@@ -253,6 +253,28 @@ final class AppLaunchBehaviorTests: XCTestCase {
         XCTAssertEqual(bringAllToFront?.keyEquivalent, "")
     }
 
+    func testEditMenuCanUndoAndRedoThroughTheWindow() throws {
+        let menu = AppMenu(title: "")
+        let commands = menu.items.compactMap(\.submenu).flatMap(\.items).filter { $0.keyEquivalent == "z" }
+        let undo = try XCTUnwrap(commands.first { $0.keyEquivalentModifierMask == .command })
+        let redo = try XCTUnwrap(commands.first { $0.keyEquivalentModifierMask == [.command, .shift] })
+        XCTAssertNil(undo.target)
+        XCTAssertNil(redo.target)
+
+        let window = NSWindow(contentRect: .zero, styleMask: .titled, backing: .buffered, defer: true)
+        let manager = try XCTUnwrap(window.undoManager)
+        var value = 1
+        manager.registerUndo(withTarget: window) { window in
+            value = 0
+            window.undoManager?.registerUndo(withTarget: window) { _ in value = 1 }
+        }
+
+        XCTAssertTrue(window.tryToPerform(try XCTUnwrap(undo.action), with: undo))
+        XCTAssertEqual(value, 0)
+        XCTAssertTrue(window.tryToPerform(try XCTUnwrap(redo.action), with: redo))
+        XCTAssertEqual(value, 1)
+    }
+
     func testPreferencesWindowSavedFrameDetection() {
         let suiteName = "AppLaunchBehaviorTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import SwiftUI
 import XCTest
 @testable import Input_Source_Pro
 
@@ -128,6 +129,67 @@ final class IndicatorLiquidGlassTests: XCTestCase {
         }
     }
 
+    func testLeavingSliderBadgeUneditedPreservesFractionalValue() throws {
+        var commits = [Double]()
+        let badge = EditableSliderValueBadge(value: 31.5, range: 14 ... 44, unit: "px") { commits.append($0) }
+        let host = NSHostingView(rootView: badge)
+        let panel = NSPanel(
+            contentRect: CGRect(origin: .zero, size: host.fittingSize), styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered, defer: false
+        )
+        defer { panel.close() }
+        panel.contentView = host
+        panel.alphaValue = 0
+        panel.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(
+                with: type, location: CGPoint(x: host.bounds.midX, y: host.bounds.midY), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+            ))
+            panel.sendEvent(event)
+        }
+
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        let editor = try XCTUnwrap(panel.firstResponder as? NSTextView)
+        XCTAssertEqual(editor.string, 31.5.formatted())
+        XCTAssertTrue(panel.makeFirstResponder(nil))
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        XCTAssertTrue(commits.isEmpty)
+    }
+
+    func testSettingsBackupRejectsOutOfRangeIndicatorValuesAndAcceptsLegacyDefaults() throws {
+        func decode(_ preferences: [String: Double]) throws -> SettingsBackup {
+            let json: [String: Any] = [
+                "schemaVersion": 1, "preferences": preferences,
+                "appRules": [], "browserRules": [], "keyboardConfigs": [], "hotKeyGroups": [],
+                "keyboardShortcuts": [:],
+            ]
+            return try PreferencesVM.decodeSettingsBackup(from: JSONSerialization.data(withJSONObject: json))
+        }
+
+        for (key, invalidValue) in [
+            "indicatorCustomSize": 1e20,
+            "indicatorOpacity": 0.1,
+            "indicatorCustomSpacing": 0.22,
+            "indicatorGlassTint": -0.1,
+            "indicatorGlassCornerRoundness": 1.1,
+            "indicatorIconGlassCornerRoundness": 1.1,
+        ] {
+            XCTAssertThrowsError(try decode([key: invalidValue]), key)
+        }
+
+        let legacy = try decode(["indicatorCustomSize": 0, "indicatorCustomSpacing": -1])
+        XCTAssertEqual(legacy.preferences.indicatorCustomSize, 0)
+        XCTAssertEqual(legacy.preferences.indicatorCustomSpacing, -1)
+        XCTAssertNoThrow(try decode([
+            "indicatorCustomSize": 31.5, "indicatorOpacity": 0.2, "indicatorCustomSpacing": 0.21,
+            "indicatorGlassTint": 0, "indicatorGlassCornerRoundness": 1, "indicatorIconGlassCornerRoundness": 0.5,
+        ]))
+    }
+
     func testSettingsBackupRoundTripsContinuousIndicatorPreferencesAndResetsLegacyOverrides() {
         withRestoredPreferences {
             var source = Preferences()
@@ -157,6 +219,25 @@ final class IndicatorLiquidGlassTests: XCTestCase {
             XCTAssertEqual(restored.indicatorPositionSpacing, .xs)
             XCTAssertEqual(restored.indicatorCustomSpacing, -1)
         }
+    }
+
+    func testGlassTintPreservesCustomBackgroundAlpha() throws {
+        guard #available(macOS 26.0, *) else {
+            throw XCTSkip("Liquid Glass requires macOS 26.0 or newer")
+        }
+
+        func tintAlpha(_ background: NSColor) throws -> CGFloat {
+            let config = IndicatorViewConfig(
+                inputSource: InputSource.getCurrentInputSource(), kind: .title, size: .medium,
+                bgColor: background, textColor: .white, appearanceMode: .dark, glassTint: 0.5
+            )
+            let glass = try XCTUnwrap(config.render() as? NSGlassEffectView)
+            return glass.tintColor?.alphaComponent ?? 0
+        }
+
+        XCTAssertEqual(try tintAlpha(.black), 0.325, accuracy: 0.001)
+        XCTAssertEqual(try tintAlpha(.black.withAlphaComponent(0.05)), 0.024, accuracy: 0.001)
+        XCTAssertEqual(try tintAlpha(.red.withAlphaComponent(0)), 0)
     }
 
     func testGlassTintAndCornerRoundnessOnMacOS26() throws {

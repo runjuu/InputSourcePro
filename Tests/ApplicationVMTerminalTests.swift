@@ -1,5 +1,6 @@
 import Combine
 import CoreData
+import SwiftUI
 import XCTest
 @testable import Input_Source_Pro
 
@@ -1218,6 +1219,50 @@ final class ApplicationVMTerminalTests: XCTestCase {
             preferencesVM.appNeedCacheKeyboard(forcedKind),
             "Terminal rule with forcedKeyboard and no restoreStrategy should not restore cached keyboard"
         )
+    }
+
+    func testCanTurnOffTerminalPunctuationWithoutEnhancedMode() throws {
+        let preferencesVM = try Self.inMemoryPreferencesVM()
+        let defaults = UserDefaults.standard
+        let previousMode = defaults.object(forKey: "isDetectSpotlightLikeApp")
+        let previousRules = defaults.object(forKey: "terminalRules")
+        defer {
+            defaults.set(previousMode, forKey: "isDetectSpotlightLikeApp")
+            defaults.set(previousRules, forKey: "terminalRules")
+        }
+
+        let rule = TerminalRule(program: "vim", forceEnglishPunctuation: true)
+        preferencesVM.update {
+            $0.isEnhancedModeEnabled = false
+            $0.terminalRules = [rule]
+        }
+        let program = TerminalProgram(key: "vim")
+        XCTAssertEqual(preferencesVM.getTerminalRule(program: program)?.forceEnglishPunctuation, true)
+
+        let detail = TerminalRuleDetailPane(selectedRuleIds: .constant([rule.id]))
+            .environmentObject(RulesSelectionState())
+            .environmentObject(preferencesVM.permissionsVM)
+            .environmentObject(preferencesVM)
+        let window = NSWindow(contentViewController: NSHostingController(rootView: detail))
+        window.setContentSize(NSSize(width: 470, height: 800))
+        defer { window.orderOut(nil) }
+        window.layoutIfNeeded()
+
+        func toggle(in view: NSView) -> NSButton? {
+            if let button = view as? NSButton, button.title == "Force English Punctuation".i18n() {
+                return button
+            }
+            return view.subviews.lazy.compactMap { toggle(in: $0) }.first
+        }
+
+        let content = try XCTUnwrap(window.contentView)
+        Self.waitUntil("The punctuation toggle reflects the selected rule") {
+            toggle(in: content)?.state == .on
+        }
+        let button = try XCTUnwrap(toggle(in: content))
+        XCTAssertTrue(button.isEnabled)
+        button.performClick(nil)
+        XCTAssertNil(preferencesVM.getTerminalRule(program: program))
     }
 
     func testPunctuationServiceSupportsTerminalBrowserAndActiveAppRules() throws {

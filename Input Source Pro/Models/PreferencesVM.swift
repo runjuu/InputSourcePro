@@ -130,7 +130,7 @@ final class PreferencesVM: ObservableObject {
         )
 
         receivesBetaUpdates = updateChannel.receivesBetaUpdates
-        setupAutoUpdate()
+        setupAutoUpdate(startingUpdater: true)
 
         // TODO: - Move to MainStorage
         container.loadPersistentStores { _, error in
@@ -280,7 +280,7 @@ extension PreferencesVM {
 }
 
 extension PreferencesVM {
-    private func setupAutoUpdate() {
+    func setupAutoUpdate(startingUpdater: Bool) {
         updateChannel.onValidUpdateFound = { [weak self] version in
             self?.availableUpdateVersion = version
         }
@@ -289,7 +289,7 @@ extension PreferencesVM {
         }
 
         updaterController = SPUStandardUpdaterController(
-            startingUpdater: true,
+            startingUpdater: startingUpdater,
             updaterDelegate: updateChannel,
             userDriverDelegate: nil
         )

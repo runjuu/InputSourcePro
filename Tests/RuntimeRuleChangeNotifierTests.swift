@@ -76,17 +76,10 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         XCTAssertTrue(RuleDeletionPolicy.requiresConfirmation(count: 10))
     }
 
-    func testUndoAndRedoForPreferencesAppRuleBrowserRuleAndTerminalRule() throws {
-        let keys = [
-            "indicatorOpacity",
-            "indicatorAnimationSpeed",
-            "indicatorHideDelay",
-            "isActiveWhenSwitchApp",
-            "terminalRules",
-        ]
+    private func makePreferencesVM(restoring keys: [String]) -> PreferencesVM {
         let defaults = UserDefaults.standard
         let domain = Bundle.main.bundleIdentifier.flatMap { defaults.persistentDomain(forName: $0) } ?? [:]
-        defer {
+        addTeardownBlock {
             for key in keys {
                 if let value = domain[key] {
                     defaults.set(value, forKey: key)
@@ -114,6 +107,108 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         let permissionsVM = PermissionsVM()
         let vm = PreferencesVM(permissionsVM: permissionsVM, container: container)
         vm.resetUndoHistory()
+
+        return vm
+    }
+
+    func testQuickChangesInSeparateEventsUndoIndependently() {
+        let vm = makePreferencesVM(restoring: ["isShowIconInMenuBar", "isActiveWhenSwitchApp"])
+        let initialIcon = vm.preferences.isShowIconInMenuBar
+        let initialTrigger = vm.preferences.isActiveWhenSwitchApp
+
+        vm.update { $0.isShowIconInMenuBar.toggle() }
+        vm.undoManager.endUndoGrouping()
+        vm.update { $0.isActiveWhenSwitchApp.toggle() }
+
+        vm.undoManager.undo()
+        XCTAssertEqual(vm.preferences.isShowIconInMenuBar, !initialIcon)
+        XCTAssertEqual(vm.preferences.isActiveWhenSwitchApp, initialTrigger)
+        vm.undoManager.undo()
+        XCTAssertEqual(vm.preferences.isShowIconInMenuBar, initialIcon)
+        vm.undoManager.redo()
+        XCTAssertEqual(vm.preferences.isShowIconInMenuBar, !initialIcon)
+        XCTAssertEqual(vm.preferences.isActiveWhenSwitchApp, initialTrigger)
+    }
+
+    func testShortcutModeUndoAndRedoUpdateActiveHandlers() throws {
+        let vm = makePreferencesVM(restoring: ["shortcutModeGroupMapping", "singleModifierGroupMapping"])
+        vm.addHotKeyGroup(inputSources: [])
+        let group = try XCTUnwrap(vm.getHotKeyGroups().first)
+        let name = KeyboardShortcuts.Name(try XCTUnwrap(group.id))
+        let shortcut = KeyboardShortcuts.Shortcut(.f20, modifiers: [.command, .option, .control, .shift])
+        KeyboardShortcuts.setShortcut(shortcut, for: name)
+        defer {
+            KeyboardShortcuts.removeAllHandlers()
+            KeyboardShortcuts.reset([name])
+        }
+        vm.updateShortcutMode(.keyboardShortcut, for: group)
+        vm.resetUndoHistory()
+
+        let application = ApplicationVM(preferencesVM: vm, environment: .init(
+            frontmostApplication: { nil },
+            focusedApplication: { nil },
+            runningApplications: Empty().eraseToAnyPublisher(),
+            isTerminalEnabled: { _ in false },
+            probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) },
+            terminalPanelFocus: .live
+        ))
+        let indicator = IndicatorVM(
+            permissionsVM: vm.permissionsVM,
+            preferencesVM: vm,
+            applicationVM: application,
+            inputSourceVM: InputSourceVM(preferencesVM: vm)
+        )
+
+        func performAndWait(_ action: () -> Void) {
+            let restored = expectation(description: "Undo or redo applied")
+            let observation = vm.undoRedoChanges.first().sink { restored.fulfill() }
+            action()
+            wait(for: [restored], timeout: 2)
+            observation.cancel()
+        }
+
+        withExtendedLifetime(indicator) {
+            XCTAssertTrue(KeyboardShortcuts.isEnabled(for: name))
+            vm.updateShortcutMode(.singleModifier, for: group)
+            indicator.refreshShortcut()
+            XCTAssertFalse(KeyboardShortcuts.isEnabled(for: name))
+            performAndWait(vm.undoManager.undo)
+            XCTAssertTrue(KeyboardShortcuts.isEnabled(for: name))
+            performAndWait(vm.undoManager.redo)
+            XCTAssertFalse(KeyboardShortcuts.isEnabled(for: name))
+        }
+    }
+
+    func testDeletingSwitchingGroupUndoesAndRedoesItsShortcut() throws {
+        let vm = makePreferencesVM(restoring: [
+            "shortcutModeGroupMapping", "singleModifierTriggerGroupMapping", "singleModifierGroupMapping",
+        ])
+        vm.addHotKeyGroup(inputSources: [])
+        let group = try XCTUnwrap(vm.getHotKeyGroups().first)
+        let id = try XCTUnwrap(group.id)
+        let name = KeyboardShortcuts.Name(id)
+        let shortcut = KeyboardShortcuts.Shortcut(.a, modifiers: [.command, .option, .shift])
+        KeyboardShortcuts.setShortcut(shortcut, for: name)
+        defer { KeyboardShortcuts.reset([name]) }
+        vm.updateShortcutMode(.keyboardShortcut, for: group)
+        vm.resetUndoHistory()
+
+        vm.deleteHotKeyGroup(group)
+        XCTAssertTrue(vm.getHotKeyGroups().isEmpty)
+        XCTAssertNil(KeyboardShortcuts.getShortcut(for: name))
+
+        vm.undoManager.undo()
+        XCTAssertEqual(vm.getHotKeyGroups().first?.id, id)
+        XCTAssertEqual(KeyboardShortcuts.getShortcut(for: name), shortcut)
+
+        vm.undoManager.redo()
+        XCTAssertTrue(vm.getHotKeyGroups().isEmpty)
+        XCTAssertNil(KeyboardShortcuts.getShortcut(for: name))
+    }
+
+    func testUndoAndRedoForPreferencesAppRuleBrowserRuleAndTerminalRule() throws {
+        let vm = makePreferencesVM(restoring: ["indicatorOpacity", "indicatorAnimationSpeed", "indicatorHideDelay", "isActiveWhenSwitchApp", "terminalRules"])
+        let container = vm.container
 
         // 1. Preferences undo / redo
         let initialOpacity = vm.preferences.indicatorOpacity

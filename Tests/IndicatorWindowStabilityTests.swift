@@ -97,21 +97,20 @@ final class IndicatorWindowLayoutTests: XCTestCase {
 
         let size = try XCTUnwrap(controller.fittingSize)
         let inset = controller.glassWindowInset
-        controller.refresh(at: CGPoint(x: originalFrame.maxX + inset - ceil(size.width), y: 200))
+        controller.refresh(at: CGPoint(x: originalFrame.maxX - inset - ceil(size.width), y: 200))
         window.displayIfNeeded()
         XCTAssertFalse(controller.normalView === originalView)
         XCTAssertEqual(window.frame.maxX, originalFrame.maxX, accuracy: 1)
         XCTAssertEqual(window.frame.minY + inset, 200, accuracy: 1)
-        XCTAssertEqual(window.frame.width, ceil(size.width), accuracy: 1)
+        XCTAssertEqual(window.frame.width, ceil(size.width) + 2 * inset, accuracy: 1)
     }
 
-    func testRapidSupersedingContentKeepsRightEdgeAndVerticalPositionStable() throws {
+    func testRapidSupersedingContentKeepsVisibleTopRightCornerAtZeroSpacing() throws {
         let controller = IndicatorViewController()
         let panel = FloatWindowController()
         panel.contentViewController = controller
         defer { panel.close() }
         let window = try XCTUnwrap(panel.window)
-        let inset = controller.glassWindowInset
 
         for title in ["A", "Pinyin – Simplified", "US", "Pinyin – Simplified", "A"] {
             controller.prepare(config: config(title: "Superseded update"))
@@ -119,14 +118,17 @@ final class IndicatorWindowLayoutTests: XCTestCase {
             controller.prepare(config: config(title: title))
             let expected = controller.nextNormalView
             let size = try XCTUnwrap(controller.fittingSize)
-            controller.refresh(at: CGPoint(x: 800 - ceil(size.width), y: 200))
+            controller.refresh(at: CGPoint(x: 800 - ceil(size.width), y: 600 - ceil(size.height)))
             controller.view.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
 
             XCTAssertTrue(controller.normalView === expected)
             XCTAssertFalse(controller.normalView === superseded)
-            XCTAssertEqual(window.frame.maxX + inset, 800, accuracy: 1)
-            XCTAssertEqual(window.frame.minY + inset, 200, accuracy: 1)
+            let indicator = try XCTUnwrap(controller.normalView)
+            let visibleFrame = window.convertToScreen(indicator.convert(indicator.bounds, to: nil))
+            XCTAssertEqual(visibleFrame.maxX, 800, accuracy: 1)
+            XCTAssertEqual(visibleFrame.maxY, 600, accuracy: 1)
+            XCTAssertTrue(window.frame.contains(visibleFrame))
         }
     }
 
