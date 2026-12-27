@@ -30,7 +30,9 @@ struct SettingsBackup: Codable {
     let keyboardShortcuts: [String: KeyboardShortcuts.Shortcut]
 
     init(
+        schemaVersion: Int = Self.currentSchemaVersion,
         app: SettingsBackupApp,
+        exportedAt: Date = Date(),
         preferences: SettingsBackupPreferences,
         appRules: [SettingsBackupAppRule],
         browserRules: [SettingsBackupBrowserRule],
@@ -38,9 +40,9 @@ struct SettingsBackup: Codable {
         hotKeyGroups: [SettingsBackupHotKeyGroup],
         keyboardShortcuts: [String: KeyboardShortcuts.Shortcut]
     ) {
-        schemaVersion = Self.currentSchemaVersion
+        self.schemaVersion = schemaVersion
         self.app = app
-        exportedAt = Date()
+        self.exportedAt = exportedAt
         self.preferences = preferences
         self.appRules = appRules
         self.browserRules = browserRules
@@ -276,16 +278,265 @@ struct SettingsBackupPreferences: Codable, Equatable {
     }
 
     func apply(to preferences: inout Preferences) {
-        var imported = self
-        if indicatorSize != nil, indicatorCustomSize == nil {
-            imported.indicatorCustomSize = 0
+        apply(to: &preferences, scopes: Set(SettingsSyncScope.allCases))
+    }
+
+    func apply(
+        to preferences: inout Preferences,
+        scopes: Set<SettingsSyncScope>,
+        allowEnhancedMode: Bool = true
+    ) {
+        guard !scopes.isEmpty else { return }
+        let current = SettingsBackupPreferences(preferences)
+        let effective = current.mergingNonNil(
+            from: self,
+            scopes: scopes,
+            allowEnhancedMode: allowEnhancedMode
+        )
+        effective.restoreSnapshot(to: &preferences, replacing: current)
+    }
+
+    func merging(from source: Self, scopes: Set<SettingsSyncScope>) -> Self {
+        var result = self
+        for scope in scopes {
+            result.copyFields(for: scope, from: source)
         }
-        if indicatorPositionSpacing != nil, indicatorCustomSpacing == nil {
-            imported.indicatorCustomSpacing = -1
+        return result
+    }
+
+    func mergingNonNil(
+        from source: Self,
+        scopes: Set<SettingsSyncScope>,
+        allowEnhancedMode: Bool = true
+    ) -> Self {
+        var result = self
+        for scope in scopes {
+            result.copyNonNilFields(for: scope, from: source)
         }
-        imported.indicatorAnimationSpeed = indicatorAnimationSpeed.map(Preferences.clampedIndicatorAnimationSpeed)
-        imported.indicatorHideDelay = indicatorHideDelay.map(Preferences.clampedIndicatorHideDelay)
-        imported.restoreSnapshot(to: &preferences, replacing: Self())
+        if scopes.contains(.indicatorAndAppearance) {
+            if source.indicatorSize != nil, source.indicatorCustomSize == nil {
+                result.indicatorCustomSize = 0
+            }
+            if source.indicatorPositionSpacing != nil, source.indicatorCustomSpacing == nil {
+                result.indicatorCustomSpacing = -1
+            }
+        }
+        result.normalizeForImport(scopes: scopes)
+        if scopes.contains(.rulesAndShortcuts) {
+            result.shortcutOwnerIDs = source.shortcutOwnerIDs ?? []
+            if source.showCurrentInputSourceShortcutMode == nil {
+                result.showCurrentInputSourceShortcutMode = .keyboardShortcut
+            }
+            if source.showCurrentInputSourceSingleModifierTrigger == nil {
+                result.showCurrentInputSourceSingleModifierTrigger = .singlePress
+            }
+            if source.showCurrentInputSourceModifierCombo == nil {
+                result.showCurrentInputSourceModifierCombo = ModifierCombo(keys: [])
+            }
+        }
+        if scopes.contains(.generalAndSystem), !allowEnhancedMode, result.isEnhancedModeEnabled == true {
+            result.isEnhancedModeEnabled = false
+        }
+        return result
+    }
+
+    private mutating func normalizeForImport(scopes: Set<SettingsSyncScope>) {
+        if scopes.contains(.indicatorAndAppearance) {
+            indicatorAnimationSpeed = indicatorAnimationSpeed.map(Preferences.clampedIndicatorAnimationSpeed)
+            indicatorHideDelay = indicatorHideDelay.map(Preferences.clampedIndicatorHideDelay)
+        }
+    }
+
+    private mutating func copyFields(for scope: SettingsSyncScope, from source: Self) {
+        func copy<Value>(_ path: WritableKeyPath<Self, Value?>) {
+            self[keyPath: path] = source[keyPath: path]
+        }
+
+        switch scope {
+        case .generalAndSystem:
+            copy(\.isLaunchAtLogin)
+            copy(\.isShowIconInMenuBar)
+            copy(\.appIconChoice)
+            copy(\.isEnhancedModeEnabled)
+            copy(\.isCJKVFixEnabled)
+            copy(\.cJKVFixStrategy)
+            copy(\.isActiveWhenLongpressLeftMouse)
+            copy(\.isActiveWhenSwitchApp)
+            copy(\.isHideWhenSwitchAppWithForceKeyboard)
+            copy(\.isActiveWhenSwitchInputSource)
+            copy(\.isActiveWhenFocusedElementChanges)
+            copy(\.isRestorePreviouslyUsedInputSource)
+            copy(\.isFunctionKeysEnabled)
+            copy(\.systemWideDefaultKeyboardId)
+
+        case .rulesAndShortcuts:
+            copy(\.browserAddressDefaultKeyboardId)
+            copy(\.shortcutOwnerIDs)
+            copy(\.shortcutTriggerMode)
+            copy(\.singleModifierTrigger)
+            copy(\.shortcutModeInputSourceMapping)
+            copy(\.shortcutModeGroupMapping)
+            copy(\.singleModifierTriggerInputSourceMapping)
+            copy(\.singleModifierTriggerGroupMapping)
+            copy(\.singleModifierInputSourceMapping)
+            copy(\.singleModifierGroupMapping)
+            copy(\.functionKeysToggleShortcutMode)
+            copy(\.functionKeysToggleSingleModifierTrigger)
+            copy(\.functionKeysToggleModifierCombo)
+            copy(\.showCurrentInputSourceShortcutMode)
+            copy(\.showCurrentInputSourceSingleModifierTrigger)
+            copy(\.showCurrentInputSourceModifierCombo)
+            copy(\.isEnableURLSwitchForSafari)
+            copy(\.isEnableURLSwitchForSafariTechnologyPreview)
+            copy(\.isEnableURLSwitchForChrome)
+            copy(\.isEnableURLSwitchForChromium)
+            copy(\.isEnableURLSwitchForArc)
+            copy(\.isEnableURLSwitchForEdge)
+            copy(\.isEnableURLSwitchForBrave)
+            copy(\.isEnableURLSwitchForBraveBeta)
+            copy(\.isEnableURLSwitchForBraveNightly)
+            copy(\.isEnableURLSwitchForVivaldi)
+            copy(\.isEnableURLSwitchForOpera)
+            copy(\.isEnableURLSwitchForThorium)
+            copy(\.isEnableURLSwitchForFirefox)
+            copy(\.isEnableURLSwitchForFirefoxDeveloperEdition)
+            copy(\.isEnableURLSwitchForFirefoxNightly)
+            copy(\.isEnableURLSwitchForZen)
+            copy(\.isEnableURLSwitchForDia)
+            copy(\.isEnableURLSwitchForHelium)
+            copy(\.isEnableURLSwitchForComet)
+            copy(\.isEnableURLSwitchForAside)
+            copy(\.isEnableURLSwitchForWhale)
+            copy(\.isEnableURLSwitchForEgoLite)
+            copy(\.terminalRules)
+            copy(\.enabledTerminals)
+
+        case .indicatorAndAppearance:
+            copy(\.isShowCapsLockStatus)
+            copy(\.isKeepCapsLockIndicatorVisible)
+            copy(\.indicatorInfo)
+            copy(\.indicatorSize)
+            copy(\.indicatorCustomSize)
+            copy(\.indicatorOpacity)
+            copy(\.indicatorGlassStyle)
+            copy(\.indicatorGlassTint)
+            copy(\.indicatorGlassCornerRoundness)
+            copy(\.indicatorIconGlassCornerRoundness)
+            copy(\.isIndicatorAlwaysActiveGlass)
+            copy(\.indicatorAnimationStyle)
+            copy(\.indicatorAnimationSpeed)
+            copy(\.indicatorHideDelay)
+            copy(\.indicatorCapsLockGlassStyle)
+            copy(\.isAutoAppearanceMode)
+            copy(\.appearanceMode)
+            copy(\.indicatorBackground)
+            copy(\.indicatorForgeground)
+            copy(\.tryToDisplayIndicatorNearCursor)
+            copy(\.isEnableAlwaysOnIndicator)
+            copy(\.isAlwaysDisplayIndicatorNearMouse)
+            copy(\.indicatorPosition)
+            copy(\.indicatorPositionAlignment)
+            copy(\.indicatorPositionSpacing)
+            copy(\.indicatorCustomSpacing)
+            copy(\.indicatorCaretPosition)
+        }
+    }
+
+    private mutating func copyNonNilFields(for scope: SettingsSyncScope, from source: Self) {
+        func copy<Value>(_ path: WritableKeyPath<Self, Value?>) {
+            if let value = source[keyPath: path] {
+                self[keyPath: path] = value
+            }
+        }
+
+        switch scope {
+        case .generalAndSystem:
+            copy(\.isLaunchAtLogin)
+            copy(\.isShowIconInMenuBar)
+            copy(\.appIconChoice)
+            copy(\.isEnhancedModeEnabled)
+            copy(\.isCJKVFixEnabled)
+            copy(\.cJKVFixStrategy)
+            copy(\.isActiveWhenLongpressLeftMouse)
+            copy(\.isActiveWhenSwitchApp)
+            copy(\.isHideWhenSwitchAppWithForceKeyboard)
+            copy(\.isActiveWhenSwitchInputSource)
+            copy(\.isActiveWhenFocusedElementChanges)
+            copy(\.isRestorePreviouslyUsedInputSource)
+            copy(\.isFunctionKeysEnabled)
+            copy(\.systemWideDefaultKeyboardId)
+
+        case .rulesAndShortcuts:
+            copy(\.browserAddressDefaultKeyboardId)
+            copy(\.shortcutOwnerIDs)
+            copy(\.shortcutTriggerMode)
+            copy(\.singleModifierTrigger)
+            copy(\.shortcutModeInputSourceMapping)
+            copy(\.shortcutModeGroupMapping)
+            copy(\.singleModifierTriggerInputSourceMapping)
+            copy(\.singleModifierTriggerGroupMapping)
+            copy(\.singleModifierInputSourceMapping)
+            copy(\.singleModifierGroupMapping)
+            copy(\.functionKeysToggleShortcutMode)
+            copy(\.functionKeysToggleSingleModifierTrigger)
+            copy(\.functionKeysToggleModifierCombo)
+            copy(\.showCurrentInputSourceShortcutMode)
+            copy(\.showCurrentInputSourceSingleModifierTrigger)
+            copy(\.showCurrentInputSourceModifierCombo)
+            copy(\.isEnableURLSwitchForSafari)
+            copy(\.isEnableURLSwitchForSafariTechnologyPreview)
+            copy(\.isEnableURLSwitchForChrome)
+            copy(\.isEnableURLSwitchForChromium)
+            copy(\.isEnableURLSwitchForArc)
+            copy(\.isEnableURLSwitchForEdge)
+            copy(\.isEnableURLSwitchForBrave)
+            copy(\.isEnableURLSwitchForBraveBeta)
+            copy(\.isEnableURLSwitchForBraveNightly)
+            copy(\.isEnableURLSwitchForVivaldi)
+            copy(\.isEnableURLSwitchForOpera)
+            copy(\.isEnableURLSwitchForThorium)
+            copy(\.isEnableURLSwitchForFirefox)
+            copy(\.isEnableURLSwitchForFirefoxDeveloperEdition)
+            copy(\.isEnableURLSwitchForFirefoxNightly)
+            copy(\.isEnableURLSwitchForZen)
+            copy(\.isEnableURLSwitchForDia)
+            copy(\.isEnableURLSwitchForHelium)
+            copy(\.isEnableURLSwitchForComet)
+            copy(\.isEnableURLSwitchForAside)
+            copy(\.isEnableURLSwitchForWhale)
+            copy(\.isEnableURLSwitchForEgoLite)
+            copy(\.terminalRules)
+            copy(\.enabledTerminals)
+
+        case .indicatorAndAppearance:
+            copy(\.isShowCapsLockStatus)
+            copy(\.isKeepCapsLockIndicatorVisible)
+            copy(\.indicatorInfo)
+            copy(\.indicatorSize)
+            copy(\.indicatorCustomSize)
+            copy(\.indicatorOpacity)
+            copy(\.indicatorGlassStyle)
+            copy(\.indicatorGlassTint)
+            copy(\.indicatorGlassCornerRoundness)
+            copy(\.indicatorIconGlassCornerRoundness)
+            copy(\.isIndicatorAlwaysActiveGlass)
+            copy(\.indicatorAnimationStyle)
+            copy(\.indicatorAnimationSpeed)
+            copy(\.indicatorHideDelay)
+            copy(\.indicatorCapsLockGlassStyle)
+            copy(\.isAutoAppearanceMode)
+            copy(\.appearanceMode)
+            copy(\.indicatorBackground)
+            copy(\.indicatorForgeground)
+            copy(\.tryToDisplayIndicatorNearCursor)
+            copy(\.isEnableAlwaysOnIndicator)
+            copy(\.isAlwaysDisplayIndicatorNearMouse)
+            copy(\.indicatorPosition)
+            copy(\.indicatorPositionAlignment)
+            copy(\.indicatorPositionSpacing)
+            copy(\.indicatorCustomSpacing)
+            copy(\.indicatorCaretPosition)
+        }
     }
 
     func restoreSnapshot(to preferences: inout Preferences, replacing current: Self) {
@@ -618,13 +869,17 @@ struct SettingsBackupHotKeyGroup: Codable {
 }
 
 extension PreferencesVM {
-    func exportSettingsBackupData() throws -> Data {
-        let backup = try makeSettingsBackup()
+    static func encodeSettingsBackup(_ backup: SettingsBackup) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.outputFormatting.insert(.withoutEscapingSlashes)
         return try encoder.encode(backup)
+    }
+
+    func exportSettingsBackupData() throws -> Data {
+        let backup = try makeSettingsBackup()
+        return try Self.encodeSettingsBackup(backup)
     }
 
     func readSettingsBackup(from url: URL) throws -> SettingsBackup {
@@ -641,47 +896,73 @@ extension PreferencesVM {
     }
 
     func importSettingsBackup(_ backup: SettingsBackup) throws {
-        try backup.validate()
+        try importSettingsBackup(
+            backup,
+            scopes: Set(SettingsSyncScope.allCases),
+            resetUndoHistory: true,
+            onlyReplaceChangedRecords: false,
+            notifyLocalChange: true
+        )
+    }
 
+    func importSettingsBackup(
+        _ backup: SettingsBackup,
+        scopes: Set<SettingsSyncScope>,
+        resetUndoHistory shouldResetUndoHistory: Bool = true,
+        allowEnhancedMode: Bool = true,
+        onlyReplaceChangedRecords: Bool = false,
+        notifyLocalChange: Bool = false
+    ) throws {
+        try backup.validate()
+        guard !scopes.isEmpty else { return }
+
+        let includesRulesAndShortcuts = scopes.contains(.rulesAndShortcuts)
         var didReplaceRecords = false
         undoManager.disableUndoRegistration()
         defer {
             undoManager.enableUndoRegistration()
-            if didReplaceRecords {
+            if didReplaceRecords, shouldResetUndoHistory {
                 resetUndoHistory()
+            }
+            if notifyLocalChange {
+                localSettingsDidChange.send()
             }
         }
 
-        let shortcutNamesToReset = currentSettingsBackupShortcutNames()
-            .union(backup.settingsBackupShortcutNames)
+        if includesRulesAndShortcuts {
+            let shouldReplaceRecords: Bool
+            if onlyReplaceChangedRecords {
+                let currentRecordsHash = try makeSettingsBackup().persistedRecordsHash()
+                let incomingRecordsHash = try backup.persistedRecordsHash()
+                shouldReplaceRecords = currentRecordsHash != incomingRecordsHash
+            } else {
+                shouldReplaceRecords = true
+            }
 
-        try replacePersistedRecords(with: backup)
-        didReplaceRecords = true
+            let shortcutNamesToReset = currentSettingsBackupShortcutNames()
+                .union(backup.settingsBackupShortcutNames)
 
-        var imported = backup.preferences
-        imported.shortcutOwnerIDs = imported.shortcutOwnerIDs ?? []
-        if imported.showCurrentInputSourceShortcutMode == nil {
-            imported.showCurrentInputSourceShortcutMode = .keyboardShortcut
+            if shouldReplaceRecords {
+                try replacePersistedRecords(with: backup)
+                didReplaceRecords = true
+            }
+
+            update { backup.preferences.apply(to: &$0, scopes: scopes, allowEnhancedMode: allowEnhancedMode) }
+            migrateShortcutPreferencesIfNeed()
+
+            resetKeyboardShortcuts(named: shortcutNamesToReset)
+            applyKeyboardShortcuts(backup.keyboardShortcuts)
+
+            if didReplaceRecords {
+                mainStorage.refresh()
+            }
+            clearKeyboardCache()
+            notifyRuntimeRulesChanged()
+        } else {
+            update { backup.preferences.apply(to: &$0, scopes: scopes, allowEnhancedMode: allowEnhancedMode) }
         }
-        if imported.showCurrentInputSourceSingleModifierTrigger == nil {
-            imported.showCurrentInputSourceSingleModifierTrigger = .singlePress
-        }
-        if imported.showCurrentInputSourceModifierCombo == nil {
-            imported.showCurrentInputSourceModifierCombo = ModifierCombo(keys: [])
-        }
-        update { imported.apply(to: &$0) }
-        migrateShortcutPreferencesIfNeed()
-
-        resetKeyboardShortcuts(named: shortcutNamesToReset)
-        applyKeyboardShortcuts(backup.keyboardShortcuts)
-
-        mainStorage.refresh()
-        clearKeyboardCache()
-        notifyRuntimeRulesChanged()
     }
-}
 
-private extension PreferencesVM {
     func makeSettingsBackup() throws -> SettingsBackup {
         let appRules = try fetchAppRules()
         let browserRules = try fetchBrowserRules()
@@ -698,7 +979,116 @@ private extension PreferencesVM {
             keyboardShortcuts: keyboardShortcuts(for: hotKeyGroups)
         )
     }
+}
 
+extension SettingsBackup {
+    func merging(from source: SettingsBackup, scopes: Set<SettingsSyncScope>) -> SettingsBackup {
+        let includesRulesAndShortcuts = scopes.contains(.rulesAndShortcuts)
+        return SettingsBackup(
+            schemaVersion: Self.currentSchemaVersion,
+            app: source.app,
+            exportedAt: source.exportedAt,
+            preferences: preferences.merging(from: source.preferences, scopes: scopes),
+            appRules: includesRulesAndShortcuts ? source.appRules : appRules,
+            browserRules: includesRulesAndShortcuts ? source.browserRules : browserRules,
+            keyboardConfigs: includesRulesAndShortcuts ? source.keyboardConfigs : keyboardConfigs,
+            hotKeyGroups: includesRulesAndShortcuts ? source.hotKeyGroups : hotKeyGroups,
+            keyboardShortcuts: includesRulesAndShortcuts ? source.keyboardShortcuts : keyboardShortcuts
+        )
+    }
+
+    func effectiveImport(
+        onto local: SettingsBackup,
+        scopes: Set<SettingsSyncScope>,
+        allowEnhancedMode: Bool = true
+    ) -> SettingsBackup {
+        let includesRulesAndShortcuts = scopes.contains(.rulesAndShortcuts)
+        return SettingsBackup(
+            schemaVersion: Self.currentSchemaVersion,
+            app: local.app,
+            exportedAt: local.exportedAt,
+            preferences: local.preferences.mergingNonNil(
+                from: preferences,
+                scopes: scopes,
+                allowEnhancedMode: allowEnhancedMode
+            ),
+            appRules: includesRulesAndShortcuts ? appRules : local.appRules,
+            browserRules: includesRulesAndShortcuts ? browserRules : local.browserRules,
+            keyboardConfigs: includesRulesAndShortcuts ? keyboardConfigs : local.keyboardConfigs,
+            hotKeyGroups: includesRulesAndShortcuts ? hotKeyGroups : local.hotKeyGroups,
+            keyboardShortcuts: includesRulesAndShortcuts ? keyboardShortcuts : local.keyboardShortcuts
+        )
+    }
+
+    /// Computes a deterministic SHA-256 hash over semantic config fields,
+    /// ignoring `app` and `exportedAt` metadata and `Set` iteration order.
+    func semanticHash(scopes: Set<SettingsSyncScope> = Set(SettingsSyncScope.allCases)) throws -> String {
+        let scoped: SettingsBackup
+        if scopes.count == SettingsSyncScope.allCases.count {
+            scoped = self
+        } else {
+            let empty = SettingsBackup(
+                schemaVersion: schemaVersion,
+                app: .unknown,
+                exportedAt: Date(timeIntervalSince1970: 0),
+                preferences: SettingsBackupPreferences(),
+                appRules: [],
+                browserRules: [],
+                keyboardConfigs: [],
+                hotKeyGroups: [],
+                keyboardShortcuts: [:]
+            )
+            scoped = empty.merging(from: self, scopes: scopes)
+        }
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let rawData = try encoder.encode(scoped)
+
+        guard var jsonObject = try JSONSerialization.jsonObject(with: rawData) as? [String: Any] else {
+            return rawData.sha256()
+        }
+
+        jsonObject.removeValue(forKey: "app")
+        jsonObject.removeValue(forKey: "exportedAt")
+
+        if var prefs = jsonObject["preferences"] as? [String: Any],
+           let owners = prefs["shortcutOwnerIDs"] as? [String]
+        {
+            prefs["shortcutOwnerIDs"] = owners.sorted()
+            jsonObject["preferences"] = prefs
+        }
+
+        let canonicalData = try JSONSerialization.data(
+            withJSONObject: jsonObject,
+            options: [.sortedKeys, .withoutEscapingSlashes]
+        )
+        return canonicalData.sha256()
+    }
+
+    func persistedRecordsHash() throws -> String {
+        struct PersistedRecordsPayload: Encodable {
+            let appRules: [SettingsBackupAppRule]
+            let browserRules: [SettingsBackupBrowserRule]
+            let keyboardConfigs: [SettingsBackupKeyboardConfig]
+            let hotKeyGroups: [SettingsBackupHotKeyGroup]
+        }
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let payload = PersistedRecordsPayload(
+            appRules: appRules,
+            browserRules: browserRules,
+            keyboardConfigs: keyboardConfigs,
+            hotKeyGroups: hotKeyGroups
+        )
+        return try encoder.encode(payload).sha256()
+    }
+}
+
+private extension PreferencesVM {
     func replacePersistedRecords(with backup: SettingsBackup) throws {
         let context = container.viewContext
         var result: Result<Void, Error> = .success(())
@@ -730,6 +1120,7 @@ private extension PreferencesVM {
         request.sortDescriptors = [
             NSSortDescriptor(key: "createdAt", ascending: true),
             NSSortDescriptor(key: "bundleId", ascending: true),
+            NSSortDescriptor(key: "url", ascending: true),
         ]
         return try container.viewContext.fetch(request)
     }
@@ -739,6 +1130,7 @@ private extension PreferencesVM {
         request.sortDescriptors = [
             NSSortDescriptor(key: "createdAt", ascending: true),
             NSSortDescriptor(key: "value", ascending: true),
+            NSSortDescriptor(key: "typeValue", ascending: true),
         ]
         return try container.viewContext.fetch(request)
     }
@@ -754,6 +1146,7 @@ private extension PreferencesVM {
         request.sortDescriptors = [
             NSSortDescriptor(key: "createdAt", ascending: true),
             NSSortDescriptor(key: "id", ascending: true),
+            NSSortDescriptor(key: "inputSourceIds", ascending: true),
         ]
         return try container.viewContext.fetch(request)
     }

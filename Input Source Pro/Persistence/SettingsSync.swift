@@ -1,0 +1,1628 @@
+import AppKit
+import Combine
+import CoreData
+import Foundation
+import LaunchAtLogin
+
+enum SettingsSyncScope: String, CaseIterable, Codable, Hashable, Identifiable {
+    case rulesAndShortcuts
+    case indicatorAndAppearance
+    case generalAndSystem
+
+    static let defaultEnabledScopes: Set<SettingsSyncScope> = [
+        .rulesAndShortcuts,
+        .indicatorAndAppearance,
+    ]
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .rulesAndShortcuts:
+            return "Sync Scope Rules & Shortcuts".i18n()
+        case .indicatorAndAppearance:
+            return "Sync Scope Indicator & Appearance".i18n()
+        case .generalAndSystem:
+            return "Sync Scope System & Behavior".i18n()
+        }
+    }
+
+    var description: String {
+        switch self {
+        case .rulesAndShortcuts:
+            return "Sync Scope Rules & Shortcuts Description".i18n()
+        case .indicatorAndAppearance:
+            return "Sync Scope Indicator & Appearance Description".i18n()
+        case .generalAndSystem:
+            return "Sync Scope System & Behavior Description".i18n()
+        }
+    }
+}
+
+enum SettingsSyncStatus: Equatable {
+    case disabled
+    case synced(Date?)
+    case syncing
+    case error(String)
+
+    var isEnabled: Bool {
+        if case .disabled = self {
+            return false
+        }
+        return true
+    }
+
+    var shortLabel: String {
+        switch self {
+        case .disabled:
+            return "Sync Status Off".i18n()
+        case .synced:
+            return "Synced".i18n()
+        case .syncing:
+            return "Syncing…".i18n()
+        case .error:
+            return "Sync Error".i18n()
+        }
+    }
+
+    var errorMessage: String? {
+        if case let .error(message) = self {
+            return message
+        }
+        return nil
+    }
+}
+
+enum SettingsSyncManualResult: Equatable {
+    case synced
+    case noChanges
+    case syncing
+    case failed
+}
+
+enum SettingsSyncResolution {
+    case createNew
+    case loadFromFile
+    case overwriteWithCurrent
+}
+
+enum SettingsSyncError: LocalizedError {
+    case fileNotFound
+    case parentDirectoryMissing
+    case invalidPreferences
+    case iCloudDriveAccessDenied
+
+    var errorDescription: String? {
+        switch self {
+        case .fileNotFound:
+            return "Sync file not found.".i18n()
+        case .parentDirectoryMissing:
+            return "Sync parent directory does not exist.".i18n()
+        case .invalidPreferences:
+            return "Unable to save imported settings.".i18n()
+        case .iCloudDriveAccessDenied:
+            return "iCloud Drive Access Denied".i18n()
+        }
+    }
+}
+
+private final class SettingsSyncFilePresenter: NSObject, NSFilePresenter {
+    let presentedItemURL: URL?
+    let presentedItemOperationQueue: OperationQueue
+    private let onExternalChange: () -> Void
+    private let onMoved: () -> Void
+    private let onDeletion: () -> Void
+
+    init(
+        url: URL,
+        operationQueue: OperationQueue,
+        onExternalChange: @escaping () -> Void,
+        onMoved: @escaping () -> Void,
+        onDeletion: @escaping () -> Void
+    ) {
+        presentedItemURL = url
+        presentedItemOperationQueue = operationQueue
+        self.onExternalChange = onExternalChange
+        self.onMoved = onMoved
+        self.onDeletion = onDeletion
+        super.init()
+    }
+
+    func presentedItemDidChange() {
+        onExternalChange()
+    }
+
+    func presentedItemDidMove(to _: URL) {
+        onMoved()
+    }
+
+    func accommodatePresentedItemDeletion(completionHandler: @escaping (Error?) -> Void) {
+        completionHandler(nil)
+        onDeletion()
+    }
+}
+
+private final class DirectoryMonitor {
+    let directoryURL: URL
+    private let fileDescriptor: CInt
+    private let source: DispatchSourceFileSystemObject
+
+    init?(
+        directoryURL: URL,
+        queue: DispatchQueue,
+        onChange: @escaping (DispatchSource.FileSystemEvent) -> Void
+    ) {
+        let descriptor = open(directoryURL.path, O_EVTONLY)
+        guard descriptor >= 0 else { return nil }
+
+        self.directoryURL = directoryURL
+        fileDescriptor = descriptor
+        let fsSource = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: descriptor,
+            eventMask: [.write, .rename, .delete, .extend, .attrib, .revoke],
+            queue: queue
+        )
+        source = fsSource
+        fsSource.setEventHandler { [weak fsSource] in
+            onChange(fsSource?.data ?? [])
+        }
+        fsSource.setCancelHandler {
+            close(descriptor)
+        }
+        fsSource.resume()
+    }
+
+    deinit {
+        source.cancel()
+    }
+
+    func invalidate() {
+        source.cancel()
+    }
+}
+
+enum SettingsSyncLocationKind: Equatable {
+    case cloudDrive(name: String, relativePath: String)
+    case custom(displayPath: String)
+}
+
+@MainActor
+final class SettingsSyncManager: ObservableObject {
+    private struct FileFingerprint: Equatable {
+        let systemFileNumber: NSNumber?
+        let modificationDate: Date?
+        let size: NSNumber?
+        let linkSystemFileNumber: NSNumber?
+        let linkDestination: String?
+    }
+
+    static let defaultFileName = "settings.json"
+    static let iCloudDriveRelativeRoot = "Library/Mobile Documents/com~apple~CloudDocs"
+    static let iCloudDrivePresetFolder = "InputSourcePro"
+    static let iCloudDriveDisplayPrefix = "iCloud Drive"
+
+    static let filePathDefaultsKey = "settingsSyncFilePath"
+    static let enabledScopesDefaultsKey = "settingsSyncEnabledScopes"
+    static let lastSyncedAtDefaultsKey = "settingsSyncLastSyncedAt"
+    static let lastSyncedSemanticHashDefaultsKey = "settingsSyncLastSyncedSemanticHash"
+    static let syncedRequiresAccessibilityDefaultsKey = "settingsSyncRequiresAccessibility"
+    private static let shortcutDefaultsPrefix = "KeyboardShortcuts_"
+
+    @Published private(set) var fileURL: URL?
+    @Published private(set) var enabledScopes: Set<SettingsSyncScope>
+    @Published private(set) var status: SettingsSyncStatus = .disabled
+    @Published private(set) var lastSyncedAt: Date?
+    @Published private(set) var syncedRequiresAccessibilityPermission = false
+
+    private weak var preferencesVM: PreferencesVM?
+    private let userDefaults: UserDefaults
+    private let shortcutUserDefaults: UserDefaults
+    private let fileManager: FileManager
+    private let homeDirectory: String
+    private let debounceInterval: TimeInterval
+    private let incomingDebounceInterval: TimeInterval
+    private let fallbackCheckInterval: TimeInterval?
+    private let isAccessibilityGrantedProvider: (() -> Bool)?
+    private let applyLaunchAtLogin: (Bool) -> Void
+    private var onAfterImport: (() -> Void)?
+
+    private let presenterQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "pro.inputsource.settings-sync.presenter"
+        queue.maxConcurrentOperationCount = 1
+        return queue
+    }()
+
+    private let directoryMonitorQueue = DispatchQueue(
+        label: "pro.inputsource.settings-sync.directory-monitor",
+        qos: .utility
+    )
+
+    private var filePresenter: SettingsSyncFilePresenter?
+    private var directoryMonitors: [DirectoryMonitor] = []
+    private var localObserversBag = CancelBag()
+    private var isObservingLocalChanges = false
+
+    private var lastSyncedSemanticHash: String?
+    private var lastSyncedBackup: SettingsBackup?
+    private var lastProcessedDataHash: String?
+    private var lastObservedFileFingerprint: FileFingerprint?
+    private var lastShortcutDefaultsSnapshot: [String: Data] = [:]
+    private var needsWatcherRefresh = false
+
+    private var isApplyingIncoming = false
+    private(set) var pendingLocalPush = false
+    private var deferredOutgoingWaitingForCloud = false
+    private var outgoingWorkItem: DispatchWorkItem?
+    private var incomingWorkItem: DispatchWorkItem?
+
+    init(
+        preferencesVM: PreferencesVM,
+        userDefaults: UserDefaults = .standard,
+        shortcutUserDefaults: UserDefaults = .standard,
+        fileManager: FileManager = .default,
+        homeDirectory: String = NSHomeDirectory(),
+        debounceInterval: TimeInterval = 0.75,
+        incomingDebounceInterval: TimeInterval = 0.15,
+        fallbackCheckInterval: TimeInterval? = 300,
+        isAccessibilityGrantedProvider: (() -> Bool)? = nil,
+        applyLaunchAtLogin: @escaping (Bool) -> Void = { enabled in
+            if LaunchAtLogin.isEnabled != enabled {
+                LaunchAtLogin.isEnabled = enabled
+            }
+        },
+        onAfterImport: (() -> Void)? = nil
+    ) {
+        self.preferencesVM = preferencesVM
+        self.userDefaults = userDefaults
+        self.shortcutUserDefaults = shortcutUserDefaults
+        self.fileManager = fileManager
+        self.homeDirectory = homeDirectory
+        self.debounceInterval = debounceInterval
+        self.incomingDebounceInterval = incomingDebounceInterval
+        self.fallbackCheckInterval = fallbackCheckInterval
+        self.isAccessibilityGrantedProvider = isAccessibilityGrantedProvider
+        self.applyLaunchAtLogin = applyLaunchAtLogin
+        self.onAfterImport = onAfterImport
+
+        enabledScopes = Self.loadEnabledScopes(from: userDefaults)
+        lastSyncedAt = userDefaults.object(forKey: Self.lastSyncedAtDefaultsKey) as? Date
+        lastSyncedSemanticHash = userDefaults.string(forKey: Self.lastSyncedSemanticHashDefaultsKey)
+        syncedRequiresAccessibilityPermission = userDefaults.bool(forKey: Self.syncedRequiresAccessibilityDefaultsKey)
+
+        if let storedPath = userDefaults.string(forKey: Self.filePathDefaultsKey), !storedPath.isEmpty {
+            fileURL = URL(fileURLWithPath: storedPath)
+            status = .synced(lastSyncedAt)
+        }
+    }
+
+    deinit {
+        if let presenter = filePresenter {
+            NSFileCoordinator.removeFilePresenter(presenter)
+        }
+        directoryMonitors.forEach { $0.invalidate() }
+        outgoingWorkItem?.cancel()
+        incomingWorkItem?.cancel()
+    }
+
+    func configure(onAfterImport: @escaping () -> Void) {
+        self.onAfterImport = onAfterImport
+    }
+
+    var displayPath: String? {
+        fileURL.map { Self.displayPath(for: $0, homeDirectory: homeDirectory) }
+    }
+
+    var locationKind: SettingsSyncLocationKind? {
+        fileURL.map { Self.locationKind(for: $0, homeDirectory: homeDirectory) }
+    }
+
+    static func relativeTimeDescription(
+        since date: Date,
+        now: Date = Date(),
+        locale: Locale = .current
+    ) -> String {
+        if abs(now.timeIntervalSince(date)) < 60 {
+            return "Sync Just Now".i18n()
+        }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .full
+        formatter.dateTimeStyle = .named
+        formatter.locale = locale
+        return formatter.localizedString(for: date, relativeTo: now)
+    }
+
+    static func locationKind(for url: URL, homeDirectory: String = NSHomeDirectory()) -> SettingsSyncLocationKind {
+        let path = url.standardizedFileURL.path
+        let home = URL(fileURLWithPath: homeDirectory, isDirectory: true).standardizedFileURL.path
+
+        func cloudMatch(root: String, name: String) -> SettingsSyncLocationKind? {
+            if path == root {
+                return .cloudDrive(name: name, relativePath: "")
+            }
+            if path.hasPrefix(root + "/") {
+                return .cloudDrive(name: name, relativePath: String(path.dropFirst(root.count + 1)))
+            }
+            return nil
+        }
+
+        // iCloud Drive
+        let iCloudRoot = iCloudDriveRootURL(homeDirectory: homeDirectory).standardizedFileURL.path
+        if let match = cloudMatch(root: iCloudRoot, name: iCloudDriveDisplayPrefix) {
+            return match
+        }
+
+        // macOS File Provider CloudStorage roots (~/Library/CloudStorage/<Provider>[-account]/...)
+        let cloudStorageRoot = home + "/Library/CloudStorage"
+        if path.hasPrefix(cloudStorageRoot + "/") {
+            let afterRoot = path.dropFirst(cloudStorageRoot.count + 1)
+            let parts = afterRoot.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
+            if let folderSubstring = parts.first {
+                let folder = String(folderSubstring)
+                let relative = parts.count > 1 ? String(parts[1]) : ""
+                let lower = folder.lowercased()
+                let providerName: String?
+                if lower == "onedrive" || lower.hasPrefix("onedrive-") {
+                    providerName = "OneDrive"
+                } else if lower == "googledrive" || lower.hasPrefix("googledrive-") {
+                    providerName = "Google Drive"
+                } else if lower == "dropbox" || lower.hasPrefix("dropbox-") {
+                    providerName = "Dropbox"
+                } else if lower == "box-box" || lower.hasPrefix("box-") {
+                    providerName = "Box"
+                } else if lower == "protondrive" || lower.hasPrefix("protondrive-") {
+                    providerName = "Proton Drive"
+                } else {
+                    providerName = nil
+                }
+                if let providerName {
+                    return .cloudDrive(name: providerName, relativePath: relative)
+                }
+            }
+        }
+
+        // Classic home-directory cloud folders
+        let directProviders: [(prefix: String, name: String, exactOrDash: Bool)] = [
+            ("OneDrive", "OneDrive", true),
+            ("Google Drive", "Google Drive", false),
+            ("Dropbox", "Dropbox", false),
+            ("Box", "Box", false),
+            ("pCloud Drive", "pCloud Drive", false),
+        ]
+        if path.hasPrefix(home + "/") {
+            let afterHome = path.dropFirst(home.count + 1)
+            let parts = afterHome.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
+            if let folderSubstring = parts.first {
+                let folder = String(folderSubstring)
+                let relative = parts.count > 1 ? String(parts[1]) : ""
+                for provider in directProviders {
+                    let isMatch: Bool
+                    if folder == provider.prefix {
+                        isMatch = true
+                    } else if provider.exactOrDash && folder.hasPrefix(provider.prefix + " - ") {
+                        isMatch = true
+                    } else if provider.prefix == "Dropbox" && folder.hasPrefix("Dropbox (") {
+                        isMatch = true
+                    } else {
+                        isMatch = false
+                    }
+                    if isMatch {
+                        return .cloudDrive(name: provider.name, relativePath: relative)
+                    }
+                }
+            }
+        }
+
+        if path == home {
+            return .custom(displayPath: "~")
+        }
+        if path.hasPrefix(home + "/") {
+            return .custom(displayPath: "~" + path.dropFirst(home.count))
+        }
+        return .custom(displayPath: url.path)
+    }
+
+    var isAccessibilityGranted: Bool {
+        if let isAccessibilityGrantedProvider {
+            return isAccessibilityGrantedProvider()
+        }
+        return preferencesVM?.permissionsVM.isAccessibilityEnabled ?? false
+    }
+
+    var iCloudDrivePresetURL: URL {
+        Self.iCloudDrivePresetURL(homeDirectory: homeDirectory)
+    }
+
+    func isICloudDriveAvailable() -> Bool {
+        Self.isICloudDriveAvailable(homeDirectory: homeDirectory, fileManager: fileManager)
+    }
+
+    static func iCloudDriveRootURL(homeDirectory: String = NSHomeDirectory()) -> URL {
+        URL(fileURLWithPath: homeDirectory, isDirectory: true)
+            .standardizedFileURL
+            .appendingPathComponent(iCloudDriveRelativeRoot, isDirectory: true)
+    }
+
+    static func iCloudDrivePresetURL(homeDirectory: String = NSHomeDirectory()) -> URL {
+        iCloudDriveRootURL(homeDirectory: homeDirectory)
+            .appendingPathComponent(iCloudDrivePresetFolder, isDirectory: true)
+            .appendingPathComponent(defaultFileName, isDirectory: false)
+    }
+
+    static func isICloudDriveAvailable(
+        homeDirectory: String = NSHomeDirectory(),
+        fileManager: FileManager = .default
+    ) -> Bool {
+        var isDirectory: ObjCBool = false
+        let rootURL = iCloudDriveRootURL(homeDirectory: homeDirectory)
+        return fileManager.fileExists(atPath: rootURL.path, isDirectory: &isDirectory) && isDirectory.boolValue
+    }
+
+    static func isInsideICloudDrive(_ url: URL, homeDirectory: String = NSHomeDirectory()) -> Bool {
+        let targetPath = url.standardizedFileURL.path
+        let rootPath = iCloudDriveRootURL(homeDirectory: homeDirectory).standardizedFileURL.path
+        return targetPath == rootPath || targetPath.hasPrefix(rootPath + "/")
+    }
+
+    static func iCloudPlaceholderURL(for url: URL) -> URL {
+        url.deletingLastPathComponent()
+            .appendingPathComponent(".\(url.lastPathComponent).icloud", isDirectory: false)
+    }
+
+    static func hasICloudPlaceholder(
+        for url: URL,
+        fileManager: FileManager = .default
+    ) -> Bool {
+        let placeholder = iCloudPlaceholderURL(for: url)
+        if fileManager.fileExists(atPath: placeholder.path) {
+            return true
+        }
+        if fileManager.fileExists(atPath: url.path),
+           let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]),
+           values.isUbiquitousItem == true,
+           values.ubiquitousItemDownloadingStatus == .notDownloaded
+        {
+            return true
+        }
+        return false
+    }
+
+    func configFileOrCloudPlaceholderExists(at url: URL) -> Bool {
+        let normalized = Self.normalizeConfigURL(url, fileManager: fileManager)
+        return fileManager.fileExists(atPath: normalized.path)
+            || Self.hasICloudPlaceholder(for: normalized, fileManager: fileManager)
+    }
+
+    private func requestCloudDownloadIfNeeded(for url: URL) {
+        let placeholder = Self.iCloudPlaceholderURL(for: url)
+        if fileManager.fileExists(atPath: placeholder.path) {
+            try? fileManager.startDownloadingUbiquitousItem(at: placeholder)
+        }
+        try? fileManager.startDownloadingUbiquitousItem(at: url)
+    }
+
+    static func userFacingError(
+        _ error: Error,
+        for url: URL,
+        homeDirectory: String = NSHomeDirectory()
+    ) -> Error {
+        guard isInsideICloudDrive(url, homeDirectory: homeDirectory) else { return error }
+        let nsError = error as NSError
+        if nsError.domain == NSCocoaErrorDomain,
+           nsError.code == CocoaError.fileReadNoPermission.rawValue
+            || nsError.code == CocoaError.fileWriteNoPermission.rawValue
+        {
+            return SettingsSyncError.iCloudDriveAccessDenied
+        }
+        if nsError.domain == NSPOSIXErrorDomain,
+           nsError.code == Int(EPERM) || nsError.code == Int(EACCES)
+        {
+            return SettingsSyncError.iCloudDriveAccessDenied
+        }
+        return error
+    }
+
+    var statusTooltip: String {
+        guard let fileURL else { return "" }
+        let pathText = displayPath ?? fileURL.path
+        switch status {
+        case .disabled:
+            return ""
+        case let .synced(date):
+            if let date {
+                let formatted = Self.tooltipDateFormatter.string(from: date)
+                return "\(pathText)\n\(String(format: "Last updated %@".i18n(), formatted))"
+            }
+            return pathText
+        case .syncing:
+            return "\(pathText)\n\("Syncing…".i18n())"
+        case let .error(message):
+            return "\(pathText)\n\(message)"
+        }
+    }
+
+    static func normalizeConfigURL(_ url: URL, fileManager: FileManager = .default) -> URL {
+        let expandedURL: URL
+        if url.path.hasPrefix("~") {
+            let expandedPath = (url.path as NSString).expandingTildeInPath
+            expandedURL = URL(fileURLWithPath: expandedPath, isDirectory: url.hasDirectoryPath)
+        } else {
+            expandedURL = url
+        }
+
+        var isDirectory: ObjCBool = false
+        if fileManager.fileExists(atPath: expandedURL.path, isDirectory: &isDirectory) {
+            if isDirectory.boolValue {
+                return expandedURL
+                    .standardizedFileURL
+                    .appendingPathComponent(defaultFileName, isDirectory: false)
+            }
+            return expandedURL.standardizedFileURL
+        }
+
+        if expandedURL.hasDirectoryPath {
+            return expandedURL
+                .standardizedFileURL
+                .appendingPathComponent(defaultFileName, isDirectory: false)
+        }
+
+        if expandedURL.pathExtension.lowercased() == "json" {
+            return expandedURL.standardizedFileURL
+        }
+
+        return expandedURL
+            .standardizedFileURL
+            .appendingPathComponent(defaultFileName, isDirectory: false)
+    }
+
+    static func displayPath(for url: URL, homeDirectory: String = NSHomeDirectory()) -> String {
+        switch locationKind(for: url, homeDirectory: homeDirectory) {
+        case let .cloudDrive(name, relativePath):
+            return relativePath.isEmpty ? name : "\(name)/\(relativePath)"
+        case let .custom(displayPath):
+            return displayPath
+        }
+    }
+
+    func start() {
+        guard let fileURL else {
+            status = .disabled
+            return
+        }
+
+        attachLocalObservers()
+        attachFileWatchers(for: fileURL)
+        performIncomingSync()
+    }
+
+    func flushPendingAndStop() {
+        if pendingLocalPush, fileURL != nil {
+            flushOutgoingSync()
+        }
+        detachAllObserversAndWatchers()
+    }
+
+    func link(url: URL, resolution: SettingsSyncResolution) throws {
+        guard let preferencesVM else { return }
+        let normalizedURL = Self.normalizeConfigURL(url, fileManager: fileManager)
+        let activePresenter = normalizedURL == fileURL ? filePresenter : nil
+
+        switch resolution {
+        case .loadFromFile:
+            if Self.hasICloudPlaceholder(for: normalizedURL, fileManager: fileManager) {
+                requestCloudDownloadIfNeeded(for: normalizedURL)
+                activateSync(
+                    at: normalizedURL,
+                    lastSyncedAt: nil,
+                    lastSyncedSemanticHash: nil,
+                    lastSyncedBackup: nil,
+                    lastProcessedDataHash: nil,
+                    requiresAccessibility: false,
+                    initialStatus: .syncing
+                )
+                return
+            }
+
+            let data: Data
+            do {
+                data = try coordinatedReadData(from: normalizedURL, presenter: activePresenter)
+            } catch {
+                throw Self.userFacingError(error, for: normalizedURL, homeDirectory: homeDirectory)
+            }
+            let incoming = try PreferencesVM.decodeSettingsBackup(from: data)
+            let scopes = enabledScopes
+            let allowEnhancedMode = isAccessibilityGranted
+            let requiresAccessibility = scopes.contains(.generalAndSystem)
+                && incoming.preferences.isEnhancedModeEnabled == true
+                && !allowEnhancedMode
+            let previousLaunchAtLogin = preferencesVM.preferences.isLaunchAtLogin
+
+            isApplyingIncoming = true
+            pendingLocalPush = false
+            outgoingWorkItem?.cancel()
+            outgoingWorkItem = nil
+            defer { isApplyingIncoming = false }
+
+            if !scopes.isEmpty {
+                try preferencesVM.importSettingsBackup(
+                    incoming,
+                    scopes: scopes,
+                    resetUndoHistory: scopes.contains(.rulesAndShortcuts),
+                    allowEnhancedMode: allowEnhancedMode,
+                    onlyReplaceChangedRecords: true
+                )
+                applySyncedLaunchAtLoginIfNeeded(
+                    from: incoming,
+                    previousValue: previousLaunchAtLogin,
+                    scopes: scopes
+                )
+                onAfterImport?()
+            }
+
+            let now = Date()
+            let semanticHash = try incoming.semanticHash()
+            activateSync(
+                at: normalizedURL,
+                lastSyncedAt: now,
+                lastSyncedSemanticHash: semanticHash,
+                lastSyncedBackup: incoming,
+                lastProcessedDataHash: data.sha256(),
+                requiresAccessibility: requiresAccessibility
+            )
+
+        case .createNew, .overwriteWithCurrent:
+            let backup = try preferencesVM.makeSettingsBackup()
+            let data = try PreferencesVM.encodeSettingsBackup(backup)
+            do {
+                try coordinatedWriteData(
+                    data,
+                    to: normalizedURL,
+                    presenter: activePresenter,
+                    createParentDirectory: true
+                )
+            } catch {
+                throw Self.userFacingError(error, for: normalizedURL, homeDirectory: homeDirectory)
+            }
+
+            let placeholder = Self.iCloudPlaceholderURL(for: normalizedURL)
+            if fileManager.fileExists(atPath: placeholder.path) {
+                try? fileManager.removeItem(at: placeholder)
+            }
+
+            let now = Date()
+            let semanticHash = try backup.semanticHash()
+            activateSync(
+                at: normalizedURL,
+                lastSyncedAt: now,
+                lastSyncedSemanticHash: semanticHash,
+                lastSyncedBackup: backup,
+                lastProcessedDataHash: data.sha256(),
+                requiresAccessibility: false
+            )
+        }
+    }
+
+    func stopSyncing() {
+        detachAllObserversAndWatchers()
+        pendingLocalPush = false
+        deferredOutgoingWaitingForCloud = false
+        needsWatcherRefresh = false
+        fileURL = nil
+        lastSyncedAt = nil
+        lastSyncedSemanticHash = nil
+        lastSyncedBackup = nil
+        lastProcessedDataHash = nil
+        lastObservedFileFingerprint = nil
+        syncedRequiresAccessibilityPermission = false
+        status = .disabled
+
+        userDefaults.removeObject(forKey: Self.filePathDefaultsKey)
+        userDefaults.removeObject(forKey: Self.lastSyncedAtDefaultsKey)
+        userDefaults.removeObject(forKey: Self.lastSyncedSemanticHashDefaultsKey)
+        userDefaults.removeObject(forKey: Self.syncedRequiresAccessibilityDefaultsKey)
+    }
+
+    func setScope(_ scope: SettingsSyncScope, enabled: Bool) {
+        let wasEnabled = enabledScopes.contains(scope)
+        guard wasEnabled != enabled else { return }
+
+        if enabled {
+            enabledScopes.insert(scope)
+        } else {
+            enabledScopes.remove(scope)
+            if scope == .generalAndSystem {
+                setRequiresAccessibilityPermission(false)
+            }
+        }
+        Self.saveEnabledScopes(enabledScopes, to: userDefaults)
+
+        if enabled, fileURL != nil {
+            lastProcessedDataHash = nil
+            if !pendingLocalPush {
+                performIncomingSync()
+            }
+        }
+    }
+
+    func revealInFinder() {
+        guard let fileURL else { return }
+        if fileManager.fileExists(atPath: fileURL.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([fileURL])
+        } else {
+            let parent = fileURL.deletingLastPathComponent()
+            if fileManager.fileExists(atPath: parent.path) {
+                NSWorkspace.shared.open(parent)
+            }
+        }
+    }
+
+    @discardableResult
+    func syncNow() -> SettingsSyncManualResult {
+        guard let fileURL, let preferencesVM else { return .noChanges }
+
+        if Self.hasICloudPlaceholder(for: fileURL, fileManager: fileManager) {
+            requestCloudDownloadIfNeeded(for: fileURL)
+            status = .syncing
+            return .syncing
+        }
+
+        if pendingLocalPush {
+            return flushOutgoingSync()
+        }
+
+        guard fileManager.fileExists(atPath: fileURL.path) else {
+            let parent = fileURL.deletingLastPathComponent()
+            guard fileManager.fileExists(atPath: parent.path) else {
+                status = .error(SettingsSyncError.parentDirectoryMissing.localizedDescription)
+                return .failed
+            }
+            return flushOutgoingSync()
+        }
+
+        guard !enabledScopes.isEmpty else {
+            status = .synced(lastSyncedAt)
+            return .noChanges
+        }
+
+        do {
+            let data = try coordinatedReadData(from: fileURL, presenter: filePresenter)
+            let incoming = try PreferencesVM.decodeSettingsBackup(from: data)
+            let incomingHash = try incoming.semanticHash()
+
+            if incomingHash == lastSyncedSemanticHash {
+                let localBackup = try preferencesVM.makeSettingsBackup()
+                let effectiveLocal = mergeForOutgoing(existing: incoming, local: localBackup).merged
+                if try effectiveLocal.semanticHash() != incomingHash {
+                    return flushOutgoingSync()
+                } else {
+                    lastProcessedDataHash = data.sha256()
+                    lastObservedFileFingerprint = currentFileFingerprint(for: fileURL)
+                    lastSyncedBackup = incoming
+                    setRequiresAccessibilityPermission(
+                        enabledScopes.contains(.generalAndSystem)
+                            && incoming.preferences.isEnhancedModeEnabled == true
+                            && !isAccessibilityGranted
+                    )
+                    status = .synced(lastSyncedAt)
+                    return .noChanges
+                }
+            } else {
+                return performIncomingSync()
+            }
+        } catch {
+            let friendlyError = Self.userFacingError(error, for: fileURL, homeDirectory: homeDirectory)
+            status = .error(friendlyError.localizedDescription)
+            return .failed
+        }
+    }
+
+    func handleLocalChange() {
+        guard !isApplyingIncoming,
+              !(preferencesVM?.isSyncingPreviewAppearance ?? false),
+              fileURL != nil,
+              !enabledScopes.isEmpty
+        else { return }
+
+        pendingLocalPush = true
+        outgoingWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.flushOutgoingSync()
+            }
+        }
+        outgoingWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + debounceInterval, execute: workItem)
+    }
+
+    @discardableResult
+    func flushOutgoingSync() -> SettingsSyncManualResult {
+        outgoingWorkItem?.cancel()
+        outgoingWorkItem = nil
+
+        guard let fileURL, let preferencesVM, !isApplyingIncoming else {
+            pendingLocalPush = false
+            return .noChanges
+        }
+        guard !enabledScopes.isEmpty else {
+            pendingLocalPush = false
+            return .noChanges
+        }
+
+        if Self.hasICloudPlaceholder(for: fileURL, fileManager: fileManager) {
+            pendingLocalPush = true
+            deferredOutgoingWaitingForCloud = lastSyncedSemanticHash != nil
+            requestCloudDownloadIfNeeded(for: fileURL)
+            status = .syncing
+            return .syncing
+        }
+
+        deferredOutgoingWaitingForCloud = false
+        pendingLocalPush = false
+        status = .syncing
+
+        do {
+            let localBackup = try preferencesVM.makeSettingsBackup()
+            let merged: SettingsBackup
+            let requiresAccessibility: Bool
+            var scopesToPullFromExisting: Set<SettingsSyncScope> = []
+            var existingForPull: SettingsBackup?
+
+            if fileManager.fileExists(atPath: fileURL.path) {
+                let existingData = try coordinatedReadData(from: fileURL, presenter: filePresenter)
+                let existing = try PreferencesVM.decodeSettingsBackup(from: existingData)
+                let mergeOutcome = mergeForOutgoing(existing: existing, local: localBackup)
+                merged = mergeOutcome.merged
+                scopesToPullFromExisting = mergeOutcome.scopesPreservedFromExisting
+                existingForPull = existing
+                requiresAccessibility = enabledScopes.contains(.generalAndSystem)
+                    && merged.preferences.isEnhancedModeEnabled == true
+                    && !isAccessibilityGranted
+
+                var didPullScopes = true
+                if !scopesToPullFromExisting.isEmpty, let existingForPull {
+                    didPullScopes = applyIncomingBackupLocally(existingForPull, scopes: scopesToPullFromExisting)
+                }
+
+                let existingHash = try existing.semanticHash()
+                let mergedHash = try merged.semanticHash()
+                if mergedHash == existingHash {
+                    lastProcessedDataHash = existingData.sha256()
+                    lastObservedFileFingerprint = currentFileFingerprint(for: fileURL)
+                    lastSyncedSemanticHash = existingHash
+                    lastSyncedBackup = merged
+                    setRequiresAccessibilityPermission(requiresAccessibility)
+                    persistSyncMetadata()
+                    if !scopesToPullFromExisting.isEmpty {
+                        if !didPullScopes {
+                            return .failed
+                        }
+                        status = .synced(lastSyncedAt)
+                        return .synced
+                    }
+                    status = .synced(lastSyncedAt)
+                    return .noChanges
+                }
+            } else {
+                let writeTarget = resolveSymlinkTarget(for: fileURL)
+                let parent = writeTarget.deletingLastPathComponent()
+                guard fileManager.fileExists(atPath: parent.path) else {
+                    throw SettingsSyncError.parentDirectoryMissing
+                }
+                merged = localBackup
+                requiresAccessibility = false
+            }
+
+            let data = try PreferencesVM.encodeSettingsBackup(merged)
+            try coordinatedWriteData(data, to: fileURL, presenter: filePresenter, createParentDirectory: false)
+
+            let now = Date()
+            lastProcessedDataHash = data.sha256()
+            lastObservedFileFingerprint = currentFileFingerprint(for: fileURL)
+            lastSyncedSemanticHash = try merged.semanticHash()
+            lastSyncedBackup = merged
+            lastSyncedAt = now
+            lastShortcutDefaultsSnapshot = currentShortcutDefaultsSnapshot()
+            setRequiresAccessibilityPermission(requiresAccessibility)
+            persistSyncMetadata()
+            status = .synced(now)
+            return .synced
+        } catch {
+            let friendlyError = Self.userFacingError(error, for: fileURL, homeDirectory: homeDirectory)
+            status = .error(friendlyError.localizedDescription)
+            return .failed
+        }
+    }
+
+    func handleExternalFileEvent(requiresWatcherRefresh: Bool = false) {
+        guard fileURL != nil else { return }
+        if requiresWatcherRefresh {
+            needsWatcherRefresh = true
+        }
+
+        incomingWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.performIncomingSync()
+            }
+        }
+        incomingWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + incomingDebounceInterval, execute: workItem)
+    }
+
+    func performFallbackCheckIfNeeded() {
+        guard let fileURL else { return }
+        refreshFileWatchersIfNeeded(for: fileURL)
+
+        if Self.hasICloudPlaceholder(for: fileURL, fileManager: fileManager) {
+            requestCloudDownloadIfNeeded(for: fileURL)
+            status = .syncing
+            return
+        }
+
+        if !fileManager.fileExists(atPath: fileURL.path) {
+            if lastObservedFileFingerprint != nil {
+                performIncomingSync()
+            } else {
+                let parent = fileURL.deletingLastPathComponent()
+                let missingError: SettingsSyncError = fileManager.fileExists(atPath: parent.path)
+                    ? .fileNotFound
+                    : .parentDirectoryMissing
+                status = .error(missingError.localizedDescription)
+            }
+            return
+        }
+        let fingerprint = currentFileFingerprint(for: fileURL)
+        if let fingerprint, fingerprint == lastObservedFileFingerprint {
+            return
+        }
+        performIncomingSync()
+    }
+
+    @discardableResult
+    func performIncomingSync() -> SettingsSyncManualResult {
+        incomingWorkItem?.cancel()
+        incomingWorkItem = nil
+
+        guard let fileURL, let preferencesVM else { return .noChanges }
+        if needsWatcherRefresh {
+            needsWatcherRefresh = false
+            attachFileWatchers(for: fileURL)
+        } else {
+            refreshFileWatchersIfNeeded(for: fileURL)
+        }
+
+        guard !enabledScopes.isEmpty else {
+            status = .synced(lastSyncedAt)
+            return .noChanges
+        }
+
+        if Self.hasICloudPlaceholder(for: fileURL, fileManager: fileManager) {
+            lastObservedFileFingerprint = nil
+            requestCloudDownloadIfNeeded(for: fileURL)
+            status = .syncing
+            return .syncing
+        }
+
+        guard fileManager.fileExists(atPath: fileURL.path) else {
+            lastObservedFileFingerprint = nil
+            let parent = fileURL.deletingLastPathComponent()
+            let missingError: SettingsSyncError = fileManager.fileExists(atPath: parent.path)
+                ? .fileNotFound
+                : .parentDirectoryMissing
+            status = .error(missingError.localizedDescription)
+            return .failed
+        }
+
+        do {
+            let data = try coordinatedReadData(from: fileURL, presenter: filePresenter)
+            let fingerprint = currentFileFingerprint(for: fileURL)
+            let dataHash = data.sha256()
+            if dataHash == lastProcessedDataHash,
+               let fingerprint,
+               fingerprint == lastObservedFileFingerprint
+            {
+                if case .error = status {
+                    status = .synced(lastSyncedAt)
+                }
+                return .noChanges
+            }
+
+            let incoming = try PreferencesVM.decodeSettingsBackup(from: data)
+            let incomingHash = try incoming.semanticHash()
+
+            if deferredOutgoingWaitingForCloud,
+               pendingLocalPush,
+               lastSyncedSemanticHash != nil,
+               incomingHash == lastSyncedSemanticHash
+            {
+                deferredOutgoingWaitingForCloud = false
+                return flushOutgoingSync()
+            }
+            deferredOutgoingWaitingForCloud = false
+
+            let allowEnhancedMode = isAccessibilityGranted
+            let requiresAccessibility = enabledScopes.contains(.generalAndSystem)
+                && incoming.preferences.isEnhancedModeEnabled == true
+                && !allowEnhancedMode
+
+            let localBackup = try preferencesVM.makeSettingsBackup()
+            let localComparable: SettingsBackup
+            if incomingHash == lastSyncedSemanticHash {
+                localComparable = Self.preservingForeignShortcutState(
+                    from: incoming,
+                    onto: localBackup,
+                    local: localBackup
+                )
+            } else {
+                localComparable = localBackup
+            }
+
+            let effectiveIncoming = incoming.effectiveImport(
+                onto: localComparable,
+                scopes: enabledScopes,
+                allowEnhancedMode: allowEnhancedMode
+            )
+
+            let localHash = try localComparable.semanticHash()
+            let effectiveHash = try effectiveIncoming.semanticHash()
+
+            if effectiveHash == localHash {
+                lastProcessedDataHash = dataHash
+                lastObservedFileFingerprint = fingerprint
+                lastSyncedSemanticHash = incomingHash
+                lastSyncedBackup = incoming
+                setRequiresAccessibilityPermission(requiresAccessibility)
+                persistSyncMetadata()
+                status = .synced(lastSyncedAt)
+                return .noChanges
+            }
+
+            let wasInError: Bool
+            if case .error = status {
+                wasInError = true
+            } else {
+                wasInError = false
+            }
+
+            let didApply = applyIncomingBackupLocally(incoming, scopes: enabledScopes)
+            guard didApply else {
+                return .failed
+            }
+
+            if wasInError {
+                attachFileWatchers(for: fileURL)
+            }
+
+            let now = Date()
+            lastProcessedDataHash = dataHash
+            lastObservedFileFingerprint = currentFileFingerprint(for: fileURL) ?? fingerprint
+            lastSyncedSemanticHash = incomingHash
+            lastSyncedBackup = incoming
+            lastSyncedAt = now
+            lastShortcutDefaultsSnapshot = currentShortcutDefaultsSnapshot()
+            setRequiresAccessibilityPermission(requiresAccessibility)
+            persistSyncMetadata()
+            status = .synced(now)
+            return .synced
+        } catch {
+            let friendlyError = Self.userFacingError(error, for: fileURL, homeDirectory: homeDirectory)
+            status = .error(friendlyError.localizedDescription)
+            return .failed
+        }
+    }
+
+    @discardableResult
+    private func applyIncomingBackupLocally(
+        _ incoming: SettingsBackup,
+        scopes: Set<SettingsSyncScope>
+    ) -> Bool {
+        guard let preferencesVM else { return false }
+        guard !scopes.isEmpty else { return true }
+        let allowEnhancedMode = isAccessibilityGranted
+        let previousLaunchAtLogin = preferencesVM.preferences.isLaunchAtLogin
+
+        isApplyingIncoming = true
+        pendingLocalPush = false
+        outgoingWorkItem?.cancel()
+        outgoingWorkItem = nil
+        defer { isApplyingIncoming = false }
+
+        do {
+            try preferencesVM.importSettingsBackup(
+                incoming,
+                scopes: scopes,
+                resetUndoHistory: scopes.contains(.rulesAndShortcuts),
+                allowEnhancedMode: allowEnhancedMode,
+                onlyReplaceChangedRecords: true
+            )
+            applySyncedLaunchAtLoginIfNeeded(
+                from: incoming,
+                previousValue: previousLaunchAtLogin,
+                scopes: scopes
+            )
+            onAfterImport?()
+            return true
+        } catch {
+            if let fileURL {
+                let friendlyError = Self.userFacingError(error, for: fileURL, homeDirectory: homeDirectory)
+                status = .error(friendlyError.localizedDescription)
+            }
+            return false
+        }
+    }
+
+    private func resolveSymlinkTarget(for url: URL) -> URL {
+        var current = url
+        var visited: Set<String> = [current.path]
+
+        for _ in 0 ..< 32 {
+            guard let destination = try? fileManager.destinationOfSymbolicLink(atPath: current.path) else {
+                break
+            }
+            let next: URL
+            if destination.hasPrefix("/") {
+                next = URL(fileURLWithPath: destination).standardizedFileURL
+            } else {
+                next = URL(
+                    fileURLWithPath: destination,
+                    relativeTo: current.deletingLastPathComponent()
+                ).standardizedFileURL
+            }
+            if !visited.insert(next.path).inserted {
+                break
+            }
+            current = next
+        }
+        return current
+    }
+
+    private func currentFileFingerprint(for url: URL) -> FileFingerprint? {
+        if (try? fileManager.destinationOfSymbolicLink(atPath: url.path)) != nil {
+            let linkAttrs = try? fileManager.attributesOfItem(atPath: url.path)
+            let resolvedURL = resolveSymlinkTarget(for: url)
+            guard let targetAttrs = try? fileManager.attributesOfItem(atPath: resolvedURL.path) else {
+                return nil
+            }
+            return FileFingerprint(
+                systemFileNumber: targetAttrs[.systemFileNumber] as? NSNumber,
+                modificationDate: targetAttrs[.modificationDate] as? Date,
+                size: targetAttrs[.size] as? NSNumber,
+                linkSystemFileNumber: linkAttrs?[.systemFileNumber] as? NSNumber,
+                linkDestination: resolvedURL.path
+            )
+        }
+
+        guard let attrs = try? fileManager.attributesOfItem(atPath: url.path) else {
+            return nil
+        }
+        return FileFingerprint(
+            systemFileNumber: attrs[.systemFileNumber] as? NSNumber,
+            modificationDate: attrs[.modificationDate] as? Date,
+            size: attrs[.size] as? NSNumber,
+            linkSystemFileNumber: nil,
+            linkDestination: nil
+        )
+    }
+
+    private static func locallyControllableShortcutIDs(
+        existing: SettingsBackup,
+        local: SettingsBackup
+    ) -> Set<String> {
+        Set(InputSource.sources.flatMap { [$0.persistentIdentifier, $0.id] })
+            .union(existing.hotKeyGroups.compactMap(\.id))
+            .union(local.hotKeyGroups.compactMap(\.id))
+            .union([
+                PreferencesVM.functionKeysToggleShortcutId,
+                PreferencesVM.showCurrentInputSourceShortcutId,
+            ])
+    }
+
+    private static func preservingForeignShortcutState(
+        from existing: SettingsBackup,
+        onto candidate: SettingsBackup,
+        local: SettingsBackup
+    ) -> SettingsBackup {
+        let controllable = locallyControllableShortcutIDs(existing: existing, local: local)
+
+        var shortcuts = candidate.keyboardShortcuts
+        for (id, shortcut) in existing.keyboardShortcuts where !controllable.contains(id) {
+            shortcuts[id] = shortcut
+        }
+
+        var prefs = candidate.preferences
+        if let existingOwners = existing.preferences.shortcutOwnerIDs {
+            let foreignOwners = existingOwners.subtracting(controllable)
+            if !foreignOwners.isEmpty {
+                prefs.shortcutOwnerIDs = (prefs.shortcutOwnerIDs ?? []).union(foreignOwners)
+            }
+        }
+
+        guard shortcuts != candidate.keyboardShortcuts || prefs != candidate.preferences else {
+            return candidate
+        }
+
+        return SettingsBackup(
+            schemaVersion: candidate.schemaVersion,
+            app: candidate.app,
+            exportedAt: candidate.exportedAt,
+            preferences: prefs,
+            appRules: candidate.appRules,
+            browserRules: candidate.browserRules,
+            keyboardConfigs: candidate.keyboardConfigs,
+            hotKeyGroups: candidate.hotKeyGroups,
+            keyboardShortcuts: shortcuts
+        )
+    }
+
+    private func mergeForOutgoing(
+        existing: SettingsBackup,
+        local: SettingsBackup
+    ) -> (merged: SettingsBackup, scopesPreservedFromExisting: Set<SettingsSyncScope>) {
+        var scopesToWriteFromLocal = enabledScopes
+        var scopesPreservedFromExisting: Set<SettingsSyncScope> = []
+
+        if let base = lastSyncedBackup,
+           let existingHash = try? existing.semanticHash(),
+           existingHash != lastSyncedSemanticHash
+        {
+            let localWithForeign = Self.preservingForeignShortcutState(
+                from: base,
+                onto: local,
+                local: local
+            )
+            for scope in enabledScopes {
+                let baseScopeHash = try? base.semanticHash(scopes: [scope])
+                let localScopeHash = try? localWithForeign.semanticHash(scopes: [scope])
+                let remoteScopeHash = try? existing.semanticHash(scopes: [scope])
+                if remoteScopeHash != baseScopeHash, localScopeHash == baseScopeHash {
+                    scopesToWriteFromLocal.remove(scope)
+                    scopesPreservedFromExisting.insert(scope)
+                }
+            }
+        }
+
+        var merged = existing.merging(from: local, scopes: scopesToWriteFromLocal)
+
+        if scopesToWriteFromLocal.contains(.rulesAndShortcuts) {
+            merged = Self.preservingForeignShortcutState(
+                from: existing,
+                onto: merged,
+                local: local
+            )
+        }
+
+        if enabledScopes.contains(.generalAndSystem),
+           !isAccessibilityGranted,
+           existing.preferences.isEnhancedModeEnabled == true,
+           local.preferences.isEnhancedModeEnabled == false
+        {
+            var prefs = merged.preferences
+            prefs.isEnhancedModeEnabled = true
+            merged = SettingsBackup(
+                schemaVersion: merged.schemaVersion,
+                app: merged.app,
+                exportedAt: merged.exportedAt,
+                preferences: prefs,
+                appRules: merged.appRules,
+                browserRules: merged.browserRules,
+                keyboardConfigs: merged.keyboardConfigs,
+                hotKeyGroups: merged.hotKeyGroups,
+                keyboardShortcuts: merged.keyboardShortcuts
+            )
+        }
+        return (merged, scopesPreservedFromExisting)
+    }
+
+    private func applySyncedLaunchAtLoginIfNeeded(
+        from incoming: SettingsBackup,
+        previousValue: Bool,
+        scopes: Set<SettingsSyncScope>
+    ) {
+        guard scopes.contains(.generalAndSystem),
+              let isLaunchAtLogin = incoming.preferences.isLaunchAtLogin,
+              isLaunchAtLogin != previousValue
+        else { return }
+        applyLaunchAtLogin(isLaunchAtLogin)
+    }
+
+    private func setRequiresAccessibilityPermission(_ required: Bool) {
+        if syncedRequiresAccessibilityPermission != required {
+            syncedRequiresAccessibilityPermission = required
+        }
+        userDefaults.set(required, forKey: Self.syncedRequiresAccessibilityDefaultsKey)
+    }
+
+    private func activateSync(
+        at url: URL,
+        lastSyncedAt: Date?,
+        lastSyncedSemanticHash: String?,
+        lastSyncedBackup: SettingsBackup?,
+        lastProcessedDataHash: String?,
+        requiresAccessibility: Bool,
+        initialStatus: SettingsSyncStatus? = nil
+    ) {
+        outgoingWorkItem?.cancel()
+        outgoingWorkItem = nil
+        incomingWorkItem?.cancel()
+        incomingWorkItem = nil
+        pendingLocalPush = false
+        deferredOutgoingWaitingForCloud = false
+        needsWatcherRefresh = false
+
+        fileURL = url
+        self.lastSyncedAt = lastSyncedAt
+        self.lastSyncedSemanticHash = lastSyncedSemanticHash
+        self.lastSyncedBackup = lastSyncedBackup
+        self.lastProcessedDataHash = lastProcessedDataHash
+        lastObservedFileFingerprint = currentFileFingerprint(for: url)
+        lastShortcutDefaultsSnapshot = currentShortcutDefaultsSnapshot()
+        setRequiresAccessibilityPermission(requiresAccessibility)
+        status = initialStatus ?? .synced(lastSyncedAt)
+
+        userDefaults.set(url.path, forKey: Self.filePathDefaultsKey)
+        persistSyncMetadata()
+
+        attachLocalObservers()
+        attachFileWatchers(for: url)
+    }
+
+    private func persistSyncMetadata() {
+        if let lastSyncedAt {
+            userDefaults.set(lastSyncedAt, forKey: Self.lastSyncedAtDefaultsKey)
+        } else {
+            userDefaults.removeObject(forKey: Self.lastSyncedAtDefaultsKey)
+        }
+        if let lastSyncedSemanticHash {
+            userDefaults.set(lastSyncedSemanticHash, forKey: Self.lastSyncedSemanticHashDefaultsKey)
+        } else {
+            userDefaults.removeObject(forKey: Self.lastSyncedSemanticHashDefaultsKey)
+        }
+    }
+
+    private func attachLocalObservers() {
+        guard !isObservingLocalChanges, let preferencesVM else { return }
+        isObservingLocalChanges = true
+        lastShortcutDefaultsSnapshot = currentShortcutDefaultsSnapshot()
+
+        preferencesVM.$preferences
+            .dropFirst()
+            .sink { [weak self] _ in
+                self?.handleLocalChange()
+            }
+            .store(in: localObserversBag)
+
+        NotificationCenter.default.publisher(
+            for: .NSManagedObjectContextDidSave,
+            object: preferencesVM.container.viewContext
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _ in
+            self?.handleLocalChange()
+        }
+        .store(in: localObserversBag)
+
+        preferencesVM.localSettingsDidChange
+            .sink { [weak self] in
+                self?.handleLocalChange()
+            }
+            .store(in: localObserversBag)
+
+        NotificationCenter.default.publisher(
+            for: UserDefaults.didChangeNotification,
+            object: shortcutUserDefaults
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _ in
+            guard let self, self.fileURL != nil, !self.isApplyingIncoming else { return }
+            let snapshot = self.currentShortcutDefaultsSnapshot()
+            guard snapshot != self.lastShortcutDefaultsSnapshot else { return }
+            self.lastShortcutDefaultsSnapshot = snapshot
+            self.handleLocalChange()
+        }
+        .store(in: localObserversBag)
+
+        preferencesVM.permissionsVM.$isAccessibilityEnabled
+            .dropFirst()
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] granted in
+                guard let self, self.fileURL != nil, self.enabledScopes.contains(.generalAndSystem) else { return }
+                if granted, self.syncedRequiresAccessibilityPermission {
+                    self.lastProcessedDataHash = nil
+                    self.performIncomingSync()
+                } else if !granted {
+                    self.lastProcessedDataHash = nil
+                    self.performIncomingSync()
+                }
+            }
+            .store(in: localObserversBag)
+
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.performFallbackCheckIfNeeded()
+            }
+            .store(in: localObserversBag)
+
+        if let fallbackCheckInterval, fallbackCheckInterval > 0 {
+            Timer.publish(
+                every: fallbackCheckInterval,
+                tolerance: min(fallbackCheckInterval * 0.1, 30),
+                on: .main,
+                in: .common
+            )
+            .autoconnect()
+            .sink { [weak self] _ in
+                self?.performFallbackCheckIfNeeded()
+            }
+            .store(in: localObserversBag)
+        }
+    }
+
+    private func desiredWatchDirectories(for url: URL) -> [URL] {
+        let candidates: [URL] = [
+            url.deletingLastPathComponent().standardizedFileURL,
+            resolveSymlinkTarget(for: url).deletingLastPathComponent().standardizedFileURL,
+            url.resolvingSymlinksInPath().deletingLastPathComponent().standardizedFileURL,
+        ]
+        var directories: [URL] = []
+
+        for candidate in candidates {
+            var dir = candidate
+            while !fileManager.fileExists(atPath: dir.path) {
+                let parent = dir.deletingLastPathComponent().standardizedFileURL
+                if parent.path == dir.path {
+                    break
+                }
+                dir = parent
+            }
+            if fileManager.fileExists(atPath: dir.path), !directories.contains(dir) {
+                directories.append(dir)
+            }
+        }
+        return directories
+    }
+
+    private func refreshFileWatchersIfNeeded(for url: URL) {
+        let desired = desiredWatchDirectories(for: url)
+        let current = directoryMonitors.map(\.directoryURL)
+        if current != desired {
+            attachFileWatchers(for: url)
+        }
+    }
+
+    private func attachFileWatchers(for url: URL) {
+        detachFileWatchers()
+
+        let presenter = SettingsSyncFilePresenter(
+            url: url,
+            operationQueue: presenterQueue,
+            onExternalChange: { [weak self] in
+                Task { @MainActor [weak self] in
+                    self?.handleExternalFileEvent()
+                }
+            },
+            onMoved: { [weak self] in
+                Task { @MainActor [weak self] in
+                    self?.handleExternalFileEvent(requiresWatcherRefresh: true)
+                }
+            },
+            onDeletion: { [weak self] in
+                Task { @MainActor [weak self] in
+                    self?.handleExternalFileEvent(requiresWatcherRefresh: true)
+                }
+            }
+        )
+        filePresenter = presenter
+        NSFileCoordinator.addFilePresenter(presenter)
+
+        for directory in desiredWatchDirectories(for: url) {
+            if let monitor = DirectoryMonitor(
+                directoryURL: directory,
+                queue: directoryMonitorQueue,
+                onChange: { [weak self] flags in
+                    let invalidated = !flags.intersection([.delete, .rename, .revoke]).isEmpty
+                    Task { @MainActor [weak self] in
+                        self?.handleExternalFileEvent(requiresWatcherRefresh: invalidated)
+                    }
+                }
+            ) {
+                directoryMonitors.append(monitor)
+            }
+        }
+    }
+
+    private func detachFileWatchers() {
+        if let presenter = filePresenter {
+            NSFileCoordinator.removeFilePresenter(presenter)
+            filePresenter = nil
+        }
+        directoryMonitors.forEach { $0.invalidate() }
+        directoryMonitors.removeAll()
+    }
+
+    private func detachAllObserversAndWatchers() {
+        outgoingWorkItem?.cancel()
+        outgoingWorkItem = nil
+        incomingWorkItem?.cancel()
+        incomingWorkItem = nil
+        detachFileWatchers()
+        localObserversBag.cancel()
+        isObservingLocalChanges = false
+    }
+
+    private func coordinatedReadData(from url: URL, presenter: NSFilePresenter?) throws -> Data {
+        var coordinationError: NSError?
+        var readResult: Result<Data, Error>?
+        let coordinator = NSFileCoordinator(filePresenter: presenter)
+        coordinator.coordinate(readingItemAt: url, options: [], error: &coordinationError) { coordinatedURL in
+            readResult = Result { try Data(contentsOf: coordinatedURL) }
+        }
+        if let coordinationError {
+            throw coordinationError
+        }
+        return try (readResult ?? .failure(SettingsSyncError.fileNotFound)).get()
+    }
+
+    private func coordinatedWriteData(
+        _ data: Data,
+        to url: URL,
+        presenter: NSFilePresenter?,
+        createParentDirectory: Bool
+    ) throws {
+        let writeTarget = resolveSymlinkTarget(for: url)
+        let parent = writeTarget.deletingLastPathComponent()
+        if createParentDirectory, !fileManager.fileExists(atPath: parent.path) {
+            try fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
+        }
+
+        var coordinationError: NSError?
+        var writeError: Error?
+        let coordinator = NSFileCoordinator(filePresenter: presenter)
+        coordinator.coordinate(writingItemAt: writeTarget, options: .forReplacing, error: &coordinationError) { coordinatedURL in
+            do {
+                try data.write(to: coordinatedURL, options: .atomic)
+            } catch {
+                writeError = error
+            }
+        }
+        if let coordinationError {
+            throw coordinationError
+        }
+        if let writeError {
+            throw writeError
+        }
+    }
+
+    private func currentShortcutDefaultsSnapshot() -> [String: Data] {
+        var snapshot: [String: Data] = [:]
+        for (key, value) in shortcutUserDefaults.dictionaryRepresentation()
+        where key.hasPrefix(Self.shortcutDefaultsPrefix)
+        {
+            if let data = value as? Data {
+                snapshot[key] = data
+            } else if let string = value as? String {
+                snapshot[key] = Data(string.utf8)
+            }
+        }
+        return snapshot
+    }
+
+    private static func loadEnabledScopes(from userDefaults: UserDefaults) -> Set<SettingsSyncScope> {
+        guard let rawValues = userDefaults.stringArray(forKey: enabledScopesDefaultsKey) else {
+            return SettingsSyncScope.defaultEnabledScopes
+        }
+        return Set(rawValues.compactMap(SettingsSyncScope.init(rawValue:)))
+    }
+
+    private static func saveEnabledScopes(_ scopes: Set<SettingsSyncScope>, to userDefaults: UserDefaults) {
+        userDefaults.set(scopes.map(\.rawValue).sorted(), forKey: enabledScopesDefaultsKey)
+    }
+
+    private static let tooltipDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
+        return formatter
+    }()
+}

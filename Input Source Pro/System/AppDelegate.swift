@@ -81,6 +81,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             inputSourceVM: inputSourceVM
         )
 
+        preferencesVM.settingsSync.configure { [weak self] in
+            self?.indicatorVM?.refreshShortcut(undoable: false)
+        }
+        preferencesVM.settingsSync.start()
+
         terminalControlPipe = TerminalControlPipe { [weak self] lines in
             await self?.applicationVM.receiveTerminalControl(lines: lines)
         }
@@ -111,6 +116,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_: Notification) {
+        preferencesVM?.settingsSync.flushPendingAndStop()
         terminalControlPipe?.remove()
     }
 
