@@ -85,7 +85,10 @@ final class PreferencesVM: ObservableObject {
     let runtimeRuleChangeNotifier = RuntimeRuleChangeNotifier()
     let undoManager = UndoManager()
     let undoRedoChanges = PassthroughSubject<Void, Never>()
+    let localSettingsDidChange = PassthroughSubject<Void, Never>()
     let enabledInputSourceChanges: AnyPublisher<Void, Never>
+
+    lazy var settingsSync = SettingsSyncManager(preferencesVM: self)
 
     private struct ContinuousEdit {
         let id: UUID
@@ -102,6 +105,7 @@ final class PreferencesVM: ObservableObject {
 
     private var continuousEditID: UUID?
     private var pendingContinuousEdit: ContinuousEdit?
+    private(set) var isSyncingPreviewAppearance = false
 
     var runtimeRuleChanges: AnyPublisher<Void, Never> {
         runtimeRuleChangeNotifier.changes
@@ -205,7 +209,11 @@ final class PreferencesVM: ObservableObject {
         $preferences
             .map(\.isLaunchAtLogin)
             .removeDuplicates()
-            .sink { LaunchAtLogin.isEnabled = $0 }
+            .sink { enabled in
+                if LaunchAtLogin.isEnabled != enabled {
+                    LaunchAtLogin.isEnabled = enabled
+                }
+            }
             .store(in: cancelBag)
 
         undoManager.disableUndoRegistration()
@@ -258,6 +266,8 @@ final class PreferencesVM: ObservableObject {
     func syncPreviewAppearance(with colorScheme: ColorScheme) {
         let mode: Preferences.AppearanceMode = colorScheme == .dark ? .dark : .light
         guard preferences.isAutoAppearanceMode, preferences.appearanceMode != mode else { return }
+        isSyncingPreviewAppearance = true
+        defer { isSyncingPreviewAppearance = false }
         update(undoable: false) { $0.appearanceMode = mode }
     }
 
@@ -290,6 +300,7 @@ final class PreferencesVM: ObservableObject {
         let current = KeyboardShortcuts.getShortcut(for: name)
         guard current != shortcut else { return }
 
+        localSettingsDidChange.send()
         undoManager.registerUndo(withTarget: self) { vm in
             KeyboardShortcuts.setShortcut(shortcut, for: name)
             vm.registerKeyboardShortcutUndo(for: name, restoring: current)
