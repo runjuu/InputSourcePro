@@ -18,35 +18,17 @@ class StatusItemController {
 
     var addRuleMenu: NSMenuItem? {
         guard let app = applicationVM.appKind?.getApp() else { return nil }
-
-        var items: [NSMenuItem] = [
-            AppRuleMenuItem(app: app, preferencesVM: preferencesVM, inputSourceVM: inputSourceVM, inputSource: nil),
-            NSMenuItem.separator(),
-        ]
-
-        items[0].toolTip = "Default Keyboard Tooltip".i18n()
-
-        items += InputSource.sources.map {
-            AppRuleMenuItem(app: app, preferencesVM: preferencesVM, inputSourceVM: inputSourceVM, inputSource: $0)
+        let rule = preferencesVM.getActiveAppCustomization(app: app)
+        let sources = InputSource.sources
+        let selected = rule?.inputSourceId.flatMap { InputSource.resolvePersistedIdentifier($0, in: sources) }
+        let items = keyboardMenuItems(sources: sources, selected: selected) { source in
+            AppRuleMenuItem(app: app, preferencesVM: preferencesVM, inputSourceVM: inputSourceVM, inputSource: source)
         }
-
-        items
-            .filter { (($0 as? AppRuleMenuItem) != nil) ? true : false }
-            .enumerated()
-            .forEach { index, item in
-                if index < 10 {
-                    item.keyEquivalent = "\(index)"
-                    item.keyEquivalentModifierMask = .command
-                }
-            }
-
         let menu = NSMenuItem(
             title: String(format: "Default Keyboard for %@".i18n(), app.ruleDisplayName),
             submenuItems: items
         )
-
         menu.toolTip = app.bundleIdentifier
-
         return menu
     }
 
@@ -54,53 +36,48 @@ class StatusItemController {
         guard let appKind = applicationVM.appKind,
               let browserInfo = appKind.getBrowserInfo(),
               let browserURL = browserInfo.url,
-              let host = browserURL.host
+              let host = browserURL.host, !host.isEmpty
         else { return nil }
 
-        let app = appKind.getApp()
-
-        var items: [NSMenuItem] = [
+        let sources = InputSource.sources
+        let selected = preferencesVM.browserHostKeyboard(for: browserURL, in: sources)
+        let items = keyboardMenuItems(sources: sources, selected: selected) { source in
             BrowserRuleMenuItem(
-                app: app,
+                app: appKind.getApp(),
                 url: browserURL,
                 preferencesVM: preferencesVM,
                 inputSourceVM: inputSourceVM,
-                inputSource: nil
-            ),
-            NSMenuItem.separator(),
-        ]
-
-        items[0].toolTip = "Default Keyboard Tooltip".i18n()
-
-        items += InputSource.sources.map {
-            BrowserRuleMenuItem(
-                app: app,
-                url: browserURL,
-                preferencesVM: preferencesVM,
-                inputSourceVM: inputSourceVM,
-                inputSource: $0
+                inputSource: source
             )
         }
-
-        items
-            .filter { (($0 as? BrowserRuleMenuItem) != nil) ? true : false }
-            .enumerated()
-            .forEach { index, item in
-                if index < 10 {
-                    item.keyEquivalent = "\(index)"
-                    item.keyEquivalentModifierMask = .command
-                }
-            }
-
         return NSMenuItem(
             title: String(format: "Default Keyboard for %@".i18n(), host),
             submenuItems: items
         )
     }
 
+    private func keyboardMenuItems(
+        sources: [InputSource],
+        selected: InputSource?,
+        makeItem: (InputSource?) -> NSMenuItem
+    ) -> [NSMenuItem] {
+        let choices: [InputSource?] = [nil] + sources
+        var items = choices.enumerated().map { index, source in
+            let item = makeItem(source)
+            item.state = source == selected ? .on : .off
+            if index < 10 {
+                item.keyEquivalent = "\(index)"
+                item.keyEquivalentModifierMask = .command
+            }
+            return item
+        }
+        items.insert(.separator(), at: 1)
+        return items
+    }
+
     var settingsMenu: NSMenuItem? {
         NSMenuItem(
-            title: "Preferences".i18n() + "...",
+            title: "Preferences".i18n() + "…",
             target: self,
             action: #selector(openPreferences),
             keyEquivalent: ","
@@ -118,7 +95,7 @@ class StatusItemController {
 
     var checkUpdatesMenu: NSMenuItem? {
         NSMenuItem(
-            title: "Check for Updates".i18n() + "...",
+            title: "Check for Updates".i18n() + "…",
             target: self,
             action: #selector(checkForUpdates),
             keyEquivalent: ""
@@ -127,9 +104,15 @@ class StatusItemController {
 
     var menu: NSMenu {
         let menu = NSMenu()
+        let headerItem: NSMenuItem
+        if #available(macOS 14.0, *) {
+            headerItem = NSMenuItem.sectionHeader(title: "Input Source Pro".i18n())
+        } else {
+            headerItem = NSMenuItem(title: "Input Source Pro".i18n(), action: nil, keyEquivalent: "")
+        }
 
         let items = [
-            NSMenuItem(title: "Input Source Pro".i18n(), action: nil, keyEquivalent: ""),
+            headerItem,
             addBrowserRuleMenu ?? addRuleMenu,
             NSMenuItem.separator(),
             changelogMenu,
@@ -190,6 +173,8 @@ class StatusItemController {
                         item.button?.image = NSImage(named: "MenuBarIcon")
                         item.button?.image?.size = NSSize(width: 16, height: 16)
                         item.button?.image?.isTemplate = true
+                        item.button?.image?.accessibilityDescription = "Input Source Pro".i18n()
+                        item.button?.toolTip = "Input Source Pro".i18n()
                         item.button?.target = self
                         item.button?.action = #selector(self.displayMenu)
 
@@ -223,10 +208,12 @@ class StatusItemController {
             DispatchQueue.main.async {
                 if !self.hasPreferencesShown {
                     self.hasPreferencesShown = true
-                    // Resolve SwiftUI's initial window size before centering it.
-                    window.updateConstraintsIfNeeded()
-                    window.layoutIfNeeded()
-                    window.center()
+                    if !PreferencesWindowController.hasSavedWindowFrame() {
+                        // Resolve SwiftUI's initial window size before centering it.
+                        window.updateConstraintsIfNeeded()
+                        window.layoutIfNeeded()
+                        window.center()
+                    }
                 }
                 
                 window.makeKeyAndOrderFront(nil)

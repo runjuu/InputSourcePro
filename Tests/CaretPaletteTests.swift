@@ -1208,6 +1208,111 @@ final class CaretPaletteTests: XCTestCase {
         XCTAssertNil(sample.point(for: 99, now: 10.1, focusedAt: 9, screens: [screen]))
     }
 
+    func testHelperAndAccessibilityUseTheSameVisibleHeightAtBothScreenEdges() {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        func check(
+            y: CGFloat, side: IndicatorPosition.CaretPosition, height: CGFloat, expectedY: CGFloat,
+            line: UInt = #line
+        ) {
+            let rect = CGRect(x: 300, y: y, width: 2, height: 20)
+            let sample = CaretPalette.Sample(rect: rect, pid: 42, uptime: 10)
+            let expected = CGPoint(x: 301, y: expectedY)
+            XCTAssertEqual(sample.point(
+                for: 42, now: 10.1, focusedAt: 9, screens: [screen], caretPosition: side, indicatorHeight: height
+            ), expected, line: line)
+            XCTAssertEqual(CursorRectInfo(rect: rect, kind: .caret).indicatorPoint(
+                on: [screen], caretPosition: side, indicatorHeight: height
+            ), expected, line: line)
+        }
+
+        check(y: 866, side: .above, height: 8, expectedY: 892)
+        check(y: 866, side: .above, height: 24, expectedY: 836)
+        check(y: 14, side: .below, height: 8, expectedY: 0)
+        check(y: 14, side: .below, height: 24, expectedY: 40)
+        check(y: 300, side: .below, height: 24, expectedY: 270)
+    }
+
+    func testTallEditorRejectsLabelWhenOnlyTheDotFits() {
+        let main = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let left = main.offsetBy(dx: -1440, dy: -300)
+        let editor = CursorRectInfo(
+            rect: CGRect(x: left.minX + 300, y: left.minY, width: 600, height: 870), kind: .container
+        )
+        for side in IndicatorPosition.CaretPosition.allCases {
+            XCTAssertNil(editor.indicatorPoint(on: [main, left], caretPosition: side, indicatorHeight: 36))
+            XCTAssertEqual(
+                editor.indicatorPoint(on: [main, left], caretPosition: side, indicatorHeight: 8),
+                CGPoint(x: editor.rect.minX, y: editor.rect.maxY + 6)
+            )
+        }
+    }
+
+    func testFieldSpanningStackedDisplaysFitsEachSideOnItsOwnScreen() {
+        let lower = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let upper = lower.offsetBy(dx: 0, dy: 900)
+        func check(bottom: CGFloat, top: CGFloat, above: CGFloat, below: CGFloat, line: UInt = #line) {
+            let field = CursorRectInfo(
+                rect: CGRect(x: 200, y: bottom, width: 500, height: top - bottom), kind: .container
+            )
+            for screens in [[lower, upper], [upper, lower]] {
+                XCTAssertEqual(field.indicatorPoint(
+                    on: screens, caretPosition: .above, indicatorHeight: 24
+                ), CGPoint(x: 200, y: above), line: line)
+                XCTAssertEqual(field.indicatorPoint(
+                    on: screens, caretPosition: .below, indicatorHeight: 24
+                ), CGPoint(x: 200, y: below), line: line)
+            }
+        }
+
+        check(bottom: 10, top: 1010, above: 1016, below: 1016)
+        check(bottom: 790, top: 1790, above: 760, below: 760)
+        check(bottom: 300, top: 900.25, above: 906.25, below: 270)
+        check(bottom: 899.75, top: 1500, above: 1506, below: 869.75)
+        check(bottom: 900, top: 1500, above: 1506, below: 1506)
+        check(bottom: -10, top: 1010, above: 1016, below: 1016)
+    }
+
+    func testPlacementAtSharedDisplayEdgesIsIndependentOfScreenOrder() {
+        let main = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let right = main.offsetBy(dx: 1440, dy: 300)
+        let upper = main.offsetBy(dx: 0, dy: 900)
+        let firstColumn = CursorRectInfo(rect: CGRect(x: 1440, y: 305, width: 1, height: 20), kind: .caret)
+        let firstRow = CursorRectInfo(rect: CGRect(x: 300, y: 880, width: 1, height: 20), kind: .caret)
+
+        for screens in [[main, right, upper], [upper, right, main]] {
+            XCTAssertEqual(firstColumn.indicatorPoint(
+                on: screens, caretPosition: .below, indicatorHeight: 24
+            ), CGPoint(x: 1440.5, y: 331))
+            XCTAssertEqual(firstRow.indicatorPoint(
+                on: screens, caretPosition: .above, indicatorHeight: 24
+            ), CGPoint(x: 300.5, y: 850))
+        }
+    }
+
+    func testCaretNearAnOffsetDisplayKeepsTheIndicatorOnTheScreenUsedForFit() throws {
+        let tall = CGRect(x: 0, y: 0, width: 1440, height: 1024)
+        func check(x: CGFloat, neighborX: CGFloat, line: UInt = #line) throws {
+            let neighbor = CGRect(x: neighborX, y: 0, width: 1440, height: 900)
+            let upperNeighbor = neighbor.offsetBy(dx: 0, dy: 124)
+            let high = CursorRectInfo(rect: CGRect(x: x, y: 916, width: 2, height: 20), kind: .caret)
+            let low = CursorRectInfo(rect: CGRect(x: x, y: 99, width: 2, height: 20), kind: .caret)
+            for screens in [[tall, neighbor], [neighbor, tall]] {
+                let below = try XCTUnwrap(high.indicatorPoint(on: screens, caretPosition: .below, indicatorHeight: 24))
+                XCTAssertEqual(below.y, 886, line: line)
+                XCTAssertTrue(tall.contains(below), line: line)
+            }
+            for screens in [[tall, upperNeighbor], [upperNeighbor, tall]] {
+                let above = try XCTUnwrap(low.indicatorPoint(on: screens, caretPosition: .above, indicatorHeight: 24))
+                XCTAssertEqual(above.y, 125, line: line)
+                XCTAssertTrue(tall.contains(above), line: line)
+            }
+        }
+
+        try check(x: 1439, neighborX: 1440)
+        try check(x: 1439.5, neighborX: 1440)
+        try check(x: -1.5, neighborX: -1440)
+    }
+
     func testRejectsASampleWhoseTopIsAboveTheScreen() {
         // Ghostty's quick terminal sliding in from above: the caret's foot is on screen, its top is not yet.
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
@@ -1215,7 +1320,10 @@ final class CaretPaletteTests: XCTestCase {
         XCTAssertNil(sliding.point(for: 42, now: 10.1, focusedAt: 9, screens: [screen]))
         // The first row of a full-screen window: the point 6pt above the caret is off screen, the caret is not.
         let firstRow = CaretPalette.Sample(rect: CGRect(x: 30, y: 960, width: 1, height: 20), pid: 42, uptime: 10)
-        XCTAssertEqual(firstRow.point(for: 42, now: 10.1, focusedAt: 9, screens: [screen]), CGPoint(x: 30.5, y: 986))
+        XCTAssertEqual(firstRow.point(for: 42, now: 10.1, focusedAt: 9, screens: [screen]), CGPoint(x: 30.5, y: 954))
+        XCTAssertEqual(firstRow.point(
+            for: 42, now: 10.1, focusedAt: 9, screens: [screen], caretPosition: .above, indicatorHeight: 8
+        ), CGPoint(x: 30.5, y: 946))
         let settled = CaretPalette.Sample(rect: CGRect(x: 30, y: 843, width: 1, height: 20), pid: 42, uptime: 10)
         XCTAssertEqual(settled.point(for: 42, now: 10.1, focusedAt: 9, screens: [screen]), CGPoint(x: 30.5, y: 869))
     }

@@ -70,6 +70,19 @@ struct SettingsBackup: Codable {
         guard schemaVersion == Self.currentSchemaVersion else {
             throw SettingsBackupError.unsupportedSchemaVersion(schemaVersion)
         }
+
+        func check(_ value: Double?, in range: ClosedRange<Double>, legacy: Double? = nil) throws {
+            if let value, value != legacy, !range.contains(value) {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+        }
+
+        try check(preferences.indicatorCustomSize, in: 14 ... 44, legacy: 0)
+        try check(preferences.indicatorOpacity, in: 0.2 ... 1)
+        try check(preferences.indicatorCustomSpacing, in: 0 ... 0.21, legacy: -1)
+        try check(preferences.indicatorGlassTint, in: 0 ... 1)
+        try check(preferences.indicatorGlassCornerRoundness, in: 0 ... 1, legacy: -1)
+        try check(preferences.indicatorIconGlassCornerRoundness, in: 0 ... 1, legacy: -1)
     }
 }
 
@@ -93,9 +106,10 @@ struct SettingsBackupApp: Codable {
     )
 }
 
-struct SettingsBackupPreferences: Codable {
+struct SettingsBackupPreferences: Codable, Equatable {
     var isLaunchAtLogin: Bool?
     var isShowIconInMenuBar: Bool?
+    var appIconChoice: AppIconChoice?
     var isEnhancedModeEnabled: Bool?
     var isCJKVFixEnabled: Bool?
     var cJKVFixStrategy: CJKVFixStrategy?
@@ -106,6 +120,7 @@ struct SettingsBackupPreferences: Codable {
     var isActiveWhenFocusedElementChanges: Bool?
     var isRestorePreviouslyUsedInputSource: Bool?
     var isFunctionKeysEnabled: Bool?
+    var shortcutOwnerIDs: Set<String>?
     var shortcutTriggerMode: ShortcutTriggerMode?
     var singleModifierTrigger: SingleModifierTrigger?
     var shortcutModeInputSourceMapping: [String: ShortcutTriggerMode]?
@@ -117,6 +132,9 @@ struct SettingsBackupPreferences: Codable {
     var functionKeysToggleShortcutMode: ShortcutTriggerMode?
     var functionKeysToggleSingleModifierTrigger: SingleModifierTrigger?
     var functionKeysToggleModifierCombo: ModifierCombo?
+    var showCurrentInputSourceShortcutMode: ShortcutTriggerMode?
+    var showCurrentInputSourceSingleModifierTrigger: SingleModifierTrigger?
+    var showCurrentInputSourceModifierCombo: ModifierCombo?
     var systemWideDefaultKeyboardId: String?
     var browserAddressDefaultKeyboardId: String?
     var isEnableURLSwitchForSafari: Bool?
@@ -144,8 +162,20 @@ struct SettingsBackupPreferences: Codable {
     var terminalRules: [TerminalRule]?
     var enabledTerminals: [String]?
     var isShowCapsLockStatus: Bool?
+    var isKeepCapsLockIndicatorVisible: Bool?
     var indicatorInfo: IndicatorInfo?
     var indicatorSize: IndicatorSize?
+    var indicatorCustomSize: Double?
+    var indicatorOpacity: Double?
+    var indicatorGlassStyle: IndicatorGlassStyle?
+    var indicatorGlassTint: Double?
+    var indicatorGlassCornerRoundness: Double?
+    var indicatorIconGlassCornerRoundness: Double?
+    var isIndicatorAlwaysActiveGlass: Bool?
+    var indicatorAnimationStyle: IndicatorAnimationStyle?
+    var indicatorAnimationSpeed: Double?
+    var indicatorHideDelay: Double?
+    var indicatorCapsLockGlassStyle: IndicatorCapsLockGlassStyle?
     var isAutoAppearanceMode: Bool?
     var appearanceMode: Preferences.AppearanceMode?
     var indicatorBackground: IndicatorColor?
@@ -156,12 +186,15 @@ struct SettingsBackupPreferences: Codable {
     var indicatorPosition: IndicatorPosition?
     var indicatorPositionAlignment: IndicatorPosition.Alignment?
     var indicatorPositionSpacing: IndicatorPosition.Spacing?
+    var indicatorCustomSpacing: Double?
+    var indicatorCaretPosition: IndicatorPosition.CaretPosition?
 
     init() {}
 
     init(_ preferences: Preferences) {
         isLaunchAtLogin = preferences.isLaunchAtLogin
         isShowIconInMenuBar = preferences.isShowIconInMenuBar
+        appIconChoice = preferences.appIconChoice
         isEnhancedModeEnabled = preferences.isEnhancedModeEnabled
         isCJKVFixEnabled = preferences.isCJKVFixEnabled
         cJKVFixStrategy = preferences.cJKVFixStrategy
@@ -172,6 +205,7 @@ struct SettingsBackupPreferences: Codable {
         isActiveWhenFocusedElementChanges = preferences.isActiveWhenFocusedElementChanges
         isRestorePreviouslyUsedInputSource = preferences.isRestorePreviouslyUsedInputSource
         isFunctionKeysEnabled = preferences.isFunctionKeysEnabled
+        shortcutOwnerIDs = preferences.shortcutOwnerIDs
         shortcutTriggerMode = preferences.shortcutTriggerMode
         singleModifierTrigger = preferences.singleModifierTrigger
         shortcutModeInputSourceMapping = preferences.shortcutModeInputSourceMapping
@@ -183,6 +217,9 @@ struct SettingsBackupPreferences: Codable {
         functionKeysToggleShortcutMode = preferences.functionKeysToggleShortcutMode
         functionKeysToggleSingleModifierTrigger = preferences.functionKeysToggleSingleModifierTrigger
         functionKeysToggleModifierCombo = preferences.functionKeysToggleModifierCombo
+        showCurrentInputSourceShortcutMode = preferences.showCurrentInputSourceShortcutMode
+        showCurrentInputSourceSingleModifierTrigger = preferences.showCurrentInputSourceSingleModifierTrigger
+        showCurrentInputSourceModifierCombo = preferences.showCurrentInputSourceModifierCombo
         systemWideDefaultKeyboardId = preferences.systemWideDefaultKeyboardId
         browserAddressDefaultKeyboardId = preferences.browserAddressDefaultKeyboardId
         isEnableURLSwitchForSafari = preferences.isEnableURLSwitchForSafari
@@ -210,8 +247,20 @@ struct SettingsBackupPreferences: Codable {
         terminalRules = preferences.terminalRules
         enabledTerminals = preferences.enabledTerminals
         isShowCapsLockStatus = preferences.isShowCapsLockStatus
+        isKeepCapsLockIndicatorVisible = preferences.isKeepCapsLockIndicatorVisible
         indicatorInfo = preferences.indicatorInfo
         indicatorSize = preferences.indicatorSize
+        indicatorCustomSize = preferences.indicatorCustomSize
+        indicatorOpacity = preferences.indicatorOpacity
+        indicatorGlassStyle = preferences.indicatorGlassStyle
+        indicatorGlassTint = preferences.indicatorGlassTint
+        indicatorGlassCornerRoundness = preferences.indicatorGlassCornerRoundness
+        indicatorIconGlassCornerRoundness = preferences.indicatorIconGlassCornerRoundness
+        isIndicatorAlwaysActiveGlass = preferences.isIndicatorAlwaysActiveGlass
+        indicatorAnimationStyle = preferences.indicatorAnimationStyle
+        indicatorAnimationSpeed = preferences.indicatorAnimationSpeed
+        indicatorHideDelay = preferences.indicatorHideDelay
+        indicatorCapsLockGlassStyle = preferences.indicatorCapsLockGlassStyle
         isAutoAppearanceMode = preferences.isAutoAppearanceMode
         appearanceMode = preferences.appearanceMode
         indicatorBackground = preferences.indicatorBackground
@@ -222,105 +271,136 @@ struct SettingsBackupPreferences: Codable {
         indicatorPosition = preferences.indicatorPosition
         indicatorPositionAlignment = preferences.indicatorPositionAlignment
         indicatorPositionSpacing = preferences.indicatorPositionSpacing
+        indicatorCustomSpacing = preferences.indicatorCustomSpacing
+        indicatorCaretPosition = preferences.indicatorCaretPosition
     }
 
     func apply(to preferences: inout Preferences) {
-        if let isLaunchAtLogin { preferences.isLaunchAtLogin = isLaunchAtLogin }
-        if let isShowIconInMenuBar { preferences.isShowIconInMenuBar = isShowIconInMenuBar }
-        if let isEnhancedModeEnabled { preferences.isEnhancedModeEnabled = isEnhancedModeEnabled }
-        if let isCJKVFixEnabled { preferences.isCJKVFixEnabled = isCJKVFixEnabled }
-        if let cJKVFixStrategy { preferences.cJKVFixStrategy = cJKVFixStrategy }
-        if let isActiveWhenLongpressLeftMouse { preferences.isActiveWhenLongpressLeftMouse = isActiveWhenLongpressLeftMouse }
-        if let isActiveWhenSwitchApp { preferences.isActiveWhenSwitchApp = isActiveWhenSwitchApp }
-        if let isHideWhenSwitchAppWithForceKeyboard {
-            preferences.isHideWhenSwitchAppWithForceKeyboard = isHideWhenSwitchAppWithForceKeyboard
+        var imported = self
+        if indicatorSize != nil, indicatorCustomSize == nil {
+            imported.indicatorCustomSize = 0
         }
-        if let isActiveWhenSwitchInputSource { preferences.isActiveWhenSwitchInputSource = isActiveWhenSwitchInputSource }
-        if let isActiveWhenFocusedElementChanges {
-            preferences.isActiveWhenFocusedElementChanges = isActiveWhenFocusedElementChanges
+        if indicatorPositionSpacing != nil, indicatorCustomSpacing == nil {
+            imported.indicatorCustomSpacing = -1
         }
-        if let isRestorePreviouslyUsedInputSource {
-            preferences.isRestorePreviouslyUsedInputSource = isRestorePreviouslyUsedInputSource
+        imported.indicatorAnimationSpeed = indicatorAnimationSpeed.map(Preferences.clampedIndicatorAnimationSpeed)
+        imported.indicatorHideDelay = indicatorHideDelay.map(Preferences.clampedIndicatorHideDelay)
+        imported.restoreSnapshot(to: &preferences, replacing: Self())
+    }
+
+    func restoreSnapshot(to preferences: inout Preferences, replacing current: Self) {
+        forEachChange(replacing: current) { apply, _ in apply(&preferences) }
+    }
+
+    func restoreSnapshot(to snapshot: inout Self, replacing current: Self) {
+        forEachChange(replacing: current) { _, apply in apply(&snapshot) }
+    }
+
+    private func forEachChange(
+        replacing current: Self,
+        _ apply: ((inout Preferences) -> Void, (inout Self) -> Void) -> Void
+    ) {
+        func set<Value: Equatable>(_ path: WritableKeyPath<Preferences, Value>, _ field: WritableKeyPath<Self, Value?>) {
+            guard let value = self[keyPath: field], current[keyPath: field] != value else { return }
+            apply({ $0[keyPath: path] = value }, { $0[keyPath: field] = value })
         }
-        if let isFunctionKeysEnabled { preferences.isFunctionKeysEnabled = isFunctionKeysEnabled }
-        if let shortcutTriggerMode { preferences.shortcutTriggerMode = shortcutTriggerMode }
-        if let singleModifierTrigger { preferences.singleModifierTrigger = singleModifierTrigger }
-        if let shortcutModeInputSourceMapping {
-            preferences.shortcutModeInputSourceMapping = shortcutModeInputSourceMapping
+
+        func set<Value: Equatable>(_ path: WritableKeyPath<Preferences, Value?>, _ field: WritableKeyPath<Self, Value?>) {
+            let value = self[keyPath: field]
+            guard current[keyPath: field] != value else { return }
+            apply({ $0[keyPath: path] = value }, { $0[keyPath: field] = value })
         }
-        if let shortcutModeGroupMapping { preferences.shortcutModeGroupMapping = shortcutModeGroupMapping }
-        if let singleModifierTriggerInputSourceMapping {
-            preferences.singleModifierTriggerInputSourceMapping = singleModifierTriggerInputSourceMapping
+
+        set(\.isLaunchAtLogin, \.isLaunchAtLogin)
+        set(\.isShowIconInMenuBar, \.isShowIconInMenuBar)
+        set(\.appIconChoice, \.appIconChoice)
+        set(\.isEnhancedModeEnabled, \.isEnhancedModeEnabled)
+        set(\.isCJKVFixEnabled, \.isCJKVFixEnabled)
+        set(\.cJKVFixStrategy, \.cJKVFixStrategy)
+        set(\.isActiveWhenLongpressLeftMouse, \.isActiveWhenLongpressLeftMouse)
+        set(\.isActiveWhenSwitchApp, \.isActiveWhenSwitchApp)
+        set(\.isHideWhenSwitchAppWithForceKeyboard, \.isHideWhenSwitchAppWithForceKeyboard)
+        set(\.isActiveWhenSwitchInputSource, \.isActiveWhenSwitchInputSource)
+        set(\.isActiveWhenFocusedElementChanges, \.isActiveWhenFocusedElementChanges)
+        set(\.isRestorePreviouslyUsedInputSource, \.isRestorePreviouslyUsedInputSource)
+        set(\.isFunctionKeysEnabled, \.isFunctionKeysEnabled)
+        if let owners = shortcutOwnerIDs, let replaced = current.shortcutOwnerIDs, owners != replaced {
+            apply({ preferences in
+                let active = preferences.shortcutOwnerIDs ?? []
+                preferences.shortcutOwnerIDs = active
+                    .subtracting(replaced.subtracting(owners))
+                    .union(owners.subtracting(replaced))
+            }, { $0.shortcutOwnerIDs = owners })
+        } else {
+            set(\.shortcutOwnerIDs, \.shortcutOwnerIDs)
         }
-        if let singleModifierTriggerGroupMapping {
-            preferences.singleModifierTriggerGroupMapping = singleModifierTriggerGroupMapping
-        }
-        if let singleModifierInputSourceMapping {
-            preferences.singleModifierInputSourceMapping = singleModifierInputSourceMapping
-        }
-        if let singleModifierGroupMapping { preferences.singleModifierGroupMapping = singleModifierGroupMapping }
-        if let functionKeysToggleShortcutMode {
-            preferences.functionKeysToggleShortcutMode = functionKeysToggleShortcutMode
-        }
-        if let functionKeysToggleSingleModifierTrigger {
-            preferences.functionKeysToggleSingleModifierTrigger = functionKeysToggleSingleModifierTrigger
-        }
-        if let functionKeysToggleModifierCombo {
-            preferences.functionKeysToggleModifierCombo = functionKeysToggleModifierCombo
-        }
-        if let systemWideDefaultKeyboardId { preferences.systemWideDefaultKeyboardId = systemWideDefaultKeyboardId }
-        if let browserAddressDefaultKeyboardId {
-            preferences.browserAddressDefaultKeyboardId = browserAddressDefaultKeyboardId
-        }
-        if let isEnableURLSwitchForSafari { preferences.isEnableURLSwitchForSafari = isEnableURLSwitchForSafari }
-        if let isEnableURLSwitchForSafariTechnologyPreview {
-            preferences.isEnableURLSwitchForSafariTechnologyPreview = isEnableURLSwitchForSafariTechnologyPreview
-        }
-        if let isEnableURLSwitchForChrome { preferences.isEnableURLSwitchForChrome = isEnableURLSwitchForChrome }
-        if let isEnableURLSwitchForChromium { preferences.isEnableURLSwitchForChromium = isEnableURLSwitchForChromium }
-        if let isEnableURLSwitchForArc { preferences.isEnableURLSwitchForArc = isEnableURLSwitchForArc }
-        if let isEnableURLSwitchForEdge { preferences.isEnableURLSwitchForEdge = isEnableURLSwitchForEdge }
-        if let isEnableURLSwitchForBrave { preferences.isEnableURLSwitchForBrave = isEnableURLSwitchForBrave }
-        if let isEnableURLSwitchForBraveBeta { preferences.isEnableURLSwitchForBraveBeta = isEnableURLSwitchForBraveBeta }
-        if let isEnableURLSwitchForBraveNightly {
-            preferences.isEnableURLSwitchForBraveNightly = isEnableURLSwitchForBraveNightly
-        }
-        if let isEnableURLSwitchForVivaldi { preferences.isEnableURLSwitchForVivaldi = isEnableURLSwitchForVivaldi }
-        if let isEnableURLSwitchForOpera { preferences.isEnableURLSwitchForOpera = isEnableURLSwitchForOpera }
-        if let isEnableURLSwitchForThorium { preferences.isEnableURLSwitchForThorium = isEnableURLSwitchForThorium }
-        if let isEnableURLSwitchForFirefox { preferences.isEnableURLSwitchForFirefox = isEnableURLSwitchForFirefox }
-        if let isEnableURLSwitchForFirefoxDeveloperEdition {
-            preferences.isEnableURLSwitchForFirefoxDeveloperEdition = isEnableURLSwitchForFirefoxDeveloperEdition
-        }
-        if let isEnableURLSwitchForFirefoxNightly {
-            preferences.isEnableURLSwitchForFirefoxNightly = isEnableURLSwitchForFirefoxNightly
-        }
-        if let isEnableURLSwitchForZen { preferences.isEnableURLSwitchForZen = isEnableURLSwitchForZen }
-        if let isEnableURLSwitchForDia { preferences.isEnableURLSwitchForDia = isEnableURLSwitchForDia }
-        if let isEnableURLSwitchForHelium { preferences.isEnableURLSwitchForHelium = isEnableURLSwitchForHelium }
-        if let isEnableURLSwitchForComet { preferences.isEnableURLSwitchForComet = isEnableURLSwitchForComet }
-        if let isEnableURLSwitchForAside { preferences.isEnableURLSwitchForAside = isEnableURLSwitchForAside }
-        if let isEnableURLSwitchForWhale { preferences.isEnableURLSwitchForWhale = isEnableURLSwitchForWhale }
-        if let isEnableURLSwitchForEgoLite { preferences.isEnableURLSwitchForEgoLite = isEnableURLSwitchForEgoLite }
-        if let terminalRules { preferences.terminalRules = terminalRules }
-        if let enabledTerminals { preferences.enabledTerminals = enabledTerminals }
-        if let isShowCapsLockStatus { preferences.isShowCapsLockStatus = isShowCapsLockStatus }
-        if let indicatorInfo { preferences.indicatorInfo = indicatorInfo }
-        if let indicatorSize { preferences.indicatorSize = indicatorSize }
-        if let isAutoAppearanceMode { preferences.isAutoAppearanceMode = isAutoAppearanceMode }
-        if let appearanceMode { preferences.appearanceMode = appearanceMode }
-        if let indicatorBackground { preferences.indicatorBackground = indicatorBackground }
-        if let indicatorForgeground { preferences.indicatorForgeground = indicatorForgeground }
-        if let tryToDisplayIndicatorNearCursor {
-            preferences.tryToDisplayIndicatorNearCursor = tryToDisplayIndicatorNearCursor
-        }
-        if let isEnableAlwaysOnIndicator { preferences.isEnableAlwaysOnIndicator = isEnableAlwaysOnIndicator }
-        if let isAlwaysDisplayIndicatorNearMouse {
-            preferences.isAlwaysDisplayIndicatorNearMouse = isAlwaysDisplayIndicatorNearMouse
-        }
-        if let indicatorPosition { preferences.indicatorPosition = indicatorPosition }
-        if let indicatorPositionAlignment { preferences.indicatorPositionAlignment = indicatorPositionAlignment }
-        if let indicatorPositionSpacing { preferences.indicatorPositionSpacing = indicatorPositionSpacing }
+        set(\.shortcutTriggerMode, \.shortcutTriggerMode)
+        set(\.singleModifierTrigger, \.singleModifierTrigger)
+        set(\.shortcutModeInputSourceMapping, \.shortcutModeInputSourceMapping)
+        set(\.shortcutModeGroupMapping, \.shortcutModeGroupMapping)
+        set(\.singleModifierTriggerInputSourceMapping, \.singleModifierTriggerInputSourceMapping)
+        set(\.singleModifierTriggerGroupMapping, \.singleModifierTriggerGroupMapping)
+        set(\.singleModifierInputSourceMapping, \.singleModifierInputSourceMapping)
+        set(\.singleModifierGroupMapping, \.singleModifierGroupMapping)
+        set(\.functionKeysToggleShortcutMode, \.functionKeysToggleShortcutMode)
+        set(\.functionKeysToggleSingleModifierTrigger, \.functionKeysToggleSingleModifierTrigger)
+        set(\.functionKeysToggleModifierCombo, \.functionKeysToggleModifierCombo)
+        set(\.showCurrentInputSourceShortcutMode, \.showCurrentInputSourceShortcutMode)
+        set(\.showCurrentInputSourceSingleModifierTrigger, \.showCurrentInputSourceSingleModifierTrigger)
+        set(\.showCurrentInputSourceModifierCombo, \.showCurrentInputSourceModifierCombo)
+        set(\.systemWideDefaultKeyboardId, \.systemWideDefaultKeyboardId)
+        set(\.browserAddressDefaultKeyboardId, \.browserAddressDefaultKeyboardId)
+        set(\.isEnableURLSwitchForSafari, \.isEnableURLSwitchForSafari)
+        set(\.isEnableURLSwitchForSafariTechnologyPreview, \.isEnableURLSwitchForSafariTechnologyPreview)
+        set(\.isEnableURLSwitchForChrome, \.isEnableURLSwitchForChrome)
+        set(\.isEnableURLSwitchForChromium, \.isEnableURLSwitchForChromium)
+        set(\.isEnableURLSwitchForArc, \.isEnableURLSwitchForArc)
+        set(\.isEnableURLSwitchForEdge, \.isEnableURLSwitchForEdge)
+        set(\.isEnableURLSwitchForBrave, \.isEnableURLSwitchForBrave)
+        set(\.isEnableURLSwitchForBraveBeta, \.isEnableURLSwitchForBraveBeta)
+        set(\.isEnableURLSwitchForBraveNightly, \.isEnableURLSwitchForBraveNightly)
+        set(\.isEnableURLSwitchForVivaldi, \.isEnableURLSwitchForVivaldi)
+        set(\.isEnableURLSwitchForOpera, \.isEnableURLSwitchForOpera)
+        set(\.isEnableURLSwitchForThorium, \.isEnableURLSwitchForThorium)
+        set(\.isEnableURLSwitchForFirefox, \.isEnableURLSwitchForFirefox)
+        set(\.isEnableURLSwitchForFirefoxDeveloperEdition, \.isEnableURLSwitchForFirefoxDeveloperEdition)
+        set(\.isEnableURLSwitchForFirefoxNightly, \.isEnableURLSwitchForFirefoxNightly)
+        set(\.isEnableURLSwitchForZen, \.isEnableURLSwitchForZen)
+        set(\.isEnableURLSwitchForDia, \.isEnableURLSwitchForDia)
+        set(\.isEnableURLSwitchForHelium, \.isEnableURLSwitchForHelium)
+        set(\.isEnableURLSwitchForComet, \.isEnableURLSwitchForComet)
+        set(\.isEnableURLSwitchForAside, \.isEnableURLSwitchForAside)
+        set(\.isEnableURLSwitchForWhale, \.isEnableURLSwitchForWhale)
+        set(\.isEnableURLSwitchForEgoLite, \.isEnableURLSwitchForEgoLite)
+        set(\.terminalRules, \.terminalRules)
+        set(\.enabledTerminals, \.enabledTerminals)
+        set(\.isShowCapsLockStatus, \.isShowCapsLockStatus)
+        set(\.isKeepCapsLockIndicatorVisible, \.isKeepCapsLockIndicatorVisible)
+        set(\.indicatorInfo, \.indicatorInfo)
+        set(\.indicatorSize, \.indicatorSize)
+        set(\.indicatorCustomSize, \.indicatorCustomSize)
+        set(\.indicatorOpacity, \.indicatorOpacity)
+        set(\.indicatorGlassStyle, \.indicatorGlassStyle)
+        set(\.indicatorGlassTint, \.indicatorGlassTint)
+        set(\.indicatorGlassCornerRoundness, \.indicatorGlassCornerRoundness)
+        set(\.indicatorIconGlassCornerRoundness, \.indicatorIconGlassCornerRoundness)
+        set(\.isIndicatorAlwaysActiveGlass, \.isIndicatorAlwaysActiveGlass)
+        set(\.indicatorAnimationStyle, \.indicatorAnimationStyle)
+        set(\.indicatorAnimationSpeed, \.indicatorAnimationSpeed)
+        set(\.indicatorHideDelay, \.indicatorHideDelay)
+        set(\.indicatorCapsLockGlassStyle, \.indicatorCapsLockGlassStyle)
+        set(\.isAutoAppearanceMode, \.isAutoAppearanceMode)
+        set(\.appearanceMode, \.appearanceMode)
+        set(\.indicatorBackground, \.indicatorBackground)
+        set(\.indicatorForgeground, \.indicatorForgeground)
+        set(\.tryToDisplayIndicatorNearCursor, \.tryToDisplayIndicatorNearCursor)
+        set(\.isEnableAlwaysOnIndicator, \.isEnableAlwaysOnIndicator)
+        set(\.isAlwaysDisplayIndicatorNearMouse, \.isAlwaysDisplayIndicatorNearMouse)
+        set(\.indicatorPosition, \.indicatorPosition)
+        set(\.indicatorPositionAlignment, \.indicatorPositionAlignment)
+        set(\.indicatorPositionSpacing, \.indicatorPositionSpacing)
+        set(\.indicatorCustomSpacing, \.indicatorCustomSpacing)
+        set(\.indicatorCaretPosition, \.indicatorCaretPosition)
     }
 }
 
@@ -328,6 +408,7 @@ struct SettingsBackupAppRule: Codable {
     let bundleId: String?
     let bundleName: String?
     let createdAt: Date?
+    let disabled: Bool?
     let doNotRestoreKeyboard: Bool?
     let doRestoreKeyboard: Bool?
     let forceEnglishPunctuation: Bool?
@@ -341,6 +422,7 @@ struct SettingsBackupAppRule: Codable {
         bundleId = rule.bundleId
         bundleName = rule.bundleName
         createdAt = rule.createdAt
+        disabled = rule.disabled
         doNotRestoreKeyboard = rule.doNotRestoreKeyboard
         doRestoreKeyboard = rule.doRestoreKeyboard
         forceEnglishPunctuation = rule.forceEnglishPunctuation
@@ -357,6 +439,7 @@ struct SettingsBackupAppRule: Codable {
         bundleId = try container.decodeIfPresent(String.self, forKey: .bundleId)
         bundleName = try container.decodeIfPresent(String.self, forKey: .bundleName)
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
+        disabled = try container.decodeIfPresent(Bool.self, forKey: .disabled)
         forceEnglishPunctuation = try container.decodeIfPresent(Bool.self, forKey: .forceEnglishPunctuation)
         functionKeyModeRaw = try container.decodeIfPresent(String.self, forKey: .functionKeyModeRaw)
         hideIndicator = try container.decodeIfPresent(Bool.self, forKey: .hideIndicator)
@@ -385,6 +468,7 @@ struct SettingsBackupAppRule: Codable {
         try container.encodeIfPresent(bundleId, forKey: .bundleId)
         try container.encodeIfPresent(bundleName, forKey: .bundleName)
         try container.encodeIfPresent(createdAt, forKey: .createdAt)
+        try container.encodeIfPresent(disabled, forKey: .disabled)
         try container.encodeIfPresent(doNotRestoreKeyboard, forKey: .doNotRestoreKeyboard)
         try container.encodeIfPresent(doRestoreKeyboard, forKey: .doRestoreKeyboard)
         try container.encodeIfPresent(forceEnglishPunctuation, forKey: .forceEnglishPunctuation)
@@ -400,6 +484,7 @@ struct SettingsBackupAppRule: Codable {
         rule.bundleId = bundleId
         rule.bundleName = bundleName
         rule.createdAt = createdAt
+        rule.disabled = disabled ?? false
         rule.forceEnglishPunctuation = forceEnglishPunctuation ?? false
         rule.functionKeyModeRaw = functionKeyModeRaw
         rule.hideIndicator = hideIndicator ?? false
@@ -414,6 +499,7 @@ struct SettingsBackupAppRule: Codable {
         case bundleId
         case bundleName
         case createdAt
+        case disabled
         case doNotRestoreKeyboard
         case doRestoreKeyboard
         case forceEnglishPunctuation
@@ -428,19 +514,30 @@ struct SettingsBackupAppRule: Codable {
 
 struct SettingsBackupBrowserRule: Codable {
     let createdAt: Date?
+    private let createdAtFraction: TimeInterval?
     let disabled: Bool?
+    let forceEnglishPunctuation: Bool?
+    let friendlyName: String?
+    let functionKeyModeRaw: String?
     let hideIndicator: Bool?
     let inputSourceId: String?
+    let isHostKeyboardOverride: Bool?
     let keyboardRestoreStrategyRaw: String?
     let sample: String?
     let typeValue: Int32?
     let value: String?
 
     init(_ rule: BrowserRule) {
-        createdAt = rule.createdAt
+        let timestamp = rule.createdAt?.timeIntervalSinceReferenceDate
+        createdAt = timestamp.map { Date(timeIntervalSinceReferenceDate: $0.rounded(.down)) }
+        createdAtFraction = timestamp.map { $0 - $0.rounded(.down) }
         disabled = rule.disabled
+        forceEnglishPunctuation = rule.forceEnglishPunctuation
+        friendlyName = rule.friendlyName
+        functionKeyModeRaw = rule.functionKeyModeRaw
         hideIndicator = rule.hideIndicator
         inputSourceId = rule.inputSourceId
+        isHostKeyboardOverride = rule.isHostKeyboardOverride
         keyboardRestoreStrategyRaw = rule.keyboardRestoreStrategyRaw
         sample = rule.sample
         typeValue = rule.typeValue
@@ -449,10 +546,14 @@ struct SettingsBackupBrowserRule: Codable {
 
     func insert(in context: NSManagedObjectContext) {
         let rule = BrowserRule(context: context)
-        rule.createdAt = createdAt
+        rule.createdAt = createdAt?.addingTimeInterval(createdAtFraction ?? 0)
         rule.disabled = disabled ?? false
+        rule.forceEnglishPunctuation = forceEnglishPunctuation ?? false
+        rule.friendlyName = friendlyName
+        rule.functionKeyModeRaw = functionKeyModeRaw
         rule.hideIndicator = hideIndicator ?? false
         rule.inputSourceId = inputSourceId
+        rule.isHostKeyboardOverride = isHostKeyboardOverride ?? false
         rule.keyboardRestoreStrategyRaw = keyboardRestoreStrategyRaw
         rule.sample = sample
         rule.typeValue = typeValue ?? BrowserRuleType.domainSuffix.rawValue
@@ -542,14 +643,33 @@ extension PreferencesVM {
     func importSettingsBackup(_ backup: SettingsBackup) throws {
         try backup.validate()
 
+        var didReplaceRecords = false
+        undoManager.disableUndoRegistration()
+        defer {
+            undoManager.enableUndoRegistration()
+            if didReplaceRecords {
+                resetUndoHistory()
+            }
+        }
+
         let shortcutNamesToReset = currentSettingsBackupShortcutNames()
             .union(backup.settingsBackupShortcutNames)
 
         try replacePersistedRecords(with: backup)
+        didReplaceRecords = true
 
-        update {
-            backup.preferences.apply(to: &$0)
+        var imported = backup.preferences
+        imported.shortcutOwnerIDs = imported.shortcutOwnerIDs ?? []
+        if imported.showCurrentInputSourceShortcutMode == nil {
+            imported.showCurrentInputSourceShortcutMode = .keyboardShortcut
         }
+        if imported.showCurrentInputSourceSingleModifierTrigger == nil {
+            imported.showCurrentInputSourceSingleModifierTrigger = .singlePress
+        }
+        if imported.showCurrentInputSourceModifierCombo == nil {
+            imported.showCurrentInputSourceModifierCombo = ModifierCombo(keys: [])
+        }
+        update { imported.apply(to: &$0) }
         migrateShortcutPreferencesIfNeed()
 
         resetKeyboardShortcuts(named: shortcutNamesToReset)
@@ -641,7 +761,10 @@ private extension PreferencesVM {
     func keyboardShortcuts(for hotKeyGroups: [HotKeyGroup]) -> [String: KeyboardShortcuts.Shortcut] {
         currentInputSourceShortcutNames()
             .union(hotKeyGroups.compactMap(\.id))
-            .union([PreferencesVM.functionKeysToggleShortcutId])
+            .union([
+                PreferencesVM.functionKeysToggleShortcutId,
+                PreferencesVM.showCurrentInputSourceShortcutId,
+            ])
             .reduce(into: [:]) { result, name in
                 guard let shortcut = KeyboardShortcuts.getShortcut(for: KeyboardShortcuts.Name(name)) else { return }
                 result[name] = shortcut
@@ -651,7 +774,10 @@ private extension PreferencesVM {
     func currentSettingsBackupShortcutNames() -> Set<String> {
         currentInputSourceShortcutNames()
             .union(getHotKeyGroups().compactMap(\.id))
-            .union([PreferencesVM.functionKeysToggleShortcutId])
+            .union([
+                PreferencesVM.functionKeysToggleShortcutId,
+                PreferencesVM.showCurrentInputSourceShortcutId,
+            ])
     }
 
     func currentInputSourceShortcutNames() -> Set<String> {
@@ -673,7 +799,10 @@ private extension SettingsBackup {
     var settingsBackupShortcutNames: Set<String> {
         Set(keyboardShortcuts.keys)
             .union(hotKeyGroups.compactMap(\.id))
-            .union([PreferencesVM.functionKeysToggleShortcutId])
+            .union([
+                PreferencesVM.functionKeysToggleShortcutId,
+                PreferencesVM.showCurrentInputSourceShortcutId,
+            ])
     }
 }
 

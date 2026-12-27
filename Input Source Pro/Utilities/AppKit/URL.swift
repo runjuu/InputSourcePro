@@ -37,6 +37,10 @@ extension URL {
 
     static let email = URL(string: "mailto:\(emailString)")!
 
+    static let contributors = URL(
+        string: "https://github.com/runjuu/InputSourcePro#contributors"
+    )!
+
     static let howToEnableAccessbility = URL(
         string: "https://inputsource.pro/help/enable-spotlight-like-apps-support"
     )!

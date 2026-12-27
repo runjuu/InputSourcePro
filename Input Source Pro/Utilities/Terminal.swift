@@ -55,10 +55,14 @@ extension Terminal {
     /// The tty a refresh reads again, nil when none is remembered. Call on `TerminalProcess.queue`.
     var focusedTTY: String? { Self.focusedTTYs[self]?.path }
 
+    func forgetFocusedTTY() {
+        Self.focusedTTYs[self] = nil
+    }
+
     /// Marks whether this terminal's floating panel has focus and forgets the
     /// focused tty, which belonged to the other side. Call on `TerminalProcess.queue`.
     func setPanelFocused(_ isFocused: Bool) {
-        Self.focusedTTYs[self] = nil
+        forgetFocusedTTY()
         if isFocused {
             Self.focusedPanels.insert(self)
         } else {
@@ -76,16 +80,16 @@ extension Terminal {
 
     /// Refresh the cached tty for this process. Herdr's mod supplies
     /// its pane, so a refresh has nothing to publish until that lookup succeeds.
-    func refreshedProgram(pid: pid_t) -> TerminalReading? {
+    func refreshedProgram(pid: pid_t, probe: (Terminal, pid_t) -> TerminalReading = TerminalProbe.program) -> TerminalReading? {
         // A second Alacritty window can open since the last lookup. Only a fresh
         // inventory can establish that the cached tty still identifies the window.
-        if self == .alacritty { return TerminalProbe.program(self, pid: pid) }
+        if self == .alacritty { return probe(self, pid) }
         let cached = Self.focusedTTYs[self].flatMap { $0.pid == pid ? $0 : nil }
         IndicatorDiagnostics.record("terminal.refresh bundle=\(rawValue) tty=\(cached?.path ?? "-")")
         if let cached {
             return TerminalProcess.foregroundProgram(onTTY: cached.path, pane: cached.pane, watchHerdrJobs: self == .herdr)
         }
-        return self == .herdr ? nil : TerminalProbe.program(self, pid: pid)
+        return self == .herdr ? nil : probe(self, pid)
     }
 
     /// A non-terminal pane or a machine-qualified address has no local tty.
@@ -313,10 +317,15 @@ extension TerminalProcess {
 
     /// Runs `body` on `queue` and delivers its result on the main queue.
     static func onQueue<Output>(_ body: @escaping () -> Output) -> AnyPublisher<Output, Never> {
-        Future { promise in
-            queue.async { promise(.success(body())) }
+        Deferred {
+            let flag = CancelFlag()
+            return Just(())
+                .receive(on: queue)
+                .filter { !flag.isCancelled }
+                .map { body() }
+                .receive(on: DispatchQueue.main)
+                .handleEvents(receiveCancel: flag.cancel)
         }
-        .receive(on: DispatchQueue.main)
         .eraseToAnyPublisher()
     }
 

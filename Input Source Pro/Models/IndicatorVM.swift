@@ -2,6 +2,7 @@ import AppKit
 import AXSwift
 import Combine
 import CombineExt
+import KeyboardShortcuts
 import os
 
 @MainActor
@@ -28,6 +29,12 @@ final class IndicatorVM: ObservableObject {
     /// indicator can show the new mode the same way it shows input-source changes.
     let functionKeyModeChangeSubject = PassthroughSubject<FKeyMode, Never>()
 
+    let showCurrentInputSourceSubject = PassthroughSubject<Void, Never>()
+
+    private var shortcutOwners: ShortcutConflict.Owners = [:]
+    private var restoredShortcutOwners: ShortcutConflict.Restoration?
+    @Published private(set) var shortcutConflicts: [String: String] = [:]
+
     @Published
     private(set) var state: State
 
@@ -37,10 +44,9 @@ final class IndicatorVM: ObservableObject {
         }
     )
 
-    var refreshShortcutSubject = PassthroughSubject<Void, Never>()
-
     private(set) lazy var activateEventPublisher = Publishers.MergeMany([
         longMouseDownPublisher(),
+        showCurrentInputSourcePublisher(),
         stateChangesPublisher(),
         functionKeyModeChangesPublisher(),
         capsLockChangesPublisher(),
@@ -170,9 +176,10 @@ final class IndicatorVM: ObservableObject {
 
         preferencesVM.$preferences
             .map(\.isRestorePreviouslyUsedInputSource)
+            .removeDuplicates()
             .filter { $0 == false }
             .sink { [weak self] _ in
-                self?.preferencesVM.clearKeyboardCache()
+                self?.preferencesVM.clearInheritedKeyboardCache()
             }
             .store(in: cancelBag)
     }
@@ -184,7 +191,7 @@ final class IndicatorVM: ObservableObject {
                 guard let self = self else { return }
                 
                 let app = appKind.getApp()
-                if self.punctuationService.shouldEnableForApp(app) {
+                if self.punctuationService.shouldEnable(for: appKind) {
                     self.logger.debug { "Enabling English punctuation for app: \(app.localizedName ?? app.bundleIdentifier ?? "Unknown")" }
                     self.punctuationService.enable()
                 } else {
@@ -277,11 +284,45 @@ extension IndicatorVM {
         actionRelay.send(action)
     }
 
-    func refreshShortcut() {
-        refreshShortcutSubject.send(())
+    func refreshShortcut(undoable: Bool = true) {
+        let previousOwners = preferencesVM.preferences.shortcutOwnerIDs ?? []
+        let registrations = ShortcutConflict.registrations(
+            for: shortcutBindings(), previousOwners: previousOwners, restoredOwners: restoredShortcutOwners ?? .init()
+        ) {
+            KeyboardShortcuts.getShortcut(for: .init($0))
+        }
+        restoredShortcutOwners = nil
+        if undoable {
+            registerShortcutOwnerUndo(restoring: shortcutOwners, replacing: registrations.ownersByTrigger)
+        }
+        shortcutOwners = registrations.ownersByTrigger
+        if registrations.owners != previousOwners {
+            preferencesVM.update(undoable: false) { $0.shortcutOwnerIDs = registrations.owners }
+        }
+        if shortcutConflicts != registrations.conflicts {
+            shortcutConflicts = registrations.conflicts
+        }
+        shortcutTriggerManager.updateBindings(registrations.active)
     }
 
-    func watchState() {
+    private func registerShortcutOwnerUndo(
+        restoring before: ShortcutConflict.Owners,
+        replacing after: ShortcutConflict.Owners,
+        fallback: ShortcutConflict.Owners = [:]
+    ) {
+        guard before != after else { return }
+        preferencesVM.undoManager.registerUndo(withTarget: self) { vm in
+            var restored = vm.restoredShortcutOwners ?? .init(recorded: vm.shortcutOwners)
+            for trigger in Set(before.keys).union(after.keys) where before[trigger] != after[trigger] {
+                restored.recorded[trigger] = before[trigger]
+                restored.fallback[trigger] = fallback[trigger]
+            }
+            vm.restoredShortcutOwners = restored
+            vm.registerShortcutOwnerUndo(restoring: after, replacing: before, fallback: vm.shortcutOwners)
+        }
+    }
+
+    private func watchState() {
         let initial = SourceReconciliationCore.Snapshot(
             appKind: state.appKind,
             inputSource: state.inputSource,
@@ -347,15 +388,14 @@ extension IndicatorVM {
             .sink(receiveValue: { [weak self] in self?.send(.switchInputSourceByShortcut($0)) })
             .store(in: cancelBag)
 
-        refreshShortcutSubject
+        preferencesVM.undoRedoChanges
+            .merge(with: preferencesVM.enabledInputSourceChanges)
             .sink { [weak self] _ in
-                guard let self = self else { return }
-
-                self.shortcutTriggerManager.updateBindings(self.shortcutBindings())
+                self?.refreshShortcut(undoable: false)
             }
             .store(in: cancelBag)
 
-        refreshShortcut()
+        refreshShortcut(undoable: false)
         send(.start)
     }
 
@@ -408,6 +448,18 @@ extension IndicatorVM {
                 singleModifierTrigger: preferencesVM.functionKeysToggleTrigger(),
                 onTrigger: { [weak self] in
                     self?.toggleFunctionKeyMode()
+                }
+            )
+        )
+
+        bindings.append(
+            ShortcutBinding(
+                id: PreferencesVM.showCurrentInputSourceShortcutId,
+                mode: preferencesVM.showCurrentInputSourceMode(),
+                modifierCombo: preferencesVM.showCurrentInputSourceCombo(),
+                singleModifierTrigger: preferencesVM.showCurrentInputSourceTrigger(),
+                onTrigger: { [weak self] in
+                    self?.showCurrentInputSourceSubject.send(())
                 }
             )
         )

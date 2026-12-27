@@ -1,5 +1,7 @@
 import Combine
 import CoreData
+import KeyboardShortcuts
+import SwiftUI
 import XCTest
 @testable import Input_Source_Pro
 
@@ -617,6 +619,105 @@ final class ApplicationVMTerminalTests: XCTestCase {
         XCTAssertEqual(prefs.focusedTerminalTTY(.iterm), focusedTTY)
     }
 
+    func testWatcherRefreshReadsTheNewPaneWhenActivationIsStillQueued() throws {
+        let app = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_125)
+        let other = FakeApp(bundleIdentifier: "example.other", pid: 999_126)
+        let prefs = try Self.inMemoryPreferencesVM()
+        let previous = "/dev/isp-previous-tty"
+        let current = "/dev/isp-current-tty"
+        var frontmost = app
+        var tty = previous
+        let vm = ApplicationVM(preferencesVM: prefs, environment: .init(
+            frontmostApplication: { frontmost }, focusedApplication: { nil },
+            runningApplications: Just([app, other]).eraseToAnyPublisher(), isTerminalEnabled: { $0 == .iterm },
+            probedProgram: { terminal, pid in
+                var reading = terminal.focusedProgram(onTTY: tty, pid: pid)
+                if tty == previous {
+                    reading.trail.ttys = [.init(pid: pid, foregroundPgid: pid)]
+                }
+                return reading
+            },
+            terminalPanelFocus: Self.standardTerminalWindow
+        ))
+        defer {
+            vm.cancelBag.cancel()
+            TerminalProcess.queue.sync { _ = Terminal.iterm.focusedProgram(onTTY: nil, pid: app.processIdentifier) }
+        }
+        Self.waitUntil("iTerm reads the previous pane") { prefs.terminalTTYs[.iterm] == previous }
+        frontmost = other
+        prefs.runtimeRuleChangeNotifier.notify()
+
+        TerminalProcess.queue.sync { tty = current }
+        let release = DispatchSemaphore(value: 0)
+        TerminalProcess.queue.async { release.wait() }
+        frontmost = app
+        prefs.runtimeRuleChangeNotifier.notify()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+        release.signal()
+
+        Self.waitUntil("iTerm publishes the pane after activation") { prefs.terminalTTYs[.iterm] != nil }
+        XCTAssertEqual(prefs.terminalTTYs[.iterm], current)
+    }
+
+    func testOnlyTheCurrentPaneIsProbedWhenItsPredecessorIsStillQueued() {
+        let reads = Reads()
+        let panes = PassthroughSubject<String, Never>()
+        var received: [String?] = []
+        let subscription = panes
+            .map { pane in TerminalProcess.onQueue { reads.read(pane) } }
+            .switchToLatest()
+            .sink { received.append($0?.pane) }
+        defer { subscription.cancel() }
+
+        let release = DispatchSemaphore(value: 0)
+        TerminalProcess.queue.async { release.wait() }
+        panes.send("A")
+        panes.send("B")
+        release.signal()
+        Self.waitUntil("the current pane arrives") { received == ["B"] }
+        XCTAssertEqual(reads.count("A"), 0)
+        XCTAssertEqual(reads.count("B"), 1)
+    }
+
+    func testCancellingOneQueuedProbeKeepsTheNextSubscriptionActive() {
+        let reads = Reads()
+        let release = DispatchSemaphore(value: 0)
+        TerminalProcess.queue.async { release.wait() }
+        let probe = TerminalProcess.onQueue { reads.read("A") }
+        let cancelled = probe.sink { _ in XCTFail("Cancelled probe published a pane") }
+        cancelled.cancel()
+
+        var received: String?
+        let active = probe.sink { received = $0?.pane }
+        defer { active.cancel() }
+        release.signal()
+        Self.waitUntil("the active probe receives its pane") { received == "A" }
+        XCTAssertEqual(reads.count("A"), 1)
+    }
+
+    func testFastCommandProbesKeepTheFocusedProgramAndTTY() async throws {
+        let app = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_113)
+        let tty = "/dev/ttys113"
+        let program = TerminalProgram(key: "nvim", pane: tty, tty: tty)
+        let prefs = try Self.inMemoryPreferencesVM()
+        let restore = Self.setTerminalPreferences(prefs, enabled: .iterm, rules: [])
+        defer { restore() }
+        let vm = ApplicationVM(preferencesVM: prefs, environment: .init(
+            frontmostApplication: { app }, focusedApplication: { nil },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: prefs.isTerminalEnabled,
+            probedProgram: { _, _ in TerminalReading(program: program, pane: tty, tty: tty) },
+            terminalPanelFocus: Self.standardTerminalWindow
+        ))
+        try await Self.waitFor("iTerm reads the program") { prefs.focusedTerminalTTY(.iterm) == tty }
+
+        for index in 1 ... 128 {
+            let reading = await vm.verifiedTerminalReading(for: app)
+            guard reading?.program == program, reading?.pane == tty, reading?.tty == tty, reading?.trail == TerminalTrail() else {
+                return XCTFail("Lost the focused program or its pane on read \(index), delivered \(reading != nil)")
+            }
+        }
+    }
+
     func testCommandsOnlyControlTerminalsEnabledWhenTheyArrived() async throws {
         let app = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_113)
         let tty = "/dev/ttys113"
@@ -1040,6 +1141,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
             terminalPanelFocus: Self.standardTerminalWindow,
             ttyOwner: { writerAlive ? ($0, tty, 0) : nil }, jobState: { _, _ in .foreground },
             temporaryInputWindowInProgress: { windowOpen },
+            isTemporaryInputWindowActivation: { $0 === temporaryWindow },
             temporaryInputWindowRestored: restored.handleEvents(receiveSubscription: { _ in handbackWaits += 1 }).eraseToAnyPublisher(),
             inputSourceForReconciliation: { liveSource }
         ))
@@ -1062,6 +1164,12 @@ final class ApplicationVMTerminalTests: XCTestCase {
             windowOpen = false
             front = terminal
             restored.send()
+        }
+        func notifyActivation() {
+            NSWorkspace.shared.notificationCenter.post(
+                name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared,
+                userInfo: [NSWorkspace.applicationUserInfoKey: front]
+            )
         }
         var switchCount = 0
         let switches = vm.terminalSwitches.sink { selected in
@@ -1098,6 +1206,8 @@ final class ApplicationVMTerminalTests: XCTestCase {
         // no further command to prompt a fresh probe after handback.
         openWindow()
         writerAlive = false
+        notifyActivation()
+        XCTAssertEqual(vm.appKind?.getApp().bundleIdentifier, terminal.bundleIdentifier)
         let beforeExit = publishedProgramSources
         try await Self.waitFor("the writer exits while the temporary window has focus") {
             !prefs.terminalControl.isControlled(tty)
@@ -1105,6 +1215,8 @@ final class ApplicationVMTerminalTests: XCTestCase {
         let beforeExitHandback = laggingFocusReads
         handBackWindow()
         try await Self.waitFor("AX still reports ISP after the writer exits") { laggingFocusReads > beforeExitHandback }
+        notifyActivation()
+        XCTAssertEqual(vm.appKind?.getApp().bundleIdentifier, terminal.bundleIdentifier)
         focused = terminal
         try await Self.waitFor("the writer's exit reapplies its program rule") { publishedProgramSources == beforeExit + 1 }
         writerAlive = true
@@ -1187,6 +1299,405 @@ final class ApplicationVMTerminalTests: XCTestCase {
         XCTAssertTrue(preferencesVM.isTerminalEnabled(.iterm))
     }
 
+    private func restoreDefaultsAfterTest(_ keys: [String]) {
+        let defaults = UserDefaults.standard
+        let saved = Bundle.main.bundleIdentifier.flatMap { defaults.persistentDomain(forName: $0) }
+        addTeardownBlock {
+            for key in keys {
+                defaults.set(saved?[key], forKey: key)
+            }
+        }
+    }
+
+    func testLegacyAppRestoreFlagsFollowThePreviousOverrideUntilEdited() throws {
+        restoreDefaultsAfterTest(["isRestorePreviouslyUsedInputSource"])
+        let preferencesVM = try Self.inMemoryPreferencesVM()
+        preferencesVM.update { $0.isRestorePreviouslyUsedInputSource = false }
+        let rule = try XCTUnwrap(preferencesVM.addAppCustomization(.current))
+        rule.doRestoreKeyboard = true
+        rule.doNotRestoreKeyboard = true
+        try preferencesVM.container.viewContext.save()
+        let app = AppKind.normal(app: .current, info: (nil, false))
+        XCTAssertTrue(preferencesVM.appNeedCacheKeyboard(app))
+
+        let detail = ApplicationDetail(selectedApp: .constant([rule]))
+            .environmentObject(preferencesVM)
+            .environmentObject(preferencesVM.permissionsVM)
+            .environmentObject(RulesSelectionState())
+        let window = NSWindow(contentViewController: NSHostingController(rootView: detail))
+        window.setContentSize(NSSize(width: 470, height: 800))
+        defer { window.orderOut(nil) }
+        window.layoutIfNeeded()
+        let restore = KeyboardRestoreStrategy.RestorePreviouslyUsedOne.name
+        func restorePicker(in view: NSView) -> NSPopUpButton? {
+            if let button = view as? NSPopUpButton, button.itemTitles.contains(restore) {
+                return button
+            }
+            return view.subviews.lazy.compactMap { restorePicker(in: $0) }.first
+        }
+        let content = try XCTUnwrap(window.contentView)
+        Self.waitUntil("The app picker reflects the legacy restore override", timeout: 2) {
+            restorePicker(in: content)?.titleOfSelectedItem == restore
+        }
+        preferencesVM.update { $0.isRestorePreviouslyUsedInputSource = true }
+        XCTAssertFalse(preferencesVM.appNeedCacheKeyboard(app))
+        Self.waitUntil("The app picker reflects the legacy default override", timeout: 2) {
+            restorePicker(in: content)?.titleOfSelectedItem == KeyboardRestoreStrategy.UseDefaultKeyboardInstead.name
+        }
+        XCTAssertTrue(rule.doRestoreKeyboard)
+        XCTAssertTrue(rule.doNotRestoreKeyboard)
+
+        let picker = try XCTUnwrap(restorePicker(in: content))
+        picker.selectItem(withTitle: restore)
+        XCTAssertTrue(picker.sendAction(try XCTUnwrap(picker.action), to: picker.target))
+        XCTAssertTrue(rule.doRestoreKeyboard)
+        XCTAssertFalse(rule.doNotRestoreKeyboard)
+        XCTAssertTrue(preferencesVM.appNeedCacheKeyboard(app))
+    }
+
+    func testTerminalRuleRestoresOnlyForTheSameProgramAfterEdits() throws {
+        restoreDefaultsAfterTest(["terminalRules", "enabledTerminals", "systemWideDefaultKeyboardId"])
+        let vm = try Self.inMemoryPreferencesVM()
+        let source = try XCTUnwrap(InputSource.sources.first)
+        let ghostty = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_021)
+        var rule = TerminalRule(program: "vim")
+        rule.keyboardRestoreStrategy = .RestorePreviouslyUsedOne
+        vm.update {
+            $0.terminalRules = [rule]
+            $0.enabledTerminals = [Terminal.ghostty.rawValue]
+            $0.systemWideDefaultKeyboardId = ""
+        }
+
+        vm.terminalPrograms[.ghostty] = TerminalProgram(key: "vim")
+        vm.cacheKeyboardFor(AppKind.from(ghostty, preferencesVM: vm), keyboard: source)
+        rule.program = "  ViM\n"
+        vm.saveTerminalRule(rule)
+        vm.terminalPrograms[.ghostty] = TerminalProgram(key: "editor", name: "vim", pane: "B")
+        XCTAssertEqual(vm.getAppAutoSwitchKeyboard(AppKind.from(ghostty, preferencesVM: vm))?.inputSource, source)
+
+        rule.program = "nvim"
+        vm.saveTerminalRule(rule)
+        vm.terminalPrograms[.ghostty] = TerminalProgram(key: "nvim")
+        let nvim = AppKind.from(ghostty, preferencesVM: vm)
+        XCTAssertEqual(nvim.getTerminalInfo()?.rule?.id, rule.id)
+        XCTAssertNil(vm.getAppAutoSwitchKeyboard(nvim))
+    }
+
+    func testDisablingGlobalRestoreKeepsOnlyExplicitRuleChoices() throws {
+        restoreDefaultsAfterTest([
+            "terminalRules", "isRestorePreviouslyUsedInputSource", "systemWideDefaultKeyboardId", "shortcutOwnerIDs",
+        ])
+        let vm = try Self.inMemoryPreferencesVM()
+        let source = try XCTUnwrap(InputSource.sources.first)
+        let ghostty = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_022)
+        var rule = TerminalRule(program: "vim")
+        rule.keyboardRestoreStrategy = .RestorePreviouslyUsedOne
+        vm.update {
+            $0.terminalRules = [rule]
+            $0.isRestorePreviouslyUsedInputSource = true
+            $0.systemWideDefaultKeyboardId = ""
+        }
+        let terminal = AppKind.terminal(app: ghostty, info: (nil, true, TerminalProgram(key: "vim"), rule))
+        let shell = AppKind.normal(app: ghostty, info: (nil, true))
+        let app = AppKind.normal(app: .current, info: (nil, true))
+        let appRule = try XCTUnwrap(vm.addAppCustomization(.current))
+        vm.setKeyboardRestoreStrategy(.RestorePreviouslyUsedOne, for: [appRule])
+        let safari = FakeApp(bundleIdentifier: Browser.Safari.rawValue, pid: 999_023)
+        let url = try XCTUnwrap(URL(string: "https://docs.example.org"))
+        let browserRule = vm.addBrowserRule(
+            type: .domain, value: "docs.example.org", sample: url.absoluteString,
+            inputSourceId: "", hideIndicator: false, keyboardRestoreStrategy: .RestorePreviouslyUsedOne
+        )
+        let browser = AppKind.browser(app: safari, info: (nil, true, url, browserRule, false))
+
+        let application = ApplicationVM(preferencesVM: vm, environment: .init(
+            frontmostApplication: { nil }, focusedApplication: { nil },
+            runningApplications: Empty().eraseToAnyPublisher(), isTerminalEnabled: { _ in false },
+            probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) },
+            terminalPanelFocus: Self.standardTerminalWindow
+        ))
+        let indicator = IndicatorVM(
+            permissionsVM: vm.permissionsVM, preferencesVM: vm, applicationVM: application,
+            inputSourceVM: InputSourceVM(preferencesVM: vm)
+        )
+        defer { KeyboardShortcuts.removeAllHandlers() }
+        withExtendedLifetime(indicator) {
+            for context in [terminal, app, browser, shell] {
+                vm.cacheKeyboardFor(context, keyboard: source)
+                XCTAssertEqual(vm.getAppAutoSwitchKeyboard(context)?.inputSource, source)
+            }
+            vm.update { $0.isRestorePreviouslyUsedInputSource = false }
+            XCTAssertEqual(vm.getAppAutoSwitchKeyboard(terminal)?.inputSource, source)
+            XCTAssertEqual(vm.getAppAutoSwitchKeyboard(app)?.inputSource, source)
+            XCTAssertEqual(vm.getAppAutoSwitchKeyboard(browser)?.inputSource, source)
+            vm.update { $0.isRestorePreviouslyUsedInputSource = true }
+            XCTAssertNil(vm.getAppAutoSwitchKeyboard(shell))
+
+            vm.clearKeyboardCache()
+            XCTAssertNil(vm.getAppAutoSwitchKeyboard(terminal))
+            XCTAssertNil(vm.getAppAutoSwitchKeyboard(app))
+            XCTAssertNil(vm.getAppAutoSwitchKeyboard(browser))
+        }
+    }
+
+    func testTerminalRuleWithoutForcedKeyboardFallsBackToRestoreSetting() throws {
+        restoreDefaultsAfterTest(["isRestorePreviouslyUsedInputSource"])
+        let preferencesVM = try Self.inMemoryPreferencesVM()
+        preferencesVM.update { $0.isRestorePreviouslyUsedInputSource = true }
+
+        let ghostty = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_010)
+        let ruleWithoutKeyboard = TerminalRule(
+            program: "claude",
+            inputSourceId: nil,
+            hideIndicator: true
+        )
+        let terminalKind = AppKind.terminal(
+            app: ghostty,
+            info: (focusedElement: nil, isFocusOnInputContainer: true, program: TerminalProgram(key: "claude"), rule: ruleWithoutKeyboard)
+        )
+        XCTAssertTrue(
+            preferencesVM.appNeedCacheKeyboard(terminalKind),
+            "Terminal rule with no forcedKeyboard and no restoreStrategy should fall back to global/app restore setting"
+        )
+
+        let ruleWithKeyboard = TerminalRule(
+            program: "claude",
+            inputSourceId: InputSource.getCurrentInputSource().persistentIdentifier
+        )
+        let forcedKind = AppKind.terminal(
+            app: ghostty,
+            info: (focusedElement: nil, isFocusOnInputContainer: true, program: TerminalProgram(key: "claude"), rule: ruleWithKeyboard)
+        )
+        XCTAssertFalse(
+            preferencesVM.appNeedCacheKeyboard(forcedKind),
+            "Terminal rule with forcedKeyboard and no restoreStrategy should not restore cached keyboard"
+        )
+    }
+
+    func testPunctuationGuidanceTracksBothPermissions() {
+        let permissions = PermissionsVM()
+        func bannerHeight(accessibility: Bool, monitoring: Bool) -> CGFloat {
+            permissions.isAccessibilityEnabled = accessibility
+            permissions.isInputMonitoringEnabled = monitoring
+            let banner = PunctuationPermissionBanner(permissions: permissions)
+            return NSHostingView(rootView: banner.frame(width: 360)).fittingSize.height
+        }
+
+        let granted = bannerHeight(accessibility: true, monitoring: true)
+        let missingAccessibility = bannerHeight(accessibility: false, monitoring: true)
+        let missingMonitoring = bannerHeight(accessibility: true, monitoring: false)
+        let both = bannerHeight(accessibility: false, monitoring: false)
+        XCTAssertEqual(granted, 0)
+        XCTAssertGreaterThan(missingAccessibility, granted)
+        XCTAssertGreaterThan(missingMonitoring, granted)
+        XCTAssertGreaterThan(both, max(missingAccessibility, missingMonitoring))
+    }
+
+    func testCanTurnOffTerminalPunctuationWithoutEnhancedMode() throws {
+        let preferencesVM = try Self.inMemoryPreferencesVM()
+        restoreDefaultsAfterTest(["isDetectSpotlightLikeApp", "terminalRules"])
+
+        let rule = TerminalRule(program: "vim", forceEnglishPunctuation: true)
+        preferencesVM.update {
+            $0.isEnhancedModeEnabled = false
+            $0.terminalRules = [rule]
+        }
+        let program = TerminalProgram(key: "vim")
+        XCTAssertEqual(preferencesVM.getTerminalRule(program: program)?.forceEnglishPunctuation, true)
+
+        let detail = TerminalRuleDetailPane(selectedRuleIds: .constant([rule.id]))
+            .environmentObject(preferencesVM)
+            .environmentObject(preferencesVM.permissionsVM)
+            .environmentObject(RulesSelectionState())
+        try turnOffPunctuation(in: detail)
+        XCTAssertNil(preferencesVM.getTerminalRule(program: program))
+    }
+
+    func testCanTurnOffAppPunctuationWithoutEnhancedMode() throws {
+        let preferencesVM = try Self.inMemoryPreferencesVM()
+        restoreDefaultsAfterTest(["isDetectSpotlightLikeApp"])
+        preferencesVM.update { $0.isEnhancedModeEnabled = false }
+        let rule = preferencesVM.addAppCustomization(URL(fileURLWithPath: "/Applications/Safari.app"), bundleId: "com.apple.Safari")
+        preferencesVM.setForceEnglishPunctuation(rule, true)
+
+        let detail = ApplicationDetail(selectedApp: .constant([rule]))
+            .environmentObject(preferencesVM)
+            .environmentObject(preferencesVM.permissionsVM)
+            .environmentObject(RulesSelectionState())
+        try turnOffPunctuation(in: detail)
+        XCTAssertFalse(rule.shouldForceEnglishPunctuation)
+    }
+
+    func testCanTurnOffBrowserPunctuationWithoutEnhancedMode() throws {
+        let preferencesVM = try Self.inMemoryPreferencesVM()
+        restoreDefaultsAfterTest(["isDetectSpotlightLikeApp"])
+        preferencesVM.update { $0.isEnhancedModeEnabled = false }
+        let rule = preferencesVM.addBrowserRule(
+            type: .domain, value: "docs.example.org", sample: "",
+            inputSourceId: "", hideIndicator: false, keyboardRestoreStrategy: nil
+        )
+        preferencesVM.setBrowserRuleForceEnglishPunctuation(rule, true)
+
+        let detail = BrowserRuleDetailPane(selectedRules: .constant([rule]))
+            .environmentObject(preferencesVM)
+            .environmentObject(preferencesVM.permissionsVM)
+            .environmentObject(RulesSelectionState())
+        try turnOffPunctuation(in: detail)
+        XCTAssertFalse(rule.forceEnglishPunctuation)
+    }
+
+    private func turnOffPunctuation(in detail: some View) throws {
+        let window = NSWindow(contentViewController: NSHostingController(rootView: detail))
+        window.setContentSize(NSSize(width: 470, height: 800))
+        defer { window.orderOut(nil) }
+        window.layoutIfNeeded()
+
+        func toggle(in view: NSView) -> NSButton? {
+            if let button = view as? NSButton, button.title == "Force English Punctuation".i18n() {
+                return button
+            }
+            return view.subviews.lazy.compactMap { toggle(in: $0) }.first
+        }
+
+        let content = try XCTUnwrap(window.contentView)
+        Self.waitUntil("The punctuation toggle reflects the selected rule") {
+            toggle(in: content)?.state == .on
+        }
+        let button = try XCTUnwrap(toggle(in: content))
+        XCTAssertTrue(button.isEnabled)
+        guard button.state == .on else { return }
+        button.performClick(nil)
+    }
+
+    func testInlineRuleEditsAndUndoKeepThePreferencesKeyboardAndRefreshMatchingApps() throws {
+        restoreDefaultsAfterTest([
+            "isDetectSpotlightLikeApp", "isEnableURLSwitchForSafari", "terminalRules", "enabledTerminals",
+            "isRestorePreviouslyUsedInputSource", "systemWideDefaultKeyboardId",
+        ])
+        let preferences = try Self.inMemoryPreferencesVM()
+        let keyboard = try XCTUnwrap(InputSource.sources.first)
+        preferences.permissionsVM.isAccessibilityEnabled = true
+        preferences.update {
+            $0.isEnhancedModeEnabled = true
+            $0.isEnableURLSwitchForSafari = true
+            $0.enabledTerminals = [Terminal.ghostty.rawValue]
+            $0.terminalRules = []
+            $0.isRestorePreviouslyUsedInputSource = false
+            $0.systemWideDefaultKeyboardId = keyboard.persistentIdentifier
+        }
+        preferences.terminalPrograms[.ghostty] = TerminalProgram(key: "nvim")
+        let browser = preferences.addBrowserRule(
+            type: .domain, value: "newta", sample: "", inputSourceId: "", hideIndicator: true, keyboardRestoreStrategy: nil
+        )
+        var terminal = TerminalRule(program: "nvi", hideIndicator: true)
+        preferences.saveTerminalRule(terminal)
+        preferences.resetUndoHistory()
+
+        func observing(_ app: NSRunningApplication) -> ApplicationVM {
+            ApplicationVM(preferencesVM: preferences, environment: .init(
+                frontmostApplication: { app }, focusedApplication: { nil },
+                runningApplications: Empty().eraseToAnyPublisher(), isTerminalEnabled: { _ in false },
+                probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) },
+                terminalPanelFocus: Self.standardTerminalWindow
+            ))
+        }
+        let editor = observing(.current)
+        let safari = observing(FakeApp(bundleIdentifier: Browser.Safari.rawValue, pid: 999_019))
+        let ghostty = observing(FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_020))
+        var keyboardRequests: [InputSource] = []
+        let observation = editor.$appKind.dropFirst().compactMap { $0 }.sink { app in
+            if let request = preferences.getAppAutoSwitchKeyboard(app) {
+                keyboardRequests.append(request.inputSource)
+            }
+        }
+        defer { observation.cancel() }
+
+        preferences.updateBrowserRule(
+            browser, type: .domain, value: "newtab", sample: "", inputSourceId: "",
+            hideIndicator: true, keyboardRestoreStrategy: nil
+        )
+        XCTAssertTrue(safari.appKind?.getBrowserInfo()?.rule === browser)
+        XCTAssertTrue(keyboardRequests.isEmpty)
+
+        terminal.program = "nvim"
+        preferences.saveTerminalRule(terminal)
+        XCTAssertEqual(ghostty.appKind?.getTerminalInfo()?.rule, terminal)
+        XCTAssertTrue(keyboardRequests.isEmpty)
+
+        let undone = expectation(description: "Rule edits undone")
+        let undoObservation = preferences.undoRedoChanges.first().sink { undone.fulfill() }
+        preferences.undoManager.undo()
+        wait(for: [undone], timeout: 2)
+        undoObservation.cancel()
+        XCTAssertNil(safari.appKind?.getBrowserInfo()?.rule)
+        XCTAssertNil(ghostty.appKind?.getTerminalInfo())
+        XCTAssertTrue(keyboardRequests.isEmpty)
+
+        XCTAssertNotNil(preferences.addAppCustomization(.current))
+        XCTAssertEqual(keyboardRequests, [keyboard])
+    }
+
+    func testSafariNewTabRuleRequiresEnhancedMode() throws {
+        restoreDefaultsAfterTest(["isDetectSpotlightLikeApp", "isEnableURLSwitchForSafari"])
+        let vm = try Self.inMemoryPreferencesVM()
+        vm.permissionsVM.isAccessibilityEnabled = true
+        vm.update {
+            $0.isEnhancedModeEnabled = false
+            $0.isEnableURLSwitchForSafari = true
+        }
+        let safari = FakeApp(bundleIdentifier: Browser.Safari.rawValue, pid: 999_018)
+        let rule = vm.addBrowserRule(
+            type: .domain, value: "newtab", sample: URL.newtab.absoluteString,
+            inputSourceId: "", hideIndicator: false, keyboardRestoreStrategy: nil
+        )
+        vm.setBrowserRuleForceEnglishPunctuation(rule, true)
+        let service = PunctuationService(preferencesVM: vm)
+        let context = AppKind.from(safari, preferencesVM: vm)
+        XCTAssertNil(context.getBrowserInfo())
+        XCTAssertFalse(service.shouldEnable(for: context))
+        XCTAssertNil(vm.getBrowserURL(safari.bundleIdentifier, application: nil))
+
+        vm.update { $0.isEnhancedModeEnabled = true }
+        XCTAssertTrue(vm.isBrowserAndEnabled(safari))
+        XCTAssertEqual(vm.getBrowserURL(safari.bundleIdentifier, application: nil), .newtab)
+        XCTAssertTrue(vm.getBrowserRule(url: .newtab) === rule)
+    }
+
+    func testPunctuationServiceSupportsTerminalBrowserAndActiveAppRules() throws {
+        let preferencesVM = try Self.inMemoryPreferencesVM()
+        let service = PunctuationService(preferencesVM: preferencesVM)
+
+        let ghostty = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_011)
+        let terminalRule = TerminalRule(program: "claude", forceEnglishPunctuation: true)
+        let terminalKind = AppKind.terminal(
+            app: ghostty,
+            info: (focusedElement: nil, isFocusOnInputContainer: true, program: TerminalProgram(key: "claude"), rule: terminalRule)
+        )
+        XCTAssertTrue(service.shouldEnable(for: terminalKind))
+
+        let url = try XCTUnwrap(URL(string: "https://docs.example.org"))
+        let safari = FakeApp(bundleIdentifier: Browser.Safari.rawValue, pid: 999_012)
+        let browserRule = preferencesVM.addBrowserRule(
+            type: .domain, value: "docs.example.org", sample: url.absoluteString,
+            inputSourceId: "", hideIndicator: false, keyboardRestoreStrategy: nil
+        )
+        preferencesVM.setBrowserRuleForceEnglishPunctuation(browserRule, true)
+        let browserKind = AppKind.browser(app: safari, info: (
+            focusedElement: nil, isFocusOnInputContainer: true, url: url,
+            rule: preferencesVM.getBrowserRule(url: url), isFocusedOnAddressBar: false
+        ))
+        XCTAssertTrue(service.shouldEnable(for: browserKind))
+        preferencesVM.setBrowserRuleForceEnglishPunctuation(browserRule, false)
+        XCTAssertFalse(service.shouldEnable(for: browserKind))
+
+        let appRule = try XCTUnwrap(preferencesVM.addAppCustomization(.current))
+        let normal = AppKind.normal(app: .current, info: (focusedElement: nil, isFocusOnInputContainer: true))
+        preferencesVM.setForceEnglishPunctuation(appRule, true)
+        XCTAssertTrue(service.shouldEnable(for: normal))
+        preferencesVM.setDisabled(appRule, true)
+        XCTAssertFalse(service.shouldEnable(for: normal))
+    }
+
     private static var standardTerminalWindow: TerminalPanelFocus.Environment {
         .init(
             read: { _, _ in AnyCancellable {} },
@@ -1194,7 +1705,9 @@ final class ApplicationVMTerminalTests: XCTestCase {
         )
     }
 
-    static func inMemoryPreferencesVM() throws -> PreferencesVM {
+    static func inMemoryPreferencesVM(
+        inputSourceNotificationCenter: NotificationCenter = NotificationCenter()
+    ) throws -> PreferencesVM {
         let container = NSPersistentContainer(name: "Main", managedObjectModel: PreferencesVM.managedObjectModel)
         let description = NSPersistentStoreDescription()
         description.type = NSInMemoryStoreType
@@ -1203,7 +1716,15 @@ final class ApplicationVMTerminalTests: XCTestCase {
         var loadError: Error?
         container.loadPersistentStores { _, error in loadError = error }
         if let loadError { throw loadError }
-        let preferencesVM = PreferencesVM(permissionsVM: PermissionsVM(), container: container)
+        let defaults = UserDefaults.standard
+        let key = UpdateChannelSettings.preferenceKey
+        let hadChannelPreference = defaults.object(forKey: key) != nil
+        let preferencesVM = PreferencesVM(
+            permissionsVM: PermissionsVM(),
+            container: container,
+            inputSourceNotificationCenter: inputSourceNotificationCenter
+        )
+        if !hadChannelPreference { defaults.removeObject(forKey: key) }
         preferencesVM.mainStorage.refresh()
         return preferencesVM
     }

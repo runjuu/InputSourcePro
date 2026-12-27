@@ -85,6 +85,9 @@ final class ApplicationVM: ObservableObject {
         /// Where a controlling program's process stands on its tty.
         var jobState: (pid_t, String) -> TerminalProcess.JobState = TerminalProcess.jobState
         var temporaryInputWindowInProgress: () -> Bool = { false }
+        var isTemporaryInputWindowActivation: @MainActor (NSRunningApplication) -> Bool = {
+            InputSourceSwitcher.isTemporaryInputWindowApplicationActivation($0)
+        }
         var temporaryInputWindowRestored: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher()
         var inputSourceForReconciliation: @MainActor () -> InputSource = { InputSourceSwitcher.inputSourceForReconciliation() }
         var hasKeyboardFocus: (pid_t) -> Bool = { _ in true }
@@ -175,7 +178,7 @@ extension ApplicationVM {
                     isOwn: frontmost?.processIdentifier == ProcessInfo.processInfo.processIdentifier,
                     panel: preferencesVM.terminalPanel
                 ) { environment.focusedApplication() ?? frontmost }
-                guard let app, !InputSourceSwitcher.isTemporaryInputWindowApplicationActivation(app) else { return nil }
+                guard let app, !environment.isTemporaryInputWindowActivation(app) else { return nil }
                 return app
             },
             watchedTerminal: { app in Terminal(app).flatMap { environment.isTerminalEnabled($0) ? $0 : nil } },
@@ -537,7 +540,7 @@ extension ApplicationVM {
             if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
             guard !Task.isCancelled, currentTerminalForControl() == app else { return nil }
             guard revision == terminalFocusRevision else { continue }
-            for await reading in lookup().values {
+            for await reading in lookup().subscribe(on: DispatchQueue.main).values {
                 if revision == terminalFocusRevision, currentTerminalForControl() == app { return reading }
             }
             if revision == terminalFocusRevision { break }
@@ -737,9 +740,7 @@ extension ApplicationVM {
         },
         _ read: @escaping (_ isLastTry: Bool) -> TerminalReading?
     ) -> AnyPublisher<TerminalReading, Never> {
-        let flag = CancelFlag()
-        return TerminalProcess.onQueue { flag.isCancelled ? nil : read(attempts <= 1) }
-            .handleEvents(receiveCancel: flag.cancel)
+        TerminalProcess.onQueue { read(attempts <= 1) }
             .flatMap { reading -> AnyPublisher<TerminalReading, Never> in
                 if let reading { return Just(reading).eraseToAnyPublisher() }
                 guard attempts > 1 else { return Empty().eraseToAnyPublisher() }
@@ -883,7 +884,10 @@ extension ApplicationVM {
             // a click on another split is what brought it to the front.
             .merge(with: Just(()).delay(for: settle, scheduler: DispatchQueue.main))
             .prepend(())
-            .map { () -> TerminalLookup in { TerminalProcess.onQueue { probedProgram(terminal, pid) } } }
+            .map { () -> TerminalLookup in
+                TerminalProcess.queue.async { terminal.forgetFocusedTTY() }
+                return { TerminalProcess.onQueue { probedProgram(terminal, pid) } }
+            }
             .eraseToAnyPublisher()
     }
 
@@ -913,8 +917,9 @@ extension ApplicationVM {
                     { Self.retriedLookup { last in terminal.herdrReading(focus, pid: pid, lastTry: last) } }
                 }.eraseToAnyPublisher()
         } else {
+            let probe = environment.probedProgram
             lookups = refreshes.map { () -> TerminalLookup in
-                { TerminalProcess.onQueue { terminal.refreshedProgram(pid: pid) }.compactMap { $0 }.eraseToAnyPublisher() }
+                { TerminalProcess.onQueue { terminal.refreshedProgram(pid: pid, probe: probe) }.compactMap { $0 }.eraseToAnyPublisher() }
             }.merge(with: activationLookups(for: app, terminal: terminal)).eraseToAnyPublisher()
         }
         let lookedUp = lookups
@@ -976,14 +981,22 @@ extension ApplicationVM {
 
 extension ApplicationVM {
     private func watchRuntimeRuleChange() {
-        preferencesVM.runtimeRuleChanges
-            .compactMap { [weak self] _ -> AppKind? in
-                guard let self = self else { return nil }
+        preferencesVM.runtimeRuleChangeNotifier.scopedChanges
+            .compactMap { [weak self] scope -> AppKind? in
+                guard let self else { return nil }
                 let app = self.appKind?.getApp() ?? self.environment.frontmostApplication()
+                switch scope {
+                case .browser:
+                    guard let app, NSApplication.isBrowser(app) else { return nil }
+                case .terminal:
+                    guard let app, Terminal(app) != nil else { return nil }
+                case .all:
+                    break
+                }
                 return AppKind.from(app, preferencesVM: self.preferencesVM)
             }
-            .filter { appKind in
-                !InputSourceSwitcher.isTemporaryInputWindowApplicationActivation(appKind.getApp())
+            .filter { [environment] appKind in
+                !environment.isTemporaryInputWindowActivation(appKind.getApp())
             }
             .sink { [weak self] in self?.appKind = $0 }
             .store(in: cancelBag)

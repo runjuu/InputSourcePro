@@ -16,7 +16,7 @@ enum KeyboardRestoreStrategy: String, CaseIterable, Codable, Identifiable {
     var systemImageName: String {
         switch self {
         case .UseDefaultKeyboardInstead:
-            return "d.circle.fill"
+            return "star.circle.fill"
         case .RestorePreviouslyUsedOne:
             return "arrow.uturn.left.circle.fill"
         }

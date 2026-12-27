@@ -21,8 +21,14 @@ struct SettingsSection<Content: View, Tips: View>: View {
             if !title.isEmpty || tips != nil {
                 HStack {
                     if !title.isEmpty {
-                        Text(noI18N ? title : title.i18n())
-                            .opacity(0.8)
+                        if #available(macOS 26.0, *) {
+                            Text(noI18N ? title : title.i18n())
+                                .font(.headline)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text(noI18N ? title : title.i18n())
+                                .opacity(0.8)
+                        }
                     }
 
                     tips
@@ -30,16 +36,29 @@ struct SettingsSection<Content: View, Tips: View>: View {
                 .padding(.horizontal)
             }
 
-            VStack(alignment: .leading, spacing: 0) {
-                content
+            if #available(macOS 26.0, *) {
+                VStack(alignment: .leading, spacing: 0) {
+                    content
+                }
+                .frame(maxWidth: .infinity)
+                .background(Color.settingsCardBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(Color.settingsCardBorder, lineWidth: 1)
+                )
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    content
+                }
+                .frame(maxWidth: .infinity)
+                .background(NSColor.background2.color)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(NSColor.border2.color, lineWidth: 1)
+                )
             }
-            .frame(maxWidth: .infinity)
-            .background(NSColor.background2.color)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .stroke(NSColor.border2.color, lineWidth: 1)
-            )
         }
     }
 }

@@ -18,6 +18,71 @@ enum ShortcutConflict {
         let shortcut: Shortcut?
     }
 
+    enum Trigger: Hashable {
+        case keyboard(KeyboardShortcuts.Shortcut)
+        case modifier(ModifierCombo)
+    }
+
+    typealias Owners = [Trigger: String]
+
+    struct Restoration {
+        var recorded: Owners = [:]
+        var fallback: Owners = [:]
+    }
+
+    struct Registrations {
+        let active: [ShortcutBinding]
+        let ownersByTrigger: Owners
+        var owners: Set<String> { Set(ownersByTrigger.values) }
+        let conflicts: [String: String]
+    }
+
+    static func registrations(
+        for bindings: [ShortcutBinding],
+        previousOwners: Set<String> = [],
+        restoredOwners: Restoration = .init(),
+        keyboardShortcut: (String) -> KeyboardShortcuts.Shortcut?
+    ) -> Registrations {
+        var triggers: [String: Trigger] = [:]
+        var owners: [Trigger: String] = [:]
+        for binding in bindings {
+            let trigger: Trigger
+            switch binding.mode {
+            case .keyboardShortcut:
+                guard let shortcut = keyboardShortcut(binding.id) else { continue }
+                trigger = .keyboard(shortcut)
+            case .singleModifier:
+                guard let combo = binding.modifierCombo, !combo.keys.isEmpty else { continue }
+                trigger = .modifier(combo)
+            }
+            triggers[binding.id] = trigger
+            owners[trigger] = binding.id
+        }
+
+        for (trigger, id) in restoredOwners.fallback where triggers[id] == trigger {
+            owners[trigger] = id
+        }
+        for binding in bindings where previousOwners.contains(binding.id) {
+            if let trigger = triggers[binding.id] {
+                owners[trigger] = binding.id
+            }
+        }
+        for (trigger, id) in restoredOwners.recorded where triggers[id] == trigger {
+            owners[trigger] = id
+        }
+        let displayID = PreferencesVM.showCurrentInputSourceShortcutId
+        if let trigger = triggers[displayID] {
+            owners[trigger] = displayID
+        }
+
+        let conflicts = triggers.compactMapValues { owners[$0] }.filter { $0.key != $0.value }
+        return Registrations(
+            active: bindings.filter { conflicts[$0.id] == nil },
+            ownersByTrigger: owners,
+            conflicts: conflicts
+        )
+    }
+
     static func owner<Shortcut: Equatable>(
         of shortcut: Shortcut,
         excluding currentId: String,
@@ -111,6 +176,17 @@ enum ShortcutConflict {
             ))
         }
 
+        let showCurrentId = PreferencesVM.showCurrentInputSourceShortcutId
+        if preferencesVM.showCurrentInputSourceMode() == .keyboardShortcut,
+           let shortcut = KeyboardShortcuts.getShortcut(for: .init(showCurrentId))
+        {
+            assignments.append(.init(
+                id: showCurrentId,
+                displayName: "Display Current Input Source".i18n(),
+                shortcut: shortcut
+            ))
+        }
+
         return assignments
     }
 
@@ -146,6 +222,16 @@ enum ShortcutConflict {
             assignments.append(.init(
                 id: PreferencesVM.functionKeysToggleShortcutId,
                 displayName: "Toggle Function Keys".i18n(),
+                shortcut: combo
+            ))
+        }
+
+        if preferencesVM.showCurrentInputSourceMode() == .singleModifier,
+           let combo = preferencesVM.showCurrentInputSourceCombo()
+        {
+            assignments.append(.init(
+                id: PreferencesVM.showCurrentInputSourceShortcutId,
+                displayName: "Display Current Input Source".i18n(),
                 shortcut: combo
             ))
         }

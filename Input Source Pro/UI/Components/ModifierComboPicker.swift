@@ -1,129 +1,162 @@
+import AppKit
 import SwiftUI
+
+struct ModifierComboDraft {
+    private(set) var keys: Set<SingleModifierKey> = []
+
+    init(_ selection: ModifierCombo? = nil) {
+        for key in selection?.orderedKeys ?? [] {
+            set(key, isOn: true)
+        }
+    }
+
+    var combo: ModifierCombo? {
+        keys.isEmpty ? nil : ModifierCombo(keys: keys)
+    }
+
+    func isDisabled(_ key: SingleModifierKey) -> Bool {
+        !keys.contains(key) && keys.contains { $0.modifierFlag == key.modifierFlag }
+    }
+
+    mutating func set(_ key: SingleModifierKey, isOn: Bool) {
+        if isOn {
+            guard !isDisabled(key) else { return }
+            keys.insert(key)
+        } else {
+            keys.remove(key)
+        }
+    }
+}
 
 struct ModifierComboPicker: View {
     @Binding var selection: ModifierCombo?
 
     @State private var isPresented = false
-    @State private var draftKeys: Set<SingleModifierKey> = []
+    @State private var draft = ModifierComboDraft()
 
-    private func modifierGroup(for key: SingleModifierKey) -> Int {
-        switch key {
-        case .leftShift, .rightShift:
-            return 0
-        case .leftControl, .rightControl:
-            return 1
-        case .leftOption, .rightOption:
-            return 2
-        case .leftCommand, .rightCommand:
-            return 3
-        }
-    }
+    private let columns: [GridItem] = [
+        GridItem(.flexible(), alignment: .leading),
+        GridItem(.flexible(), alignment: .leading),
+    ]
 
-    private func counterpart(for key: SingleModifierKey) -> SingleModifierKey {
-        switch key {
-        case .leftShift:
-            return .rightShift
-        case .rightShift:
-            return .leftShift
-        case .leftControl:
-            return .rightControl
-        case .rightControl:
-            return .leftControl
-        case .leftOption:
-            return .rightOption
-        case .rightOption:
-            return .leftOption
-        case .leftCommand:
-            return .rightCommand
-        case .rightCommand:
-            return .leftCommand
-        }
-    }
-
-    private func normalizedKeys(_ keys: Set<SingleModifierKey>) -> Set<SingleModifierKey> {
-        var normalized: Set<SingleModifierKey> = []
-
-        for key in keys.sorted(by: { $0.sortOrder < $1.sortOrder }) {
-            let group = modifierGroup(for: key)
-            if !normalized.contains(where: { modifierGroup(for: $0) == group }) {
-                normalized.insert(key)
-            }
-        }
-
-        return normalized
-    }
-
-    private func isDisabled(_ key: SingleModifierKey) -> Bool {
-        !draftKeys.contains(key) && draftKeys.contains(counterpart(for: key))
+    private func binding(for item: SingleModifierKey) -> Binding<Bool> {
+        Binding(
+            get: { draft.keys.contains(item) },
+            set: { draft.set(item, isOn: $0) }
+        )
     }
 
     private var selectionLabel: String {
-        selection?.displayName ?? "None".i18n()
+        selection?.symbolDisplayName ?? "None".i18n()
     }
 
     var body: some View {
-        Button(action: { isPresented.toggle() }) {
-            HStack(spacing: 6) {
-                Text(selectionLabel)
-                Spacer()
-                Image(systemName: "chevron.down")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
+        PopUpPopoverTriggerButton(
+            title: selectionLabel,
+            toolTip: selection?.displayName
+        ) {
+            draft = ModifierComboDraft(selection)
+            isPresented.toggle()
         }
-        .buttonStyle(.bordered)
-        .flexibleButtonSizing()
+        .frame(maxWidth: .infinity)
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Choose modifier combination".i18n())
                     .font(.headline)
 
-                VStack(alignment: .leading, spacing: 6) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
                     ForEach(SingleModifierKey.allCases, id: \.self) { item in
-                        Toggle(
-                            item.name,
-                            isOn: Binding(
-                                get: { draftKeys.contains(item) },
-                                set: { isOn in
-                                    if isOn {
-                                        draftKeys.remove(counterpart(for: item))
-                                        draftKeys.insert(item)
-                                    } else {
-                                        draftKeys.remove(item)
-                                    }
-                                }
-                            )
-                        )
-                        .disabled(isDisabled(item))
+                        Toggle(item.shortName, isOn: binding(for: item))
+                            .toggleStyle(.checkbox)
+                            .disabled(draft.isDisabled(item))
+                            .help(item.name)
                     }
                 }
 
                 Divider()
 
                 HStack {
-                    Button("Reset".i18n()) {
-                        draftKeys.removeAll()
+                    Button("Clear Shortcut".i18n()) {
+                        draft = ModifierComboDraft()
                     }
+                    .disabled(draft.keys.isEmpty)
 
                     Spacer()
 
-                    Button("Save".i18n()) {
-                        let normalized = normalizedKeys(draftKeys)
-                        selection = normalized.isEmpty ? nil : ModifierCombo(keys: normalized)
+                    Button("Cancel".i18n()) {
                         isPresented = false
                     }
+                    .keyboardShortcut(.cancelAction)
+
+                    Button("Save".i18n()) {
+                        selection = draft.combo
+                        isPresented = false
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(draft.combo == selection)
                 }
+                .controlSize(.small)
             }
-            .padding()
-            .frame(minWidth: 220)
-            .onAppear {
-                draftKeys = normalizedKeys(selection?.keys ?? [])
-            }
+            .padding(14)
+            .frame(minWidth: 210, alignment: .leading)
         }
-        .onChange(of: isPresented) { newValue in
-            if newValue {
-                draftKeys = normalizedKeys(selection?.keys ?? [])
-            }
+    }
+}
+
+private struct PopUpPopoverTriggerButton: NSViewRepresentable {
+    let title: String
+    let toolTip: String?
+    let onTrigger: () -> Void
+
+    func makeNSView(context: Context) -> PopoverTriggerPopUpButton {
+        let button = PopoverTriggerPopUpButton(frame: .zero, pullsDown: false)
+        let cell = PopoverTriggerCell(textCell: title, pullsDown: false)
+        cell.setAccessibilityLabel("Choose modifier combination".i18n())
+        button.cell = cell
+        button.addItem(withTitle: title)
+        button.setContentHuggingPriority(.required, for: .vertical)
+        button.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        button.lineBreakMode = .byTruncatingTail
+        updateNSView(button, context: context)
+        return button
+    }
+
+    func updateNSView(_ button: PopoverTriggerPopUpButton, context: Context) {
+        button.isEnabled = context.environment.isEnabled
+        button.toolTip = toolTip
+        button.cell?.setAccessibilityValue(toolTip ?? title)
+        button.onTrigger = onTrigger
+
+        if button.itemTitle(at: 0) != title {
+            button.item(at: 0)?.title = title
+            button.selectItem(at: 0)
         }
+    }
+}
+
+private final class PopoverTriggerPopUpButton: NSPopUpButton {
+    var onTrigger: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        performClick(nil)
+    }
+
+    override func performClick(_ sender: Any?) {
+        guard isEnabled else { return }
+        onTrigger?()
+    }
+}
+
+private final class PopoverTriggerCell: NSPopUpButtonCell {
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled, let button = controlView as? PopoverTriggerPopUpButton else { return false }
+        button.performClick(nil)
+        return true
+    }
+
+    override func accessibilityPerformShowMenu() -> Bool {
+        accessibilityPerformPress()
     }
 }

@@ -6,6 +6,9 @@ import SnapKit
 final class AlwaysOnIndicatorWindowController: FloatWindowController {
     private var cancelBag = CancelBag()
     private(set) var indicatorView: NSView?
+    @Published private(set) var indicatorHeight: CGFloat?
+
+    private var glassWindowInset: CGFloat = 0
 
     var position: CGPoint? {
         didSet { updateVisibility() }
@@ -32,29 +35,39 @@ final class AlwaysOnIndicatorWindowController: FloatWindowController {
 
     func update(config: IndicatorViewConfig) {
         IndicatorDiagnostics.record("alwaysOn.content source=\(config.inputSource.persistentIdentifier) capsLock=\(config.showsCapsLock)")
+        window?.appearance = config.appearance
+        (window as? FloatWindow)?.forcesActiveGlassAppearance = config.alwaysActiveGlass
         guard let view = config.renderAlwaysOn() else { return }
+
+        let inset: CGFloat
+        if #available(macOS 26.0, *), view is NSGlassEffectView {
+            inset = 4
+        } else {
+            inset = 0
+        }
+        glassWindowInset = inset
 
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0
             context.allowsImplicitAnimation = false
             let size = view.fittingSize
+            let totalSize = CGSize(width: size.width + inset * 2, height: size.height + inset * 2)
             let container = NSView()
             container.addSubview(view)
             view.snp.makeConstraints {
-                $0.leading.bottom.equalToSuperview()
-                $0.size.equalTo(size)
+                $0.left.bottom.equalToSuperview().inset(inset)
             }
             indicatorView = view
             window?.contentView = container
-            window?.setContentSize(size)
+            window?.setContentSize(totalSize)
+            indicatorHeight = size.height
             updateVisibility()
         }
     }
 
     func reorderOnActiveSpace() {
-        guard window?.isVisible == true else { return }
+        guard position != nil, !isDefaultIndicatorVisible else { return }
 
-        deactive()
         active()
     }
 
@@ -68,14 +81,12 @@ final class AlwaysOnIndicatorWindowController: FloatWindowController {
             return
         }
 
-        let size = indicatorView.fittingSize
-        let origin = CGPoint(x: position.x - size.width / 2, y: position.y)
         let layout = PixelAlignedWindowLayout(
-            origin: NSScreen.pixelAlignedOrigin(origin, near: position), size: size
+            caret: position, compactSize: indicatorView.fittingSize, glassWindowInset: glassWindowInset
         )
         indicatorView.snp.updateConstraints {
-            $0.leading.equalToSuperview().offset(layout.contentOffset.x)
-            $0.bottom.equalToSuperview().offset(-layout.contentOffset.y)
+            $0.left.equalToSuperview().offset(glassWindowInset + layout.contentOffset.x)
+            $0.bottom.equalToSuperview().offset(-(glassWindowInset + layout.contentOffset.y))
         }
         window.setFrame(layout.frame, display: true)
         window.contentView?.layoutSubtreeIfNeeded()

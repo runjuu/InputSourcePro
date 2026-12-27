@@ -18,14 +18,14 @@ class NavigationVM: ObservableObject {
         case keyboardShortcut = "Hot Keys"
 
         case troubleshooting = "Troubleshooting"
+        case about = "About"
 
         static var grouped: [(id: String, title: String, nav: [Nav])] {
             [
-                ("general", "", [.general]),
+                ("general", "", [.general, .keyboardShortcut]),
                 ("rule", "Rules", [.appRules, .browserRules, .terminalRules]),
                 ("theme", "Indicator", [.position, .appearance]),
-                ("keyboard", "Keyboard", [.inputSourcesColorScheme, .keyboardShortcut]),
-                ("others", "Others", [.troubleshooting]),
+                ("others", "Others", [.troubleshooting, .about]),
             ]
         }
     }

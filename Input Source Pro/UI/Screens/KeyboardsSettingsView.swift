@@ -1,3 +1,5 @@
+import AppKit
+import Combine
 import KeyboardShortcuts
 import SwiftUI
 
@@ -9,34 +11,15 @@ struct KeyboardsSettingsView: View {
     @EnvironmentObject var indicatorVM: IndicatorVM
     @EnvironmentObject var permissionsVM: PermissionsVM
 
+    @State private var groupPendingDeletion: HotKeyGroup? = nil
+    @State private var editingGroupId: String? = nil
+
     let imgSize: CGFloat = 16
-    let shortcutControlColumns: [GridItem] = [
-        GridItem(.fixed(120), spacing: 8, alignment: .trailing),
-        GridItem(.fixed(160), spacing: 8, alignment: .trailing)
-    ]
+
+    let shortcutControlColumns: [GridItem] = ShortcutControlsRow.defaultColumns
     
-    /// Check if any single modifier shortcuts are configured
     private var hasSingleModifierShortcuts: Bool {
-        // Check input sources
-        for inputSource in InputSource.sources {
-            if preferencesVM.shortcutMode(for: inputSource) == .singleModifier,
-               preferencesVM.modifierCombo(for: inputSource) != nil {
-                return true
-            }
-        }
-        // Check hot key groups
-        for group in hotKeyGroups {
-            if preferencesVM.shortcutMode(for: group) == .singleModifier,
-               preferencesVM.modifierCombo(for: group) != nil {
-                return true
-            }
-        }
-        // Check function keys toggle
-        if preferencesVM.functionKeysToggleMode() == .singleModifier,
-           preferencesVM.functionKeysToggleCombo() != nil {
-            return true
-        }
-        return false
+        !ShortcutConflict.modifierAssignments(preferencesVM: preferencesVM, groups: Array(hotKeyGroups)).isEmpty
     }
     
     /// Check if accessibility permission is missing
@@ -52,8 +35,7 @@ struct KeyboardsSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                // Show permission warning if single modifier shortcuts are enabled but permissions are missing
-                if hasSingleModifierShortcuts && (needsAccessibilityPermission || needsInputMonitoringPermission) {
+                if (needsAccessibilityPermission || needsInputMonitoringPermission) && hasSingleModifierShortcuts {
                     permissionWarningSection
                 }
 
@@ -64,7 +46,30 @@ struct KeyboardsSettingsView: View {
             }
             .padding()
         }
-        .background(NSColor.background1.color)
+        .settingsScrollBackground()
+        .alert(
+            "Delete Switch Group?".i18n(),
+            isPresented: Binding(
+                get: { groupPendingDeletion != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        groupPendingDeletion = nil
+                    }
+                }
+            ),
+            presenting: groupPendingDeletion
+        ) { group in
+            Button("Cancel".i18n(), role: .cancel) {
+                groupPendingDeletion = nil
+            }
+            Button("Delete".i18n(), role: .destructive) {
+                preferencesVM.deleteHotKeyGroup(group)
+                indicatorVM.refreshShortcut()
+                groupPendingDeletion = nil
+            }
+        } message: { _ in
+            Text("Delete Switch Group Message".i18n())
+        }
     }
     
     @ViewBuilder
@@ -130,28 +135,18 @@ struct KeyboardsSettingsView: View {
         SettingsSection(title: "Function Keys") {
             HStack(alignment: .top) {
                 HStack(spacing: 8) {
-                    // Render the real indicator badge — the exact AppKit view the live
-                    // indicator shows when toggling the mode (same config as
-                    // IndicatorWindowController+Indicator) — so this chip can't drift from it.
-                    DumpIndicatorView(config: IndicatorViewConfig(
-                        inputSource: indicatorVM.state.inputSource,
-                        kind: preferencesVM.preferences.indicatorKind,
-                        size: preferencesVM.preferences.indicatorSize ?? .medium,
-                        bgColor: preferencesVM.defaultIndicatorBgNSColor,
-                        textColor: preferencesVM.defaultIndicatorTextNSColor,
-                        badge: .init(
-                            glyph: currentFunctionKeyMode.badgeGlyph,
-                            title: currentFunctionKeyMode.displayName
-                        )
+                    DumpIndicatorView(config: preferencesVM.indicatorConfig(
+                        for: indicatorVM.state.inputSource,
+                        badge: .init(glyph: currentFunctionKeyMode.badgeGlyph, title: currentFunctionKeyMode.displayName)
                     ))
 
                     QuestionMark {
                         Text("Toggle Function Keys Description".i18n())
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .font(.body)
+                            .lineSpacing(3)
                             .fixedSize(horizontal: false, vertical: true)
-                            .frame(width: 220, alignment: .leading)
-                            .padding(12)
+                            .frame(width: 280, alignment: .leading)
+                            .padding(14)
                     }
                 }
 
@@ -163,9 +158,6 @@ struct KeyboardsSettingsView: View {
                     modifierSelection: preferencesVM.functionKeysToggleCombo(),
                     onModifierSelect: { selection in
                         preferencesVM.updateFunctionKeysToggleCombo(selection)
-                        if let selection, selection.keys.count > 1 {
-                            preferencesVM.updateFunctionKeysToggleTrigger(.singlePress)
-                        }
                         indicatorVM.refreshShortcut()
                     },
                     recorderId: PreferencesVM.functionKeysToggleShortcutId
@@ -176,12 +168,19 @@ struct KeyboardsSettingsView: View {
         .padding(.bottom)
     }
 
+    private func preview(for inputSource: InputSource) -> some View {
+        DumpIndicatorView(config: preferencesVM.indicatorConfig(
+            for: inputSource,
+            isCapsLockOn: indicatorVM.isCapsLockOn
+        ))
+        .help(inputSource.persistentIdentifier)
+    }
+
     var normalSection: some View {
         ForEach(Array(InputSource.sources.enumerated()), id: \.element.persistentIdentifier) { index, inputSource in
             SettingsSection(title: index == 0 ? "Input Sources" : "") {
                 HStack(alignment: .top) {
-                    CustomizedIndicatorView(inputSource: inputSource)
-                        .help(inputSource.persistentIdentifier)
+                    preview(for: inputSource)
 
                     Spacer()
 
@@ -191,9 +190,6 @@ struct KeyboardsSettingsView: View {
                         modifierSelection: preferencesVM.modifierCombo(for: inputSource),
                         onModifierSelect: { selection in
                             preferencesVM.updateModifierCombo(selection, for: inputSource)
-                            if let selection, selection.keys.count > 1 {
-                                preferencesVM.updateSingleModifierTrigger(.singlePress, for: inputSource)
-                            }
                             indicatorVM.refreshShortcut()
                         },
                         recorderId: inputSource.persistentIdentifier
@@ -211,8 +207,7 @@ struct KeyboardsSettingsView: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading) {
                         ForEach(group.inputSources, id: \.persistentIdentifier) { inputSource in
-                            CustomizedIndicatorView(inputSource: inputSource)
-                                .help(inputSource.persistentIdentifier)
+                            preview(for: inputSource)
                         }
                     }
 
@@ -226,9 +221,6 @@ struct KeyboardsSettingsView: View {
                                 modifierSelection: preferencesVM.modifierCombo(for: group),
                                 onModifierSelect: { selection in
                                     preferencesVM.updateModifierCombo(selection, for: group)
-                                    if let selection, selection.keys.count > 1 {
-                                        preferencesVM.updateSingleModifierTrigger(.singlePress, for: group)
-                                    }
                                     indicatorVM.refreshShortcut()
                                 },
                                 recorderId: groupId
@@ -240,11 +232,41 @@ struct KeyboardsSettingsView: View {
                 
                 Divider()
                 
-                HStack {
+                HStack(spacing: 8) {
                     Spacer()
-                    
-                    Button("Delete".i18n()) {
-                        deleteGroup(group: group)
+
+                    Button("Edit".i18n()) {
+                        editingGroupId = group.id
+                    }
+                    .popover(
+                        isPresented: Binding(
+                            get: { editingGroupId == group.id && group.id != nil },
+                            set: { isPresented in
+                                if !isPresented {
+                                    editingGroupId = nil
+                                }
+                            }
+                        ),
+                        arrowEdge: .bottom
+                    ) {
+                        SwitchGroupEditorPopover(
+                            title: "Edit Switch Group".i18n(),
+                            confirmTitle: "Save".i18n(),
+                            initialSelections: Set(group.inputSources.map(\.persistentIdentifier)),
+                            onConfirm: { selected in
+                                if preferencesVM.updateHotKeyGroup(group, inputSources: selected) {
+                                    indicatorVM.refreshShortcut()
+                                }
+                                editingGroupId = nil
+                            },
+                            onCancel: {
+                                editingGroupId = nil
+                            }
+                        )
+                    }
+
+                    Button("Delete".i18n(), role: .destructive) {
+                        groupPendingDeletion = group
                     }
                 }
                 .padding(.horizontal)
@@ -335,14 +357,23 @@ struct KeyboardsSettingsView: View {
         )
         .id(recorderId)
     }
-
-    func deleteGroup(group: HotKeyGroup) {
-        preferencesVM.deleteHotKeyGroup(group)
-        indicatorVM.refreshShortcut()
-    }
 }
 
-private struct ShortcutControlsRow: View {
+struct ShortcutControlsRow: View {
+    static let defaultWidth: CGFloat = {
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let titles = ShortcutTriggerMode.allCases.map(\.name) + SingleModifierTrigger.allCases.map(\.name)
+        let maxTextWidth = titles
+            .map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) }
+            .max() ?? 140
+        return min(max(maxTextWidth + 44, 190), 240)
+    }()
+
+    static let defaultColumns: [GridItem] = [
+        GridItem(.fixed(120), spacing: 8, alignment: .trailing),
+        GridItem(.fixed(defaultWidth), spacing: 8, alignment: .trailing)
+    ]
+
     @EnvironmentObject var indicatorVM: IndicatorVM
     @EnvironmentObject var preferencesVM: PreferencesVM
 
@@ -354,10 +385,30 @@ private struct ShortcutControlsRow: View {
     let groups: [HotKeyGroup]
     let needsAccessibilityPermission: Bool
     let needsInputMonitoringPermission: Bool
-    let shortcutControlColumns: [GridItem]
+    var shortcutControlColumns: [GridItem] = ShortcutControlsRow.defaultColumns
 
     @State private var lastAcceptedKeyboardShortcut: KeyboardShortcuts.Shortcut?
     @State private var conflictOwnerName: String?
+
+    private var keyboardAssignments: [ShortcutAssignment<KeyboardShortcuts.Shortcut>] {
+        ShortcutConflict.keyboardAssignments(preferencesVM: preferencesVM, groups: groups)
+            .filter { indicatorVM.shortcutConflicts[$0.id] == nil }
+    }
+
+    private var modifierAssignments: [ShortcutAssignment<ModifierCombo>] {
+        ShortcutConflict.modifierAssignments(preferencesVM: preferencesVM, groups: groups)
+            .filter { indicatorVM.shortcutConflicts[$0.id] == nil }
+    }
+
+    private var registeredConflictOwnerName: String? {
+        guard let owner = indicatorVM.shortcutConflicts[recorderId] else { return nil }
+        switch mode {
+        case .keyboardShortcut:
+            return keyboardAssignments.first { $0.id == owner }?.displayName
+        case .singleModifier:
+            return modifierAssignments.first { $0.id == owner }?.displayName
+        }
+    }
 
     var body: some View {
         let isComboSelection = (modifierSelection?.keys.count ?? 0) > 1
@@ -379,6 +430,7 @@ private struct ShortcutControlsRow: View {
                 if mode == .keyboardShortcut {
                     Text("Shortcut".i18n())
                     LiveShortcutRecorder(name: .init(recorderId), onChange: handleKeyboardShortcutChange)
+                        .frame(maxWidth: .infinity)
                 } else {
                     Text("Shortcut".i18n())
                     ModifierComboPicker(
@@ -390,7 +442,7 @@ private struct ShortcutControlsRow: View {
                     .flexibleButtonSizing()
 
                     Text("Trigger".i18n())
-                    Picker("Trigger".i18n(), selection: $trigger) {
+                    Picker("Trigger".i18n(), selection: isComboSelection ? .constant(.singlePress) : $trigger) {
                         ForEach(triggerOptions) { option in
                             Text(option.name).tag(option)
                         }
@@ -401,8 +453,8 @@ private struct ShortcutControlsRow: View {
                 }
             }
 
-            if let conflictOwnerName {
-                Text(ShortcutConflict.message(with: conflictOwnerName))
+            if let owner = conflictOwnerName ?? registeredConflictOwnerName {
+                Text(ShortcutConflict.message(with: owner))
                     .font(.caption)
                     .foregroundColor(.red)
                     .fixedSize(horizontal: false, vertical: true)
@@ -417,19 +469,14 @@ private struct ShortcutControlsRow: View {
         .onAppear {
             reloadAcceptedKeyboardShortcut()
         }
-        .onReceive(preferencesVM.runtimeRuleChanges) { _ in
-            // Imports can replace shortcuts while this row remains on screen.
-            // The notification arrives after all imported shortcuts are saved.
+        .onReceive(preferencesVM.runtimeRuleChanges.merge(
+            with: preferencesVM.undoRedoChanges, preferencesVM.enabledInputSourceChanges
+        )) { _ in
             reloadAcceptedKeyboardShortcut()
             conflictOwnerName = nil
         }
         .onChange(of: mode) { _ in
             conflictOwnerName = nil
-        }
-        .onChange(of: modifierSelection?.keys.count ?? 0) { newCount in
-            if newCount > 1 && trigger != .singlePress {
-                trigger = .singlePress
-            }
         }
     }
 
@@ -446,14 +493,8 @@ private struct ShortcutControlsRow: View {
                     currentId: recorderId,
                     keyboardShortcut: KeyboardShortcuts.getShortcut(for: .init(recorderId)),
                     modifierCombo: modifierSelection,
-                    keyboardAssignments: ShortcutConflict.keyboardAssignments(
-                        preferencesVM: preferencesVM,
-                        groups: groups
-                    ),
-                    modifierAssignments: ShortcutConflict.modifierAssignments(
-                        preferencesVM: preferencesVM,
-                        groups: groups
-                    ),
+                    keyboardAssignments: keyboardAssignments,
+                    modifierAssignments: modifierAssignments,
                     apply: { mode = $0 }
                 )
             }
@@ -461,10 +502,7 @@ private struct ShortcutControlsRow: View {
     }
 
     private func handleKeyboardShortcutChange(_ shortcut: KeyboardShortcuts.Shortcut?) {
-        let assignments = ShortcutConflict.keyboardAssignments(
-            preferencesVM: preferencesVM,
-            groups: groups
-        )
+        let assignments = keyboardAssignments
         let decision = ShortcutConflict.resolve(
             proposed: shortcut,
             currentId: recorderId,
@@ -483,6 +521,7 @@ private struct ShortcutControlsRow: View {
             conflictOwnerName = ownerName
         } else {
             conflictOwnerName = nil
+            preferencesVM.registerKeyboardShortcutUndo(for: .init(recorderId), restoring: lastAcceptedKeyboardShortcut)
             lastAcceptedKeyboardShortcut = decision.accepted
         }
 
@@ -494,10 +533,7 @@ private struct ShortcutControlsRow: View {
             proposed: selection,
             currentId: recorderId,
             lastAccepted: modifierSelection,
-            assignments: ShortcutConflict.modifierAssignments(
-                preferencesVM: preferencesVM,
-                groups: groups
-            )
+            assignments: modifierAssignments
         )
 
         if let ownerName = decision.conflictOwnerName {
@@ -521,14 +557,25 @@ private struct LiveShortcutRecorder: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> KeyboardShortcuts.RecorderCocoa {
-        KeyboardShortcuts.RecorderCocoa(for: name) { shortcut in
+        let recorder = KeyboardShortcuts.RecorderCocoa(for: name) { shortcut in
             context.coordinator.onChange(shortcut)
         }
+        recorder.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        recorder.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return recorder
     }
 
     func updateNSView(_ nsView: KeyboardShortcuts.RecorderCocoa, context: Context) {
         nsView.shortcutName = name
         context.coordinator.onChange = onChange
+    }
+
+    @available(macOS 13.0, *)
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: KeyboardShortcuts.RecorderCocoa, context: Context) -> CGSize? {
+        let intrinsic = nsView.intrinsicContentSize
+        let width = proposal.width ?? intrinsic.width
+        let height = intrinsic.height > 0 ? intrinsic.height : (proposal.height ?? 24)
+        return CGSize(width: width, height: height)
     }
 
     final class Coordinator {

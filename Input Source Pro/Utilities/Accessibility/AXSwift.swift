@@ -7,23 +7,48 @@ struct CursorRectInfo {
     let rect: CGRect
     let kind: Kind
 
+    private static let spacing: CGFloat = 6
+
     var isContainer: Bool { kind == .container }
     var indicatorPoint: CGPoint {
-        CGPoint(x: kind == .caret ? rect.midX : rect.minX, y: rect.maxY + 6)
+        CGPoint(x: kind == .caret ? rect.midX : rect.minX, y: rect.maxY + Self.spacing)
     }
 
     /// `indicatorPoint`, or nil when the rect's top edge is on no screen: a window still
     /// sliding in (Ghostty's quick terminal) reports a frame that is mostly off screen.
     func indicatorPoint(on screens: [CGRect]) -> CGPoint? {
-        Self.isTopOnScreen(CGPoint(x: indicatorPoint.x, y: rect.maxY), screens: screens) ? indicatorPoint : nil
+        screenAtTop(in: screens) == nil ? nil : indicatorPoint
     }
 
-    /// Whether `top`, a point on a rect's top edge in AppKit screen coordinates, is on a
-    /// screen. The edge is tested rather than the indicator point 6pt above it: a caret on
-    /// the first row of a full-screen window sits within those 6pt of the screen's top.
-    static func isTopOnScreen(_ top: CGPoint, screens: [CGRect]) -> Bool {
-        // `contains` leaves out the far edges, where a caret flush with the screen's top is.
-        screens.contains { $0.insetBy(dx: -1, dy: -1).contains(top) }
+    func indicatorPoint(
+        on screens: [CGRect],
+        caretPosition: IndicatorPosition.CaretPosition,
+        indicatorHeight: CGFloat
+    ) -> CGPoint? {
+        guard let topScreen = screenAtTop(in: screens) else { return nil }
+
+        func anchor(at y: CGFloat, inside screen: CGRect) -> CGPoint? {
+            guard y >= screen.minY, y + indicatorHeight <= screen.maxY else { return nil }
+            let x = max(screen.minX, min(indicatorPoint.x, screen.maxX.nextDown))
+            return CGPoint(x: x, y: y)
+        }
+
+        let bottomScreen = screen(at: rect.minY, in: screens) ?? topScreen
+        let above = anchor(at: indicatorPoint.y, inside: topScreen)
+        let below = anchor(at: rect.minY - indicatorHeight - Self.spacing, inside: bottomScreen)
+        return caretPosition == .above ? above ?? below : below ?? above
+    }
+
+    private func screen(at y: CGFloat, in screens: [CGRect]) -> CGRect? {
+        let point = CGPoint(x: indicatorPoint.x, y: y)
+        return screens.first { $0.contains(point) }
+            ?? screens.first { $0.insetBy(dx: -1, dy: 0).contains(point) }
+    }
+
+    private func screenAtTop(in screens: [CGRect]) -> CGRect? {
+        let top = CGPoint(x: indicatorPoint.x, y: rect.maxY)
+        return screen(at: top.y.nextDown, in: screens)
+            ?? screens.first { $0.insetBy(dx: -1, dy: -1).contains(top) }
     }
 
     static func insertionPoint(rect: CGRect, zeroWidthCaretWidth: CGFloat? = nil) -> CursorRectInfo? {

@@ -5,11 +5,6 @@ struct KeyboardCustomization: View {
 
     let inputSource: InputSource
 
-    let columns = [
-        GridItem(.fixed(100), alignment: .trailing),
-        GridItem(.flexible(minimum: 50, maximum: .infinity), alignment: .leading),
-    ]
-
     let indicatorColumns = [
         GridItem(.flexible(minimum: 50, maximum: .infinity), alignment: .center),
         GridItem(.flexible(minimum: 50, maximum: .infinity), alignment: .center),
@@ -19,29 +14,18 @@ struct KeyboardCustomization: View {
         VStack(alignment: .leading) {
             ZStack {
                 LazyVGrid(columns: indicatorColumns) {
-                    DumpIndicatorView(config: IndicatorViewConfig(
-                        inputSource: inputSource,
-                        kind: .alwaysOn,
-                        size: preferencesVM.preferences.indicatorSize ?? .medium,
-                        bgColor: NSColor(bgColor.wrappedValue),
-                        textColor: NSColor(textColor.wrappedValue)
-                    ))
-
-                    DumpIndicatorView(config: IndicatorViewConfig(
-                        inputSource: inputSource,
-                        kind: preferencesVM.preferences.indicatorKind,
-                        size: preferencesVM.preferences.indicatorSize ?? .medium,
-                        bgColor: NSColor(bgColor.wrappedValue),
-                        textColor: NSColor(textColor.wrappedValue)
-                    ))
+                    CustomizedIndicatorView(inputSource: inputSource, kind: .alwaysOn)
+                    CustomizedIndicatorView(inputSource: inputSource)
 
                     Text("Always-On Indicator Style")
                         .font(.caption)
-                        .opacity(0.5)
+                        .foregroundStyle(.white.opacity(0.88))
+                        .shadow(color: .black.opacity(0.55), radius: 2, y: 1)
 
                     Text("Keyboard Indicator Style")
                         .font(.caption)
-                        .opacity(0.5)
+                        .foregroundStyle(.white.opacity(0.88))
+                        .shadow(color: .black.opacity(0.55), radius: 2, y: 1)
                 }
                 .padding()
                 .itemSectionStyle()
@@ -55,58 +39,90 @@ struct KeyboardCustomization: View {
                             Text("Use Global Colors")
                         }
                         .buttonStyle(GhostButton(icon: Image(systemName: "arrow.clockwise")))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
                     }
                 }
                 .padding(.trailing, 4)
                 .padding(.bottom, 4)
             }
+            .padding(.horizontal, 14)
+            .environment(\.colorScheme, preferencesVM.preferences.appearanceMode == .dark ? .dark : .light)
 
-            VStack(alignment: .center) {
-                ColorBlocks(onSelectColor: { scheme in
+            SystemColorSchemeRow(
+                background: bgColor,
+                foreground: textColor,
+                defaultBackground: preferencesVM.preferences.appearanceMode == .dark
+                    ? IndicatorColor.background.dark
+                    : IndicatorColor.background.light,
+                defaultForeground: preferencesVM.preferences.appearanceMode == .dark
+                    ? IndicatorColor.forgeground.dark
+                    : IndicatorColor.forgeground.light,
+                onSelect: { background, foreground in
                     preferencesVM.updateKeyboardConfig(inputSource) {
-                        $0.textColor = scheme.a
-                        $0.bgColor = scheme.b
+                        $0.bgColor = background
+                        $0.textColor = foreground
                     }
-                })
-                .padding(.vertical, 8)
-
-                HStack {
-                    ColorPicker("Color", selection: textColor)
-
-                    Button(
-                        action: { preferencesVM.swapKeyboardColors(inputSource) },
-                        label: {
-                            Image(systemName: "repeat")
-                        }
-                    )
-
-                    ColorPicker("Background", selection: bgColor)
-                }
-                .labelsHidden()
-            }
-            .padding(.horizontal)
+                },
+                onSwap: { Self.swapColors(for: inputSource, preferencesVM: preferencesVM) },
+                isDefaultOverride: isUsingGlobalColors,
+                onSelectDefault: { preferencesVM.resetKeyboardColors(inputSource) }
+            )
         }
-        .padding()
+        .padding(.vertical, 8)
         .onDisappear {
             NSColorPanel.shared.close()
         }
     }
 
-    private var textColor: Binding<Color> {
-        Binding(
-            get: { preferencesVM.getTextColor(inputSource) },
-            set: { color in
-                preferencesVM.updateKeyboardConfig(inputSource) { $0.textColor = color }
-            }
+    static func customColorPickerView(
+        for inputSource: InputSource,
+        preferencesVM: PreferencesVM
+    ) -> some View {
+        let bindings = makeBindings(for: inputSource, preferencesVM: preferencesVM)
+        return SystemColorSchemeCustomPickerContent(
+            background: bindings.background,
+            foreground: bindings.foreground,
+            onSwap: { Self.swapColors(for: inputSource, preferencesVM: preferencesVM) }
         )
     }
 
-    private var bgColor: Binding<Color> {
-        Binding(
+    private static func swapColors(for inputSource: InputSource, preferencesVM: PreferencesVM) {
+        let appearance = NSAppearance(named: preferencesVM.preferences.appearanceMode == .dark ? .darkAqua : .aqua)
+        appearance?.performAsCurrentDrawingAppearance {
+            preferencesVM.swapKeyboardColors(inputSource)
+        }
+    }
+
+    private static func makeBindings(
+        for inputSource: InputSource,
+        preferencesVM: PreferencesVM
+    ) -> (background: Binding<Color>, foreground: Binding<Color>) {
+        let background = Binding(
             get: { preferencesVM.getBgColor(inputSource) },
             set: { color in
                 preferencesVM.updateKeyboardConfig(inputSource) { $0.bgColor = color }
             }
         )
+        let foreground = Binding(
+            get: { preferencesVM.getTextColor(inputSource) },
+            set: { color in
+                preferencesVM.updateKeyboardConfig(inputSource) { $0.textColor = color }
+            }
+        )
+        return (background, foreground)
+    }
+
+    private var isUsingGlobalColors: Bool {
+        guard let config = preferencesVM.getKeyboardConfig(inputSource) else { return true }
+        return config.bgColor == nil && config.textColor == nil
+    }
+
+    private var textColor: Binding<Color> {
+        Self.makeBindings(for: inputSource, preferencesVM: preferencesVM).foreground
+    }
+
+    private var bgColor: Binding<Color> {
+        Self.makeBindings(for: inputSource, preferencesVM: preferencesVM).background
     }
 }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1088px" height="1088px" viewBox="0 0 1088 1088" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <title>Graphic</title>
+    <g id="Graphic" stroke="none" fill="none" fill-rule="evenodd">
+        <polygon id="Rectangle" fill="#366FC8" transform="translate(402.3712, 1071.4034) rotate(15) translate(-402.3712, -1071.4034)" points="-272.628829 945.403364 1077.37117 945.403364 1077.37117 1197.40336 -272.628829 1197.40336"></polygon>
+        <polygon id="Rectangle" fill="#5947C6" transform="translate(462.1584, 848.2745) rotate(15) translate(-462.1584, -848.2745)" points="-212.84163 743.274498 1137.15837 743.274498 1137.15837 953.274498 -212.84163 953.274498"></polygon>
+        <polygon id="Rectangle" fill="#C04247" transform="translate(516.5104, 645.4301) rotate(15) translate(-516.5104, -645.4301)" points="-158.48963 540.430075 1191.51037 540.430075 1191.51037 750.430075 -158.48963 750.430075"></polygon>
+        <polygon id="Rectangle" fill="#EC704F" transform="translate(570.8624, 442.5857) rotate(15) translate(-570.8624, -442.5857)" points="-104.137631 337.585651 1245.86237 337.585651 1245.86237 547.585651 -104.137631 547.585651"></polygon>
+        <polygon id="Rectangle" fill="#F1A23C" transform="translate(625.2144, 239.7412) rotate(15) translate(-625.2144, -239.7412)" points="-49.7856313 134.741228 1300.21437 134.741228 1300.21437 344.741228 -49.7856313 344.741228"></polygon>
+        <polygon id="Rectangle" fill="#53A297" transform="translate(685.0016, 16.6124) rotate(15) translate(-685.0016, -16.6124)" points="10.0015681 -109.387638 1360.00157 -109.387638 1360.00157 142.612362 10.0015681 142.612362"></polygon>
+    </g>
+</svg>

@@ -14,20 +14,32 @@ struct PixelAlignedWindowLayout {
             height: ceil(size.height + contentOffset.y)
         ))
     }
+
+    init(caret: CGPoint, compactSize: CGSize, glassWindowInset: CGFloat, minimumContentSize: CGSize = .zero) {
+        var origin = CGPoint(x: caret.x - compactSize.width / 2, y: caret.y)
+        let screens = NSScreen.screens
+        let screen = screens.first { $0.frame.contains(caret) }
+            ?? screens.first { $0.frame.insetBy(dx: -1, dy: -1).contains(caret) }
+        if let screen {
+            let aligned = screen.backingAlignedRect(
+                CGRect(origin: origin, size: compactSize),
+                options: [.alignMinXNearest, .alignMinYNearest, .alignWidthOutward, .alignHeightOutward]
+            )
+            origin.x = max(screen.frame.minX, min(aligned.minX, screen.frame.maxX - aligned.width))
+            origin.y = max(screen.frame.minY, min(aligned.minY, screen.frame.maxY - aligned.height))
+        }
+
+        self.init(
+            origin: CGPoint(x: origin.x - glassWindowInset, y: origin.y - glassWindowInset),
+            size: CGSize(
+                width: max(compactSize.width, minimumContentSize.width) + glassWindowInset * 2,
+                height: max(compactSize.height, minimumContentSize.height) + glassWindowInset * 2
+            )
+        )
+    }
 }
 
 extension NSScreen {
-    static func pixelAlignedOrigin(_ origin: CGPoint, near anchor: CGPoint) -> CGPoint {
-        // Use the destination screen, since the indicator may still be on another display.
-        guard let screen = screens.first(where: { NSMouseInRect(anchor, $0.frame, false) }) else {
-            return origin
-        }
-        return screen.backingAlignedRect(
-            CGRect(origin: origin, size: .zero),
-            options: [.alignMinXNearest, .alignMinYNearest, .alignWidthNearest, .alignHeightNearest]
-        ).origin
-    }
-
     static func getScreenWithMouse() -> NSScreen? {
         let mouseLocation = NSEvent.mouseLocation
         let screens = NSScreen.screens

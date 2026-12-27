@@ -7,6 +7,10 @@ struct TerminalRule: Codable, Equatable, Identifiable {
     var program: String
     var inputSourceId: String?
     var disabled = false
+    var hideIndicator = false
+    var forceEnglishPunctuation = false
+    var functionKeyModeRaw: String? = nil
+    var keyboardRestoreStrategyRaw: String? = nil
     var createdAt = Date()
 
     @MainActor
@@ -14,10 +18,32 @@ struct TerminalRule: Codable, Equatable, Identifiable {
         InputSource.resolvePersistedIdentifier(inputSourceId)
     }
 
+    var functionKeyMode: FKeyMode? {
+        get {
+            guard let rawValue = functionKeyModeRaw else { return nil }
+            return FKeyMode(rawValue: rawValue)
+        }
+        set {
+            functionKeyModeRaw = newValue?.rawValue
+        }
+    }
+
+    var keyboardRestoreStrategy: KeyboardRestoreStrategy? {
+        get {
+            guard let rawValue = keyboardRestoreStrategyRaw else { return nil }
+            return KeyboardRestoreStrategy(rawValue: rawValue)
+        }
+        set {
+            keyboardRestoreStrategyRaw = newValue?.rawValue
+        }
+    }
+
+    var normalizedProgram: String { Self.normalized(program) }
+
     /// Exact match against the program's key or name, ignoring case and
     /// surrounding whitespace.
     func matches(_ program: TerminalProgram) -> Bool {
-        let value = Self.normalized(self.program)
+        let value = normalizedProgram
         guard !value.isEmpty else { return false }
 
         return [program.key, program.name].contains { $0.map(Self.normalized) == value }
@@ -47,6 +73,10 @@ extension TerminalRule {
             program: try container.decode(String.self, forKey: .program),
             inputSourceId: try container.decodeIfPresent(String.self, forKey: .inputSourceId),
             disabled: try container.decodeIfPresent(Bool.self, forKey: .disabled) ?? false,
+            hideIndicator: try container.decodeIfPresent(Bool.self, forKey: .hideIndicator) ?? false,
+            forceEnglishPunctuation: try container.decodeIfPresent(Bool.self, forKey: .forceEnglishPunctuation) ?? false,
+            functionKeyModeRaw: try container.decodeIfPresent(String.self, forKey: .functionKeyModeRaw),
+            keyboardRestoreStrategyRaw: try container.decodeIfPresent(String.self, forKey: .keyboardRestoreStrategyRaw),
             createdAt: try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
         )
     }

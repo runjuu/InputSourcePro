@@ -1,9 +1,35 @@
 import AppKit
+import SwiftUI
 import XCTest
 @testable import Input_Source_Pro
 
 @MainActor
 final class ModifierComboTriggerTests: XCTestCase {
+    func testPickerExposesTheModifierEditorToVoiceOver() throws {
+        func popup(in view: NSView) -> NSPopUpButton? {
+            if let button = view as? NSPopUpButton { return button }
+            return view.subviews.compactMap(popup(in:)).first
+        }
+
+        let combo = ModifierCombo(keys: [.rightShift, .leftOption])
+        let host = NSHostingView(rootView: ModifierComboPicker(selection: .constant(combo)))
+        host.frame = CGRect(x: 0, y: 0, width: 200, height: 40)
+        host.layoutSubtreeIfNeeded()
+
+        let button = try XCTUnwrap(popup(in: host))
+        let cell = try XCTUnwrap(button.cell)
+        XCTAssertTrue(cell.isAccessibilityElement())
+        XCTAssertEqual(cell.accessibilityLabel(), "Choose modifier combination".i18n())
+        XCTAssertEqual(cell.accessibilityValue() as? String, combo.displayName)
+
+        button.menu = nil
+        XCTAssertTrue(cell.accessibilityPerformPress())
+        XCTAssertTrue(cell.accessibilityPerformShowMenu())
+        button.isEnabled = false
+        XCTAssertFalse(cell.accessibilityPerformPress())
+        XCTAssertFalse(cell.accessibilityPerformShowMenu())
+    }
+
     func testCommandShiftTriggers() {
         let keyboard = Keyboard()
 

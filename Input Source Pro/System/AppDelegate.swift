@@ -150,6 +150,27 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @MainActor
+    @objc func openPreferencesMenu(_: Any?) {
+        openPreferences()
+    }
+
+    @MainActor
+    @objc func openAbout(_: Any?) {
+        navigationVM?.selection = .about
+        openPreferences()
+    }
+
+    @MainActor
+    @objc func openChangelogMenu(_: Any?) {
+        statusItemController?.openChangelog()
+    }
+
+    @MainActor
+    @objc func openFeedbackMenu(_: Any?) {
+        statusItemController?.openFeedback()
+    }
+
+    @MainActor
     func updateInstallVersionInfo() {
         preferencesVM.preferences.prevInstalledBuildVersion = preferencesVM.preferences.buildVersion
     }
@@ -217,7 +238,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             let backup = try preferencesVM.readSettingsBackup(from: fileURL)
             backUpCurrentSettings()
             try preferencesVM.importSettingsBackup(backup)
-            indicatorVM.refreshShortcut()
+            indicatorVM.refreshShortcut(undoable: false)
             guard !silent else { return }
             presentResultAlert(
                 title: "Settings Imported".i18n(),
@@ -283,7 +304,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         alert.alertStyle = style
         alert.messageText = title
         alert.informativeText = message
-        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "OK".i18n())
         alert.runModal()
     }
 }

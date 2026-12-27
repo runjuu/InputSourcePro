@@ -33,9 +33,9 @@ struct TerminalRuleEditView: View {
 
                 VStack {
                     HStack {
-                        Text("Program Name".i18n() + ":")
+                        Text("Process Name".i18n() + ":")
                             .alignedView(width: $width, alignment: .trailing)
-                        TextField("claude", text: $program)
+                        TextField("Process Name".i18n(), text: $program)
                     }
                 }
                 .padding()
@@ -54,12 +54,14 @@ struct TerminalRuleEditView: View {
                     HStack {
                         Text("Default Keyboard".i18n() + ":")
                             .alignedView(width: $width, alignment: .trailing)
-                        PopUpButtonPicker<PickerItem?>(
+                        PopUpButtonPicker<PickerItem>(
+                            accessibilityLabel: "Default Keyboard".i18n(),
                             items: inputSourceItems,
                             isItemSelected: { $0 == inputSourceItem },
-                            getTitle: { $0?.title ?? "" },
-                            getToolTip: { $0?.toolTip },
-                            onSelect: handleSelectInputSource
+                            getTitle: { $0.title },
+                            getImage: { InputSource.menuIconImage(forPersistentId: $0.id) },
+                            getToolTip: { $0.toolTip },
+                            onSelect: { inputSourceItem = $0 }
                         )
                     }
                 }
@@ -95,10 +97,6 @@ struct TerminalRuleEditView: View {
                 )
             }
         }
-    }
-
-    func handleSelectInputSource(_ index: Int) {
-        inputSourceItem = inputSourceItems[index]
     }
 
     func cancel() {

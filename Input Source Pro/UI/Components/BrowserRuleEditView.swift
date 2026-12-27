@@ -34,16 +34,6 @@ struct BrowserRuleEditView: View {
             + KeyboardRestoreStrategy.allCases.map { PickerItem(id: $0.rawValue, title: $0.name, toolTip: nil) }
     }
 
-    var sampleURL: URL? {
-        guard !sampleValue.isEmpty else { return nil }
-
-        if sampleValue.starts(with: "http://") || sampleValue.starts(with: "https://") {
-            return URL(string: sampleValue)
-        } else {
-            return URL(string: "http://\(sampleValue)")
-        }
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 5) {
@@ -56,7 +46,7 @@ struct BrowserRuleEditView: View {
                     HStack {
                         Text("Sample URL".i18n() + ":")
                             .alignedView(width: $width, alignment: .trailing)
-                        TextField("https://www.twitter.com/runjuuu", text: $sampleValue)
+                        TextField("Sample URL".i18n(), text: $sampleValue)
                     }
 
                     HStack {
@@ -64,29 +54,31 @@ struct BrowserRuleEditView: View {
                             .alignedView(width: $width, alignment: .trailing)
                         HStack {
                             PopUpButtonPicker<BrowserRuleType>(
+                                accessibilityLabel: "Rule Type".i18n(),
                                 items: ruleTypes,
                                 isItemSelected: { $0 == ruleType },
                                 getTitle: { $0.name },
                                 getToolTip: { $0.explanation },
-                                onSelect: handleSelectRule
+                                onSelect: { ruleType = $0 }
                             )
 
                             Button(action: { isPopover.toggle() }) {
                                 SwiftUI.Image(systemName: "questionmark")
+                                    .font(.system(size: 11, weight: .bold))
                             }
-                            .font(.system(size: 10).weight(.bold))
-                            .frame(width: 18, height: 18)
-                            .clipShape(RoundedRectangle(cornerRadius: 99))
+                            .buttonStyle(QuestionButtonStyle())
                             .popover(
                                 isPresented: self.$isPopover,
                                 arrowEdge: .bottom
                             ) {
-                                VStack {
+                                VStack(alignment: .leading, spacing: 0) {
                                     Text(.init(ruleType.explanation))
+                                        .font(.body)
                                         .lineSpacing(3)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
-                                .frame(width: 280)
-                                .padding()
+                                .frame(width: 280, alignment: .leading)
+                                .padding(14)
                             }
                         }
                     }
@@ -95,17 +87,13 @@ struct BrowserRuleEditView: View {
                         Text("Domain".i18n() + ":")
                             .alignedView(width: $width, alignment: .trailing)
                         HStack {
-                            TextField("twitter.com", text: $value)
-                            if let url = sampleURL, !value.isEmpty {
-                                if BrowserRule.validate(type: ruleType, url: url, value: value) {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundColor(.green)
-                                        .frame(width: 18, height: 18)
-                                } else {
-                                    Image(systemName: "x.circle.fill")
-                                        .foregroundColor(.red)
-                                        .frame(width: 18, height: 18)
-                                }
+                            TextField(ruleType.placeholder, text: $value)
+                            if let url = BrowserRule.sampleURL(from: sampleValue), !value.isEmpty {
+                                let isValid = BrowserRule.validate(type: ruleType, url: url, value: value)
+                                RuleSettingIcon(
+                                    systemName: isValid ? "checkmark.diamond.fill" : "xmark.diamond.fill",
+                                    color: isValid ? .green : .red
+                                )
                             }
                         }
                     }
@@ -126,24 +114,27 @@ struct BrowserRuleEditView: View {
                     HStack {
                         Text("Default Keyboard".i18n() + ":")
                             .alignedView(width: $width, alignment: .trailing)
-                        PopUpButtonPicker<PickerItem?>(
+                        PopUpButtonPicker<PickerItem>(
+                            accessibilityLabel: "Default Keyboard".i18n(),
                             items: inputSourceItems,
                             isItemSelected: { $0 == inputSourceItem },
-                            getTitle: { $0?.title ?? "" },
-                            getToolTip: { $0?.toolTip },
-                            onSelect: handleSelectInputSource
+                            getTitle: { $0.title },
+                            getImage: { InputSource.menuIconImage(forPersistentId: $0.id) },
+                            getToolTip: { $0.toolTip },
+                            onSelect: { inputSourceItem = $0 }
                         )
                     }
 
                     HStack {
                         Text("Restore Strategy".i18n() + ":")
                             .alignedView(width: $width, alignment: .trailing)
-                        PopUpButtonPicker<PickerItem?>(
+                        PopUpButtonPicker<PickerItem>(
+                            accessibilityLabel: "Restore Strategy".i18n(),
                             items: restoreStrategyItems,
                             isItemSelected: { $0 == restoreStrategyItem },
-                            getTitle: { $0?.title ?? "" },
-                            getToolTip: { $0?.toolTip },
-                            onSelect: handleRestoreStrategy
+                            getTitle: { $0.title },
+                            getToolTip: { $0.toolTip },
+                            onSelect: { restoreStrategyItem = $0 }
                         )
                     }
                 }
@@ -216,18 +207,6 @@ struct BrowserRuleEditView: View {
                 )
             }
         }
-    }
-
-    func handleSelectInputSource(_ index: Int) {
-        inputSourceItem = inputSourceItems[index]
-    }
-
-    func handleRestoreStrategy(_ index: Int) {
-        restoreStrategyItem = restoreStrategyItems[index]
-    }
-
-    func handleSelectRule(_ index: Int) {
-        ruleType = ruleTypes[index]
     }
 
     func cancel() {

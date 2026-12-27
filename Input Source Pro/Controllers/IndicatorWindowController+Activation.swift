@@ -6,6 +6,10 @@ import CombineExt
 // MARK: - Default indicator: auto hide
 
 extension IndicatorWindowController {
+    var standaloneCaretHeight: CGFloat? {
+        indicatorVC.config?.badge == nil ? indicatorVC.alwaysOnIndicatorHeight : alwaysOnIndicator.indicatorHeight
+    }
+
     func autoHidePublisher(
         event: IndicatorVM.ActivateEvent,
         inputSource: InputSource,
@@ -15,7 +19,7 @@ extension IndicatorWindowController {
         IndicatorDiagnostics.record("show.begin id=\(traceID) event=\(event.diagnosticDescription) source=\(inputSource.persistentIdentifier) pid=\(appKind.getApp().processIdentifier)")
         return Just(event)
             .tap { [weak self] in self?.updateIndicator(event: $0, inputSource: inputSource) }
-            .flatMapLatest { [weak self] _ -> AnyPublisher<Void, Never> in
+            .flatMapLatest { [weak self] _ -> AnyPublisher<Bool, Never> in
                 guard let self = self,
                       let appSize = self.getAppSize()
                 else {
@@ -24,7 +28,10 @@ extension IndicatorWindowController {
                 }
 
                 return self.preferencesVM
-                    .getIndicatorPositionPublisher(appSize: appSize, app: appKind.getApp(), traceID: traceID)
+                    .getIndicatorPositionPublisher(
+                        appSize: appSize, app: appKind.getApp(), event: event,
+                        alwaysOnHeight: { self.standaloneCaretHeight }, traceID: traceID
+                    )
                     .compactMap { $0 }
                     .first()
                     .tap {
@@ -32,27 +39,15 @@ extension IndicatorWindowController {
                         self.moveIndicator(position: $0)
                     }
                     .flatMapLatest { _ -> AnyPublisher<Bool, Never> in
-                        let hidden = Publishers.Merge(
-                            Timer.delay(seconds: 1).handleEvents(receiveOutput: { _ in IndicatorDiagnostics.record("show.hide id=\(traceID) reason=timeout") }).mapToVoid(),
-                            // hover event
-                            self.indicatorVC.hoverableView.hoverdPublisher
-                                .filter { $0 }
-                                .first()
-                                .flatMapLatest { _ in
-                                    Timer.delay(seconds: 0.15)
-                                        .handleEvents(receiveOutput: { _ in IndicatorDiagnostics.record("show.hide id=\(traceID) reason=hover") })
-                                }
-                                .mapToVoid()
+                        let hidden = Self.autoHideSignalPublisher(
+                            hideDelay: self.preferencesVM.preferences.effectiveIndicatorHideDelay,
+                            traceID: traceID,
+                            hoverPublisher: self.indicatorVC.hoverableView.hoverdPublisher
                         )
-                        .first()
                         .share()
                         let visibility = hidden
                             .mapTo(false)
                             .prepend(true)
-                            .tap { isActive in
-                                IndicatorDiagnostics.record("show.visibility id=\(traceID) active=\(isActive)")
-                                self.isActive = isActive
-                            }
                             .eraseToAnyPublisher()
                         let app = appKind.getApp()
                         // Only where the indicator is set to show at the caret: elsewhere it stays where it was put.
@@ -62,7 +57,11 @@ extension IndicatorWindowController {
 
                         let followed = Self.panelCaretPublisher(
                             changes: CaretPalette.shared.changes,
-                            point: { CaretPalette.shared.point(for: app) },
+                            point: {
+                                CaretPalette.shared.point(
+                                    for: app, layout: self.preferencesVM.caretLayout(indicatorHeight: appSize.height)
+                                )
+                            },
                             until: hidden.eraseToAnyPublisher()
                         )
                         .tap { point in
@@ -73,8 +72,12 @@ extension IndicatorWindowController {
                         .map { _ in true }
                         return visibility.merge(with: followed).eraseToAnyPublisher()
                     }
-                    .mapToVoid()
                     .eraseToAnyPublisher()
+            }
+            .replaceEmpty(with: false)
+            .tap { [weak self] isActive in
+                IndicatorDiagnostics.record("show.visibility id=\(traceID) active=\(isActive)")
+                self?.isActive = isActive
             }
             .mapToVoid()
             .handleEvents(
@@ -82,6 +85,33 @@ extension IndicatorWindowController {
                 receiveCancel: { IndicatorDiagnostics.record("show.cancel id=\(traceID)") }
             )
             .eraseToAnyPublisher()
+    }
+
+    static func autoHideSignalPublisher(
+        hideDelay: TimeInterval,
+        traceID: String = "",
+        hoverPublisher: AnyPublisher<Bool, Never>,
+        delay: @escaping (TimeInterval) -> AnyPublisher<Void, Never> = {
+            Timer.delay(seconds: $0).mapToVoid().eraseToAnyPublisher()
+        }
+    ) -> AnyPublisher<Void, Never> {
+        Publishers.Merge(
+            delay(hideDelay)
+                .handleEvents(receiveOutput: { _ in
+                    IndicatorDiagnostics.record("show.hide id=\(traceID) reason=timeout")
+                }),
+            hoverPublisher
+                .filter { $0 }
+                .first()
+                .flatMapLatest { _ in
+                    delay(0.15)
+                        .handleEvents(receiveOutput: { _ in
+                            IndicatorDiagnostics.record("show.hide id=\(traceID) reason=hover")
+                        })
+                }
+        )
+        .first()
+        .eraseToAnyPublisher()
     }
 }
 
@@ -193,16 +223,25 @@ extension IndicatorWindowController {
                 size: preferences.indicatorSize ?? .medium,
                 bgColor: self.preferencesVM.getBgNSColor(inputSource),
                 textColor: self.preferencesVM.getTextNSColor(inputSource),
-                showsCapsLock: preferences.isShowCapsLockStatus && isCapsLockOn
+                showsCapsLock: preferences.isShowCapsLockStatus && isCapsLockOn,
+                appearanceMode: preferences.isAutoAppearanceMode ? nil : preferences.appearanceMode,
+                customSize: CGFloat(preferences.effectiveIndicatorSizeHeight),
+                opacity: preferences.indicatorOpacity,
+                glassStyle: preferences.indicatorGlassStyle ?? .clear,
+                glassTint: preferences.indicatorGlassTint,
+                glassCornerRoundness: preferences.effectiveIndicatorGlassCornerRoundness(for: .alwaysOn),
+                alwaysActiveGlass: preferences.isIndicatorAlwaysActiveGlass,
+                capsLockGlassStyle: preferences.indicatorCapsLockGlassStyle ?? .connected
             )
         }
         .eraseToAnyPublisher()
 
         let positions = Self.alwaysOnPositionPublisher(
-            context: Publishers.CombineLatest3(
+            context: Publishers.CombineLatest4(
                 applicationVM.$appKind,
                 preferencesVM.$preferences,
-                indicatorVM.indicatorIsSuspendedPublisher
+                indicatorVM.indicatorIsSuspendedPublisher,
+                indicatorVM.$isCapsLockOn
             ).eraseToAnyPublisher(),
             isAppAllowed: { [weak self] appKind in
                 guard let self = self else { return false }
@@ -210,7 +249,18 @@ extension IndicatorWindowController {
                     !self.preferencesVM.isHideIndicator(appKind)
             },
             getPosition: { [weak self] app in
-                self?.caretPlacementPublisher(app: app) ?? Just(.hidden).eraseToAnyPublisher()
+                guard let self else { return Just(.hidden).eraseToAnyPublisher() }
+                let preferences = self.preferencesVM
+                let layouts = self.alwaysOnIndicator.$indicatorHeight
+                    .compactMap { $0 }
+                    .map { preferences.caretLayout(indicatorHeight: $0) }
+                    .eraseToAnyPublisher()
+                return Self.caretPlacementPublisher(
+                    isScrolling: Self.caretTrackingEvents(app: app),
+                    layouts: layouts
+                ) { preferences.getAlwaysOnIndicatorPositionPublisher(app: app, layout: $0) }
+                .removeDuplicates()
+                .eraseToAnyPublisher()
             }
         )
 
@@ -235,12 +285,33 @@ extension IndicatorWindowController {
         isAppAllowed: @escaping (AppKind) -> Bool,
         getPosition: @escaping (NSRunningApplication) -> AnyPublisher<AlwaysNearMouse.Placement, Never>
     ) -> AnyPublisher<CGPoint?, Never> {
+        let expandedContext = context
+            .map { appKind, preferences, isSuspended in
+                (appKind, preferences, isSuspended, false)
+            }
+            .eraseToAnyPublisher()
+        return alwaysOnPositionPublisher(
+            context: expandedContext,
+            isAppAllowed: isAppAllowed,
+            getPosition: getPosition
+        )
+    }
+
+    static func alwaysOnPositionPublisher(
+        context: AnyPublisher<(AppKind?, Preferences, Bool, Bool), Never>,
+        isAppAllowed: @escaping (AppKind) -> Bool,
+        getPosition: @escaping (NSRunningApplication) -> AnyPublisher<AlwaysNearMouse.Placement, Never>
+    ) -> AnyPublisher<CGPoint?, Never> {
         context
             .receive(on: DispatchQueue.main)
-            .flatMapLatest { appKind, preferences, isSuspended -> AnyPublisher<CGPoint?, Never> in
+            .flatMapLatest { appKind, preferences, isSuspended, isCapsLockOn -> AnyPublisher<CGPoint?, Never> in
+                let shouldShowCapsLock = preferences.isEnhancedModeEnabled
+                    && preferences.isShowCapsLockStatus
+                    && preferences.isKeepCapsLockIndicatorVisible
+                    && isCapsLockOn
                 guard let appKind = appKind,
                       !isSuspended,
-                      preferences.isAlwaysOnIndicatorEnabled,
+                      preferences.isAlwaysOnIndicatorEnabled || shouldShowCapsLock,
                       !preferences.isAlwaysDisplayIndicatorNearMouseEnabled,
                       isAppAllowed(appKind)
                 else { return Just(nil).eraseToAnyPublisher() }
@@ -292,6 +363,66 @@ extension IndicatorWindowController {
             case mouse
         }
 
+        struct MouseFollowSmoother {
+            private(set) var current: CGPoint?
+            private(set) var target: CGPoint?
+            let timeConstant: TimeInterval
+            let snapThreshold: CGFloat
+            let teleportDistance: CGFloat
+
+            init(
+                timeConstant: TimeInterval = 0.032,
+                snapThreshold: CGFloat = 0.35,
+                teleportDistance: CGFloat = 600
+            ) {
+                self.timeConstant = timeConstant
+                self.snapThreshold = snapThreshold
+                self.teleportDistance = teleportDistance
+            }
+
+            mutating func updateTarget(
+                _ frame: CGRect,
+                within visibleFrame: CGRect,
+                immediate: Bool,
+                contentChanged: Bool = false
+            ) -> CGPoint? {
+                let point = frame.origin
+                target = point
+                guard !immediate, !contentChanged, let current,
+                      visibleFrame.contains(CGRect(origin: current, size: frame.size)),
+                      hypot(point.x - current.x, point.y - current.y) <= teleportDistance
+                else {
+                    self.current = point
+                    return point
+                }
+                return nil
+            }
+
+            mutating func step(dt: TimeInterval) -> (point: CGPoint, finished: Bool)? {
+                guard let current, let target else { return nil }
+
+                let clampedDt = min(max(dt, 1.0 / 240.0), 1.0 / 20.0)
+                let alpha = CGFloat(1.0 - exp(-clampedDt / timeConstant))
+                let next = CGPoint(
+                    x: current.x + (target.x - current.x) * alpha,
+                    y: current.y + (target.y - current.y) * alpha
+                )
+                let remaining = hypot(target.x - next.x, target.y - next.y)
+                if remaining < snapThreshold {
+                    self.current = target
+                    return (target, true)
+                }
+
+                self.current = next
+                return (next, false)
+            }
+
+            mutating func reset() {
+                current = nil
+                target = nil
+            }
+        }
+
         /// Caret first: pin to a text caret when one was found, otherwise follow
         /// the mouse. While scrolling the caret moves with the content, so hide
         /// for that moment, as the always-on indicator does.
@@ -303,34 +434,6 @@ extension IndicatorWindowController {
             }
 
             return .caret(position.point)
-        }
-
-        static func placementPublisher(
-            isScrolling: AnyPublisher<Bool, Never>,
-            getPosition: @escaping () -> AnyPublisher<PreferencesVM.IndicatorPositionInfo?, Never>
-        ) -> AnyPublisher<Placement, Never> {
-            Deferred {
-                var lastPosition: PreferencesVM.IndicatorPositionInfo?
-
-                return isScrolling
-                    .flatMapLatest { isScrolling -> AnyPublisher<Placement, Never> in
-                        if isScrolling {
-                            // Hide a pinned caret immediately without querying moving
-                            // content. Mouse following stays active during scrolling.
-                            return Just(placement(isScrolling: true, position: lastPosition))
-                                .eraseToAnyPublisher()
-                        }
-
-                        return getPosition()
-                            .map { position in
-                                lastPosition = position
-                                return placement(isScrolling: false, position: position)
-                            }
-                            .eraseToAnyPublisher()
-                    }
-                    .removeDuplicates()
-            }
-            .eraseToAnyPublisher()
         }
     }
 
@@ -356,38 +459,50 @@ extension IndicatorWindowController {
         .store(in: cancelBag)
     }
 
-    private func alwaysNearMousePublisher() -> AnyPublisher<Void, Never> {
-        // Give the indicator content right away so it has a size to be placed with.
-        showNearMouseContent(inputSource: indicatorVM.state.inputSource, badge: nil)
-
-        // Caret tracking needs the same preferences as the always-on indicator.
-        let caretTrackingPreferred = preferencesVM.$preferences
-            .map(\.isAlwaysOnIndicatorEnabled)
-            .removeDuplicates()
-
-        let badge = indicatorVM.functionKeyModeChangesPublisher()
-            .flatMapLatest { event -> AnyPublisher<IndicatorVM.ActivateEvent?, Never> in
-                Timer.delay(seconds: 1)
+    func pinnedContentPublisher(
+        delay: @escaping (TimeInterval) -> AnyPublisher<Void, Never> = {
+            Timer.delay(seconds: $0).mapToVoid().eraseToAnyPublisher()
+        }
+    ) -> AnyPublisher<Void, Never> {
+        let temporaryEvent = indicatorVM.functionKeyModeChangesPublisher()
+            .merge(with: indicatorVM.showCurrentInputSourcePublisher())
+            .flatMapLatest { [weak self, preferencesVM] event -> AnyPublisher<IndicatorVM.ActivateEvent?, Never> in
+                Future<Void, Never> { self?.pendingPinnedPlacement = $0 }
+                    .flatMap { _ in delay(preferencesVM.preferences.effectiveIndicatorHideDelay) }
                     .map { _ -> IndicatorVM.ActivateEvent? in nil }
                     .prepend(.some(event))
                     .eraseToAnyPublisher()
             }
             .prepend(nil)
+            .handleEvents(receiveCancel: { [weak self] in self?.pendingPinnedPlacement = nil })
             .eraseToAnyPublisher()
 
-        // Re-render when the indicator's look changes in Settings (style, size,
-        // colours, per-keyboard customisation). A @Published value is delivered
-        // before its property is updated, so hop to the main queue first.
-        let styleChanged = Publishers.Merge3(
-            preferencesVM.$preferences.mapToVoid().eraseToAnyPublisher(),
-            preferencesVM.$keyboardConfigs.mapToVoid().eraseToAnyPublisher(),
-            indicatorVM.$isCapsLockOn.mapToVoid().eraseToAnyPublisher()
+        // @Published emits before assignment. Schedule one refresh on the main
+        // queue even when an enabled layout change also updates shortcut owners.
+        let styleChanged = Publishers.Merge4(
+            preferencesVM.enabledInputSourceChanges,
+            preferencesVM.$preferences.dropFirst().mapToVoid().eraseToAnyPublisher(),
+            preferencesVM.$keyboardConfigs.dropFirst().mapToVoid().eraseToAnyPublisher(),
+            indicatorVM.$isCapsLockOn.dropFirst().mapToVoid().eraseToAnyPublisher()
         )
-        .receive(on: DispatchQueue.main)
+        .throttle(for: .zero, scheduler: DispatchQueue.main, latest: true)
+        .prepend(())
 
         // Take the input source from the emitted state for the same reason:
         // reading indicatorVM.state here would lag one change behind.
-        let content = Publishers.CombineLatest3(indicatorVM.$state.map(\.inputSource), badge, styleChanged)
+        return Publishers.CombineLatest3(indicatorVM.$state.map(\.inputSource), temporaryEvent, styleChanged)
+            .tap { [weak self] inputSource, event, _ in
+                self?.stopMouseFollowSmoothing(resetPosition: false)
+                self?.updateIndicator(event: event ?? .inputSourceChanges(inputSource, .noChanges), inputSource: inputSource)
+            }
+            .mapToVoid()
+            .eraseToAnyPublisher()
+    }
+
+    private func alwaysNearMousePublisher() -> AnyPublisher<Void, Never> {
+        let caretTrackingPreferred = preferencesVM.$preferences
+            .map(\.isAlwaysOnIndicatorEnabled)
+            .removeDuplicates()
 
         // The global monitor never sees events delivered to this app, so also
         // watch locally to keep following over our own windows.
@@ -395,28 +510,25 @@ extension IndicatorWindowController {
             NSEvent.watch(matching: Self.mouseMoveEvents),
             NSEvent.watchLocal(matching: Self.mouseMoveEvents)
         )
-        .throttle(for: .milliseconds(16), scheduler: DispatchQueue.main, latest: true)
+        .throttle(for: .milliseconds(8), scheduler: DispatchQueue.main, latest: true)
         .mapToVoid()
         .eraseToAnyPublisher()
 
         // Local event monitors miss AppKit's menu, control and window-dragging
         // loops. Sample directly in that mode; the main dispatch queue can stall.
-        let mouseMovedDuringTracking = Timer.publish(every: 1.0 / 60, on: .main, in: .eventTracking)
+        let mouseMovedDuringTracking = Foundation.Timer.publish(every: 1.0 / 120, on: .main, in: .eventTracking)
             .autoconnect()
             .map { _ in NSEvent.mouseLocation }
             .removeDuplicates()
             .mapToVoid()
             .eraseToAnyPublisher()
 
-        // The panel joins the active Space only when ordered front, so re-order it
-        // after a Space switch to bring it along.
         let spaceChanged = NSWorkspace.shared.notificationCenter
             .publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
             .receive(on: DispatchQueue.main)
             .tap { [weak self] _ in
                 guard let self = self, self.isActive else { return }
 
-                self.deactive()
                 self.active()
             }
             .mapToVoid()
@@ -432,84 +544,136 @@ extension IndicatorWindowController {
                     return Empty().eraseToAnyPublisher()
                 }
 
+                let refresh = Publishers.Merge(self.pinnedContentPublisher(), spaceChanged)
+                    .eraseToAnyPublisher()
+
                 let placement: AnyPublisher<AlwaysNearMouse.Placement, Never>
                 if caretTrackingPreferred,
                    let app = appKind?.getApp(),
                    self.preferencesVM.isAbleToQueryLocation(app)
                 {
-                    placement = self.caretPlacementPublisher(app: app)
-                        .share(replay: 1)
-                        .eraseToAnyPublisher()
+                    placement = self.pinnedCaretPlacementPublisher(
+                        refresh: refresh, isScrolling: Self.caretTrackingEvents(app: app)
+                    ) { [preferencesVM = self.preferencesVM] in
+                        preferencesVM.getAlwaysOnIndicatorPositionPublisher(app: app, layout: $0)
+                    }
                 } else {
-                    placement = Just(.mouse).eraseToAnyPublisher()
+                    placement = refresh.map { .mouse }.eraseToAnyPublisher()
                 }
 
-                // Re-apply the placement when the content or the Space changes, and
-                // whenever the placement itself changes.
-                let refresh = Publishers.Merge(
-                    content
-                        .tap { self.showNearMouseContent(inputSource: $0.0, badge: $0.1) }
-                        .mapToVoid()
-                        .eraseToAnyPublisher(),
-                    spaceChanged
-                )
-                .prepend(())
-
-                let applied = Publishers.CombineLatest(placement, refresh)
-                    .map { placement, _ in placement }
-                    .tap { self.apply(placement: $0) }
+                let sharedPlacement = placement.share(replay: 1)
+                let applied = sharedPlacement
+                    .tap { [weak self] in self?.apply(placement: $0) }
                     .mapToVoid()
                     .eraseToAnyPublisher()
 
                 // Pointer moves only matter while following the mouse.
                 let followed = Publishers.Merge(mouseMoved, mouseMovedDuringTracking)
-                    .withLatestFrom(placement)
+                    .withLatestFrom(sharedPlacement)
                     .filter { $0 == .mouse }
-                    .tap { _ in self.moveNearMouse() }
+                    .tap { [weak self] _ in self?.moveNearMouse() }
                     .mapToVoid()
                     .eraseToAnyPublisher()
 
                 return Publishers.Merge(applied, followed).eraseToAnyPublisher()
             }
-            .handleEvents(receiveCancel: { [weak self] in self?.isActive = false })
+            .handleEvents(receiveCancel: { [weak self] in
+                self?.stopMouseFollowSmoothing(resetPosition: true)
+                self?.isActive = false
+            })
             .eraseToAnyPublisher()
     }
 
-    /// Where the always-on indicator would put the indicator for this app, driven
-    /// by the same signals it uses (caret changes, a 1s poll, scrolling).
-    private func caretPlacementPublisher(app: NSRunningApplication) -> AnyPublisher<AlwaysNearMouse.Placement, Never> {
-        AlwaysNearMouse.placementPublisher(
-            isScrolling: Self.caretTrackingEvents(app: app)
-        ) { [weak self] in
-            guard let self = self else { return Just(nil).eraseToAnyPublisher() }
-
-            return self.preferencesVM.getAlwaysOnIndicatorPositionPublisher(app: app)
-        }
+    func pinnedCaretPlacementPublisher(
+        refresh: AnyPublisher<Void, Never>,
+        isScrolling: AnyPublisher<Bool, Never>,
+        getPosition: @escaping (IndicatorPosition.CaretLayout) -> AnyPublisher<PreferencesVM.IndicatorPositionInfo?, Never>
+    ) -> AnyPublisher<AlwaysNearMouse.Placement, Never> {
+        let layouts = refresh
+            .compactMap { [weak self] in self?.pinnedCaretHeight }
+            .map { [preferencesVM] in preferencesVM.caretLayout(indicatorHeight: $0) }
+            .eraseToAnyPublisher()
+        return Self.caretPlacementPublisher(isScrolling: isScrolling, layouts: layouts, getPosition: getPosition)
+            .prepend(.hidden)
+            .eraseToAnyPublisher()
     }
 
-    private func apply(placement: AlwaysNearMouse.Placement) {
+    static func caretPlacementPublisher(
+        isScrolling: AnyPublisher<Bool, Never>,
+        layouts: AnyPublisher<IndicatorPosition.CaretLayout, Never>,
+        getPosition: @escaping (IndicatorPosition.CaretLayout) -> AnyPublisher<PreferencesVM.IndicatorPositionInfo?, Never>
+    ) -> AnyPublisher<AlwaysNearMouse.Placement, Never> {
+        Deferred {
+            var lastPosition: PreferencesVM.IndicatorPositionInfo?
+            let refresh = layouts.enumerated().share(replay: 1)
+            let layoutChanges = refresh.map(\.element).removeDuplicates()
+
+            return Publishers.CombineLatest(isScrolling, layoutChanges)
+                .flatMapLatest { scrolling, layout in
+                    let placement: AnyPublisher<AlwaysNearMouse.Placement, Never>
+                    if scrolling {
+                        placement = Just(AlwaysNearMouse.placement(isScrolling: true, position: lastPosition))
+                            .eraseToAnyPublisher()
+                    } else {
+                        placement = getPosition(layout)
+                            .map { position in
+                                lastPosition = position
+                                return AlwaysNearMouse.placement(isScrolling: false, position: position)
+                            }
+                            .eraseToAnyPublisher()
+                    }
+                    return placement.combineLatest(refresh)
+                        .filter { _, current in current.element == layout }
+                        .map { placement, current in (placement, current.index) }
+                }
+                .removeDuplicates(by: ==)
+                .map(\.0)
+        }
+        .eraseToAnyPublisher()
+    }
+
+    private var pinnedCaretDisplayMode: IndicatorViewController.DisplayMode {
+        if case .showCurrentInputSource = displayEvent { return .normal }
+        return .alwaysOn
+    }
+
+    var pinnedCaretHeight: CGFloat? {
+        pinnedCaretDisplayMode == .normal ? indicatorVC.fittingSize?.height : indicatorVC.alwaysOnIndicatorHeight
+    }
+
+    func apply(placement: AlwaysNearMouse.Placement) {
         IndicatorDiagnostics.record("nearMouse.placement value=\(placement)")
         switch placement {
         case .hidden:
+            stopMouseFollowSmoothing(resetPosition: true)
             isActive = false
         case let .caret(point):
+            stopMouseFollowSmoothing(resetPosition: true)
             guard getAppSize() != nil else { return }
 
-            moveIndicator(position: (.inputCursor, point), displayMode: .alwaysOn)
+            moveIndicator(position: (.inputCursor, point), displayMode: pinnedCaretDisplayMode)
 
             if !isActive {
                 isActive = true
             }
+            didPlacePinnedIndicator()
         case .mouse:
             moveNearMouse()
         }
     }
 
-    private func showNearMouseContent(inputSource: InputSource, badge: IndicatorVM.ActivateEvent?) {
-        let event = badge
-            ?? .inputSourceChanges(inputSource, .noChanges)
+    private func didPlacePinnedIndicator() {
+        guard isActive, let placed = pendingPinnedPlacement else { return }
+        pendingPinnedPlacement = nil
+        placed(.success(()))
+    }
 
-        updateIndicator(event: event, inputSource: inputSource)
+    func stopMouseFollowSmoothing(resetPosition: Bool) {
+        mouseFollowTimer?.invalidate()
+        mouseFollowTimer = nil
+        if resetPosition {
+            mouseSmoother.reset()
+        }
     }
 
     private func moveNearMouse() {
@@ -517,16 +681,59 @@ extension IndicatorWindowController {
               let screen = NSScreen.getScreenWithMouse()
         else { return }
 
+        let visibleFrame = screen.visibleFrame
         let point = IndicatorPosition.pointNearMouse(
             mouseLocation: NSEvent.mouseLocation,
             size: size,
-            visibleFrame: screen.visibleFrame
+            visibleFrame: visibleFrame
         )
 
-        moveIndicator(position: (.nearMouse, point))
+        if let snappedPoint = mouseSmoother.updateTarget(
+            CGRect(origin: point, size: size), within: visibleFrame,
+            immediate: !isActive || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+            contentChanged: indicatorVC.nextNormalView != nil || indicatorVC.nextAlwaysOnView != nil
+        ) {
+            stopMouseFollowSmoothing(resetPosition: false)
+            moveIndicator(position: (.nearMouse, snappedPoint))
+        } else {
+            ensureMouseFollowTimerRunning()
+        }
 
         if !isActive {
             isActive = true
+        } else if window?.isVisible != true || window?.isOnActiveSpace != true {
+            active()
         }
+        didPlacePinnedIndicator()
+    }
+
+    private func ensureMouseFollowTimerRunning() {
+        guard mouseFollowTimer == nil else { return }
+
+        lastMouseSmoothTimestamp = CACurrentMediaTime()
+        let timer = Foundation.Timer(timeInterval: 1.0 / 120.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isActive else {
+                    self?.stopMouseFollowSmoothing(resetPosition: true)
+                    return
+                }
+
+                let now = CACurrentMediaTime()
+                let dt = max(now - self.lastMouseSmoothTimestamp, 1.0 / 240.0)
+                self.lastMouseSmoothTimestamp = now
+
+                guard let step = self.mouseSmoother.step(dt: dt) else {
+                    self.stopMouseFollowSmoothing(resetPosition: false)
+                    return
+                }
+
+                self.indicatorVC.moveOrigin(to: step.point)
+                if step.finished {
+                    self.stopMouseFollowSmoothing(resetPosition: false)
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        mouseFollowTimer = timer
     }
 }

@@ -7,30 +7,16 @@ extension IndicatorWindowController {
     }
 
     func updateIndicator(event: IndicatorVM.ActivateEvent, inputSource: InputSource) {
+        displayEvent = event
         let preferences = preferencesVM.preferences
+        let config = preferencesVM.indicatorConfig(
+            for: inputSource, badge: Self.statusBadge(for: event), isCapsLockOn: indicatorVM.isCapsLockOn
+        )
+        window?.appearance = config.appearance
+        (window as? FloatWindow)?.forcesActiveGlassAppearance = config.alwaysActiveGlass
         IndicatorDiagnostics.record("indicator.content event=\(event.diagnosticDescription) source=\(inputSource.persistentIdentifier) kind=\(preferences.indicatorKind) capsLock=\(indicatorVM.isCapsLockOn) showCapsLock=\(preferences.isShowCapsLockStatus) active=\(isActive)")
 
-        if let badge = Self.statusBadge(for: event) {
-            indicatorVC.prepare(config: IndicatorViewConfig(
-                inputSource: inputSource,
-                kind: preferences.indicatorKind,
-                size: preferences.indicatorSize ?? .medium,
-                bgColor: preferencesVM.defaultIndicatorBgNSColor,
-                textColor: preferencesVM.defaultIndicatorTextNSColor,
-                badge: badge
-            ))
-
-            return
-        }
-
-        indicatorVC.prepare(config: IndicatorViewConfig(
-            inputSource: inputSource,
-            kind: preferences.indicatorKind,
-            size: preferences.indicatorSize ?? .medium,
-            bgColor: preferencesVM.getBgNSColor(inputSource),
-            textColor: preferencesVM.getTextNSColor(inputSource),
-            showsCapsLock: preferences.isShowCapsLockStatus && indicatorVM.isCapsLockOn
-        ))
+        indicatorVC.prepare(config: config)
     }
 
     static func statusBadge(for event: IndicatorVM.ActivateEvent) -> IndicatorViewConfig.Badge? {
@@ -42,8 +28,27 @@ extension IndicatorWindowController {
         position: PreferencesVM.IndicatorPositionInfo,
         displayMode: IndicatorViewController.DisplayMode = .normal
     ) {
+        lastMovePositionKind = position.kind
         IndicatorDiagnostics.record("indicator.move kind=\(position.kind) point=\(position.point) before=\(String(describing: window?.frame)) fitting=\(String(describing: getAppSize()))")
-        indicatorVC.refresh(at: position.point, displayMode: displayMode)
+        var point = position.point
+        if position.kind.isInputArea, displayMode == .normal || indicatorVC.config?.badge != nil,
+           let width = getAppSize()?.width
+        {
+            let screens = NSScreen.screens
+            let screen = screens.first { $0.frame.contains(point) }
+                ?? screens.first { $0.frame.insetBy(dx: -1, dy: -1).contains(point) }
+            if let frame = screen?.frame {
+                point.x = max(frame.minX, min(point.x, frame.maxX - width))
+            }
+        }
+        indicatorVC.refresh(at: point, displayMode: displayMode)
         IndicatorDiagnostics.record("indicator.moved frame=\(String(describing: window?.frame))")
+    }
+}
+
+extension IndicatorViewController {
+    var alwaysOnIndicatorHeight: CGFloat? {
+        if config?.badge != nil { return fittingSize?.height }
+        return (nextAlwaysOnView ?? alwaysOnView)?.fittingSize.height
     }
 }

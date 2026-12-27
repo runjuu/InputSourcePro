@@ -11,12 +11,12 @@ struct QuestionMark<Content: View>: View {
 
     var body: some View {
         Button(action: { isPresented.toggle() }) {
-            SwiftUI.Image(systemName: "questionmark.circle")
-                .font(.system(size: 14))
-                .foregroundColor(.secondary)
-                .contentShape(Rectangle())
+            SwiftUI.Image(systemName: "questionmark")
+                .font(.system(size: 11, weight: .bold))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(QuestionButtonStyle())
+        .accessibilityLabel("Help".i18n())
+        .help("Help".i18n())
         .popover(isPresented: $isPresented, arrowEdge: .top) {
             content
         }

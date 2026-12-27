@@ -3,24 +3,20 @@ import AXSwift
 import Combine
 import CombineExt
 
-extension PreferencesVM {
-    func calcSpacing(minLength: CGFloat) -> CGFloat {
-        guard let spacing = preferences.indicatorPositionSpacing else { return 0 }
+extension IndicatorPosition {
+    struct CaretLayout: Equatable {
+        let position: CaretPosition
+        let height: CGFloat
+    }
+}
 
-        switch spacing {
-        case .none:
-            return 0
-        case .xs:
-            return minLength * 0.02
-        case .s:
-            return minLength * 0.05
-        case .m:
-            return minLength * 0.08
-        case .l:
-            return minLength * 0.13
-        case .xl:
-            return minLength * 0.21
-        }
+extension PreferencesVM {
+    func caretLayout(indicatorHeight: CGFloat) -> IndicatorPosition.CaretLayout {
+        .init(position: preferences.indicatorCaretPosition ?? .above, height: indicatorHeight)
+    }
+
+    func calcSpacing(minLength: CGFloat) -> CGFloat {
+        minLength * preferences.effectiveIndicatorSpacingRatio
     }
 
     typealias IndicatorPositionInfo = (kind: IndicatorActuallyPositionKind, point: CGPoint)
@@ -99,25 +95,41 @@ extension PreferencesVM {
         preferences.isEnhancedModeEnabled && preferences.tryToDisplayIndicatorNearCursor && isAbleToQueryLocation(app)
     }
 
+    func prefersStandaloneDot(for event: IndicatorVM.ActivateEvent) -> Bool {
+        if case .showCurrentInputSource = event { return false }
+        return preferences.isAlwaysOnIndicatorEnabled && !preferences.isAlwaysDisplayIndicatorNearMouseEnabled
+    }
+
     func getIndicatorPositionPublisher(
         appSize: CGSize,
         app: NSRunningApplication,
-        traceID: String = UUID().uuidString
+        event: IndicatorVM.ActivateEvent,
+        alwaysOnHeight: @escaping () -> CGFloat? = { nil },
+        traceID: String = UUID().uuidString,
+        query: ((IndicatorPosition.CaretLayout) -> AnyPublisher<CursorPosition?, Never>)? = nil
     ) -> AnyPublisher<IndicatorPositionInfo?, Never> {
         let fallback = {
             self.getDefaultIndicatorPositionPublisher(appSize: appSize, app: app, traceID: traceID)
         }
-        guard preferences.isAlwaysOnIndicatorEnabled,
+        if case .showCurrentInputSource = event {
+            return fallback()
+                .map { $0 ?? self.screenCornerPosition(size: appSize) }
+                .eraseToAnyPublisher()
+        }
+        guard prefersStandaloneDot(for: event),
               !preferences.tryToDisplayIndicatorNearCursor,
-              !preferences.isAlwaysDisplayIndicatorNearMouseEnabled,
               isAbleToQueryLocation(app),
               !NSApplication.isSpotlightLikeApp(app.bundleIdentifier)
         else { return fallback() }
 
         IndicatorDiagnostics.record("position.waitForAlwaysOn id=\(traceID) pid=\(app.processIdentifier)")
+        let query = query ?? { self.getPositionAroundInputCursor(app: app, traceID: traceID, layout: $0) }
         return Self.positionUnlessCaretAvailablePublisher(
             caret: Self.caretPositionWhenReadyPublisher(
-                query: { self.getPositionAroundInputCursor(app: app, traceID: traceID) },
+                query: {
+                    guard let height = alwaysOnHeight() else { return Just(nil).eraseToAnyPublisher() }
+                    return query(self.caretLayout(indicatorHeight: height))
+                },
                 changes: CaretPalette.shared.changes,
                 awaitingConfirmation: { CaretPalette.shared.isAwaitingConfirmation(for: app) }
             ),
@@ -183,7 +195,13 @@ extension PreferencesVM {
 
                         if self.positionsNearCaret(app: app) {
                             return Self.caretPositionWhenReadyPublisher(
-                                query: { self.getPositionAroundInputCursor(app: app, traceID: traceID) },
+                                query: {
+                                    self.getPositionAroundInputCursor(
+                                        app: app,
+                                        traceID: traceID,
+                                        layout: self.caretLayout(indicatorHeight: appSize.height)
+                                    )
+                                },
                                 changes: CaretPalette.shared.changes,
                                 awaitingConfirmation: { CaretPalette.shared.isAwaitingConfirmation(for: app) }
                             )
@@ -205,7 +223,8 @@ extension PreferencesVM {
     }
 
     func getAlwaysOnIndicatorPositionPublisher(
-        app: NSRunningApplication
+        app: NSRunningApplication,
+        layout: IndicatorPosition.CaretLayout
     ) -> AnyPublisher<IndicatorPositionInfo?, Never> {
         guard preferences.isEnhancedModeEnabled,
               isAbleToQueryLocation(app),
@@ -214,11 +233,28 @@ extension PreferencesVM {
 
         let traceID = UUID().uuidString
         IndicatorDiagnostics.record("position.alwaysOn id=\(traceID) pid=\(app.processIdentifier)")
-        return getPositionAroundInputCursor(app: app, traceID: traceID)
+        return getPositionAroundInputCursor(app: app, traceID: traceID, layout: layout)
             .map { position in
                 position.map { ($0.isContainer ? .inputRect : .inputCursor, $0.point) }
             }
             .eraseToAnyPublisher()
+    }
+
+    func windowCornerPosition(size: CGSize, windowBounds: CGRect) -> IndicatorPositionInfo? {
+        guard let windowScreen = NSScreen.getScreenInclude(rect: windowBounds) else { return nil }
+        let point = getPositionWithin(
+            rect: windowBounds, size: size,
+            alignment: preferences.indicatorPositionAlignment ?? .bottomRight
+        )
+        let label = CGRect(origin: point, size: size)
+        let screen = NSScreen.getScreenInclude(rect: label) ?? windowScreen
+        if screen.frame.contains(label) { return (.windowCorner, point) }
+
+        let frame = screen.visibleFrame
+        return (.windowCorner, CGPoint(
+            x: max(frame.minX, min(point.x, frame.maxX - size.width)),
+            y: max(frame.minY, min(point.y, frame.maxY - size.height))
+        ))
     }
 
     func getIndicatorBasePosition(
@@ -239,17 +275,17 @@ extension PreferencesVM {
                         }
                         .eraseToAnyPublisher()
                 case .windowCorner:
-                    return self.getPositionRelativeToAppWindow(size: appSize, app)
-                        .map {
-                            guard let position = $0 else { return nil }
-                            return (.windowCorner, position)
+                    return app.getWindowInfoPublisher()
+                        .map { [weak self] window in
+                            guard let window else { return nil }
+                            return self?.windowCornerPosition(size: appSize, windowBounds: window.bounds)
                         }
                         .eraseToAnyPublisher()
                 case .screenCorner:
-                    return self.getPositionRelativeToScreen(size: appSize, app)
-                        .map {
-                            guard let position = $0 else { return nil }
-                            return (.screenCorner, position)
+                    return app.getWindowInfoPublisher()
+                        .map { [weak self] window in
+                            guard let window else { return nil }
+                            return self?.screenCornerPosition(size: appSize, windowBounds: window.bounds)
                         }
                         .eraseToAnyPublisher()
                 }
@@ -283,9 +319,13 @@ private extension PreferencesVM {
         .eraseToAnyPublisher()
     }
 
-    func getPositionAroundInputCursor(app: NSRunningApplication, traceID: String) -> AnyPublisher<(point: CGPoint, isContainer: Bool)?, Never> {
+    func getPositionAroundInputCursor(
+        app: NSRunningApplication,
+        traceID: String,
+        layout: IndicatorPosition.CaretLayout
+    ) -> AnyPublisher<(point: CGPoint, isContainer: Bool)?, Never> {
         Self.preferredCaretPositionPublisher(
-            palette: { CaretPalette.shared.point(for: app) },
+            palette: { CaretPalette.shared.point(for: app, layout: layout) },
             accessibility: {
                 Future<(point: CGPoint, isContainer: Bool)?, Never> { promise in
                     DispatchQueue.global().async {
@@ -308,7 +348,11 @@ private extension PreferencesVM {
                             return promise(.success(nil))
                         }
 
-                        guard let point = rectInfo.indicatorPoint(on: NSScreen.screens.map(\.frame)) else {
+                        guard let point = rectInfo.indicatorPoint(
+                            on: NSScreen.screens.map(\.frame),
+                            caretPosition: layout.position,
+                            indicatorHeight: layout.height
+                        ) else {
                             IndicatorDiagnostics.record("AX.rejected id=\(traceID) reason=offscreen-point point=\(rectInfo.indicatorPoint)")
                             return promise(.success(nil))
                         }
@@ -344,46 +388,20 @@ private extension PreferencesVM {
         }
     }
 
-    func getPositionRelativeToAppWindow(
+    func screenCornerPosition(
         size: CGSize,
-        _ app: NSRunningApplication
-    ) -> AnyPublisher<CGPoint?, Never> {
-        app.getWindowInfoPublisher()
-            .map { [weak self] windowInfo -> CGPoint? in
-                guard let self = self,
-                      let windowBounds = windowInfo?.bounds,
-                      NSScreen.getScreenInclude(rect: windowBounds) != nil
-                else { return nil }
+        windowBounds: CGRect? = nil
+    ) -> IndicatorPositionInfo? {
+        guard let screen = windowBounds.flatMap({ NSScreen.getScreenInclude(rect: $0) }) ??
+            NSScreen.getScreenWithMouse() ?? NSScreen.main
+        else { return nil }
 
-                return self.getPositionWithin(
-                    rect: windowBounds,
-                    size: size,
-                    alignment: self.preferences.indicatorPositionAlignment ?? .bottomRight
-                )
-            }
-            .eraseToAnyPublisher()
-    }
-
-    func getPositionRelativeToScreen(
-        size: CGSize,
-        _ app: NSRunningApplication
-    ) -> AnyPublisher<CGPoint?, Never> {
-        app.getWindowInfoPublisher()
-            .map { [weak self] windowInfo -> CGPoint? in
-                guard let self = self,
-                      let windowBounds = windowInfo?.bounds,
-                      let screen = NSScreen.getScreenInclude(rect: windowBounds) ??
-                      NSScreen.getScreenWithMouse() ??
-                      NSScreen.main
-                else { return nil }
-
-                return self.getPositionWithin(
-                    rect: screen.visibleFrame,
-                    size: size,
-                    alignment: self.preferences.indicatorPositionAlignment ?? .bottomRight
-                )
-            }
-            .eraseToAnyPublisher()
+        let point = getPositionWithin(
+            rect: screen.visibleFrame,
+            size: size,
+            alignment: preferences.indicatorPositionAlignment ?? .bottomRight
+        )
+        return (.screenCorner, point)
     }
 
     func getPositionAround(rect: CGRect) -> (NSScreen, CGPoint)? {

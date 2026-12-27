@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import SwiftUI
 import XCTest
 @testable import Input_Source_Pro
 
@@ -167,6 +168,52 @@ final class CapsLockStateTests: XCTestCase {
         }
     }
 
+    func testCapsLockReplayUsesTheNewIndicatorWidthAfterSwitchingKeyboards() {
+        struct Sample: NSViewRepresentable {
+            let view: NSView
+            func makeNSView(context: Context) -> NSView { view }
+            func updateNSView(_ nsView: NSView, context: Context) {}
+        }
+
+        for direction in [LayoutDirection.leftToRight, .rightToLeft] {
+            let sample = NSView()
+            func preview(width: CGFloat, replaying: Bool) -> some View {
+                Sample(view: sample)
+                    .frame(width: width, height: 24)
+                    .modifier(CapsLockPreviewAlignment(isReplaying: replaying))
+                    .environment(\.layoutDirection, direction)
+            }
+
+            let host = NSHostingView(rootView: preview(width: 170, replaying: false))
+            host.frame = NSRect(x: 0, y: 0, width: 600, height: 116)
+            host.layoutSubtreeIfNeeded()
+
+            func layout(width: CGFloat, replaying: Bool) {
+                host.rootView = preview(width: width, replaying: replaying)
+                host.layoutSubtreeIfNeeded()
+            }
+
+            var leadingInset: CGFloat {
+                let frame = sample.convert(sample.bounds, to: host)
+                return direction == .leftToRight ? frame.minX : host.bounds.maxX - frame.maxX
+            }
+
+            let initial = leadingInset
+            layout(width: 170, replaying: true)
+            layout(width: 200, replaying: true)
+            XCTAssertEqual(leadingInset, initial)
+            layout(width: 110, replaying: true)
+            layout(width: 80, replaying: true)
+            layout(width: 80, replaying: false)
+            let centered = leadingInset
+            XCTAssertGreaterThan(centered, initial)
+            layout(width: 80, replaying: true)
+            XCTAssertEqual(leadingInset, centered)
+            layout(width: 110, replaying: true)
+            XCTAssertEqual(leadingInset, centered)
+        }
+    }
+
     func testCapsLockMarkersFitAllIndicatorStylesAndSizes() throws {
         for size in IndicatorSize.allCases {
             for kind in [IndicatorKind.icon, .title, .iconAndTitle, .alwaysOn] {
@@ -275,7 +322,9 @@ final class CapsLockStateTests: XCTestCase {
         preferences.isShowCapsLockStatus = false
         XCTAssertFalse(Preferences().isShowCapsLockStatus)
 
-        let data = try JSONEncoder().encode(SettingsBackupPreferences(preferences))
+        var settings = SettingsBackupPreferences()
+        settings.isShowCapsLockStatus = SettingsBackupPreferences(preferences).isShowCapsLockStatus
+        let data = try JSONEncoder().encode(settings)
         let backup = try JSONDecoder().decode(SettingsBackupPreferences.self, from: data)
         preferences.isShowCapsLockStatus = true
         backup.apply(to: &preferences)

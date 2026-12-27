@@ -7,31 +7,52 @@ extension PreferencesVM {
 
     /// Adds `rule`, or replaces the stored rule with the same id.
     func saveTerminalRule(_ rule: TerminalRule) {
+        saveTerminalRules([rule])
+    }
+
+    func saveTerminalRules(_ updatedRules: [TerminalRule]) {
+        guard !updatedRules.isEmpty else { return }
         var rules = terminalRules
 
-        if let index = rules.firstIndex(where: { $0.id == rule.id }) {
-            rules[index] = rule
-        } else {
-            rules.append(rule)
+        for rule in updatedRules {
+            if let index = rules.firstIndex(where: { $0.id == rule.id }) {
+                rules[index] = rule
+            } else {
+                rules.append(rule)
+            }
         }
 
         setTerminalRules(rules)
+    }
+
+    func resetTerminalRuleSettings(_ rule: TerminalRule) {
+        var updated = rule
+        updated.inputSourceId = nil
+        updated.hideIndicator = false
+        updated.forceEnglishPunctuation = false
+        updated.functionKeyMode = nil
+        updated.keyboardRestoreStrategy = nil
+        saveTerminalRule(updated)
     }
 
     func deleteTerminalRules(ids: Set<UUID>) {
         setTerminalRules(terminalRules.filter { !ids.contains($0.id) })
     }
 
-    /// The first enabled rule for `program` whose keyboard is installed. A rule whose
-    /// keyboard is gone (removed, or from another Mac's backup) has nothing to apply, so
-    /// its program stays in the terminal's App Rule context.
     func getTerminalRule(program: TerminalProgram) -> TerminalRule? {
-        TerminalRule.firstEnabledRule(matching: program, in: terminalRules) { $0.forcedKeyboard != nil }
+        lazy var sources = InputSource.sources
+        return TerminalRule.firstEnabledRule(matching: program, in: terminalRules) { rule in
+            if rule.hideIndicator || rule.forceEnglishPunctuation || rule.functionKeyMode != nil || rule.keyboardRestoreStrategy != nil {
+                return true
+            }
+            guard let id = rule.inputSourceId, !id.isEmpty else { return false }
+            return InputSource.resolvePersistedIdentifier(id, in: sources) != nil
+        }
     }
 
     private func setTerminalRules(_ rules: [TerminalRule]) {
         update { $0.terminalRules = rules }
-        notifyRuntimeRulesChanged()
+        notifyRuntimeRulesChanged(.terminal)
     }
 }
 
@@ -47,7 +68,7 @@ extension PreferencesVM {
 
     func setTerminal(_ terminal: Terminal, enabled: Bool) {
         update { $0.setTerminal(terminal, enabled: enabled) }
-        notifyRuntimeRulesChanged()
+        notifyRuntimeRulesChanged(.terminal)
     }
 }
 

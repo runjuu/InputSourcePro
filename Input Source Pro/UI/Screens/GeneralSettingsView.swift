@@ -2,18 +2,34 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct GeneralSettingsView: View {
+    @FetchRequest(sortDescriptors: [NSSortDescriptor(key: "createdAt", ascending: true)])
+    var hotKeyGroups: FetchedResults<HotKeyGroup>
+
     @EnvironmentObject var preferencesVM: PreferencesVM
     @EnvironmentObject var permissionsVM: PermissionsVM
     @EnvironmentObject var indicatorVM: IndicatorVM
 
-    @State var isDetectSpotlightLikeApp = false
     @State private var isShowScriptableImportGuide = false
+    @State private var checkUpdatesButtonWidth: CGFloat = 140
 
     var items: [PickerItem] {
         [PickerItem.empty]
             + InputSource.sources.map {
                 PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
             }
+    }
+
+    private var updateBadge: (title: String, symbol: String, colors: [Color]) {
+        switch preferencesVM.updateStatus {
+        case .unchecked, .checking:
+            return ("Updates".i18n(), "arrow.triangle.2.circlepath", [Color(hex: "#8E8E93"), Color(hex: "#636366")])
+        case .upToDate:
+            return ("Input Source Pro is up to date.".i18n(), "checkmark.circle.fill",
+                    [Color(hex: "#34C759"), Color(hex: "#248A3D")])
+        case let .available(version):
+            return (String(format: "Update available: %@".i18n(), version), "arrow.down.circle.fill",
+                    [Color(hex: "#FF9F0A"), Color(hex: "#D97706")])
+        }
     }
 
     var body: some View {
@@ -34,200 +50,309 @@ struct GeneralSettingsView: View {
             }
         )
 
+        let defaultFunctionKeysBinding = Binding<FKeyMode>(
+            get: {
+                preferencesVM.preferences.isFunctionKeysEnabled
+                    ? .functionKeys
+                    : .mediaKeys
+            },
+            set: { newValue in
+                preferencesVM.update {
+                    $0.isFunctionKeysEnabled = (newValue == .functionKeys)
+                }
+            }
+        )
+
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                SettingsSection(title: "Also by Runju") {
-                    RefinePromotionCard()
-                }
+                SettingsSection(title: "Default") {
+                    HStack(spacing: 12) {
+                        Text("Default Keyboard".i18n())
+                            .fixedSize(horizontal: false, vertical: true)
 
-                SettingsSection(title: "Default Keyboard") {
-                    HStack {
-                        Text("For All Apps and Websites".i18n())
+                        Spacer(minLength: 12)
 
-                        PopUpButtonPicker<PickerItem?>(
+                        PopUpButtonPicker<PickerItem>(
+                            accessibilityLabel: "Default Keyboard".i18n(),
                             items: items,
+                            width: 220,
                             isItemSelected: {
-                                $0?.id == (preferencesVM.systemWideDefaultKeyboard?.persistentIdentifier ?? PickerItem.empty.id)
+                                $0.id == (preferencesVM.systemWideDefaultKeyboard?.persistentIdentifier ?? PickerItem.empty.id)
                             },
-                            getTitle: { $0?.title ?? "" },
-                            getToolTip: { $0?.toolTip },
+                            getTitle: { $0.title },
+                            getImage: { InputSource.menuIconImage(forPersistentId: $0.id) },
+                            getToolTip: { $0.toolTip },
                             onSelect: handleSystemWideDefaultKeyboardSelect
                         )
                     }
-                    .padding()
-                    .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
-                }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
 
-                SettingsSection(title: "Keyboard Restore Strategy") {
-                    VStack(alignment: .leading) {
-                        Text("When Switching Back to the App or Website".i18n() + ":")
+                    SettingsRowDivider()
 
-                        Picker("Keyboard Restore Strategy", selection: keyboardRestoreStrategyBinding) {
-                            ForEach(KeyboardRestoreStrategy.allCases) { item in
-                                Text(item.name).tag(item)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .flexibleButtonSizing()
+                    HStack(spacing: 12) {
+                        Text("Keyboard Restore Strategy".i18n())
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Spacer(minLength: 12)
+
+                        PopUpButtonPicker<KeyboardRestoreStrategy>(
+                            accessibilityLabel: "Keyboard Restore Strategy".i18n(),
+                            items: KeyboardRestoreStrategy.allCases,
+                            width: 220,
+                            isItemSelected: { $0 == keyboardRestoreStrategyBinding.wrappedValue },
+                            getTitle: { $0.name },
+                            getToolTip: { $0.name },
+                            onSelect: { keyboardRestoreStrategyBinding.wrappedValue = $0 }
+                        )
                     }
-                    .padding()
-                }
-                
-                SettingsSection(title: "Default Function Keys") {
-                    VStack(alignment: .leading) {
-                        HStack {
-                            Toggle("", isOn: $preferencesVM.preferences.isFunctionKeysEnabled)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
 
-                            Text("Function Keys Description".i18n())
+                    SettingsRowDivider()
 
-                            Spacer()
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Use Function Keys As".i18n())
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            Text("Use Function Keys As Description".i18n())
+                                .font(.callout)
+                                .foregroundColor(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
+
+                        Spacer(minLength: 12)
+
+                        PopUpButtonPicker<FKeyMode>(
+                            accessibilityLabel: "Use Function Keys As".i18n(),
+                            items: FKeyMode.allCases,
+                            width: 220,
+                            isItemSelected: { $0 == defaultFunctionKeysBinding.wrappedValue },
+                            getTitle: { $0.displayName },
+                            getToolTip: { $0.displayName },
+                            onSelect: { defaultFunctionKeysBinding.wrappedValue = $0 }
+                        )
                     }
-                    .padding()
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
                 }
 
                 Group {
                     SettingsSection(title: "Indicator Triggers") {
-                        HStack {
-                            Toggle("", isOn: $preferencesVM.preferences.isActiveWhenLongpressLeftMouse)
+                        SettingsToggleRow(
+                            title: "isActiveWhenLongpressLeftMouse".i18n(),
+                            isOn: preferencesVM.binding(\.isActiveWhenLongpressLeftMouse)
+                        )
+                        SettingsRowDivider()
 
-                            Text("isActiveWhenLongpressLeftMouse".i18n())
+                        SettingsToggleRow(
+                            title: "isActiveWhenSwitchInputSource".i18n(),
+                            isOn: preferencesVM.binding(\.isActiveWhenSwitchInputSource)
+                        )
+                        SettingsRowDivider()
 
-                            Spacer()
-                        }
-                        .padding()
-                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
-
-                        HStack {
-                            Toggle("", isOn: $preferencesVM.preferences.isActiveWhenSwitchInputSource)
-
-                            Text("isActiveWhenSwitchInputSource".i18n())
-
-                            Spacer()
-                        }
-                        .padding()
-                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
-
-                        HStack {
-                            Toggle("", isOn: $preferencesVM.preferences.isShowCapsLockStatus)
-                                .accessibilityLabel("Display When Caps Lock Changes".i18n())
-
-                            Text("Display When Caps Lock Changes".i18n())
-
-                            Spacer()
-                        }
-                        .padding()
-                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
+                        SettingsToggleRow(
+                            title: "Display When Caps Lock Changes".i18n(),
+                            isOn: preferencesVM.binding(\.isShowCapsLockStatus),
+                            accessibilityLabelText: "Display When Caps Lock Changes".i18n()
+                        )
                         .help("Display the input source when Caps Lock changes, with a symbol while it is on.".i18n())
+                        SettingsRowDivider()
 
-                        HStack {
-                            Toggle("", isOn: $preferencesVM.preferences.isActiveWhenSwitchApp)
-
-                            Text("isActiveWhenSwitchApp".i18n())
-
-                            Spacer()
-                        }
-                        .padding()
-                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
-
-                        HStack {
-                            Toggle("", isOn: $preferencesVM.preferences.isActiveWhenFocusedElementChanges)
-                                .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
-
-                            Text("isActiveWhenFocusedElementChanges".i18n())
-
-                            Spacer()
-
+                        SettingsToggleRow(
+                            title: "Keep Caps Lock Indicator Visible".i18n(),
+                            isOn: preferencesVM.binding(\.isKeepCapsLockIndicatorVisible),
+                            disabled: !preferencesVM.preferences.isShowCapsLockStatus || !preferencesVM.preferences.isEnhancedModeEnabled,
+                            accessibilityLabelText: "Keep Caps Lock Indicator Visible".i18n()
+                        ) {
                             EnhancedModeRequiredBadge()
                         }
-                        .padding()
-                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
+                        SettingsRowDivider()
+
+                        SettingsToggleRow(
+                            title: "isActiveWhenSwitchApp".i18n(),
+                            isOn: preferencesVM.binding(\.isActiveWhenSwitchApp)
+                        )
+                        SettingsRowDivider()
+
+                        SettingsToggleRow(
+                            title: "isActiveWhenFocusedElementChanges".i18n(),
+                            isOn: preferencesVM.binding(\.isActiveWhenFocusedElementChanges),
+                            disabled: !preferencesVM.preferences.isEnhancedModeEnabled
+                        ) {
+                            EnhancedModeRequiredBadge()
+                        }
                     }
 
                     SettingsSection(title: "") {
-                        HStack {
-                            Toggle("",
-                                   isOn: $preferencesVM.preferences.isHideWhenSwitchAppWithForceKeyboard)
-                                .disabled(!(
-                                    preferencesVM.preferences.isActiveWhenSwitchApp ||
-                                        preferencesVM.preferences.isActiveWhenSwitchInputSource ||
-                                        preferencesVM.preferences.isActiveWhenFocusedElementChanges
-                                ))
+                        HStack(alignment: .top, spacing: 12) {
+                            Text("Display Current Input Source".i18n())
+                                .fixedSize(horizontal: false, vertical: true)
 
-                            Text("isHideWhenSwitchAppWithForceKeyboard")
+                            Spacer(minLength: 12)
 
-                            Spacer()
+                            ShortcutControlsRow(
+                                mode: showCurrentInputSourceModeBinding(),
+                                trigger: showCurrentInputSourceTriggerBinding(),
+                                modifierSelection: preferencesVM.showCurrentInputSourceCombo(),
+                                onModifierSelect: { selection in
+                                    preferencesVM.updateShowCurrentInputSourceCombo(selection)
+                                    indicatorVM.refreshShortcut()
+                                },
+                                recorderId: PreferencesVM.showCurrentInputSourceShortcutId,
+                                groups: Array(hotKeyGroups),
+                                needsAccessibilityPermission: !permissionsVM.isAccessibilityEnabled,
+                                needsInputMonitoringPermission: !permissionsVM.isInputMonitoringEnabled
+                            )
+                            .id(PreferencesVM.showCurrentInputSourceShortcutId)
                         }
                         .padding()
+                    }
+
+                    SettingsSection(title: "") {
+                        SettingsToggleRow(
+                            title: "isHideWhenSwitchAppWithForceKeyboard".i18n(),
+                            isOn: preferencesVM.binding(\.isHideWhenSwitchAppWithForceKeyboard),
+                            disabled: !(
+                                preferencesVM.preferences.isActiveWhenSwitchApp ||
+                                    preferencesVM.preferences.isActiveWhenSwitchInputSource ||
+                                    preferencesVM.preferences.isActiveWhenFocusedElementChanges
+                            )
+                        )
                     }
                 }
 
                 Group {
                     SettingsSection(title: "System") {
                         EnhancedModeToggle()
-                            .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
-                        
-                        HStack {
-                            Toggle("", isOn: $preferencesVM.preferences.isLaunchAtLogin)
-                            Text("Launch at Login".i18n())
-                            Spacer()
-                        }
-                        .padding()
-                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
+                        SettingsRowDivider()
 
-                        HStack {
-                            Toggle("", isOn: $preferencesVM.preferences.isShowIconInMenuBar)
-                            Text("Display Icon in Menu Bar".i18n())
-                            Spacer()
+                        SettingsToggleRow(
+                            title: "Launch at Login".i18n(),
+                            isOn: preferencesVM.binding(\.isLaunchAtLogin)
+                        )
+                        SettingsRowDivider()
+
+                        SettingsToggleRow(
+                            title: "Display Icon in Menu Bar".i18n(),
+                            isOn: preferencesVM.binding(\.isShowIconInMenuBar)
+                        )
+
+                        if #available(macOS 14.0, *) {
+                            SettingsRowDivider()
+                            SystemInputSourceIndicatorToggle()
                         }
-                        .padding()
-                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
                     }
 
                     SettingsSection(title: "") {
-                        HStack {
-                            Toggle("Receive beta updates".i18n(), isOn: $preferencesVM.receivesBetaUpdates)
-                            Text("Receive beta updates".i18n())
-                            Spacer()
-                        }
-                        .help("Stable updates resume when a newer stable build is available.".i18n())
-                        .padding()
-                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
+                        let badge = updateBadge
 
-                        Button(action: { preferencesVM.checkUpdates() }, label: {
-                            HStack {
-                                Text("Check for Updates".i18n() + "...")
+                        HStack(spacing: 12) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(
+                                        LinearGradient(
+                                            colors: badge.colors,
+                                            startPoint: .top,
+                                            endPoint: .bottom
+                                        )
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                            .stroke(Color.white.opacity(0.2), lineWidth: 0.5)
+                                    )
+                                    .shadow(color: Color.black.opacity(0.18), radius: 2, x: 0, y: 1)
+                                    .frame(width: 28, height: 28)
 
-                                Spacer()
-
-                                Text(" \(preferencesVM.versionStr) (\(preferencesVM.buildStr))")
-                                    .foregroundColor(Color.primary.opacity(0.5))
+                                SwiftUI.Image(systemName: badge.symbol)
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundColor(.white)
                             }
-                        })
-                        .buttonStyle(SectionButtonStyle())
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(badge.title)
+                                    .font(.body.weight(.medium))
+
+                                Text("Version".i18n() + " \(preferencesVM.versionStr) (\(preferencesVM.buildStr))")
+                                    .font(.callout)
+                                    .foregroundColor(.secondary)
+                            }
+
+                            Spacer(minLength: 12)
+
+                            Button("Check for Updates".i18n()) {
+                                preferencesVM.checkUpdates()
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(!preferencesVM.canChecksForUpdates)
+                            .background(
+                                GeometryReader { proxy in
+                                    Color.clear
+                                        .onAppear {
+                                            if proxy.size.width > 0 {
+                                                checkUpdatesButtonWidth = proxy.size.width
+                                            }
+                                        }
+                                        .onChange(of: proxy.size.width) { newWidth in
+                                            if newWidth > 0 {
+                                                checkUpdatesButtonWidth = newWidth
+                                            }
+                                        }
+                                }
+                            )
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        SettingsRowDivider()
+
+                        HStack(spacing: 12) {
+                            Text("Check for Updates Frequency".i18n())
+
+                            Spacer(minLength: 12)
+
+                            PopUpButtonPicker<UpdateCheckFrequency>(
+                                accessibilityLabel: "Check for Updates Frequency".i18n(),
+                                items: UpdateCheckFrequency.allCases,
+                                width: checkUpdatesButtonWidth,
+                                isItemSelected: { $0 == preferencesVM.updateCheckFrequency },
+                                getTitle: { $0.title },
+                                getToolTip: { $0.title },
+                                onSelect: preferencesVM.setUpdateCheckFrequency
+                            )
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        SettingsRowDivider()
+
+                        SettingsToggleRow(
+                            title: "Receive beta updates".i18n(),
+                            isOn: $preferencesVM.receivesBetaUpdates
+                        )
+                        .help("Stable updates resume when a newer stable build is available.".i18n())
                     }
                 }
 
                 SettingsSection(title: "Settings Backup") {
                     Button(action: exportSettings) {
                         HStack {
-                            Text("Export Settings".i18n() + "...")
+                            Text("Export Settings".i18n() + "…")
 
                             Spacer()
                         }
                     }
                     .buttonStyle(SectionButtonStyle())
-                    .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
+                    SettingsRowDivider()
 
                     Button(action: importSettings) {
                         HStack {
-                            Text("Import Settings".i18n() + "...")
+                            Text("Import Settings".i18n() + "…")
 
                             Spacer()
                         }
                     }
                     .buttonStyle(SectionButtonStyle())
-                    .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
+                    SettingsRowDivider()
 
                     Button(action: { isShowScriptableImportGuide = true }) {
                         HStack {
@@ -241,113 +366,34 @@ struct GeneralSettingsView: View {
                         ScriptableSettingsImportGuideView(isPresented: $isShowScriptableImportGuide)
                     }
                 }
-
-                Group {
-                    SettingsSection(title: "Find Us", tips: Text("Right click each section to copy link").font(.subheadline).opacity(0.5)) {
-                        Button(action: { URL.website.open() }, label: {
-                            HStack {
-                                Text("Website".i18n())
-                                    .foregroundColor(Color.primary)
-
-                                Spacer()
-
-                                Text(URL.website.absoluteString)
-                            }
-                        })
-                        .buttonStyle(SectionButtonStyle())
-                        .contextMenu {
-                            Button("Copy") {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(URL.website.absoluteString, forType: .string)
-                            }
-                        }
-                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
-
-                        Button(action: { URL.twitter.open() }, label: {
-                            HStack {
-                                Text("Twitter")
-                                    .foregroundColor(Color.primary)
-
-                                Spacer()
-
-                                Text("@runjuuu")
-                            }
-                        })
-                        .buttonStyle(SectionButtonStyle())
-                        .contextMenu {
-                            Button("Copy") {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(URL.twitter.absoluteString, forType: .string)
-                            }
-                        }
-                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
-
-                        Button(action: { URL.email.open() }, label: {
-                            HStack {
-                                Text("Email")
-                                    .foregroundColor(Color.primary)
-
-                                Spacer()
-
-                                Text(URL.emailString)
-                            }
-                        })
-                        .buttonStyle(SectionButtonStyle())
-                        .contextMenu {
-                            Button("Copy") {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(URL.emailString, forType: .string)
-                            }
-                        }
-                    }
-                    
-                    SettingsSection(title: "") {
-                        PromotionBadge()
-                    }
-
-                    SettingsSection(title: "") {
-                        FeedbackButton()
-                    }
-                }
-                
-                SettingsSection(title: "Privacy") {
-                    HStack {
-                        Text("Privacy Content".i18n())
-                            .multilineTextAlignment(.leading)
-                            .padding()
-                            .opacity(0.8)
-
-                        Spacer(minLength: 0)
-                    }
-                }
-
-                HStack {
-                    Spacer()
-                    Text("Created by Runju & Die2")
-                    Spacer()
-                }
-                .font(.footnote)
-                .opacity(0.5)
             }
             .padding()
         }
-        .labelsHidden()
-        .toggleStyle(.switch)
-        .background(NSColor.background1.color)
-        .onAppear(perform: disableIsDetectSpotlightLikeAppIfNeed)
+        .settingsScrollBackground()
+        .onAppear(perform: preferencesVM.disableEnhancedModeIfUnavailable)
     }
 
-    func disableIsDetectSpotlightLikeAppIfNeed() {
-        if !permissionsVM.isAccessibilityEnabled && preferencesVM.preferences.isEnhancedModeEnabled {
-            preferencesVM.update {
-                $0.isEnhancedModeEnabled = false
+    func showCurrentInputSourceModeBinding() -> Binding<ShortcutTriggerMode> {
+        Binding(
+            get: { preferencesVM.showCurrentInputSourceMode() },
+            set: { newValue in
+                preferencesVM.updateShowCurrentInputSourceMode(newValue)
+                indicatorVM.refreshShortcut()
             }
-        }
+        )
     }
 
-    func handleSystemWideDefaultKeyboardSelect(_ index: Int) {
-        let defaultKeyboard = items[index]
+    func showCurrentInputSourceTriggerBinding() -> Binding<SingleModifierTrigger> {
+        Binding(
+            get: { preferencesVM.showCurrentInputSourceTrigger() },
+            set: { newValue in
+                preferencesVM.updateShowCurrentInputSourceTrigger(newValue)
+                indicatorVM.refreshShortcut()
+            }
+        )
+    }
 
+    func handleSystemWideDefaultKeyboardSelect(_ defaultKeyboard: PickerItem) {
         preferencesVM.update {
             $0.systemWideDefaultKeyboardId = defaultKeyboard.id
         }
@@ -361,28 +407,41 @@ struct GeneralSettingsView: View {
         panel.nameFieldStringValue = "Input Source Pro Settings"
         panel.allowedContentTypes = [.json]
 
-        guard panel.runModal() == .OK,
-              var url = panel.url
-        else { return }
+        let hostWindow = NSApp.keyWindow ?? NSApp.mainWindow
 
-        if url.pathExtension.isEmpty {
-            url.appendPathExtension("json")
+        let handleSelection: (NSApplication.ModalResponse) -> Void = { response in
+            let selectedURL = panel.url
+            panel.orderOut(nil)
+
+            guard response == .OK, var url = selectedURL else { return }
+
+            if url.pathExtension.isEmpty {
+                url.appendPathExtension("json")
+            }
+
+            do {
+                let data = try preferencesVM.exportSettingsBackupData()
+                try data.write(to: url, options: .atomic)
+                showSettingsBackupAlert(
+                    title: "Settings Exported".i18n(),
+                    message: "Settings Exported Message".i18n(),
+                    style: .informational,
+                    in: hostWindow
+                )
+            } catch {
+                showSettingsBackupAlert(
+                    title: "Export Settings Failed".i18n(),
+                    message: error.localizedDescription,
+                    style: .critical,
+                    in: hostWindow
+                )
+            }
         }
 
-        do {
-            let data = try preferencesVM.exportSettingsBackupData()
-            try data.write(to: url, options: .atomic)
-            showSettingsBackupAlert(
-                title: "Settings Exported".i18n(),
-                message: "Settings Exported Message".i18n(),
-                style: .informational
-            )
-        } catch {
-            showSettingsBackupAlert(
-                title: "Export Settings Failed".i18n(),
-                message: error.localizedDescription,
-                style: .critical
-            )
+        if let hostWindow {
+            panel.beginSheetModal(for: hostWindow, completionHandler: handleSelection)
+        } else {
+            handleSelection(panel.runModal())
         }
     }
 
@@ -393,121 +452,141 @@ struct GeneralSettingsView: View {
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.json]
 
-        guard panel.runModal() == .OK,
-              let url = panel.url
-        else { return }
+        let hostWindow = NSApp.keyWindow ?? NSApp.mainWindow
 
-        do {
-            let backup = try preferencesVM.readSettingsBackup(from: url)
+        let handleSelection: (NSApplication.ModalResponse) -> Void = { response in
+            let selectedURL = panel.url
+            panel.orderOut(nil)
 
-            guard confirmSettingsImport() else { return }
+            guard response == .OK, let url = selectedURL else { return }
 
-            try preferencesVM.importSettingsBackup(backup)
-            indicatorVM.refreshShortcut()
-            showSettingsBackupAlert(
-                title: "Settings Imported".i18n(),
-                message: "Settings Imported Message".i18n(),
-                style: .informational
-            )
-        } catch {
-            showSettingsBackupAlert(
-                title: "Import Settings Failed".i18n(),
-                message: error.localizedDescription,
-                style: .critical
-            )
+            do {
+                let backup = try preferencesVM.readSettingsBackup(from: url)
+
+                confirmSettingsImport(in: hostWindow) { confirmed in
+                    guard confirmed else { return }
+
+                    do {
+                        try preferencesVM.importSettingsBackup(backup)
+                        indicatorVM.refreshShortcut(undoable: false)
+                        showSettingsBackupAlert(
+                            title: "Settings Imported".i18n(),
+                            message: "Settings Imported Message".i18n(),
+                            style: .informational,
+                            in: hostWindow
+                        )
+                    } catch {
+                        showSettingsBackupAlert(
+                            title: "Import Settings Failed".i18n(),
+                            message: error.localizedDescription,
+                            style: .critical,
+                            in: hostWindow
+                        )
+                    }
+                }
+            } catch {
+                showSettingsBackupAlert(
+                    title: "Import Settings Failed".i18n(),
+                    message: error.localizedDescription,
+                    style: .critical,
+                    in: hostWindow
+                )
+            }
+        }
+
+        if let hostWindow {
+            panel.beginSheetModal(for: hostWindow, completionHandler: handleSelection)
+        } else {
+            handleSelection(panel.runModal())
         }
     }
 
-    func confirmSettingsImport() -> Bool {
+    func confirmSettingsImport(in hostWindow: NSWindow? = nil, completion: @escaping (Bool) -> Void) {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Replace Current Settings?".i18n()
         alert.informativeText = "Import Settings Confirmation Message".i18n()
-        alert.addButton(withTitle: "Import Settings".i18n())
-        alert.addButton(withTitle: "Cancel".i18n())
-        return alert.runModal() == .alertFirstButtonReturn
+        let importButton = alert.addButton(withTitle: "Import Settings".i18n())
+        if #available(macOS 11.0, *) {
+            importButton.hasDestructiveAction = true
+        }
+        importButton.keyEquivalent = ""
+        let cancelButton = alert.addButton(withTitle: "Cancel".i18n())
+        cancelButton.keyEquivalent = "\u{1b}"
+
+        presentAlertSheet(alert, on: hostWindow) { response in
+            completion(response == .alertFirstButtonReturn)
+        }
     }
 
-    func showSettingsBackupAlert(title: String, message: String, style: NSAlert.Style) {
+    func showSettingsBackupAlert(title: String, message: String, style: NSAlert.Style, in hostWindow: NSWindow? = nil) {
         let alert = NSAlert()
         alert.alertStyle = style
         alert.messageText = title
         alert.informativeText = message
-        alert.addButton(withTitle: "OK")
-        alert.runModal()
-    }
-}
+        alert.addButton(withTitle: "OK".i18n())
 
-private struct RefinePromotionCard: View {
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var iconImage: NSImage?
-
-    private let websiteURL = URL(string: "https://refine.sh?utm_source=inputsourcepro")!
-
-    private var iconURL: URL {
-        URL(string: colorScheme == .dark ? "https://refine.sh/icon-dark.png" : "https://refine.sh/icon.png")!
+        presentAlertSheet(alert, on: hostWindow)
     }
 
-    var body: some View {
-        Button(action: {
-            NSWorkspace.shared.open(websiteURL)
-        }) {
-            HStack(alignment: .center, spacing: 12) {
-                if let iconImage {
-                    Image(nsImage: iconImage)
-                        .resizable()
-                        .interpolation(.high)
-                        .antialiased(true)
-                        .frame(width: 48, height: 48)
-                } else {
-                    RoundedRectangle(cornerRadius: 10)
-                        .fill(Color.gray.opacity(0.2))
-                        .frame(width: 48, height: 48)
+    private func presentAlertSheet(
+        _ alert: NSAlert,
+        on hostWindow: NSWindow?,
+        completion: ((NSApplication.ModalResponse) -> Void)? = nil
+    ) {
+        let targetWindow = hostWindow ?? NSApp.keyWindow ?? NSApp.mainWindow
+        guard let window = targetWindow else {
+            let response = alert.runModal()
+            completion?(response)
+            return
+        }
+
+        let showOnHost: (NSWindow) -> Void = { host in
+            alert.beginSheetModal(for: host) { response in
+                alert.window.orderOut(nil)
+                DispatchQueue.main.async {
+                    completion?(response)
                 }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Refine")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(.primary)
-
-                    Text("An AI-powered grammar checker that runs 100% locally".i18n())
-                        .font(.system(size: 13))
-                        .foregroundColor(.secondary)
-                        .lineLimit(2)
-                }
-
-                Spacer()
-
-                Image(systemName: "arrow.up.forward.square")
-                    .font(.system(size: 12))
-                    .foregroundColor(.secondary.opacity(0.6))
             }
-            .padding(.vertical, 8)
-            .padding(.horizontal)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .task(id: iconURL) {
-            await loadIcon()
+
+        DispatchQueue.main.async {
+            if window.attachedSheet == nil {
+                showOnHost(window)
+                return
+            }
+
+            var didPresent = false
+            var observer: NSObjectProtocol?
+
+            let finishPresentation = {
+                guard !didPresent else { return }
+                didPresent = true
+                if let observer {
+                    NotificationCenter.default.removeObserver(observer)
+                }
+                if window.attachedSheet == nil {
+                    showOnHost(window)
+                } else {
+                    let response = alert.runModal()
+                    completion?(response)
+                }
+            }
+
+            observer = NotificationCenter.default.addObserver(
+                forName: NSWindow.didEndSheetNotification,
+                object: window,
+                queue: .main
+            ) { _ in
+                if window.attachedSheet == nil {
+                    finishPresentation()
+                }
+            }
+
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                finishPresentation()
+            }
         }
-    }
-
-    @MainActor
-    private func loadIcon() async {
-        iconImage = nil
-
-        let request = URLRequest(
-            url: iconURL,
-            cachePolicy: .returnCacheDataElseLoad,
-            timeoutInterval: 30
-        )
-
-        guard let (data, _) = try? await URLSession.shared.data(for: request),
-              !Task.isCancelled,
-              let image = NSImage(data: data)
-        else { return }
-
-        iconImage = image
     }
 }
 
@@ -530,16 +609,8 @@ private struct ScriptableSettingsImportGuideView: View {
             commandBox
 
             HStack {
-                HStack(spacing: 6) {
-                    Toggle("", isOn: $silent)
-                        .toggleStyle(.checkbox)
-                        .labelsHidden()
-                        .allowsHitTesting(false)
-
-                    Text("Scriptable Import Silent".i18n())
-                }
-                .contentShape(Rectangle())
-                .onTapGesture { silent.toggle() }
+                Toggle("Scriptable Import Silent".i18n(), isOn: $silent)
+                    .toggleStyle(.checkbox)
 
                 Spacer()
 
@@ -607,6 +678,146 @@ private struct ScriptableSettingsImportGuideView: View {
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             didCopy = false
+        }
+    }
+}
+
+@MainActor
+struct SystemInputSourceIndicatorPreference {
+    static let preferenceKey: CFString = "TSMLanguageIndicatorEnabled" as CFString
+    let read: () -> CFPropertyList?
+    let write: (CFPropertyList?) -> Void
+
+    static func isHidden(rawValue: Any?) -> Bool {
+        if let boolValue = rawValue as? Bool {
+            return !boolValue
+        }
+        if let numberValue = rawValue as? NSNumber {
+            return numberValue.intValue == 0
+        }
+        if let stringValue = rawValue as? String {
+            let normalized = stringValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return normalized == "0" || normalized == "false" || normalized == "no"
+        }
+        return false
+    }
+
+    static let system = Self(read: {
+        CFPreferencesCopyValue(
+            preferenceKey,
+            kCFPreferencesAnyApplication,
+            kCFPreferencesCurrentUser,
+            kCFPreferencesAnyHost
+        )
+    }, write: { value in
+        CFPreferencesSetValue(
+            preferenceKey,
+            value,
+            kCFPreferencesAnyApplication,
+            kCFPreferencesCurrentUser,
+            kCFPreferencesAnyHost
+        )
+        CFPreferencesSynchronize(
+            kCFPreferencesAnyApplication,
+            kCFPreferencesCurrentUser,
+            kCFPreferencesAnyHost
+        )
+    })
+
+    var isHidden: Bool { Self.isHidden(rawValue: read()) }
+
+    func setHidden(_ hidden: Bool, undoManager: UndoManager) {
+        let previous = read()
+        guard Self.isHidden(rawValue: previous) != hidden else { return }
+        replace(previous, with: hidden ? kCFBooleanFalse : nil, undoManager: undoManager)
+    }
+
+    private func replace(_ previous: CFPropertyList?, with value: CFPropertyList?, undoManager: UndoManager) {
+        write(value)
+        undoManager.registerUndo(withTarget: undoManager) { manager in
+            guard matches(value) else { return }
+            replace(value, with: previous, undoManager: manager)
+        }
+    }
+
+    private func matches(_ expected: CFPropertyList?) -> Bool {
+        guard let expected else { return read() == nil }
+        guard let current = read() else { return false }
+        return CFGetTypeID(current) == CFGetTypeID(expected) && CFEqual(current, expected)
+    }
+}
+
+private struct SystemInputSourceIndicatorToggle: View {
+    @EnvironmentObject private var preferencesVM: PreferencesVM
+    private static let preference = SystemInputSourceIndicatorPreference.system
+    private static let initiallyHidden = preference.isHidden
+    @State private var isHidden = Self.initiallyHidden
+
+    var body: some View {
+        let isRebootRequired = isHidden != Self.initiallyHidden
+        let toggleBinding = Binding(
+            get: { isHidden },
+            set: { newValue in
+                Self.preference.setHidden(newValue, undoManager: preferencesVM.undoManager)
+                isHidden = Self.preference.isHidden
+            }
+        )
+
+        Group {
+            if #available(macOS 26.0, *) {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Hide System Input Source Indicator".i18n())
+
+                        Text("Hide System Input Source Indicator Description".i18n())
+                            .font(.callout)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 12)
+
+                    if isRebootRequired {
+                        RebootRequiredBadge(isRequired: true)
+                    }
+
+                    Toggle("", isOn: toggleBinding)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .labelsHidden()
+                        .accessibilityLabel("Hide System Input Source Indicator".i18n())
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+            } else {
+                HStack(alignment: .firstTextBaseline) {
+                    Toggle("", isOn: toggleBinding)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .accessibilityLabel("Hide System Input Source Indicator".i18n())
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Hide System Input Source Indicator".i18n())
+
+                        Text("Hide System Input Source Indicator Description".i18n())
+                            .font(.system(size: 12))
+                            .opacity(0.8)
+                    }
+
+                    Spacer()
+
+                    if isRebootRequired {
+                        RebootRequiredBadge(isRequired: true)
+                    }
+                }
+                .padding()
+            }
+        }
+        .onAppear {
+            isHidden = Self.preference.isHidden
+        }
+        .onReceive(preferencesVM.undoRedoChanges) { _ in
+            isHidden = Self.preference.isHidden
         }
     }
 }

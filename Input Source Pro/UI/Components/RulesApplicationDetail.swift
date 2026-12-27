@@ -15,35 +15,42 @@ struct ToggleLabel: View {
 
 struct ApplicationDetail: View {
     @Binding var selectedApp: Set<AppRule>
+    var onAdd: (() -> Void)? = nil
 
     @EnvironmentObject var preferencesVM: PreferencesVM
-    @EnvironmentObject var permissionsVM: PermissionsVM
 
-    @State var forceKeyboard: PickerItem?
-    @State var doRestoreKeyboardState = NSToggleViewState.off
-    @State var doNotRestoreKeyboardState = NSToggleViewState.off
+    @State private var ruleChangeVersion = 0
+    @State var restoreStrategyItem: PickerItem?
     @State var hideIndicator = NSToggleViewState.off
     @State var forceEnglishPunctuation = NSToggleViewState.off
     @State var functionKeyModeItem: PickerItem?
-
-    var mixed: Bool {
-        Set(selectedApp.map { $0.forcedKeyboard?.persistentIdentifier }).count > 1
-    }
 
     var isFunctionKeyModeMixed: Bool {
         Set(selectedApp.map { $0.functionKeyMode }).count > 1
     }
 
-    var items: [PickerItem] {
-        [mixed ? PickerItem.mixed : nil, PickerItem.empty].compactMap { $0 }
-            + InputSource.sources.map {
-                PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
-            }
+    private var restoreStrategies: Set<KeyboardRestoreStrategy?> {
+        Set(selectedApp.map { preferencesVM.keyboardRestoreStrategy(for: $0) })
     }
 
     var functionKeyItems: [PickerItem] {
         [isFunctionKeyModeMixed ? PickerItem.mixed : nil, functionKeyDefaultItem].compactMap { $0 }
             + functionKeyOptionItems
+    }
+
+    var restoreStrategyDefaultItem: PickerItem {
+        PickerItem(id: "default", title: "Use Global Setting".i18n(), toolTip: nil)
+    }
+
+    var restoreStrategyOptionItems: [PickerItem] {
+        KeyboardRestoreStrategy.allCases.map {
+            PickerItem(id: $0.rawValue, title: $0.name, toolTip: nil)
+        }
+    }
+
+    var restoreStrategyItems: [PickerItem] {
+        [restoreStrategies.count > 1 ? PickerItem.mixed : nil, restoreStrategyDefaultItem].compactMap { $0 }
+            + restoreStrategyOptionItems
     }
 
     var functionKeyDefaultItem: PickerItem {
@@ -58,185 +65,181 @@ struct ApplicationDetail: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading) {
-            Text(String(format: "%@ App(s) Selected".i18n(), "\(selectedApp.count)"))
-                .font(.subheadline.monospacedDigit())
-                .opacity(0.5)
-                .padding(.bottom, 5)
-
-            VStack(alignment: .leading) {
-                Text("Default Keyboard".i18n())
-                    .fontWeight(.medium)
-
-                PopUpButtonPicker<PickerItem?>(
-                    items: items,
-                    isItemEnabled: { $0?.id != "mixed" },
-                    isItemSelected: { $0 == forceKeyboard },
-                    getTitle: { $0?.title ?? "" },
-                    getToolTip: { $0?.toolTip },
-                    onSelect: handleSelect
+        let _ = ruleChangeVersion
+        Group {
+            if selectedApp.isEmpty {
+                RuleDetailEmptyState(
+                    systemImage: "square.grid.2x2",
+                    title: "No App Selected".i18n(),
+                    message: "Select an app from the list or click + to add one.".i18n(),
+                    actionTitle: onAdd != nil ? "Add App".i18n() : nil,
+                    action: onAdd
                 )
-            }
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading) {
+                        if selectedApp.count == 1, let app = selectedApp.first {
+                            RuleDetailContextHeader(
+                                title: app.displayName,
+                                isDisabled: app.disabled,
+                                iconSize: 36,
+                                icon: {
+                                    if let image = app.image {
+                                        SwiftUI.Image(nsImage: image)
+                                            .resizable()
+                                            .aspectRatio(contentMode: .fit)
+                                    } else {
+                                        SwiftUI.Image(systemName: "app.dashed")
+                                            .resizable()
+                                            .aspectRatio(contentMode: .fit)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                },
+                                subtitle: {
+                                    if let bundleId = app.bundleId, !bundleId.isEmpty {
+                                        Text(bundleId)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                            .textSelection(.enabled)
+                                    }
+                                }
+                            )
+                        } else {
+                            RuleDetailMultiSelectHeader(
+                                title: String(format: "%@ App(s) Selected".i18n(), "\(selectedApp.count)"),
+                                subtitle: "Changes below apply to all selected apps.".i18n()
+                            )
+                        }
 
-            Divider()
-                .padding(.vertical, 4)
+                        if selectedApp.contains(where: { preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: $0.bundleId) }) {
+                            RuleWarningBanner(message: "Enhanced Mode is required for this app rule.".i18n()) {
+                                EnhancedModeRequiredBadge()
+                            }
+                            .padding(.top, 4)
+                        }
 
-            VStack(alignment: .leading) {
-                Text("Function Keys".i18n())
-                    .fontWeight(.medium)
+                        Divider()
+                            .padding(.vertical, 4)
 
-                PopUpButtonPicker<PickerItem?>(
-                    items: functionKeyItems,
-                    isItemEnabled: { $0?.id != "mixed" },
-                    isItemSelected: { $0 == functionKeyModeItem },
-                    getTitle: { $0?.title ?? "" },
-                    getToolTip: { $0?.toolTip },
-                    onSelect: handleSelectFunctionKeyMode
-                )
-            }
+                        VStack(alignment: .leading) {
+                            Text("Default Keyboard".i18n())
+                                .fontWeight(.medium)
 
-            Divider()
-                .padding(.vertical, 4)
+                            PopUpButtonPicker<PickerItem>(
+                                accessibilityLabel: "Default Keyboard".i18n(),
+                                inputSourceIDs: selectedApp.map(\.inputSourceId),
+                                onSelect: handleSelect
+                            )
+                        }
 
-            VStack(alignment: .leading) {
-                Text("Keyboard Restore Strategy".i18n())
-                    .fontWeight(.medium)
+                        Divider()
+                            .padding(.vertical, 4)
 
-                HStack {
-                    RuleSettingIcon(systemName: "d.circle.fill", color: .green)
-                    NSToggleView(
-                        label: restoreStrategyName(strategy: .UseDefaultKeyboardInstead),
-                        state: preferencesVM.preferences.isRestorePreviouslyUsedInputSource
-                            ? doNotRestoreKeyboardState
-                            : .on,
-                        onStateUpdate: handleToggleDoNotRestoreKeyboard
-                    )
-                    .fixedSize()
-                    .disabled(!preferencesVM.preferences.isRestorePreviouslyUsedInputSource)
-                }
+                        VStack(alignment: .leading) {
+                            Text("Function Keys".i18n())
+                                .fontWeight(.medium)
 
-                HStack {
-                    RuleSettingIcon(systemName: "arrow.uturn.left.circle.fill", color: .blue)
-                    NSToggleView(
-                        label: restoreStrategyName(strategy: .RestorePreviouslyUsedOne),
-                        state: preferencesVM.preferences.isRestorePreviouslyUsedInputSource
-                            ? .on
-                            : doRestoreKeyboardState,
-                        onStateUpdate: handleToggleDoRestoreKeyboard
-                    )
-                    .fixedSize()
-                    .disabled(preferencesVM.preferences.isRestorePreviouslyUsedInputSource)
-                }
-            }
+                            PopUpButtonPicker<PickerItem>(
+                                accessibilityLabel: "Function Keys".i18n(),
+                                items: functionKeyItems,
+                                isItemEnabled: { $0.id != "mixed" },
+                                isItemSelected: { $0 == functionKeyModeItem },
+                                getTitle: { $0.title },
+                                getToolTip: { $0.toolTip },
+                                onSelect: handleSelectFunctionKeyMode
+                            )
+                        }
 
-            Divider()
-                .padding(.vertical, 4)
+                        Divider()
+                            .padding(.vertical, 4)
 
-            VStack(alignment: .leading) {
-                Text("Indicator".i18n())
-                    .fontWeight(.medium)
-                HStack {
-                    RuleSettingIcon(systemName: "eye.slash.circle.fill", color: .gray)
-                    NSToggleView(
-                        label: "Hide Indicator".i18n(),
-                        state: hideIndicator,
-                        onStateUpdate: handleToggleHideIndicator
-                    )
-                    .fixedSize()
-                }
-            }
+                        VStack(alignment: .leading) {
+                            Text("Keyboard Restore Strategy".i18n())
+                                .fontWeight(.medium)
 
-            Divider()
-                .padding(.vertical, 4)
+                            PopUpButtonPicker<PickerItem>(
+                                accessibilityLabel: "Keyboard Restore Strategy".i18n(),
+                                items: restoreStrategyItems,
+                                isItemEnabled: { $0.id != "mixed" },
+                                isItemSelected: { $0 == restoreStrategyItem },
+                                getTitle: { $0.title },
+                                getToolTip: { $0.toolTip },
+                                onSelect: handleSelectRestoreStrategy
+                            )
+                        }
 
-            VStack(alignment: .leading) {
-                HStack {
-                    Text("Punctuation".i18n())
-                        .fontWeight(.medium)
-                    Spacer()
-                    EnhancedModeRequiredBadge()
-                }
-                
-                HStack {
-                    RuleSettingIcon(text: "Aa", color: .orange)
-                    NSToggleView(
-                        label: "Force English Punctuation".i18n(),
-                        state: forceEnglishPunctuation,
-                        onStateUpdate: handleToggleForceEnglishPunctuation
-                    )
-                    .fixedSize()
-                    .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
-                }
-                
-                if selectedApp.contains(where: { $0.forceEnglishPunctuation }) && !PermissionsVM.checkInputMonitoring(prompt: false) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("This feature requires input monitoring permission to work".i18n())
+                        Divider()
+                            .padding(.vertical, 4)
 
-                        HStack {
-                            Spacer()
-                            Button("Open Permission Settings".i18n()) {
-                                NSWorkspace.shared.openInputMonitoringPreferences()
+                        VStack(alignment: .leading) {
+                            Text("Indicator".i18n())
+                                .fontWeight(.medium)
+
+                            NSToggleView(
+                                label: "Hide Indicator".i18n(),
+                                state: hideIndicator,
+                                onStateUpdate: handleToggleHideIndicator
+                            )
+                            .fixedSize()
+                        }
+
+                        Divider()
+                            .padding(.vertical, 4)
+
+                        VStack(alignment: .leading) {
+                            Text("Punctuation".i18n())
+                                .fontWeight(.medium)
+
+                            NSToggleView(
+                                label: "Force English Punctuation".i18n(),
+                                state: forceEnglishPunctuation,
+                                onStateUpdate: handleToggleForceEnglishPunctuation
+                            )
+                            .fixedSize()
+
+                            if selectedApp.contains(where: \.forceEnglishPunctuation) {
+                                PunctuationPermissionBanner(permissions: preferencesVM.permissionsVM)
                             }
                         }
+
+                        Spacer()
                     }
-                    .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(NSColor.background1.color)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .padding(.top)
+                    .padding()
                 }
+                .scrollBounceBehaviorBasedOnSize()
             }
-
-            if selectedApp.contains(where: { preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: $0.bundleId) }) {
-                Divider().padding(.vertical, 4)
-
-                EnhancedModeRequiredBadge()
-            }
-
-            Spacer()
         }
-        .disabled(selectedApp.isEmpty)
-        .onChange(of: selectedApp) { _ in
-            updateForceKeyboardId()
-            updateDoRestoreKeyboardState()
-            updateDoNotRestoreKeyboardState()
-            updateHideIndicatorState()
-            updateForceEnglishPunctuationState()
-            updateFunctionKeyModeItem()
+        .modifier(RuleSelectionSync(selection: selectedApp) { _ in
+            syncFromSelection()
+        })
+        .onChange(of: preferencesVM.preferences.isRestorePreviouslyUsedInputSource) { _ in
+            updateRestoreStrategyItem()
+        }
+        .onReceive(preferencesVM.runtimeRuleChanges) {
+            ruleChangeVersion &+= 1
+            syncFromSelection()
         }
     }
 
-    func updateForceKeyboardId() {
-        if mixed {
-            forceKeyboard = PickerItem.mixed
-        } else if let keyboard = selectedApp.first?.forcedKeyboard {
-            forceKeyboard = PickerItem(
-                id: keyboard.persistentIdentifier,
-                title: keyboard.name,
-                toolTip: keyboard.persistentIdentifier
-            )
-        } else {
-            forceKeyboard = PickerItem.empty
-        }
+    private func syncFromSelection() {
+        updateRestoreStrategyItem()
+        updateHideIndicatorState()
+        updateForceEnglishPunctuationState()
+        updateFunctionKeyModeItem()
     }
 
-    func updateDoRestoreKeyboardState() {
-        let stateSet = Set(selectedApp.map { $0.doRestoreKeyboard })
-
-        if stateSet.count > 1 {
-            doRestoreKeyboardState = .mixed
-        } else {
-            doRestoreKeyboardState = stateSet.first == true ? .on : .off
+    func updateRestoreStrategyItem() {
+        let strategySet = restoreStrategies
+        if strategySet.count > 1 {
+            restoreStrategyItem = PickerItem.mixed
+            return
         }
-    }
-
-    func updateDoNotRestoreKeyboardState() {
-        let stateSet = Set(selectedApp.map { $0.doNotRestoreKeyboard })
-
-        if stateSet.count > 1 {
-            doNotRestoreKeyboardState = .mixed
+        if let strategy = strategySet.first ?? nil {
+            restoreStrategyItem = restoreStrategyOptionItems.first { $0.id == strategy.rawValue } ?? restoreStrategyDefaultItem
         } else {
-            doNotRestoreKeyboardState = stateSet.first == true ? .on : .off
+            restoreStrategyItem = restoreStrategyDefaultItem
         }
     }
 
@@ -276,38 +279,15 @@ struct ApplicationDetail: View {
         functionKeyModeItem = functionKeyItem(for: mode)
     }
 
-    func handleSelect(_ index: Int) {
-        forceKeyboard = items[index]
-
+    func handleSelect(_ selection: PickerItem) {
         for app in selectedApp {
-            preferencesVM.setForceKeyboard(app, forceKeyboard?.id)
+            preferencesVM.setForceKeyboard(app, selection.id)
         }
     }
 
-    func handleToggleDoNotRestoreKeyboard() -> NSControl.StateValue {
-        switch doNotRestoreKeyboardState {
-        case .on:
-            selectedApp.forEach { preferencesVM.setDoNotRestoreKeyboard($0, false) }
-            doNotRestoreKeyboardState = .off
-            return .off
-        case .off, .mixed:
-            selectedApp.forEach { preferencesVM.setDoNotRestoreKeyboard($0, true) }
-            doNotRestoreKeyboardState = .on
-            return .on
-        }
-    }
-
-    func handleToggleDoRestoreKeyboard() -> NSControl.StateValue {
-        switch doRestoreKeyboardState {
-        case .on:
-            selectedApp.forEach { preferencesVM.setDoRestoreKeyboard($0, false) }
-            doRestoreKeyboardState = .off
-            return .off
-        case .off, .mixed:
-            selectedApp.forEach { preferencesVM.setDoRestoreKeyboard($0, true) }
-            doRestoreKeyboardState = .on
-            return .on
-        }
+    func handleSelectRestoreStrategy(_ selection: PickerItem) {
+        let strategy = KeyboardRestoreStrategy(rawValue: selection.id)
+        preferencesVM.setKeyboardRestoreStrategy(strategy, for: selectedApp)
     }
 
     func handleToggleHideIndicator() -> NSControl.StateValue {
@@ -340,8 +320,7 @@ struct ApplicationDetail: View {
         }
     }
 
-    func handleSelectFunctionKeyMode(_ index: Int) {
-        let selection = functionKeyItems[index]
+    func handleSelectFunctionKeyMode(_ selection: PickerItem) {
         functionKeyModeItem = selection
 
         let mode: FKeyMode?
@@ -362,18 +341,5 @@ struct ApplicationDetail: View {
 
     func functionKeyItem(for mode: FKeyMode) -> PickerItem {
         functionKeyOptionItems.first(where: { $0.id == mode.rawValue }) ?? functionKeyDefaultItem
-    }
-
-    func restoreStrategyName(strategy: KeyboardRestoreStrategy) -> String {
-        strategy.name + restoreStrategyTips(strategy: strategy)
-    }
-
-    func restoreStrategyTips(strategy: KeyboardRestoreStrategy) -> String {
-        switch strategy {
-        case .RestorePreviouslyUsedOne:
-            return preferencesVM.preferences.isRestorePreviouslyUsedInputSource ? " (\("Default".i18n()))" : ""
-        case .UseDefaultKeyboardInstead:
-            return !preferencesVM.preferences.isRestorePreviouslyUsedInputSource ? " (\("Default".i18n()))" : ""
-        }
     }
 }

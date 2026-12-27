@@ -1,24 +1,33 @@
 import AppKit
 import AXSwift
+import Carbon
 import Combine
 import CombineExt
+import KeyboardShortcuts
 import LaunchAtLogin
 import Sparkle
 import SwiftUI
 
 @MainActor
 final class RuntimeRuleChangeNotifier: ObservableObject {
-    @Published private(set) var version = 0
-
-    var changes: AnyPublisher<Void, Never> {
-        $version
-            .dropFirst()
-            .map { _ in () }
-            .eraseToAnyPublisher()
+    enum Scope {
+        case all, browser, terminal
     }
 
-    func notify() {
+    @Published private(set) var version = 0
+    private let subject = PassthroughSubject<Scope, Never>()
+
+    var scopedChanges: AnyPublisher<Scope, Never> {
+        subject.eraseToAnyPublisher()
+    }
+
+    var changes: AnyPublisher<Void, Never> {
+        subject.mapToVoid().eraseToAnyPublisher()
+    }
+
+    func notify(_ scope: Scope = .all) {
         version += 1
+        subject.send(scope)
     }
 }
 
@@ -28,17 +37,27 @@ final class PreferencesVM: ObservableObject {
     static let managedObjectModel = NSPersistentContainer(name: "Main").managedObjectModel
 
     @Published
-    var preferences = Preferences()
+    private(set) var preferences = Preferences()
 
     @Published
     var keyboardConfigs: [KeyboardConfig] = []
 
     var permissionsVM: PermissionsVM
 
+    private let appIconController: AppIconController?
+    @Published private(set) var appIconIssue: AppIconController.Issue?
+
     private let updateChannel = UpdateChannelSettings()
 
-    @Published var receivesBetaUpdates = false {
-        didSet { updateChannel.receivesBetaUpdates = receivesBetaUpdates }
+    var receivesBetaUpdates: Bool {
+        get { updateChannel.receivesBetaUpdates }
+        set {
+            let previous = updateChannel.receivesBetaUpdates
+            guard previous != newValue else { return }
+            objectWillChange.send()
+            updateChannel.receivesBetaUpdates = newValue
+            undoManager.registerUndo(withTarget: self) { $0.receivesBetaUpdates = previous }
+        }
     }
 
     var updaterController: SPUStandardUpdaterController?
@@ -64,6 +83,25 @@ final class PreferencesVM: ObservableObject {
     var terminalControl = TerminalControlTracker<InputSource>()
 
     let runtimeRuleChangeNotifier = RuntimeRuleChangeNotifier()
+    let undoManager = UndoManager()
+    let undoRedoChanges = PassthroughSubject<Void, Never>()
+    let enabledInputSourceChanges: AnyPublisher<Void, Never>
+
+    private struct ContinuousEdit {
+        let id: UUID
+        var before: SettingsBackupPreferences
+        var after: SettingsBackupPreferences
+
+        mutating func append(before next: SettingsBackupPreferences, after latest: SettingsBackupPreferences) {
+            if after != next {
+                next.restoreSnapshot(to: &before, replacing: after)
+            }
+            after = latest
+        }
+    }
+
+    private var continuousEditID: UUID?
+    private var pendingContinuousEdit: ContinuousEdit?
 
     var runtimeRuleChanges: AnyPublisher<Void, Never> {
         runtimeRuleChangeNotifier.changes
@@ -77,36 +115,90 @@ final class PreferencesVM: ObservableObject {
     let buildStr = "\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "unknown")"
 
     @Published
-    var automaticallyChecksForUpdates = false
-
-    @Published
     var canChecksForUpdates = false
 
-    init(permissionsVM: PermissionsVM, container: NSPersistentContainer) {
+    @Published
+    private(set) var updateStatus: UpdateStatus = .unchecked
+
+    @Published
+    private(set) var updateCheckFrequency: UpdateCheckFrequency = .manual
+
+    init(
+        permissionsVM: PermissionsVM,
+        container: NSPersistentContainer,
+        appIconController: AppIconController? = nil,
+        inputSourceNotificationCenter: NotificationCenter = DistributedNotificationCenter.default()
+    ) {
         self.permissionsVM = permissionsVM
         self.container = container
+        self.appIconController = appIconController
         mainStorage = MainStorage(container: container)
+        enabledInputSourceChanges = inputSourceNotificationCenter
+            .publisher(for: Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String))
+            .mapToVoid()
+            .receive(on: DispatchQueue.main)
+            .share()
+            .eraseToAnyPublisher()
+
+        container.viewContext.undoManager = undoManager
         terminalControl.setEnabledTerminals(preferences.enabledTerminals.compactMap(Terminal.init(rawValue:)))
         watchKeyboardConfigsChange()
+
+        if let appIconController {
+            appIconIssue = appIconController.restore(preferences.appIconChoice)
+            $preferences
+                .map(\.appIconChoice)
+                .removeDuplicates()
+                .dropFirst()
+                .map(appIconController.apply)
+                .assign(to: &$appIconIssue)
+        }
+
+        enabledInputSourceChanges
+            .sink { [weak self] in self?.objectWillChange.send() }
+            .store(in: cancelBag)
+
+        Publishers.Merge(
+            NotificationCenter.default.publisher(for: .NSUndoManagerDidUndoChange, object: undoManager),
+            NotificationCenter.default.publisher(for: .NSUndoManagerDidRedoChange, object: undoManager)
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _ in
+            guard let self else { return }
+            let context = self.container.viewContext
+            if context.hasChanges {
+                let changed = [context.insertedObjects, context.updatedObjects, context.deletedObjects].joined()
+                let appRulesChanged = changed.contains { $0 is AppRule }
+                let browserRulesChanged = changed.contains { $0 is BrowserRule }
+                if self.saveContext(), appRulesChanged || browserRulesChanged {
+                    self.notifyRuntimeRulesChanged(appRulesChanged ? .all : .browser)
+                }
+            }
+            self.undoRedoChanges.send(())
+        }
+        .store(in: cancelBag)
     }
 
     convenience init(permissionsVM: PermissionsVM) {
         self.init(
             permissionsVM: permissionsVM,
-            container: NSPersistentContainer(name: "Main", managedObjectModel: Self.managedObjectModel)
+            container: NSPersistentContainer(name: "Main", managedObjectModel: Self.managedObjectModel),
+            appIconController: AppIconController()
         )
 
-        receivesBetaUpdates = updateChannel.receivesBetaUpdates
-        setupAutoUpdate()
+        setupAutoUpdate(startingUpdater: true)
 
         // TODO: - Move to MainStorage
         container.loadPersistentStores { _, error in
             if let error = error {
                 print("Core Data 'Main' failed to load: \(error.localizedDescription)")
             } else {
+                self.undoManager.disableUndoRegistration()
                 self.migrateHotKeyGroupsIfNeed()
                 self.migrateKeyboardConfigIdentifiersIfNeed()
                 self.mainStorage.refresh()
+                self.undoManager.enableUndoRegistration()
+                self.resetUndoHistory()
             }
         }
 
@@ -116,6 +208,7 @@ final class PreferencesVM: ObservableObject {
             .sink { LaunchAtLogin.isEnabled = $0 }
             .store(in: cancelBag)
 
+        undoManager.disableUndoRegistration()
         if preferences.prevInstalledBuildVersion == 0 {
             for filterApp in filterApps(NSWorkspace.shared.runningApplications) {
                 addAppCustomization(filterApp)
@@ -125,19 +218,119 @@ final class PreferencesVM: ObservableObject {
         cleanRemovedAppCustomizationIfNeed()
         migratePreferncesIfNeed()
         migrateShortcutPreferencesIfNeed()
+        undoManager.enableUndoRegistration()
+        resetUndoHistory()
     }
 
-    func update(_ change: (inout Preferences) -> Void) {
-        var draft = preferences
+    func retryAppIconUpdate() {
+        appIconIssue = appIconController?.apply(preferences.appIconChoice)
+    }
 
+    func binding<Value>(_ path: WritableKeyPath<Preferences, Value>) -> Binding<Value> {
+        Binding(
+            get: { self.preferences[keyPath: path] },
+            set: { value in self.update { $0[keyPath: path] = value } }
+        )
+    }
+
+    func update(undoable: Bool = true, _ change: (inout Preferences) -> Void) {
+        let before = undoable && undoManager.isUndoRegistrationEnabled ? SettingsBackupPreferences(preferences) : nil
+        var draft = preferences
         change(&draft)
+        let after = before.map { _ in SettingsBackupPreferences(draft) }
 
         terminalControl.setEnabledTerminals(draft.enabledTerminals.compactMap(Terminal.init(rawValue:)))
         preferences = draft
+
+        guard let before, let after, before != after else { return }
+        recordPreferencesUndo(before: before, after: after)
+        if undoManager.isUndoing || undoManager.isRedoing,
+           before.terminalRules != after.terminalRules || before.enabledTerminals != after.enabledTerminals {
+            notifyRuntimeRulesChanged(.terminal)
+        }
     }
 
-    func notifyRuntimeRulesChanged() {
-        runtimeRuleChangeNotifier.notify()
+    func disableEnhancedModeIfUnavailable() {
+        guard !permissionsVM.isAccessibilityEnabled, preferences.isEnhancedModeEnabled else { return }
+        update(undoable: false) { $0.isEnhancedModeEnabled = false }
+    }
+
+    func syncPreviewAppearance(with colorScheme: ColorScheme) {
+        let mode: Preferences.AppearanceMode = colorScheme == .dark ? .dark : .light
+        guard preferences.isAutoAppearanceMode, preferences.appearanceMode != mode else { return }
+        update(undoable: false) { $0.appearanceMode = mode }
+    }
+
+    func resetUndoHistory() {
+        undoManager.removeAllActions()
+        pendingContinuousEdit = nil
+    }
+
+    func withContinuousEdit(_ id: UUID?, change: () -> Void) {
+        continuousEditID = id
+        defer { continuousEditID = nil }
+        change()
+    }
+
+    func endContinuousEdit(_ id: UUID) {
+        guard let edit = pendingContinuousEdit, edit.id == id else { return }
+        pendingContinuousEdit = nil
+        guard edit.before != edit.after else { return }
+        if edit.before.effectiveSliderSettings == edit.after.effectiveSliderSettings {
+            let current = SettingsBackupPreferences(preferences)
+            var original = edit.before
+            current.restoreSnapshot(to: &original, replacing: edit.after)
+            update(undoable: false) { original.restoreSnapshot(to: &$0, replacing: current) }
+            return
+        }
+        registerPreferencesUndo(before: edit.before, after: edit.after)
+    }
+
+    func registerKeyboardShortcutUndo(for name: KeyboardShortcuts.Name, restoring shortcut: KeyboardShortcuts.Shortcut?) {
+        let current = KeyboardShortcuts.getShortcut(for: name)
+        guard current != shortcut else { return }
+
+        undoManager.registerUndo(withTarget: self) { vm in
+            KeyboardShortcuts.setShortcut(shortcut, for: name)
+            vm.registerKeyboardShortcutUndo(for: name, restoring: current)
+        }
+    }
+
+    private func recordPreferencesUndo(before: SettingsBackupPreferences, after: SettingsBackupPreferences) {
+        if let edit = pendingContinuousEdit {
+            if edit.id == continuousEditID {
+                pendingContinuousEdit?.append(before: before, after: after)
+                return
+            }
+            endContinuousEdit(edit.id)
+        }
+
+        if let continuousEditID {
+            pendingContinuousEdit = ContinuousEdit(id: continuousEditID, before: before, after: after)
+        } else {
+            registerPreferencesUndo(before: before, after: after)
+        }
+    }
+
+    private func registerPreferencesUndo(before: SettingsBackupPreferences, after: SettingsBackupPreferences) {
+        undoManager.registerUndo(withTarget: self) { vm in
+            vm.update { draft in
+                var target = before
+                var replacing = after
+                if before.isAutoAppearanceMode != after.isAutoAppearanceMode {
+                    replacing.appearanceMode = draft.appearanceMode
+                }
+                if before.isEnhancedModeEnabled != after.isEnhancedModeEnabled,
+                   !vm.permissionsVM.isAccessibilityEnabled {
+                    target.isEnhancedModeEnabled = false
+                }
+                target.restoreSnapshot(to: &draft, replacing: replacing)
+            }
+        }
+    }
+
+    func notifyRuntimeRulesChanged(_ scope: RuntimeRuleChangeNotifier.Scope = .all) {
+        runtimeRuleChangeNotifier.notify(scope)
     }
 
     @discardableResult
@@ -157,6 +350,27 @@ final class PreferencesVM: ObservableObject {
                 return false
             }
         }
+    }
+}
+
+private extension SettingsBackupPreferences {
+    var effectiveSliderSettings: Self {
+        var settings = self
+        let size = indicatorSize ?? .medium
+        let spacing = indicatorPositionSpacing ?? .s
+        settings.indicatorSize = size
+        settings.indicatorCustomSize = indicatorCustomSize.map { Preferences.resolvedHeight($0, preset: size) }
+        settings.indicatorPositionSpacing = spacing
+        settings.indicatorCustomSpacing = indicatorCustomSpacing.map { Preferences.resolvedSpacing($0, preset: spacing) }
+        settings.indicatorGlassCornerRoundness = indicatorGlassCornerRoundness.map {
+            Preferences.resolvedRoundness($0, for: .iconAndTitle)
+        }
+        settings.indicatorIconGlassCornerRoundness = indicatorIconGlassCornerRoundness.map {
+            Preferences.resolvedRoundness($0, for: .icon)
+        }
+        settings.indicatorAnimationSpeed = indicatorAnimationSpeed.map(Preferences.clampedIndicatorAnimationSpeed)
+        settings.indicatorHideDelay = indicatorHideDelay.map(Preferences.clampedIndicatorHideDelay)
+        return settings
     }
 }
 
@@ -200,31 +414,28 @@ extension PreferencesVM {
 }
 
 extension PreferencesVM {
-    private func setupAutoUpdate() {
-        updaterController = SPUStandardUpdaterController(
-            startingUpdater: true,
+    func setupAutoUpdate(startingUpdater: Bool) {
+        updateChannel.$status.assign(to: &$updateStatus)
+        let controller = SPUStandardUpdaterController(
+            startingUpdater: startingUpdater,
             updaterDelegate: updateChannel,
             userDriverDelegate: nil
         )
+        updaterController = controller
+        let updater = controller.updater
 
-        updaterController?.updater
-            .publisher(for: \.sessionInProgress)
+        updater.publisher(for: \.sessionInProgress)
             .filter { !$0 }
             .sink { [weak self] _ in self?.isUserInitiatedUpdateSessionInProgress = false }
             .store(in: cancelBag)
 
-        updaterController?.updater
-            .publisher(for: \.automaticallyChecksForUpdates)
+        updater.publisher(for: \.automaticallyChecksForUpdates)
+            .combineLatest(updater.publisher(for: \.updateCheckInterval))
+            .map { UpdateCheckFrequency.from(automaticallyChecks: $0, interval: $1) }
             .removeDuplicates()
-            .assign(to: &$automaticallyChecksForUpdates)
+            .assign(to: &$updateCheckFrequency)
 
-        $automaticallyChecksForUpdates
-            .dropFirst()
-            .sink { [weak self] in self?.updaterController?.updater.automaticallyChecksForUpdates = $0 }
-            .store(in: cancelBag)
-
-        updaterController?.updater
-            .publisher(for: \.canCheckForUpdates)
+        updater.publisher(for: \.canCheckForUpdates)
             .debounce(for: 0.5, scheduler: DispatchQueue.main)
             .assign(to: &$canChecksForUpdates)
     }
@@ -238,62 +449,69 @@ extension PreferencesVM {
             isUserInitiatedUpdateSessionInProgress = false
         }
     }
+
+    func setUpdateCheckFrequency(_ frequency: UpdateCheckFrequency) {
+        let automatic = frequency != .manual
+        setUpdateSchedule(automatic: automatic, interval: automatic ? TimeInterval(frequency.rawValue) : nil)
+    }
+
+    private func setUpdateSchedule(automatic: Bool, interval: TimeInterval?) {
+        guard let updater = updaterController?.updater else { return }
+        let previousAutomatic = updater.automaticallyChecksForUpdates
+        let previousInterval = updater.updateCheckInterval
+        let nextInterval = interval ?? previousInterval
+        guard automatic != previousAutomatic || nextInterval != previousInterval else { return }
+
+        if nextInterval != previousInterval {
+            updater.updateCheckInterval = nextInterval
+        }
+        if automatic != updater.automaticallyChecksForUpdates {
+            updater.automaticallyChecksForUpdates = automatic
+        }
+        undoManager.registerUndo(withTarget: self) { vm in
+            vm.setUpdateSchedule(automatic: previousAutomatic, interval: previousInterval)
+        }
+    }
+}
+
+enum UpdateCheckFrequency: Int, CaseIterable, Identifiable {
+    case manual = 0
+    case daily = 86400
+    case weekly = 604800
+    case monthly = 2592000
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .manual:
+            return "Manually".i18n()
+        case .daily:
+            return "Daily".i18n()
+        case .weekly:
+            return "Weekly".i18n()
+        case .monthly:
+            return "Monthly".i18n()
+        }
+    }
+
+    static func from(automaticallyChecks: Bool, interval: TimeInterval) -> UpdateCheckFrequency {
+        guard automaticallyChecks else { return .manual }
+        let candidates: [UpdateCheckFrequency] = [.daily, .weekly, .monthly]
+        return candidates.min {
+            abs(Double($0.rawValue) - interval) < abs(Double($1.rawValue) - interval)
+        } ?? .daily
+    }
 }
 
 extension PreferencesVM {
     func getBrowserURL(_ bundleIdentifier: String?, application: Application?) -> URL? {
-        guard
-            permissionsVM.isAccessibilityEnabled,
-            let bundleIdentifier = bundleIdentifier,
-            let browser = Browser(rawValue: bundleIdentifier)
+        guard preferences.isEnhancedModeEnabled,
+              permissionsVM.isAccessibilityEnabled,
+              let bundleIdentifier,
+              let browser = Browser(rawValue: bundleIdentifier),
+              isBrowserEnabled(browser)
         else { return nil }
-
-        switch browser {
-        case .Safari:
-            guard preferences.isEnableURLSwitchForSafari else { return nil }
-        case .SafariTechnologyPreview:
-            guard preferences.isEnableURLSwitchForSafariTechnologyPreview else { return nil }
-        case .Chrome:
-            guard preferences.isEnableURLSwitchForChrome else { return nil }
-        case .Chromium:
-            guard preferences.isEnableURLSwitchForChromium else { return nil }
-        case .Arc:
-            guard preferences.isEnableURLSwitchForArc else { return nil }
-        case .Edge:
-            guard preferences.isEnableURLSwitchForEdge else { return nil }
-        case .Brave:
-            guard preferences.isEnableURLSwitchForBrave else { return nil }
-        case .BraveBeta:
-            guard preferences.isEnableURLSwitchForBraveBeta else { return nil }
-        case .BraveNightly:
-            guard preferences.isEnableURLSwitchForBraveNightly else { return nil }
-        case .Vivaldi:
-            guard preferences.isEnableURLSwitchForVivaldi else { return nil }
-        case .Opera:
-            guard preferences.isEnableURLSwitchForOpera else { return nil }
-        case .Thorium:
-            guard preferences.isEnableURLSwitchForThorium else { return nil }
-        case .Firefox:
-            guard preferences.isEnableURLSwitchForFirefox else { return nil }
-        case .FirefoxDeveloperEdition:
-            guard preferences.isEnableURLSwitchForFirefoxDeveloperEdition else { return nil }
-        case .FirefoxNightly:
-            guard preferences.isEnableURLSwitchForFirefoxNightly else { return nil }
-        case .Zen:
-            guard preferences.isEnableURLSwitchForZen else { return nil }
-        case .Dia:
-            guard preferences.isEnableURLSwitchForDia else { return nil }
-        case .Helium:
-            guard preferences.isEnableURLSwitchForHelium else { return nil }
-        case .Comet:
-            guard preferences.isEnableURLSwitchForComet else { return nil }
-        case .Aside:
-            guard preferences.isEnableURLSwitchForAside else { return nil }
-        case .Whale:
-            guard preferences.isEnableURLSwitchForWhale else { return nil }
-        case .EgoLite:
-            guard preferences.isEnableURLSwitchForEgoLite else { return nil }
-        }
 
         guard let application,
               let focusedWindow: UIElement = try? application.attribute(.focusedWindow)
@@ -326,6 +544,7 @@ struct Preferences {
 
         static let isLaunchAtLogin = "isLaunchAtLogin"
         static let isShowIconInMenuBar = "isShowIconInMenuBar"
+        static let appIconChoice = "appIconChoice"
         static let isEnhancedModeEnabled = "isDetectSpotlightLikeApp"
         static let isCJKVFixEnabled = "isCJKVFixEnabled"
         static let cJKVFixStrategy = "cJKVFixStrategy"
@@ -368,6 +587,7 @@ struct Preferences {
         static let terminalRules = "terminalRules"
         static let enabledTerminals = "enabledTerminals"
 
+        static let shortcutOwnerIDs = "shortcutOwnerIDs"
         static let shortcutTriggerMode = "shortcutTriggerMode"
         static let singleModifierTrigger = "singleModifierTrigger"
         static let shortcutModeInputSourceMapping = "shortcutModeInputSourceMapping"
@@ -380,6 +600,10 @@ struct Preferences {
         static let functionKeysToggleShortcutMode = "functionKeysToggleShortcutMode"
         static let functionKeysToggleSingleModifierTrigger = "functionKeysToggleSingleModifierTrigger"
         static let functionKeysToggleModifierCombo = "functionKeysToggleModifierCombo"
+
+        static let showCurrentInputSourceShortcutMode = "showCurrentInputSourceShortcutMode"
+        static let showCurrentInputSourceSingleModifierTrigger = "showCurrentInputSourceSingleModifierTrigger"
+        static let showCurrentInputSourceModifierCombo = "showCurrentInputSourceModifierCombo"
 
         static let isAutoAppearanceMode = "isAutoAppearanceMode"
         static let appearanceMode = "appearanceMode"
@@ -394,9 +618,23 @@ struct Preferences {
         static let indicatorPosition = "indicatorPosition"
         static let indicatorPositionAlignment = "indicatorPositionAlignment"
         static let indicatorPositionSpacing = "indicatorPositionSpacing"
+        static let indicatorCustomSpacing = "indicatorCustomSpacing"
+        static let indicatorCaretPosition = "indicatorCaretPosition"
 
         static let indicatorSize = "indicatorSize"
+        static let indicatorCustomSize = "indicatorCustomSize"
+        static let indicatorOpacity = "indicatorOpacity"
+        static let indicatorGlassStyle = "indicatorGlassStyle"
+        static let indicatorGlassTint = "indicatorGlassTint"
+        static let indicatorGlassCornerRoundness = "indicatorGlassCornerRoundness"
+        static let indicatorIconGlassCornerRoundness = "indicatorIconGlassCornerRoundness"
+        static let isIndicatorAlwaysActiveGlass = "isIndicatorAlwaysActiveGlass"
+        static let indicatorAnimationStyle = "indicatorAnimationStyle"
+        static let indicatorAnimationSpeed = "indicatorAnimationSpeed"
+        static let indicatorHideDelay = "indicatorHideDelay"
+        static let indicatorCapsLockGlassStyle = "indicatorCapsLockGlassStyle"
         static let isShowCapsLockStatus = "isShowCapsLockStatus"
+        static let isKeepCapsLockIndicatorVisible = "isKeepCapsLockIndicatorVisible"
         static let indicatorInfo = "indicatorInfo"
     }
 
@@ -412,6 +650,14 @@ struct Preferences {
 
     @UserDefault(Preferences.Key.isShowIconInMenuBar)
     var isShowIconInMenuBar = true
+
+    @UserDefault(Preferences.Key.appIconChoice)
+    private var appIconRaw = AppIconChoice.original.rawValue
+
+    var appIconChoice: AppIconChoice {
+        get { AppIconChoice(rawValue: appIconRaw) ?? .original }
+        set { appIconRaw = newValue.rawValue }
+    }
 
     @UserDefault(Preferences.Key.isEnhancedModeEnabled)
     var isEnhancedModeEnabled = false
@@ -464,6 +710,9 @@ struct Preferences {
 
     // MARK: - Shortcuts
 
+    @CodableUserDefault(Preferences.Key.shortcutOwnerIDs)
+    var shortcutOwnerIDs = Set<String>()
+
     @CodableUserDefault(Preferences.Key.shortcutTriggerMode)
     var shortcutTriggerMode = ShortcutTriggerMode.keyboardShortcut
 
@@ -498,6 +747,15 @@ struct Preferences {
 
     @CodableUserDefault(Preferences.Key.functionKeysToggleModifierCombo)
     var functionKeysToggleModifierCombo = ModifierCombo(keys: [])
+
+    @CodableUserDefault(Preferences.Key.showCurrentInputSourceShortcutMode)
+    var showCurrentInputSourceShortcutMode = ShortcutTriggerMode.keyboardShortcut
+
+    @CodableUserDefault(Preferences.Key.showCurrentInputSourceSingleModifierTrigger)
+    var showCurrentInputSourceSingleModifierTrigger = SingleModifierTrigger.singlePress
+
+    @CodableUserDefault(Preferences.Key.showCurrentInputSourceModifierCombo)
+    var showCurrentInputSourceModifierCombo = ModifierCombo(keys: [])
 
     // MARK: - App Rules
 
@@ -593,11 +851,53 @@ struct Preferences {
     @UserDefault(Preferences.Key.isShowCapsLockStatus)
     var isShowCapsLockStatus = true
 
+    @UserDefault(Preferences.Key.isKeepCapsLockIndicatorVisible)
+    var isKeepCapsLockIndicatorVisible = false
+
     @CodableUserDefault(Preferences.Key.indicatorInfo)
     var indicatorInfo = IndicatorInfo.iconAndTitle
 
     @CodableUserDefault(Preferences.Key.indicatorSize)
     var indicatorSize = IndicatorSize.medium
+
+    @UserDefault(Preferences.Key.indicatorCustomSize)
+    var indicatorCustomSize: Double = 0
+
+    @UserDefault(Preferences.Key.indicatorOpacity)
+    var indicatorOpacity: Double = 1.0
+
+    @CodableUserDefault(Preferences.Key.indicatorGlassStyle)
+    var indicatorGlassStyle = IndicatorGlassStyle.clear
+
+    @UserDefault(Preferences.Key.indicatorGlassTint)
+    var indicatorGlassTint: Double = 0.5
+
+    @UserDefault(Preferences.Key.indicatorGlassCornerRoundness)
+    var indicatorGlassCornerRoundness: Double = 0.5
+
+    @UserDefault(Preferences.Key.indicatorIconGlassCornerRoundness)
+    var indicatorIconGlassCornerRoundness: Double = 1.0
+
+    @UserDefault(Preferences.Key.isIndicatorAlwaysActiveGlass)
+    var isIndicatorAlwaysActiveGlass = true
+
+    @CodableUserDefault(Preferences.Key.indicatorAnimationStyle)
+    var indicatorAnimationStyle = IndicatorAnimationStyle.pop
+
+    static let defaultIndicatorAnimationSpeed: Double = 1.0
+    static let indicatorAnimationSpeedRange: ClosedRange<Double> = 0.5 ... 2.0
+
+    @UserDefault(Preferences.Key.indicatorAnimationSpeed)
+    var indicatorAnimationSpeed: Double = 1.0
+
+    static let defaultIndicatorHideDelay: Double = 1.0
+    static let indicatorHideDelayRange: ClosedRange<Double> = 0.5 ... 3.0
+
+    @UserDefault(Preferences.Key.indicatorHideDelay)
+    var indicatorHideDelay: Double = 1.0
+
+    @CodableUserDefault(Preferences.Key.indicatorCapsLockGlassStyle)
+    var indicatorCapsLockGlassStyle = IndicatorCapsLockGlassStyle.connected
 
     @UserDefault(Preferences.Key.isAutoAppearanceMode)
     var isAutoAppearanceMode = true
@@ -628,6 +928,59 @@ struct Preferences {
 
     @CodableUserDefault(Preferences.Key.indicatorPositionSpacing)
     var indicatorPositionSpacing = IndicatorPosition.Spacing.s
+
+    @UserDefault(Preferences.Key.indicatorCustomSpacing)
+    var indicatorCustomSpacing: Double = -1
+
+    @CodableUserDefault(Preferences.Key.indicatorCaretPosition)
+    var indicatorCaretPosition = IndicatorPosition.CaretPosition.above
+
+    fileprivate static func resolvedHeight(_ customSize: Double, preset: IndicatorSize) -> Double {
+        customSize > 0 ? customSize : preset.baseHeight
+    }
+
+    var effectiveIndicatorSizeHeight: Double {
+        Self.resolvedHeight(indicatorCustomSize, preset: indicatorSize ?? .medium)
+    }
+
+    fileprivate static func resolvedSpacing(_ customSpacing: Double, preset: IndicatorPosition.Spacing) -> Double {
+        customSpacing >= 0 ? customSpacing : preset.ratio
+    }
+
+    var effectiveIndicatorSpacingRatio: Double {
+        Self.resolvedSpacing(indicatorCustomSpacing, preset: indicatorPositionSpacing ?? .s)
+    }
+
+    static func clampedIndicatorAnimationSpeed(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultIndicatorAnimationSpeed }
+        return min(max(value, indicatorAnimationSpeedRange.lowerBound), indicatorAnimationSpeedRange.upperBound)
+    }
+
+    var effectiveIndicatorAnimationSpeed: Double {
+        Self.clampedIndicatorAnimationSpeed(indicatorAnimationSpeed)
+    }
+
+    static func clampedIndicatorHideDelay(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultIndicatorHideDelay }
+        return min(max(value, indicatorHideDelayRange.lowerBound), indicatorHideDelayRange.upperBound)
+    }
+
+    var effectiveIndicatorHideDelay: Double {
+        Self.clampedIndicatorHideDelay(indicatorHideDelay)
+    }
+
+    fileprivate static func resolvedRoundness(_ roundness: Double, for kind: IndicatorKind) -> Double {
+        roundness >= 0 ? roundness : (kind == .icon ? 1.0 : 0.5)
+    }
+
+    func effectiveIndicatorGlassCornerRoundness(for kind: IndicatorKind) -> Double {
+        let roundness = kind == .icon ? indicatorIconGlassCornerRoundness : indicatorGlassCornerRoundness
+        return Self.resolvedRoundness(roundness, for: kind)
+    }
+
+    var effectiveIndicatorGlassCornerRoundness: Double {
+        effectiveIndicatorGlassCornerRoundness(for: indicatorKind)
+    }
 }
 
 extension Preferences {
@@ -757,7 +1110,15 @@ extension PreferencesVM {
 
 extension PreferencesVM {
     func functionKeyMode(for appKind: AppKind) -> FKeyMode {
-        if let appMode = getAppCustomization(app: appKind.getApp())?.functionKeyMode {
+        if let browserMode = appKind.getBrowserInfo()?.rule?.functionKeyMode {
+            return browserMode
+        }
+
+        if let terminalMode = appKind.getTerminalInfo()?.rule?.functionKeyMode {
+            return terminalMode
+        }
+
+        if let appMode = getActiveAppCustomization(app: appKind.getApp())?.functionKeyMode {
             return appMode
         }
 
@@ -809,7 +1170,13 @@ extension PreferencesVM {
             return true
         }
 
-        return getAppCustomization(app: appKind.getApp())?.hideIndicator == true
+        if let terminalRule = appKind.getTerminalInfo()?.rule,
+           terminalRule.hideIndicator
+        {
+            return true
+        }
+
+        return getActiveAppCustomization(app: appKind.getApp())?.hideIndicator == true
     }
 
     func needDisplayEnhancedModePrompt(bundleIdentifier: String?) -> Bool {
@@ -817,10 +1184,18 @@ extension PreferencesVM {
     }
 }
 
+enum UpdateStatus: Equatable {
+    case unchecked
+    case checking
+    case upToDate
+    case available(String)
+}
+
 @MainActor
 final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
     static let preferenceKey = "receivesBetaUpdates"
     private let defaults: UserDefaults
+    @Published private(set) var status: UpdateStatus = .unchecked
 
     init(defaults: UserDefaults = .standard, isBetaBuild: Bool = Bundle.main.isBetaBuild) {
         self.defaults = defaults
@@ -832,7 +1207,11 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
 
     var receivesBetaUpdates: Bool {
         get { defaults.bool(forKey: Self.preferenceKey) }
-        set { defaults.set(newValue, forKey: Self.preferenceKey) }
+        set {
+            guard newValue != receivesBetaUpdates else { return }
+            defaults.set(newValue, forKey: Self.preferenceKey)
+            status = .unchecked
+        }
     }
 
     var feedURL: String {
@@ -841,5 +1220,34 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
 
     func feedURLString(for updater: SPUUpdater) -> String? {
         feedURL
+    }
+
+    func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
+        if updateCheck == .updatesInBackground, !updater.automaticallyChecksForUpdates {
+            throw CocoaError(.userCancelled)
+        }
+        status = .checking
+    }
+
+    func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        guard status == .checking else { return }
+        status = .available(item.displayVersionString)
+    }
+
+    func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) {
+        guard status == .checking else { return }
+        let code = (error as NSError).userInfo[SPUNoUpdateFoundReasonKey] as? Int32
+        switch code.flatMap(SPUNoUpdateFoundReason.init(rawValue:)) {
+        case .onLatestVersion, .onNewerThanLatestVersion:
+            status = .upToDate
+        default:
+            status = .unchecked
+        }
+    }
+
+    func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
+        if status == .checking {
+            status = .unchecked
+        }
     }
 }
