@@ -35,10 +35,11 @@ struct PreferencesSidebarView: View {
         .listStyle(.sidebar)
         .hideSidebarScrollBackground()
         .safeAreaInset(edge: .bottom) {
-            Text("\(preferencesVM.versionStr) (\(preferencesVM.buildStr))")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .padding(.vertical, 8)
+            SidebarSyncFooterView(
+                settingsSync: preferencesVM.settingsSync,
+                versionText: "\(preferencesVM.versionStr) (\(preferencesVM.buildStr))",
+                onOpenSyncSettings: { navigationVM.openSettingsSync() }
+            )
         }
     }
 
@@ -145,6 +146,46 @@ struct RulesDetailColumnView: View {
             )
         }
         .modifier(FeedbackModal())
+    }
+}
+
+private struct SidebarSyncFooterView: View {
+    @ObservedObject var settingsSync: SettingsSyncManager
+    let versionText: String
+    let onOpenSyncSettings: () -> Void
+
+    private var isError: Bool {
+        if case .error = settingsSync.status {
+            return true
+        }
+        return false
+    }
+
+    var body: some View {
+        if settingsSync.status.isEnabled {
+            VStack(spacing: 4) {
+                Button(action: onOpenSyncSettings) {
+                    Text(settingsSync.status.shortLabel)
+                        .font(.footnote)
+                        .lineLimit(1)
+                        .foregroundColor(isError ? .red : .secondary)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(settingsSync.statusTooltip)
+                .accessibilityLabel(settingsSync.status.shortLabel)
+
+                Text(versionText)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 8)
+        } else {
+            Text(versionText)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 8)
+        }
     }
 }
 

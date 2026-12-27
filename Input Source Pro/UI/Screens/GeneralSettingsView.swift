@@ -2,9 +2,12 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct GeneralSettingsView: View {
+    private static let settingsSyncSectionID = "settings-sync-section"
+
     @FetchRequest(sortDescriptors: [NSSortDescriptor(key: "createdAt", ascending: true)])
     var hotKeyGroups: FetchedResults<HotKeyGroup>
 
+    @EnvironmentObject var navigationVM: NavigationVM
     @EnvironmentObject var preferencesVM: PreferencesVM
     @EnvironmentObject var permissionsVM: PermissionsVM
     @EnvironmentObject var indicatorVM: IndicatorVM
@@ -68,9 +71,10 @@ struct GeneralSettingsView: View {
             }
         )
 
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                SettingsSection(title: "Default") {
+        ScrollViewReader { scrollProxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    SettingsSection(title: "Default") {
                     HStack(spacing: 12) {
                         Text("Default Keyboard".i18n())
                             .fixedSize(horizontal: false, vertical: true)
@@ -362,44 +366,43 @@ struct GeneralSettingsView: View {
                     }
                 }
 
-                SettingsSection(title: "Settings Backup") {
-                    Button(action: exportSettings) {
-                        HStack {
-                            Text("Export Settings".i18n() + "…")
-
-                            Spacer()
-                        }
+                SettingsSyncAndBackupSection(
+                    settingsSync: preferencesVM.settingsSync,
+                    permissionsVM: permissionsVM,
+                    actionColumnWidth: checkUpdatesButtonWidth,
+                    isShowScriptableImportGuide: $isShowScriptableImportGuide,
+                    onExport: exportSettings,
+                    onImport: importSettings,
+                    onShowAlert: { title, message, style, hostWindow in
+                        showSettingsBackupAlert(title: title, message: message, style: style, in: hostWindow)
+                    },
+                    onPresentAlertSheet: { alert, hostWindow, completion in
+                        presentAlertSheet(alert, on: hostWindow, completion: completion)
                     }
-                    .buttonStyle(SectionButtonStyle())
-                    SettingsRowDivider()
-
-                    Button(action: importSettings) {
-                        HStack {
-                            Text("Import Settings".i18n() + "…")
-
-                            Spacer()
-                        }
-                    }
-                    .buttonStyle(SectionButtonStyle())
-                    SettingsRowDivider()
-
-                    Button(action: { isShowScriptableImportGuide = true }) {
-                        HStack {
-                            Text("Scriptable Import Entry".i18n())
-
-                            Spacer()
-                        }
-                    }
-                    .buttonStyle(SectionButtonStyle())
-                    .sheet(isPresented: $isShowScriptableImportGuide) {
-                        ScriptableSettingsImportGuideView(isPresented: $isShowScriptableImportGuide)
-                    }
+                )
+                .id(Self.settingsSyncSectionID)
                 }
+                .padding()
             }
-            .padding()
+            .onAppear {
+                preferencesVM.disableEnhancedModeIfUnavailable()
+                scrollToSettingsSyncIfRequested(using: scrollProxy)
+            }
+            .onChange(of: navigationVM.scrollToSettingsSyncRequestID) { _ in
+                scrollToSettingsSyncIfRequested(using: scrollProxy)
+            }
         }
         .settingsScrollBackground()
-        .onAppear(perform: preferencesVM.disableEnhancedModeIfUnavailable)
+    }
+
+    private func scrollToSettingsSyncIfRequested(using proxy: ScrollViewProxy) {
+        guard navigationVM.scrollToSettingsSyncRequestID != nil else { return }
+        DispatchQueue.main.async {
+            withAnimation(.easeInOut(duration: 0.25)) {
+                proxy.scrollTo(Self.settingsSyncSectionID, anchor: .top)
+            }
+            navigationVM.scrollToSettingsSyncRequestID = nil
+        }
     }
 
     func showCurrentInputSourceModeBinding() -> Binding<ShortcutTriggerMode> {
@@ -558,7 +561,7 @@ struct GeneralSettingsView: View {
         presentAlertSheet(alert, on: hostWindow)
     }
 
-    private func presentAlertSheet(
+    func presentAlertSheet(
         _ alert: NSAlert,
         on hostWindow: NSWindow?,
         completion: ((NSApplication.ModalResponse) -> Void)? = nil
@@ -616,6 +619,566 @@ struct GeneralSettingsView: View {
                 finishPresentation()
             }
         }
+    }
+}
+
+private struct SettingsSyncAndBackupSection: View {
+    @ObservedObject var settingsSync: SettingsSyncManager
+    @ObservedObject var permissionsVM: PermissionsVM
+    let actionColumnWidth: CGFloat
+    @Binding var isShowScriptableImportGuide: Bool
+
+    let onExport: () -> Void
+    let onImport: () -> Void
+    let onShowAlert: (String, String, NSAlert.Style, NSWindow?) -> Void
+    let onPresentAlertSheet: (NSAlert, NSWindow?, ((NSApplication.ModalResponse) -> Void)?) -> Void
+
+    @State private var manualSyncFeedback: SettingsSyncManualResult?
+    @State private var manualSyncFeedbackClearTask: DispatchWorkItem?
+
+    private var isCloudDriveLocation: Bool {
+        guard let kind = settingsSync.locationKind else { return false }
+        if case .cloudDrive = kind {
+            return true
+        }
+        return false
+    }
+
+    private var inlineCloudLocationText: String? {
+        guard case let .cloudDrive(name, _) = settingsSync.locationKind else { return nil }
+        return String(format: "Sync Location Cloud %@".i18n(), name)
+    }
+
+    private var manualSyncFeedbackText: String? {
+        switch manualSyncFeedback {
+        case .synced:
+            return "Synced".i18n()
+        case .noChanges:
+            return "No Changes Detected".i18n()
+        case .syncing, .failed, .none:
+            return nil
+        }
+    }
+
+    private var syncBadge: (symbol: String, colors: [Color]) {
+        switch settingsSync.status {
+        case .disabled:
+            return ("icloud", [Color(hex: "#8E8E93"), Color(hex: "#636366")])
+        case .synced:
+            return (
+                isCloudDriveLocation ? "checkmark.icloud.fill" : "checkmark.circle.fill",
+                [Color(hex: "#34C759"), Color(hex: "#248A3D")]
+            )
+        case .syncing:
+            return ("arrow.triangle.2.circlepath", [Color(hex: "#FF9F0A"), Color(hex: "#D97706")])
+        case .error:
+            return ("exclamationmark.triangle.fill", [Color(hex: "#FF453A"), Color(hex: "#D70015")])
+        }
+    }
+
+    var body: some View {
+        Group {
+            SettingsSection(title: "Settings Sync") {
+                statusHeaderRow
+
+                if settingsSync.status.isEnabled {
+                    if settingsSync.syncedRequiresAccessibilityPermission && !permissionsVM.isAccessibilityEnabled {
+                        SettingsRowDivider()
+                        accessibilityPermissionHintRow
+                    }
+                } else {
+                    SettingsRowDivider()
+                    syncSetupActionsRow
+                }
+
+                SettingsRowDivider()
+
+                ForEach(Array(SettingsSyncScope.allCases.enumerated()), id: \.element.id) { index, scope in
+                    if index > 0 {
+                        SettingsRowDivider()
+                    }
+                    scopeToggleRow(for: scope)
+                }
+            }
+
+            SettingsSection(title: "Settings Backup") {
+                Button(action: onExport) {
+                    HStack {
+                        Text("Export Settings".i18n() + "…")
+                        Spacer()
+                    }
+                }
+                .buttonStyle(SectionButtonStyle())
+                SettingsRowDivider()
+
+                Button(action: onImport) {
+                    HStack {
+                        Text("Import Settings".i18n() + "…")
+                        Spacer()
+                    }
+                }
+                .buttonStyle(SectionButtonStyle())
+                SettingsRowDivider()
+
+                Button(action: { isShowScriptableImportGuide = true }) {
+                    HStack {
+                        Text("Scriptable Import Entry".i18n())
+                        Spacer()
+                    }
+                }
+                .buttonStyle(SectionButtonStyle())
+                .sheet(isPresented: $isShowScriptableImportGuide) {
+                    ScriptableSettingsImportGuideView(isPresented: $isShowScriptableImportGuide)
+                }
+            }
+        }
+        .onDisappear(perform: clearManualSyncFeedback)
+    }
+
+    private var statusHeaderRow: some View {
+        let badge = syncBadge
+
+        return HStack(alignment: .center, spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: badge.colors,
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .stroke(Color.white.opacity(0.2), lineWidth: 0.5)
+                    )
+                    .shadow(color: Color.black.opacity(0.18), radius: 2, x: 0, y: 1)
+                    .frame(width: 28, height: 28)
+
+                SwiftUI.Image(systemName: badge.symbol)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.white)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(settingsSync.status.shortLabel)
+                        .font(.body.weight(.medium))
+
+                    if settingsSync.status.isEnabled, let inlineCloudLocationText {
+                        Text(inlineCloudLocationText)
+                            .font(.callout)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+
+                if settingsSync.status.isEnabled {
+                    if !isCloudDriveLocation, let displayPath = settingsSync.displayPath {
+                        Text(displayPath)
+                            .font(.callout)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+
+                    if let errorMessage = settingsSync.status.errorMessage {
+                        Text(errorMessage)
+                            .font(.callout)
+                            .foregroundColor(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if let manualSyncFeedbackText {
+                        Text(manualSyncFeedbackText)
+                            .font(.callout)
+                            .foregroundColor(.secondary)
+                    } else if let lastSyncedAt = settingsSync.lastSyncedAt {
+                        TimelineView(.periodic(from: .now, by: 60)) { context in
+                            Text(String(
+                                format: "Last updated %@".i18n(),
+                                SettingsSyncManager.relativeTimeDescription(since: lastSyncedAt, now: context.date)
+                            ))
+                            .font(.callout)
+                            .foregroundColor(.secondary)
+                        }
+                    }
+                } else {
+                    Text("Settings Sync Off Description".i18n())
+                        .font(.callout)
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if !settingsSync.isICloudDriveAvailable() {
+                        Text("iCloud Drive Unavailable Hint".i18n())
+                            .font(.callout)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .help(settingsSync.status.isEnabled ? settingsSync.statusTooltip : "")
+
+            Spacer(minLength: 12)
+
+            if settingsSync.status.isEnabled {
+                HStack(spacing: 6) {
+                    Button(action: handleSyncNow) {
+                        Text("Sync Now".i18n())
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(settingsSync.status == .syncing)
+
+                    SyncOverflowMenuButton(
+                        onChangeLocation: chooseSyncLocation,
+                        onRevealInFinder: { settingsSync.revealInFinder() },
+                        onStopSyncing: {
+                            clearManualSyncFeedback()
+                            settingsSync.stopSyncing()
+                        }
+                    )
+                    .fixedSize()
+                }
+                .frame(width: max(actionColumnWidth, 118))
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private var syncSetupActionsRow: some View {
+        let iCloudAvailable = settingsSync.isICloudDriveAvailable()
+        return HStack(spacing: 8) {
+            Spacer(minLength: 12)
+
+            Button("Choose Custom Location…".i18n(), action: chooseSyncLocation)
+                .buttonStyle(.bordered)
+
+            Button("Sync with iCloud Drive".i18n(), action: syncWithICloudDrive)
+                .buttonStyle(.borderedProminent)
+                .disabled(!iCloudAvailable)
+                .help(
+                    iCloudAvailable
+                        ? SettingsSyncManager.displayPath(for: settingsSync.iCloudDrivePresetURL)
+                        : "iCloud Drive Unavailable Hint".i18n()
+                )
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private var accessibilityPermissionHintRow: some View {
+        HStack(spacing: 10) {
+            SwiftUI.Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundColor(.orange)
+
+            Text("Some synced settings require Accessibility permission.".i18n())
+                .font(.callout)
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 12)
+
+            Button("Open Accessibility Settings".i18n()) {
+                NSWorkspace.shared.openAccessibilityPreferences()
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private func scopeToggleRow(for scope: SettingsSyncScope) -> some View {
+        let isEnabled = settingsSync.status.isEnabled
+        let binding = Binding(
+            get: { settingsSync.enabledScopes.contains(scope) },
+            set: { settingsSync.setScope(scope, enabled: $0) }
+        )
+
+        return Group {
+            if #available(macOS 26.0, *) {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(scope.title)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Text(scope.description)
+                            .font(.callout)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .opacity(isEnabled ? 1 : 0.55)
+
+                    Spacer(minLength: 12)
+
+                    Toggle("", isOn: binding)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .labelsHidden()
+                        .disabled(!isEnabled)
+                        .accessibilityLabel(scope.title)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Toggle("", isOn: binding)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .disabled(!isEnabled)
+                        .accessibilityLabel(scope.title)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(scope.title)
+                        Text(scope.description)
+                            .font(.system(size: 12))
+                            .opacity(0.8)
+                    }
+                    .opacity(isEnabled ? 1 : 0.55)
+
+                    Spacer()
+                }
+                .padding()
+            }
+        }
+    }
+
+    private func handleSyncNow() {
+        let result = settingsSync.syncNow()
+        manualSyncFeedbackClearTask?.cancel()
+        manualSyncFeedbackClearTask = nil
+
+        if result == .synced || result == .noChanges {
+            withAnimation(.easeInOut(duration: 0.15)) {
+                manualSyncFeedback = result
+            }
+            let workItem = DispatchWorkItem {
+                withAnimation(.easeInOut(duration: 0.15)) {
+                    manualSyncFeedback = nil
+                }
+                manualSyncFeedbackClearTask = nil
+            }
+            manualSyncFeedbackClearTask = workItem
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: workItem)
+        } else {
+            withAnimation(.easeInOut(duration: 0.15)) {
+                manualSyncFeedback = nil
+            }
+        }
+    }
+
+    private func clearManualSyncFeedback() {
+        manualSyncFeedbackClearTask?.cancel()
+        manualSyncFeedbackClearTask = nil
+        manualSyncFeedback = nil
+    }
+
+    private func syncWithICloudDrive() {
+        let hostWindow = NSApp.keyWindow ?? NSApp.mainWindow
+        guard settingsSync.isICloudDriveAvailable() else {
+            onShowAlert(
+                "Settings Sync Failed".i18n(),
+                "iCloud Drive Unavailable Hint".i18n(),
+                .warning,
+                hostWindow
+            )
+            return
+        }
+        connect(to: settingsSync.iCloudDrivePresetURL, in: hostWindow)
+    }
+
+    private func chooseSyncLocation() {
+        let panel = NSOpenPanel()
+        panel.title = "Choose Sync Location".i18n()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = true
+        panel.allowedContentTypes = [.json]
+
+        if let currentURL = settingsSync.fileURL {
+            panel.directoryURL = currentURL.deletingLastPathComponent()
+        }
+
+        let hostWindow = NSApp.keyWindow ?? NSApp.mainWindow
+
+        let handleSelection: (NSApplication.ModalResponse) -> Void = { response in
+            let selectedURL = panel.url
+            panel.orderOut(nil)
+
+            guard response == .OK, let rawURL = selectedURL else { return }
+            let targetURL = SettingsSyncManager.normalizeConfigURL(rawURL)
+            connect(to: targetURL, in: hostWindow)
+        }
+
+        if let hostWindow {
+            panel.beginSheetModal(for: hostWindow, completionHandler: handleSelection)
+        } else {
+            handleSelection(panel.runModal())
+        }
+    }
+
+    private func connect(to targetURL: URL, in hostWindow: NSWindow?) {
+        if settingsSync.configFileOrCloudPlaceholderExists(at: targetURL) {
+            presentConflictPrompt(for: targetURL, in: hostWindow)
+        } else {
+            applyLink(to: targetURL, resolution: .createNew, in: hostWindow)
+        }
+    }
+
+    private func presentConflictPrompt(for targetURL: URL, in hostWindow: NSWindow?) {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "Config File Already Exists".i18n()
+        alert.informativeText = String(
+            format: "Config File Already Exists Message %@".i18n(),
+            SettingsSyncManager.displayPath(for: targetURL)
+        )
+
+        alert.addButton(withTitle: "Load from File".i18n())
+        let overwriteButton = alert.addButton(withTitle: "Overwrite with Current Settings".i18n())
+        if #available(macOS 11.0, *) {
+            overwriteButton.hasDestructiveAction = true
+        }
+        overwriteButton.keyEquivalent = ""
+        let cancelButton = alert.addButton(withTitle: "Cancel".i18n())
+        cancelButton.keyEquivalent = "\u{1b}"
+
+        onPresentAlertSheet(alert, hostWindow) { response in
+            switch response {
+            case .alertFirstButtonReturn:
+                applyLink(to: targetURL, resolution: .loadFromFile, in: hostWindow)
+            case .alertSecondButtonReturn:
+                applyLink(to: targetURL, resolution: .overwriteWithCurrent, in: hostWindow)
+            default:
+                break
+            }
+        }
+    }
+
+    private func applyLink(to url: URL, resolution: SettingsSyncResolution, in hostWindow: NSWindow?) {
+        do {
+            try settingsSync.link(url: url, resolution: resolution)
+        } catch {
+            onShowAlert(
+                "Settings Sync Failed".i18n(),
+                error.localizedDescription,
+                .critical,
+                hostWindow
+            )
+        }
+    }
+}
+
+private struct SyncOverflowMenuButton: View {
+    let onChangeLocation: () -> Void
+    let onRevealInFinder: () -> Void
+    let onStopSyncing: () -> Void
+
+    @State private var anchorView: NSView?
+
+    var body: some View {
+        Button {
+            presentMenu()
+        } label: {
+            ZStack {
+                Text(" ").hidden()
+                SwiftUI.Image(systemName: "ellipsis")
+            }
+        }
+        .buttonStyle(.bordered)
+        .accessibilityLabel("More".i18n())
+        .background(
+            SyncMenuAnchorView { view in
+                anchorView = view
+            }
+        )
+    }
+
+    private func presentMenu() {
+        let menu = NSMenu()
+        let coordinator = SyncMenuActionHandler(
+            onChangeLocation: onChangeLocation,
+            onRevealInFinder: onRevealInFinder,
+            onStopSyncing: onStopSyncing
+        )
+
+        let changeItem = NSMenuItem(
+            title: "Change Location…".i18n(),
+            action: #selector(SyncMenuActionHandler.changeLocation),
+            keyEquivalent: ""
+        )
+        changeItem.target = coordinator
+        changeItem.representedObject = coordinator
+        menu.addItem(changeItem)
+
+        let revealItem = NSMenuItem(
+            title: "Reveal in Finder".i18n(),
+            action: #selector(SyncMenuActionHandler.revealInFinder),
+            keyEquivalent: ""
+        )
+        revealItem.target = coordinator
+        menu.addItem(revealItem)
+
+        menu.addItem(.separator())
+
+        let stopItem = NSMenuItem(
+            title: "Stop Syncing".i18n(),
+            action: #selector(SyncMenuActionHandler.stopSyncing),
+            keyEquivalent: ""
+        )
+        stopItem.target = coordinator
+        stopItem.attributedTitle = NSAttributedString(
+            string: "Stop Syncing".i18n(),
+            attributes: [
+                .font: NSFont.menuFont(ofSize: 0),
+                .foregroundColor: NSColor.systemRed,
+            ]
+        )
+        menu.addItem(stopItem)
+
+        if let anchorView {
+            let yOffset = anchorView.isFlipped ? anchorView.bounds.height + 4 : -4
+            let point = NSPoint(x: 0, y: yOffset)
+            menu.popUp(positioning: nil, at: point, in: anchorView)
+        } else {
+            menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        }
+    }
+}
+
+private final class SyncMenuActionHandler: NSObject {
+    let onChangeLocation: () -> Void
+    let onRevealInFinder: () -> Void
+    let onStopSyncing: () -> Void
+
+    init(
+        onChangeLocation: @escaping () -> Void,
+        onRevealInFinder: @escaping () -> Void,
+        onStopSyncing: @escaping () -> Void
+    ) {
+        self.onChangeLocation = onChangeLocation
+        self.onRevealInFinder = onRevealInFinder
+        self.onStopSyncing = onStopSyncing
+    }
+
+    @objc func changeLocation() { onChangeLocation() }
+    @objc func revealInFinder() { onRevealInFinder() }
+    @objc func stopSyncing() { onStopSyncing() }
+}
+
+private struct SyncMenuAnchorView: NSViewRepresentable {
+    let onResolve: (NSView) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { onResolve(view) }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async { onResolve(nsView) }
     }
 }
 
