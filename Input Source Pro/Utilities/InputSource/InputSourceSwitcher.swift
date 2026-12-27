@@ -6,47 +6,137 @@ import CoreGraphics
 @MainActor
 enum InputSourceSwitcher {
     struct PrivateSelectionQueue<Source: Equatable> {
-        private var active: (id: UUID, target: Source, baseline: Source, observed: Source, isCurrent: Bool)?
-        private var pending: (target: Source, previous: Source, select: () -> Void)?
+        private struct Activation {
+            let request: PrivateInputSourceSelector.Request
+            let target: Source
+            let origin: InputSourceSelectionOrigin
+            var baseline: Source
+            var observed: Source
+            var isCurrent = true
+        }
+
+        private var active: Activation?
+        private var pending: (target: Source, previous: Source, origin: InputSourceSelectionOrigin, select: () -> Void)?
+        private var unconfirmed: (baseline: Source, target: Source, origin: InputSourceSelectionOrigin)?
+        private let observations = PassthroughSubject<Void, Never>()
+
+        var reconciliationRequested: AnyPublisher<Void, Never> { observations.eraseToAnyPublisher() }
 
         var isBusy: Bool { active != nil }
 
         /// A cancelled activation may still land after the source was read.
         var hasSupersededSelection: Bool { active?.isCurrent == false && pending == nil }
 
-        mutating func begin(target: Source, current: Source) -> UUID {
-            precondition(!isBusy)
-            let id = UUID()
-            active = (id, target, current, current, true)
-            return id
+        struct Status {
+            var unconfirmedBaseline: Source?
+            var unconfirmedShortcut: Source?
+            var inFlightShortcut: Source?
+            var hasSupersededSelection = false
+            var awaitingDelivery = false
+            var needsReapplication: Bool { hasSupersededSelection || awaitingDelivery }
         }
 
-        mutating func enqueue(target: Source, current: Source, select: @escaping () -> Void) {
+        var status: Status {
+            let inFlightShortcut: Source?
+            if let pending {
+                inFlightShortcut = pending.origin == .shortcut ? pending.target : nil
+            } else {
+                inFlightShortcut = active?.isCurrent == true && active?.origin == .shortcut ? active?.target : nil
+            }
+            return Status(
+                unconfirmedBaseline: unconfirmed?.origin == .automatic ? unconfirmed?.baseline : nil,
+                unconfirmedShortcut: unconfirmed?.origin == .shortcut ? unconfirmed?.target : nil,
+                inFlightShortcut: inFlightShortcut,
+                hasSupersededSelection: hasSupersededSelection,
+                awaitingDelivery: isBusy && unconfirmed != nil
+            )
+        }
+
+        mutating func begin(
+            _ request: PrivateInputSourceSelector.Request,
+            target: Source,
+            current: Source,
+            origin: InputSourceSelectionOrigin
+        ) {
+            precondition(!isBusy)
+            unconfirmed = nil
+            active = Activation(request: request, target: target, origin: origin, baseline: current, observed: current)
+        }
+
+        mutating func enqueue(
+            target: Source, current: Source, origin: InputSourceSelectionOrigin = .automatic, select: @escaping () -> Void
+        ) {
             precondition(isBusy)
-            pending = (target, current, select)
+            pending = (target, current, origin, select)
             active?.observed = current
         }
 
         mutating func discardPending(current: Source? = nil) {
+            unconfirmed = nil
             if let current { _ = isUnexpectedSource(current) }
             pending = nil
             active?.isCurrent = false
         }
 
-        mutating func finish(_ id: UUID, current: Source, fallback: (() -> Void)? = nil) -> (() -> Void)? {
-            guard active?.id == id else { return nil }
+        mutating func prepareForContextChange(current: @autoclosure () -> Source) -> (pending: Bool, confirmedShortcut: Source?) {
+            let shortcut = status.unconfirmedShortcut
+            let actual = isBusy || shortcut != nil ? current() : nil
+            discardPending(current: actual)
+            return (isBusy, actual == shortcut ? shortcut : nil)
+        }
+
+        mutating func finish(
+            _ request: PrivateInputSourceSelector.Request,
+            current: Source,
+            result: Result<Void, PrivateInputSourceSelector.Failure>?,
+            waitForDelivery: @escaping () -> Void,
+            fallback: @escaping (String) -> Void
+        ) -> (() -> Void)? {
+            guard let active, active.request === request else { return nil }
+            var action: (() -> Void)?
+            if active.isCurrent, pending == nil, let result {
+                switch result {
+                case .success:
+                    if current != active.target {
+                        action = { fallback("direct activation source mismatch fallback") }
+                    }
+                case let .failure(error):
+                    if error.isReceiveTimeout, current == active.baseline, current != active.target {
+                        unconfirmed = (current, active.target, active.origin)
+                        return { [observations] in
+                            waitForDelivery()
+                            if active.origin == .shortcut { observations.send() }
+                        }
+                    }
+                    if error.allowsTISFallback {
+                        action = { fallback("direct activation failed fallback") }
+                    }
+                }
+            }
+            return release(request, current: current, fallback: action)
+        }
+
+        mutating func release(
+            _ request: PrivateInputSourceSelector.Request,
+            current: Source,
+            fallback: (() -> Void)? = nil
+        ) -> (() -> Void)? {
+            guard active?.request === request else { return nil }
             defer {
                 active = nil
                 pending = nil
             }
             // Notifications may lag behind the reply. A newer actual source
             // supersedes both the queued selection and the original fallback.
+            let confirmed = unconfirmed?.target == current
             guard !isUnexpectedSource(current) else { return nil }
             if let pending { return pending.select }
+            if confirmed { return { [observations] in observations.send() } }
             return active?.isCurrent == true ? fallback : nil
         }
 
         mutating func isUnexpectedSource(_ actual: Source) -> Bool {
+            if let unconfirmed, actual != unconfirmed.baseline { self.unconfirmed = nil }
             guard let active else { return false }
             self.active?.observed = actual
             // The in-flight request can only produce its target. A different
@@ -67,7 +157,7 @@ enum InputSourceSwitcher {
                 if actual == active.target || actual == active.baseline || actual == pending.previous {
                     return pending.target
                 }
-            } else if active.isCurrent, actual == active.baseline {
+            } else if active.isCurrent, unconfirmed == nil, actual == active.baseline {
                 return active.target
             } else if !active.isCurrent, actual == active.target {
                 return active.baseline
@@ -135,6 +225,7 @@ enum InputSourceSwitcher {
         let sourceID: String
         let inputModeID: String?
         let isCJKV: Bool
+        let origin: InputSourceSelectionOrigin
 
         @MainActor
         func matches(_ inputSource: InputSource) -> Bool {
@@ -151,7 +242,8 @@ enum InputSourceSwitcher {
     private static var pendingWorkItems: [DispatchWorkItem] = []
     private static var pendingPrivateSelection: PrivateInputSourceSelector.Request?
     private static var privateSelectionQueue = PrivateSelectionQueue<InputSource>()
-    static var hasSupersededPrivateSelection: Bool { privateSelectionQueue.hasSupersededSelection }
+    static var privateSelectionStatus: PrivateSelectionQueue<InputSource>.Status { privateSelectionQueue.status }
+    static var reconciliationRequested: AnyPublisher<Void, Never> { privateSelectionQueue.reconciliationRequested }
     private static var privateSelectionActivationObserver: NSObjectProtocol?
     private static var temporaryInputWindow: NSWindow?
     private static var temporaryInputWindowPreviousApplication: NSRunningApplication?
@@ -246,7 +338,8 @@ enum InputSourceSwitcher {
             cancelPrivateSelection()
             if let pid = PrivateInputSourceSelector.keyFocusPID() {
                 privateSelectionQueue.enqueue(target: actual, current: actual) {
-                    guard PrivateInputSourceSelector.keyFocusPID() == pid else { return }
+                    guard PrivateInputSourceSelector.keyFocusPID() == pid,
+                          InputSource.getCurrentInputSource() != actual else { return }
                     selectInputSource(actual.tisInputSource, reason: "newer external selection")
                 }
             }
@@ -254,10 +347,10 @@ enum InputSourceSwitcher {
         return temporarySelection.sourceForReconciliation(privateSelectionQueue.sourceForReconciliation(actual))
     }
 
-    static func prepareForContextChange() -> Bool {
-        guard privateSelectionQueue.isBusy else { return false }
-        cancelPrivateSelection(current: InputSource.getCurrentInputSource())
-        return true
+    static func prepareForContextChange() -> (pending: Bool, confirmedShortcut: InputSource?) {
+        let change = privateSelectionQueue.prepareForContextChange(current: InputSource.getCurrentInputSource())
+        clearPrivateSelectionRequest()
+        return change
     }
 
     static func switchToInputSource(
@@ -275,7 +368,8 @@ enum InputSourceSwitcher {
             localizedName: tisTarget.name,
             sourceID: tisTarget.id,
             inputModeID: tisTarget.inputModeID,
-            isCJKV: isCJKVInputSource(tisTarget)
+            isCJKV: isCJKVInputSource(tisTarget),
+            origin: .automatic
         )
 
         switchToTarget(
@@ -289,7 +383,8 @@ enum InputSourceSwitcher {
     static func switchToInputMode(
         modeID: String,
         cJKVFixStrategy: CJKVFixStrategy? = CJKVFixStrategy.defaultStrategy,
-        expectedPID: pid_t? = nil
+        expectedPID: pid_t? = nil,
+        origin: InputSourceSelectionOrigin = .automatic
     ) {
         cancelPendingWorkItems()
         guard let tisTarget = resolveInputSourceByModeID(modeID) else {
@@ -301,7 +396,8 @@ enum InputSourceSwitcher {
             localizedName: tisTarget.name,
             sourceID: tisTarget.id,
             inputModeID: modeID,
-            isCJKV: isCJKVInputSource(tisTarget)
+            isCJKV: isCJKVInputSource(tisTarget),
+            origin: origin
         )
 
         switchToTarget(
@@ -315,18 +411,22 @@ enum InputSourceSwitcher {
     static func switchToInputSource(
         _ inputSource: InputSource,
         cJKVFixStrategy: CJKVFixStrategy?,
-        expectedPID: pid_t? = nil
+        expectedPID: pid_t? = nil,
+        origin: InputSourceSelectionOrigin = .automatic
     ) {
         cancelPendingWorkItems()
         let target = SwitchTarget(
             localizedName: inputSource.name,
             sourceID: inputSource.id,
             inputModeID: inputSource.inputModeID,
-            isCJKV: inputSource.isCJKVR
+            isCJKV: inputSource.isCJKVR,
+            origin: origin
         )
 
         if inputSource.isCJKVR, let modeID = inputSource.inputModeID {
-            return switchToInputMode(modeID: modeID, cJKVFixStrategy: cJKVFixStrategy, expectedPID: expectedPID)
+            return switchToInputMode(
+                modeID: modeID, cJKVFixStrategy: cJKVFixStrategy, expectedPID: expectedPID, origin: origin
+            )
         }
 
         switchToTarget(
@@ -350,7 +450,8 @@ enum InputSourceSwitcher {
             guard let pid = expectedPID ?? PrivateInputSourceSelector.keyFocusPID() else { return }
             privateSelectionQueue.enqueue(
                 target: InputSource(tisInputSource: tisTarget),
-                current: InputSource.getCurrentInputSource()
+                current: InputSource.getCurrentInputSource(),
+                origin: target.origin
             ) {
                 guard PrivateInputSourceSelector.keyFocusPID() == pid else { return }
                 switchToTarget(target, tisTarget: tisTarget, cJKVFixStrategy: cJKVFixStrategy, expectedPID: pid)
@@ -370,24 +471,28 @@ enum InputSourceSwitcher {
         case .previousInputSourceShortcut:
             switchToCJKVTargetWithPreviousInputSourceShortcut(target, tisTarget: tisTarget)
         case .directActivation:
-            switchToCJKVTargetWithDirectActivation(tisTarget, expectedPID: expectedPID)
+            switchToCJKVTargetWithDirectActivation(tisTarget, expectedPID: expectedPID, origin: target.origin)
         }
     }
 
-    private static func switchToCJKVTargetWithDirectActivation(_ source: TISInputSource, expectedPID: pid_t?) {
+    private static func switchToCJKVTargetWithDirectActivation(
+        _ source: TISInputSource,
+        expectedPID: pid_t?,
+        origin: InputSourceSelectionOrigin
+    ) {
         let fallbackPID = expectedPID ?? NSWorkspace.shared.frontmostApplication?.processIdentifier
         switch PrivateInputSourceSelector.prepare(source, expectedPID: expectedPID) {
         case let .failure(error):
             logger.debug { "Direct activation could not start: \(error)" }
             IndicatorDiagnostics.record("switch.directActivation prepare=\(error)")
-            guard error != .focusChanged, error != .invalidSource,
+            guard error.allowsTISFallback,
                   let fallbackPID, NSWorkspace.shared.frontmostApplication?.processIdentifier == fallbackPID
             else { return }
             selectInputSource(source, reason: "direct activation unavailable fallback")
 
         case let .success(request):
             let target = InputSource(tisInputSource: source)
-            let transactionID = privateSelectionQueue.begin(target: target, current: InputSource.getCurrentInputSource())
+            privateSelectionQueue.begin(request, target: target, current: InputSource.getCurrentInputSource(), origin: origin)
             pendingPrivateSelection = request
             privateSelectionActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
@@ -403,23 +508,27 @@ enum InputSourceSwitcher {
             PrivateInputSourceSelector.select(request) { result in
                 IndicatorDiagnostics.record("switch.directActivation pid=\(request.pid) result=\(result)")
                 let actual = InputSource.getCurrentInputSource()
-                var fallback: (() -> Void)?
-                if pendingPrivateSelection === request,
-                   request.validationFailure(
-                       focusPID: PrivateInputSourceSelector.keyFocusPID,
-                       now: { ProcessInfo.processInfo.systemUptime }
-                   ) == nil {
-                    if case let .failure(error) = result {
-                        logger.debug { "Direct activation failed: \(error)" }
-                        if error != .cancelled, error != .focusChanged, error != .timedOut {
-                            fallback = { selectInputSource(source, reason: "direct activation failed fallback") }
-                        }
-                    } else if actual != target {
-                        fallback = { selectInputSource(source, reason: "direct activation source mismatch fallback") }
-                    }
+                let isValid = pendingPrivateSelection === request && request.validationFailure(
+                    focusPID: PrivateInputSourceSelector.keyFocusPID,
+                    now: { ProcessInfo.processInfo.systemUptime }
+                ) == nil
+                if isValid, case let .failure(error) = result {
+                    logger.debug { "Direct activation failed: \(error)" }
                 }
-                let nextSelection = privateSelectionQueue.finish(transactionID, current: actual, fallback: fallback)
-                if pendingPrivateSelection === request { cancelPrivateSelection() }
+                let nextSelection = privateSelectionQueue.finish(
+                    request, current: actual, result: isValid ? result : nil,
+                    waitForDelivery: {
+                        let remaining = max(0, request.deadline - ProcessInfo.processInfo.systemUptime)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + remaining) {
+                            let current = InputSource.getCurrentInputSource()
+                            let next = privateSelectionQueue.release(request, current: current)
+                            next?()
+                        }
+                    }
+                ) { reason in
+                    selectInputSource(source, reason: reason)
+                }
+                if pendingPrivateSelection === request { clearPrivateSelectionRequest() }
                 nextSelection?()
             }
         }
@@ -427,6 +536,10 @@ enum InputSourceSwitcher {
 
     private static func cancelPrivateSelection(current: InputSource? = nil) {
         privateSelectionQueue.discardPending(current: current)
+        clearPrivateSelectionRequest()
+    }
+
+    private static func clearPrivateSelectionRequest() {
         if let request = pendingPrivateSelection {
             request.cancel()
             pendingPrivateSelection = nil

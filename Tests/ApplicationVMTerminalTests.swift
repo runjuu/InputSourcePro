@@ -399,7 +399,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
         XCTAssertEqual(preferencesVM.terminalControl.current(on: secondTTY, in: .ghostty), secondSource)
     }
 
-    func testManualSourceChangesOnlyUpdateTheVerifiedPaneBeforeItsNextPush() async throws {
+    func testOnlyConfirmedManualChangesUpdateTheVerifiedPaneBeforeItsNextPush() async throws {
         let app = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_119)
         let writer = TerminalProcess.Identity(pid: 119, startTime: 0)
         let tty = "/dev/ttys119"
@@ -411,15 +411,25 @@ final class ApplicationVMTerminalTests: XCTestCase {
         prefs.terminalControl.select(original, on: tty, writer: writer)
         let lock = NSLock()
         var focusedTTY = tty
+        var unconfirmed: InputSource?
         let vm = ApplicationVM(preferencesVM: prefs, environment: .init(
             frontmostApplication: { app }, focusedApplication: { app },
             runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: { $0 == .iterm },
             probedProgram: { _, _ in lock.withLock { TerminalReading(program: nil, pane: focusedTTY, tty: focusedTTY) } },
             terminalPanelFocus: Self.standardTerminalWindow,
-            ttyOwner: { ($0, tty, 0) }, jobState: { _, _ in .foreground }, inputSourceForReconciliation: { live }
+            ttyOwner: { ($0, tty, 0) }, jobState: { _, _ in .foreground },
+            inputSourceForReconciliation: { live }, privateSelection: { .init(unconfirmedBaseline: unconfirmed) }
         ))
         try await Self.waitFor("the original pane has focus") { vm.appKind?.controlledShellTTY == tty }
         let originalContext = try XCTUnwrap(vm.appKind)
+
+        vm.cacheKeyboardFor(originalContext, keyboard: live)
+        unconfirmed = live
+        vm.cacheKeyboardFor(originalContext, keyboard: live)
+        await vm.receiveTerminalControl(lines: "isp:119:pop\n")
+        XCTAssertEqual(prefs.terminalControl.current(on: tty, in: .iterm), original)
+
+        unconfirmed = nil
         lock.withLock { focusedTTY = "/dev/ttys120" }
         vm.cacheKeyboardFor(originalContext, keyboard: live)
         await vm.receiveTerminalControl(lines: "isp:119:pop\n")
@@ -432,7 +442,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
         XCTAssertEqual(prefs.terminalControl.pop(on: tty, writer: writer, in: .iterm), live)
     }
 
-    func testFirstPushInTheFocusedPaneReadsTheSourceBeforeItsNotification() async throws {
+    func testPushReadsManualChangesButIgnoresAnUnconfirmedRestore() async throws {
         let app = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_120)
         let tty = "/dev/ttys120"
         let secondTTY = "/dev/ttys121"
@@ -447,18 +457,27 @@ final class ApplicationVMTerminalTests: XCTestCase {
         prefs.terminalControl.select(selected, on: secondTTY, writer: secondWriter)
         let lock = NSLock()
         var focusedTTY = tty
+        var unconfirmed: InputSource? = manual
         let vm = ApplicationVM(preferencesVM: prefs, environment: .init(
             frontmostApplication: { app }, focusedApplication: { app },
             runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: prefs.isTerminalEnabled,
             probedProgram: { _, _ in lock.withLock { TerminalReading(program: nil, pane: focusedTTY, tty: focusedTTY) } },
             terminalPanelFocus: Self.standardTerminalWindow,
             ttyOwner: { ($0, $0 == writer.pid ? tty : secondTTY, 0) }, jobState: { _, _ in .foreground },
-            inputSourceForReconciliation: { manual }
+            inputSourceForReconciliation: { manual }, privateSelection: { .init(unconfirmedBaseline: unconfirmed) }
         ))
         try await Self.waitFor("the writer controls the focused shell") { vm.appKind?.controlledShellTTY == tty }
         let push = "isp:120:push:\(selected.persistentIdentifier)\n"
+        let appContext = AppKind.normal(app: app, info: (nil, false))
+        prefs.appKeyboardCache.save(appContext, keyboard: selected)
+        vm.cacheKeyboardFor(appContext, keyboard: manual)
+        XCTAssertEqual(prefs.appKeyboardCache.retrieve(appContext), selected)
+        await vm.receiveTerminalControl(lines: push)
+        XCTAssertEqual(prefs.terminalControl.pop(on: tty, writer: writer), selected)
+
         // The user switched sources before ISP received the TIS notification.
         // The second push also beats the system applying the first selection.
+        unconfirmed = nil
         await vm.receiveTerminalControl(lines: push + push)
         XCTAssertEqual(prefs.terminalControl.pop(on: tty, writer: writer), selected)
         XCTAssertEqual(prefs.terminalControl.pop(on: tty, writer: writer), manual)
@@ -473,6 +492,189 @@ final class ApplicationVMTerminalTests: XCTestCase {
         lock.withLock { focusedTTY = secondTTY }
         await vm.receiveTerminalControl(lines: "isp:121:push:\(selected.persistentIdentifier)\n")
         XCTAssertEqual(prefs.terminalControl.pop(on: secondTTY, writer: secondWriter), selected)
+    }
+
+    func testLateShortcutConfirmationFollowsOnlyTheOriginalPaneWriter() async throws {
+        let app = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_119)
+        let tty = "/dev/ttys119"
+        let writer = TerminalProcess.Identity(pid: 119, startTime: 0)
+        let original = InputSource.getCurrentInputSource()
+        let shortcut = OtherInputSource(tisInputSource: original.tisInputSource)
+        let prefs = try Self.inMemoryPreferencesVM()
+        let restore = Self.setTerminalPreferences(prefs, enabled: .iterm, rules: [])
+        defer { restore() }
+        prefs.terminalControl.select(original, on: tty, writer: writer)
+        var focused = true
+        var observed = original
+        var unconfirmed: InputSource?
+        let lock = NSLock()
+        var readTTY: () -> String? = { tty }
+        let vm = ApplicationVM(preferencesVM: prefs, environment: .init(
+            frontmostApplication: { app }, focusedApplication: { app },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: prefs.isTerminalEnabled,
+            probedProgram: { _, _ in
+                let pane = lock.withLock { readTTY }()
+                return TerminalReading(program: nil, pane: pane, tty: pane)
+            },
+            terminalPanelFocus: Self.standardTerminalWindow,
+            ttyOwner: { ($0, tty, 0) }, jobState: { pid, _ in pid == 121 ? .background : .foreground },
+            inputSourceForReconciliation: { observed },
+            privateSelection: { .init(unconfirmedShortcut: unconfirmed) },
+            hasKeyboardFocus: { _ in focused }
+        ))
+        try await Self.waitFor("the writer controls the focused shell") { vm.appKind?.controlledShellTTY == tty }
+        let context = try XCTUnwrap(vm.appKind)
+        enum Event: CaseIterable { case confirmed, anotherShortcut, command, replacement, otherWriterRelease, missedCommand }
+        var published: [InputSource] = []
+        let contexts = vm.$appKind.dropFirst().compactMap { app in
+            app.flatMap { prefs.getAppAutoSwitchKeyboard($0)?.inputSource }
+        }.sink { published.append($0) }
+        defer { contexts.cancel() }
+        for event in Event.allCases {
+            prefs.terminalControl.select(original, on: tty, writer: writer)
+            focused = true
+            observed = shortcut
+            vm.cacheKeyboardFor(context, keyboard: shortcut, reason: .shortcut)
+            try await Self.waitFor("the shortcut was verified for this writer") {
+                prefs.terminalControl.current(on: tty, in: .iterm) == shortcut
+            }
+            observed = original
+            unconfirmed = shortcut
+            vm.cacheKeyboardFor(context, keyboard: original)
+            XCTAssertEqual(prefs.terminalControl.current(on: tty, in: .iterm), original)
+
+            focused = false
+            switch event {
+            case .confirmed, .anotherShortcut:
+                break
+            case .command, .missedCommand:
+                if event == .missedCommand {
+                    focused = true
+                    lock.withLock { readTTY = { nil } }
+                }
+                await vm.receiveTerminalControl(lines: "isp:119:select:\(original.persistentIdentifier)\n")
+                lock.withLock { readTTY = { tty } }
+            case .otherWriterRelease:
+                await vm.receiveTerminalControl(lines: "isp:121:release\n")
+            case .replacement:
+                let replacement = TerminalProcess.Identity(pid: 120, startTime: 0)
+                prefs.terminalControl.select(original, on: tty, writer: replacement)
+            }
+            observed = shortcut
+            unconfirmed = nil
+            published.removeAll()
+            vm.cacheKeyboardFor(context, keyboard: shortcut, reason: event == .anotherShortcut ? .shortcut : .observation)
+            if event == .missedCommand {
+                try await Self.waitFor("the pane rechecks its command") { !published.isEmpty }
+                XCTAssertEqual(published.first, original)
+            }
+            let shouldConfirm = event == .confirmed || event == .otherWriterRelease
+            XCTAssertEqual(prefs.terminalControl.current(on: tty, in: .iterm), shouldConfirm ? shortcut : original, "\(event)")
+        }
+
+        focused = true
+        prefs.terminalControl.select(original, on: tty, writer: writer)
+        vm.cacheKeyboardFor(context, keyboard: shortcut, reason: .shortcut)
+        observed = original
+        unconfirmed = shortcut
+        vm.cacheKeyboardFor(context, keyboard: original)
+        observed = shortcut
+        unconfirmed = nil
+        try await Self.waitFor("the shortcut arrived during pane verification") {
+            prefs.terminalControl.current(on: tty, in: .iterm) == shortcut
+        }
+
+        prefs.terminalControl.select(original, on: tty, writer: writer)
+        let started = expectation(description: "the pane lookup is in flight")
+        let resume = DispatchSemaphore(value: 0)
+        lock.withLock {
+            readTTY = {
+                started.fulfill()
+                _ = resume.wait(timeout: .now() + 5)
+                return tty
+            }
+        }
+        vm.cacheKeyboardFor(context, keyboard: shortcut, reason: .shortcut)
+        await fulfillment(of: [started], timeout: 5)
+        observed = original
+        unconfirmed = shortcut
+        vm.cacheKeyboardFor(context, keyboard: original)
+        observed = shortcut
+        unconfirmed = nil
+        vm.cacheKeyboardFor(context, keyboard: shortcut)
+        lock.withLock { readTTY = { "/dev/ttys120" } }
+        resume.signal()
+        try await Self.waitFor("the first verified pane sees the confirmed shortcut") {
+            prefs.terminalControl.current(on: tty, in: .iterm) == shortcut
+        }
+    }
+
+    func testPopReassertsTheLiveSourceWhileAnEarlierActivationCanStillArrive() async throws {
+        let app = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_120)
+        let tty = "/dev/ttys120"
+        let writer = TerminalProcess.Identity(pid: 120, startTime: 0)
+        let live = InputSource.getCurrentInputSource()
+        let delayed = OtherInputSource(tisInputSource: live.tisInputSource)
+        let prefs = try Self.inMemoryPreferencesVM()
+        let restore = Self.setTerminalPreferences(prefs, enabled: .iterm, rules: [])
+        defer { restore() }
+        prefs.terminalControl.select(live, on: tty, writer: writer)
+        var queue = InputSourceSwitcher.PrivateSelectionQueue<InputSource>()
+        var actual = live
+        let vm = ApplicationVM(preferencesVM: prefs, environment: .init(
+            frontmostApplication: { app }, focusedApplication: { app },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: prefs.isTerminalEnabled,
+            probedProgram: { _, _ in TerminalReading(program: nil, pane: tty, tty: tty) },
+            terminalPanelFocus: Self.standardTerminalWindow,
+            ttyOwner: { ($0, tty, 0) }, jobState: { _, _ in .foreground },
+            inputSourceForReconciliation: { queue.sourceForReconciliation(actual) },
+            privateSelection: { queue.status }
+        ))
+        try await Self.waitFor("the writer controls the focused shell") { vm.appKind?.controlledShellTTY == tty }
+        var requests = [InputSource]()
+        let subscription = vm.terminalSwitches.sink { requests.append($0) }
+        defer { subscription.cancel() }
+        for origin in [InputSourceSelectionOrigin.automatic, .shortcut] {
+            requests.removeAll()
+            prefs.terminalControl.push(delayed, on: tty, writer: writer, live: nil)
+            let request = PrivateInputSourceSelector.Request(pid: app.processIdentifier, data: Data(), deadline: 0.3)
+            queue.begin(request, target: delayed, current: live, origin: origin)
+            let wait = queue.finish(
+                request, current: live, result: .failure(.transport(kCFMessagePortReceiveTimeout)),
+                waitForDelivery: {}, fallback: { _ in XCTFail("Unexpected fallback") }
+            )
+            wait?()
+            await vm.receiveTerminalControl(lines: "isp:120:pop\n")
+            XCTAssertEqual(requests, [live])
+
+            _ = queue.release(request, current: live)
+            await vm.receiveTerminalControl(lines: "isp:120:select:\(live.persistentIdentifier)\n")
+            XCTAssertEqual(requests, [live])
+        }
+
+        let context = try XCTUnwrap(vm.appKind)
+        actual = delayed
+        _ = queue.isUnexpectedSource(actual)
+        vm.cacheKeyboardFor(context, keyboard: actual)
+        try await Self.waitFor("the pane remembers a manual change after the deadline") {
+            prefs.terminalControl.current(on: tty, in: .iterm) == delayed
+        }
+
+        let request = PrivateInputSourceSelector.Request(pid: app.processIdentifier, data: Data(), deadline: 0.3)
+        queue.begin(request, target: live, current: actual, origin: .shortcut)
+        await vm.receiveTerminalControl(lines: "isp:120:select:\(live.persistentIdentifier)\n")
+        let wait = queue.finish(
+            request, current: actual, result: .failure(.transport(kCFMessagePortReceiveTimeout)),
+            waitForDelivery: {}, fallback: { _ in XCTFail("Unexpected fallback") }
+        )
+        wait?()
+        vm.cacheKeyboardFor(context, keyboard: actual)
+        let push = "isp:120:push:\(live.persistentIdentifier)\n"
+        await vm.receiveTerminalControl(lines: push + "isp:120:pop\n")
+        XCTAssertEqual(prefs.terminalControl.current(on: tty, in: .iterm), live)
+        _ = queue.release(request, current: actual)
+        await vm.receiveTerminalControl(lines: push)
+        XCTAssertEqual(prefs.terminalControl.pop(on: tty, writer: writer, in: .iterm), live)
     }
 
     func testUnderlyingTerminalCannotSwitchAfterAnotherAppsPanelTakesKeyboardFocus() async throws {

@@ -68,6 +68,19 @@ final class SourceReconciliationTests: XCTestCase {
         XCTAssertTrue(harness.selected.isEmpty)
     }
 
+    func testOnlyKeyboardShortcutsUseShortcutOrigin() {
+        let harness = Harness(context: browserContext(path: "before"))
+
+        harness.actions.send(.terminalSelection("CH"))
+        harness.actions.send(.switchInputSourceByShortcut("RU"))
+        harness.rule = ("FR", .specified)
+        harness.actions.send(.appChanged(browserContext(path: "after")))
+
+        XCTAssertEqual(harness.selected.map(\.source), ["CH", "RU", "FR"])
+        XCTAssertEqual(harness.selected.map(\.origin), [.automatic, .shortcut, .automatic])
+        XCTAssertEqual(harness.published.map(\.inputSourceChangeReason), [.noChanges, .shortcut, .shortcut, .specified])
+    }
+
     func testPublishedFeedbackWaitsUntilCurrentAssignmentFinishes() {
         let harness = Harness(context: browserContext(path: "before"))
         var callbacks: [String] = []
@@ -86,7 +99,7 @@ final class SourceReconciliationTests: XCTestCase {
         XCTAssertEqual(harness.published.map(\.inputSource), ["EN", "RU", "UA"])
         XCTAssertEqual(harness.state.inputSource, "UA")
         XCTAssertEqual(harness.state.inputSourceChangeReason, .system)
-        XCTAssertEqual(harness.selected, ["RU"])
+        XCTAssertEqual(harness.selected.map(\.source), ["RU"])
         XCTAssertEqual(harness.cached, ["RU", "UA"])
     }
 
@@ -110,7 +123,7 @@ final class SourceReconciliationTests: XCTestCase {
         )
         var actual = "EN"
         var rule: (inputSource: String, reason: Reason)?
-        var selected: [String] = []
+        var selected: [(source: String, origin: InputSourceSelectionOrigin)] = []
         var cached: [String] = []
         var published: [Snapshot] = []
         @Published private(set) var state: Snapshot
@@ -125,8 +138,8 @@ final class SourceReconciliationTests: XCTestCase {
                     return SourceReconciliationCore.Dependencies(
                         readActual: { self.actual },
                         rule: { _ in self.rule },
-                        select: { source, _ in self.selected.append(source) },
-                        cache: { _, source in self.cached.append(source) },
+                        select: { source, _, origin in self.selected.append((source, origin)) },
+                        cache: { _, source, _ in self.cached.append(source) },
                         noChanges: .noChanges,
                         system: .system,
                         shortcut: .shortcut

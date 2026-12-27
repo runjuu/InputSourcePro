@@ -10,6 +10,7 @@ class InputSourceVM: ObservableObject {
     private struct SelectionRequest {
         let inputSource: InputSource
         let app: NSRunningApplication?
+        let origin: InputSourceSelectionOrigin
     }
 
     let preferencesVM: PreferencesVM
@@ -26,7 +27,7 @@ class InputSourceVM: ObservableObject {
         self.preferencesVM = preferencesVM
         
         inputSourceChangesPublisher = SourceReconciliationCore.observations(
-            tokens: inputSourceChangesSubject.eraseToAnyPublisher(),
+            tokens: inputSourceChangesSubject.merge(with: InputSourceSwitcher.reconciliationRequested).eraseToAnyPublisher(),
             readActual: { InputSourceSwitcher.inputSourceForReconciliation() },
             observed: { IndicatorDiagnostics.record("inputSource.observed source=\($0.persistentIdentifier)") }
         )
@@ -39,7 +40,8 @@ class InputSourceVM: ObservableObject {
                 guard let self else { return }
                 request.inputSource.select(
                     cJKVFixStrategy: self.preferencesVM.activeCJKVFixStrategy(for: request.app),
-                    for: request.app
+                    for: request.app,
+                    origin: request.origin
                 )
             }
             .store(in: cancelBag)
@@ -56,8 +58,12 @@ class InputSourceVM: ObservableObject {
     }
 
     func select(inputSource: InputSource, app: NSRunningApplication? = nil) {
+        select(inputSource: inputSource, app: app, origin: .automatic)
+    }
+
+    func select(inputSource: InputSource, app: NSRunningApplication?, origin: InputSourceSelectionOrigin) {
         IndicatorDiagnostics.record("inputSource.select source=\(inputSource.persistentIdentifier) pid=\(app?.processIdentifier ?? 0)")
-        selectInputSourceSubject.send(SelectionRequest(inputSource: inputSource, app: app))
+        selectInputSourceSubject.send(SelectionRequest(inputSource: inputSource, app: app, origin: origin))
     }
 
     private func watchSystemNotification() {

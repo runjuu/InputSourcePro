@@ -86,8 +86,17 @@ class InputSource {
         self.tisInputSource = tisInputSource
     }
 
-    func select(cJKVFixStrategy: CJKVFixStrategy?, for app: NSRunningApplication? = nil) {
-        InputSourceSwitcher.switchToInputSource(self, cJKVFixStrategy: cJKVFixStrategy, expectedPID: app?.processIdentifier)
+    func select(
+        cJKVFixStrategy: CJKVFixStrategy?,
+        for app: NSRunningApplication? = nil,
+        origin: InputSourceSelectionOrigin = .automatic
+    ) {
+        InputSourceSwitcher.switchToInputSource(
+            self,
+            cJKVFixStrategy: cJKVFixStrategy,
+            expectedPID: app?.processIdentifier,
+            origin: origin
+        )
     }
 
     private var normalizedInputModeID: String? {

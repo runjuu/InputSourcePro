@@ -1,4 +1,5 @@
 import Combine
+import CoreFoundation
 import XCTest
 @testable import Input_Source_Pro
 
@@ -77,6 +78,22 @@ final class PrivateInputSourceSelectorTests: XCTestCase {
         XCTAssertEqual(request.validationFailure(focusPID: { 200 }, now: { 0.2 }), .focusChanged)
         request.cancel()
         XCTAssertEqual(request.validationFailure(focusPID: { 100 }, now: { 0.2 }), .cancelled)
+    }
+
+    func testReceiveTimeoutBeforeDeadlineDoesNotAllowASecondSelection() {
+        var now = 0.0
+        let result = makeRequest().perform(focusPID: { 100 }, now: { now }, connect: { .success($0) }) { _, _, _ in
+            now = 0.25
+            return .failure(.transport(kCFMessagePortReceiveTimeout))
+        }
+        guard case let .failure(error) = result else { return XCTFail("Expected a receive timeout") }
+        XCTAssertEqual(error, .transport(kCFMessagePortReceiveTimeout))
+        XCTAssertFalse(error.allowsTISFallback)
+    }
+
+    func testUndeliveredRequestStillAllowsFallback() {
+        XCTAssertTrue(Selector.Failure.transport(kCFMessagePortSendTimeout).allowsTISFallback)
+        XCTAssertTrue(Selector.Failure.noPort.allowsTISFallback)
     }
 
     func testTransportFailureIsPreservedWithoutRetry() {
@@ -178,28 +195,30 @@ final class PrivateInputSourceSelectorTests: XCTestCase {
     @MainActor
     func testNewSelectionWaitsForPrivateReplyAndOnlyLatestRequestRuns() {
         var queue = InputSourceSwitcher.PrivateSelectionQueue<String>()
-        let first = queue.begin(target: "CH", current: "EN")
+        let first = makeRequest()
+        queue.begin(first, target: "CH", current: "EN", origin: .automatic)
         var selected: [String] = []
         queue.enqueue(target: "JP", current: "EN") { selected.append("JP") }
         queue.enqueue(target: "EN", current: "EN") { selected.append("EN") }
         XCTAssertTrue(selected.isEmpty)
-        let next = queue.finish(first, current: "CH")
+        let next = queue.release(first, current: "CH")
         XCTAssertFalse(queue.isBusy)
         next?()
         XCTAssertEqual(selected, ["EN"])
-        XCTAssertNil(queue.finish(first, current: "EN"))
+        XCTAssertNil(queue.release(first, current: "EN"))
     }
 
     @MainActor
     func testCancelledWaitingSelectionDoesNotRunAfterReply() {
         var queue = InputSourceSwitcher.PrivateSelectionQueue<String>()
-        let first = queue.begin(target: "CH", current: "EN")
+        let first = makeRequest()
+        queue.begin(first, target: "CH", current: "EN", origin: .automatic)
         queue.enqueue(target: "JP", current: "EN") { XCTFail("Cancelled waiting selection ran") }
         XCTAssertFalse(queue.hasSupersededSelection)
         queue.discardPending()
         XCTAssertTrue(queue.isBusy)
         XCTAssertTrue(queue.hasSupersededSelection)
-        XCTAssertNil(queue.finish(first, current: "EN", fallback: { XCTFail("Cancelled fallback ran") }))
+        XCTAssertNil(queue.release(first, current: "EN", fallback: { XCTFail("Cancelled fallback ran") }))
         XCTAssertFalse(queue.isBusy)
         XCTAssertFalse(queue.hasSupersededSelection)
     }
@@ -207,15 +226,32 @@ final class PrivateInputSourceSelectorTests: XCTestCase {
     @MainActor
     func testOldReplyCannotReleaseAnotherInFlightSelection() {
         var queue = InputSourceSwitcher.PrivateSelectionQueue<String>()
-        let first = queue.begin(target: "CH", current: "EN")
-        _ = queue.finish(first, current: "CH")
-        let second = queue.begin(target: "JP", current: "CH")
+        let first = makeRequest()
+        queue.begin(first, target: "CH", current: "EN", origin: .automatic)
+        XCTAssertNil(queue.release(first, current: "CH"))
+        let second = makeRequest()
+        queue.begin(second, target: "JP", current: "CH", origin: .automatic)
         var selected = false
         queue.enqueue(target: "EN", current: "CH") { selected = true }
-        XCTAssertNil(queue.finish(first, current: "CH"))
+        XCTAssertNil(queue.release(first, current: "CH"))
         XCTAssertTrue(queue.isBusy)
-        queue.finish(second, current: "JP")?()
+        queue.release(second, current: "JP")?()
         XCTAssertTrue(selected)
+    }
+
+    @MainActor
+    func testInvalidatedReplyDoesNotFallBackOnSourceMismatch() {
+        var queue = InputSourceSwitcher.PrivateSelectionQueue<String>()
+        let request = makeRequest()
+        queue.begin(request, target: "CH", current: "EN", origin: .automatic)
+        XCTAssertNil(queue.finish(
+            request, current: "EN", result: nil, waitForDelivery: { XCTFail("Unexpected wait") }, fallback: unexpectedFallback
+        ))
+        XCTAssertFalse(queue.isBusy)
+    }
+
+    private func unexpectedFallback(_: String) {
+        XCTFail("Unexpected fallback")
     }
 
     private func makeRequest() -> Selector.Request {
@@ -252,6 +288,7 @@ final class PrivateSelectionReconciliationTests: XCTestCase {
         harness.receivePrivateActivation()
         XCTAssertEqual(harness.state.inputSource, "EN")
         harness.finishPrivateActivation()
+        harness.observe()
 
         XCTAssertEqual(harness.actual, "EN")
         XCTAssertEqual(harness.activated, ["CH", "EN"])
@@ -269,7 +306,8 @@ final class PrivateSelectionReconciliationTests: XCTestCase {
         XCTAssertEqual(harness.cache["B"], "JP")
         XCTAssertEqual(harness.state.inputSource, "JP")
         harness.actions.send(.appChanged("C"))
-        harness.finishPrivateActivation()
+        harness.finishPrivateActivation(result: nil)
+        harness.observe()
         harness.actions.send(.appChanged("B"))
 
         XCTAssertEqual(harness.actual, "JP")
@@ -284,6 +322,7 @@ final class PrivateSelectionReconciliationTests: XCTestCase {
         harness.actions.send(.appChanged("C"))
         harness.receivePrivateActivation()
         harness.finishPrivateActivation()
+        harness.observe()
 
         XCTAssertEqual(harness.actual, "EN")
         XCTAssertEqual(harness.cache["C"], "EN")
@@ -303,6 +342,7 @@ final class PrivateSelectionReconciliationTests: XCTestCase {
         harness.receivePrivateActivation()
         XCTAssertEqual(harness.state.inputSource, "FR")
         harness.finishPrivateActivation()
+        harness.observe()
 
         XCTAssertEqual(harness.actual, "FR")
         XCTAssertEqual(harness.state.inputSource, "FR")
@@ -317,6 +357,7 @@ final class PrivateSelectionReconciliationTests: XCTestCase {
         harness.observe()
         harness.receivePrivateActivation()
         harness.finishPrivateActivation()
+        harness.observe()
 
         XCTAssertEqual(harness.actual, "FR")
         XCTAssertEqual(harness.state.inputSource, "FR")
@@ -335,6 +376,7 @@ final class PrivateSelectionReconciliationTests: XCTestCase {
 
         harness.receivePrivateActivation()
         harness.finishPrivateActivation()
+        harness.observe()
 
         XCTAssertEqual(harness.actual, "EN")
         XCTAssertEqual(harness.cache["B"], "EN")
@@ -351,6 +393,7 @@ final class PrivateSelectionReconciliationTests: XCTestCase {
 
         harness.receivePrivateActivation()
         harness.finishPrivateActivation()
+        harness.observe()
 
         XCTAssertEqual(harness.actual, "JP")
         XCTAssertEqual(harness.cache["A"], "JP")
@@ -362,11 +405,245 @@ final class PrivateSelectionReconciliationTests: XCTestCase {
         harness.actions.send(.switchInputSourceByShortcut("CH"))
         harness.observe()
         XCTAssertEqual(harness.state.inputSource, "CH")
-        harness.finishPrivateActivation(allowFallback: false)
+        harness.finishPrivateActivation(result: nil)
+        harness.observe()
 
         XCTAssertEqual(harness.actual, "EN")
         XCTAssertEqual(harness.state.inputSource, "EN")
         XCTAssertEqual(harness.cache["A"], "EN")
+    }
+
+    func testReceiveTimeoutPreservesSourceQueuedForAnAlreadyMatchingTabOrTabWithoutRule() {
+        for cache in [["B": "JP"], [:]] {
+            let harness = Harness(cache: cache, privateSources: ["CH", "JP"])
+            harness.actual = "JP"
+            harness.observe()
+            harness.actions.send(.switchInputSourceByShortcut("CH"))
+            harness.actions.send(.appChanged("B"))
+            harness.receivePrivateActivation()
+            harness.finishPrivateActivation(result: nil)
+
+            XCTAssertEqual(harness.privateRequests, ["CH", "JP"])
+            XCTAssertEqual(harness.actual, "CH")
+            XCTAssertEqual(harness.cache["B"], "JP")
+            harness.finishPrivateActivation(result: .failure(.transport(kCFMessagePortReceiveTimeout)))
+            harness.reachDeliveryDeadline()
+            harness.observe()
+
+            XCTAssertEqual(harness.state.inputSource, "CH")
+            XCTAssertEqual(harness.cache["B"], "JP", "Initial cache \(cache)")
+        }
+    }
+
+    func testReceiveTimeoutPreservesRememberedSourceWhenNotificationArrivesInAnotherTab() {
+        let harness = Harness(cache: ["B": "CH", "C": "EN"])
+        harness.actions.send(.appChanged("B"))
+        harness.finishPrivateActivation(result: .failure(.transport(kCFMessagePortReceiveTimeout)))
+        harness.observe()
+
+        XCTAssertEqual(harness.state.inputSource, "EN")
+        XCTAssertEqual(harness.cache["B"], "CH")
+        XCTAssertTrue(harness.activated.isEmpty)
+
+        harness.actual = "CH"
+        harness.actions.send(.appChanged("C"))
+        harness.reachDeliveryDeadline()
+        harness.observe()
+        XCTAssertEqual(harness.activated, ["EN"])
+
+        harness.actions.send(.appChanged("B"))
+        harness.observe()
+        XCTAssertEqual(harness.state.inputSource, "CH")
+    }
+
+    func testReceiveTimeoutStillCachesANewManualSource() {
+        let harness = Harness(cache: ["B": "CH"])
+        harness.actions.send(.appChanged("B"))
+        harness.finishPrivateActivation(result: .failure(.transport(kCFMessagePortReceiveTimeout)))
+        harness.actual = "FR"
+        harness.observe()
+        harness.reachDeliveryDeadline()
+
+        XCTAssertEqual(harness.state.inputSource, "FR")
+        XCTAssertEqual(harness.cache["B"], "FR")
+        XCTAssertTrue(harness.activated.isEmpty)
+    }
+
+    func testReceiveTimeoutProtectsTheNextTabsSourceWhenActivationArrivesAfterTheTabSwitch() {
+        for target in ["EN", "JP"] {
+            let harness = afterCHReceiveTimeout(cache: ["B": target])
+            harness.actions.send(.appChanged("B"))
+            harness.receivePrivateActivation()
+            XCTAssertEqual(harness.state.inputSource, target)
+            XCTAssertEqual(harness.cache["B"], target)
+
+            harness.reachDeliveryDeadline()
+            if target == "JP" {
+                harness.receivePrivateActivation()
+                harness.finishPrivateActivation()
+            }
+            harness.observe()
+
+            XCTAssertEqual(harness.actual, target)
+            XCTAssertEqual(harness.cache["B"], target)
+            XCTAssertEqual(harness.activated, ["CH", target])
+        }
+    }
+
+    func testReceiveTimeoutKeepsOnlyTheLatestTerminalRequest() {
+        let harness = afterCHReceiveTimeout()
+        harness.actions.send(.terminalSelection("JP"))
+        harness.actions.send(.terminalSelection("EN"))
+        harness.actual = "CH"
+        harness.reachDeliveryDeadline()
+        harness.observe()
+
+        XCTAssertEqual(harness.privateRequests, ["CH"])
+        XCTAssertEqual(harness.cache["A"], "EN")
+        XCTAssertEqual(harness.activated, ["EN"])
+    }
+
+    func testReceiveTimeoutHonorsManualChoiceAfterTheOriginalDeadline() {
+        for pollFirst in [true, false] {
+            let harness = afterCHReceiveTimeout()
+            harness.actions.send(.switchInputSourceByShortcut("JP"))
+            harness.reachDeliveryDeadline()
+            XCTAssertEqual(harness.privateRequests, ["CH", "JP"])
+            harness.now = 0.4
+            harness.actual = "CH"
+            if pollFirst { harness.observe() }
+            harness.finishPrivateActivation(result: .failure(.rejected(-50)))
+            harness.observe()
+
+            XCTAssertEqual(harness.actual, "CH")
+            XCTAssertEqual(harness.cache["A"], "CH")
+            XCTAssertFalse(harness.activated.contains("JP"))
+        }
+    }
+
+    func testReceiveTimeoutDoesNotReapplyAfterFocusOrSourceChanges() {
+        for (pid, source) in [(pid_t(200), "EN"), (pid_t(100), "FR")] {
+            let harness = afterCHReceiveTimeout()
+            harness.actions.send(.switchInputSourceByShortcut("JP"))
+            harness.focusPID = pid
+            harness.actual = source
+            harness.reachDeliveryDeadline()
+            harness.observe()
+
+            XCTAssertEqual(harness.privateRequests, ["CH"])
+            XCTAssertEqual(harness.state.inputSource, source)
+            XCTAssertTrue(harness.activated.isEmpty)
+        }
+    }
+
+    private func afterCHReceiveTimeout(cache: [String: String] = [:]) -> Harness {
+        let harness = Harness(cache: cache, privateSources: ["CH", "JP"])
+        harness.actions.send(.switchInputSourceByShortcut("CH"))
+        harness.now = 0.25
+        harness.finishPrivateActivation(result: .failure(.transport(kCFMessagePortReceiveTimeout)))
+        return harness
+    }
+
+    func testLateActivationBeforeFirstPollAllowsManualReturnToOriginalSource() {
+        let harness = Harness(cache: ["B": "CH"])
+        harness.actions.send(.appChanged("B"))
+        harness.finishPrivateActivation(result: .failure(.transport(kCFMessagePortReceiveTimeout)))
+        harness.receivePrivateActivation()
+        XCTAssertEqual(harness.state.inputSource, "CH")
+
+        harness.actual = "EN"
+        harness.observe()
+        harness.reachDeliveryDeadline()
+
+        XCTAssertEqual(harness.state.inputSource, "EN")
+        XCTAssertEqual(harness.cache["B"], "EN")
+        XCTAssertEqual(harness.activated, ["CH"])
+    }
+
+    func testReceiveTimeoutPreservesTerminalRestoreButRollsBackQueuedShortcut() {
+        let harness = Harness(privateSources: ["CH", "JP"])
+        harness.actions.send(.terminalSelection("CH"))
+        harness.finishPrivateActivation(result: .failure(.transport(kCFMessagePortReceiveTimeout)))
+        harness.observe()
+
+        XCTAssertEqual(harness.state.inputSource, "EN")
+        XCTAssertEqual(harness.cache["A"], "CH")
+        XCTAssertTrue(harness.activated.isEmpty)
+
+        harness.reachDeliveryDeadline()
+        harness.actions.send(.terminalSelection("CH"))
+        harness.actions.send(.switchInputSourceByShortcut("JP"))
+        harness.finishPrivateActivation(result: nil)
+        XCTAssertEqual(harness.privateRequests, ["CH", "CH", "JP"])
+        harness.finishPrivateActivation(result: .failure(.transport(kCFMessagePortReceiveTimeout)))
+        harness.reachDeliveryDeadline()
+
+        XCTAssertEqual(harness.state.inputSource, "EN")
+        XCTAssertEqual(harness.cache["A"], "EN")
+        XCTAssertTrue(harness.activated.isEmpty)
+    }
+
+    func testReceiveTimeoutRollsBackShortcutBeforeLeavingTheTabWithoutAPoll() {
+        let harness = Harness()
+        harness.actions.send(.switchInputSourceByShortcut("CH"))
+        XCTAssertEqual(harness.cache["A"], "CH")
+        harness.finishPrivateActivation(result: .failure(.transport(kCFMessagePortReceiveTimeout)))
+
+        XCTAssertEqual(harness.state.inputSource, "EN")
+        XCTAssertEqual(harness.cache["A"], "EN")
+        harness.actions.send(.appChanged("B"))
+        harness.reachDeliveryDeadline()
+        harness.actions.send(.appChanged("A"))
+        XCTAssertEqual(harness.state.inputSource, "EN")
+        XCTAssertEqual(harness.privateRequests, ["CH"])
+    }
+
+    func testLateShortcutSuccessIsRememberedEvenWhenItsNotificationArrivesInAnotherTab() {
+        enum Confirmation: CaseIterable { case tabChange, deadline, afterDeadline }
+        for timing in Confirmation.allCases {
+            let harness = afterCHReceiveTimeout(cache: ["B": "EN"])
+            XCTAssertEqual(harness.cache["A"], "EN")
+            if timing == .afterDeadline { harness.reachDeliveryDeadline() }
+            harness.actual = "CH"
+            if timing == .deadline { harness.reachDeliveryDeadline() }
+
+            harness.actions.send(.appChanged("B"))
+            if timing == .tabChange { harness.reachDeliveryDeadline() }
+            harness.observe()
+            XCTAssertEqual(harness.actual, "EN", "\(timing)")
+            XCTAssertEqual(harness.cache["B"], "EN", "\(timing)")
+            harness.actions.send(.appChanged("A"))
+            XCTAssertEqual(harness.cache["A"], "CH", "\(timing)")
+            XCTAssertEqual(harness.state.inputSource, "CH", "\(timing)")
+        }
+    }
+
+    func testReceiveTimeoutDoesNotSuppressTheOriginalSourceInAnotherTab() {
+        let harness = Harness(cache: ["B": "CH", "C": "FR"])
+        harness.actions.send(.appChanged("B"))
+        harness.finishPrivateActivation(result: .failure(.transport(kCFMessagePortReceiveTimeout)))
+        harness.observe()
+        harness.actions.send(.appChanged("C"))
+        harness.reachDeliveryDeadline()
+        XCTAssertEqual(harness.activated, ["FR"])
+
+        harness.actual = "EN"
+        harness.observe()
+
+        XCTAssertEqual(harness.state.inputSource, "EN")
+        XCTAssertEqual(harness.cache["B"], "CH")
+        XCTAssertEqual(harness.cache["C"], "EN")
+    }
+
+    func testSendTimeoutFallsBackOnce() {
+        let harness = Harness()
+        harness.actions.send(.switchInputSourceByShortcut("CH"))
+        harness.finishPrivateActivation(result: .failure(.transport(kCFMessagePortSendTimeout)))
+        harness.observe()
+
+        XCTAssertEqual(harness.activated, ["CH"])
+        XCTAssertEqual(harness.state.inputSource, "CH")
+        XCTAssertEqual(harness.cache["A"], "CH")
     }
 
     func testCompletionBeforeNotificationPreservesNewerManualSource() {
@@ -374,6 +651,7 @@ final class PrivateSelectionReconciliationTests: XCTestCase {
         harness.actions.send(.switchInputSourceByShortcut("CH"))
         harness.actual = "FR"
         harness.finishPrivateActivation()
+        harness.observe()
 
         XCTAssertEqual(harness.actual, "FR")
         XCTAssertEqual(harness.state.inputSource, "FR")
@@ -386,7 +664,8 @@ final class PrivateSelectionReconciliationTests: XCTestCase {
         harness.actions.send(.switchInputSourceByShortcut("CH"))
         harness.actions.send(.appChanged("B"))
         harness.actual = "FR"
-        harness.finishPrivateActivation()
+        harness.finishPrivateActivation(result: nil)
+        harness.observe()
 
         XCTAssertEqual(harness.actual, "FR")
         XCTAssertEqual(harness.state.inputSource, "FR")
@@ -398,6 +677,7 @@ final class PrivateSelectionReconciliationTests: XCTestCase {
         let harness = Harness()
         harness.actions.send(.switchInputSourceByShortcut("CH"))
         harness.finishPrivateActivation()
+        harness.observe()
 
         XCTAssertEqual(harness.actual, "CH")
         XCTAssertEqual(harness.state.inputSource, "CH")
@@ -413,6 +693,7 @@ final class PrivateSelectionReconciliationTests: XCTestCase {
         XCTAssertEqual(harness.state.inputSource, "CH")
         XCTAssertEqual(harness.cache["B"], "CH")
         harness.finishPrivateActivation()
+        harness.observe()
 
         XCTAssertEqual(harness.actual, "CH")
         XCTAssertEqual(harness.cache["B"], "CH")
@@ -424,6 +705,7 @@ final class PrivateSelectionReconciliationTests: XCTestCase {
         harness.actual = "CH"
         harness.actions.send(.appChanged("B"))
         harness.finishPrivateActivation()
+        harness.observe()
 
         XCTAssertEqual(harness.actual, "CH")
         XCTAssertEqual(harness.cache["B"], "CH")
@@ -438,6 +720,7 @@ final class PrivateSelectionReconciliationTests: XCTestCase {
         harness.actions.send(.appChanged("B"))
         XCTAssertEqual(harness.state.inputSource, "FR")
         harness.finishPrivateActivation()
+        harness.observe()
 
         XCTAssertEqual(harness.actual, "FR")
         XCTAssertEqual(harness.cache["B"], "FR")
@@ -450,17 +733,23 @@ final class PrivateSelectionReconciliationTests: XCTestCase {
 
         let actions = SourceReconciliationCore.SerializedActionRelay<Action>(onFault: { XCTFail("Unexpected fault: \($0)") })
         var actual = "EN"
+        var now = 0.0
+        var focusPID: pid_t = 100
         var cache: [String: String]
+        private(set) var privateRequests: [String] = []
         private(set) var activated: [String] = []
         @Published private(set) var state = Snapshot(appKind: "A", inputSource: "EN", inputSourceChangeReason: "noChanges")
 
+        private let privateSources: Set<String>
         private var queue = InputSourceSwitcher.PrivateSelectionQueue<String>()
-        private var transactionID: UUID?
+        private var request: PrivateInputSourceSelector.Request?
+        private var waiting: PrivateInputSourceSelector.Request?
         private let tokens = PassthroughSubject<Void, Never>()
         private var observations: AnyCancellable?
 
-        init(cache: [String: String] = [:]) {
+        init(cache: [String: String] = [:], privateSources: Set<String> = ["CH"]) {
             self.cache = cache
+            self.privateSources = privateSources
             SourceReconciliationCore.states(
                 actions: actions.publisher,
                 initial: state,
@@ -469,13 +758,16 @@ final class PrivateSelectionReconciliationTests: XCTestCase {
                     return SourceReconciliationCore.Dependencies(
                         readActual: { self.readActual() },
                         rule: { context in self.cache[context].map { ($0, "cached") } },
-                        select: { source, _ in self.select(source) },
-                        cache: { context, source in self.cache[context] = source },
+                        select: { source, _, origin in self.select(source, origin: origin) },
+                        cache: { context, source, _ in
+                            guard source != self.queue.status.unconfirmedBaseline else { return }
+                            self.cache[context] = source
+                        },
                         noChanges: "noChanges", system: "system", shortcut: "shortcut",
-                        prepareForContextChange: { _ in
-                            let wasBusy = self.queue.isBusy
-                            self.queue.discardPending(current: self.actual)
-                            return wasBusy
+                        prepareForContextChange: {
+                            let change = self.queue.prepareForContextChange(current: self.actual)
+                            self.request?.cancel()
+                            return change
                         }
                     )
                 },
@@ -483,7 +775,7 @@ final class PrivateSelectionReconciliationTests: XCTestCase {
             )
             .assign(to: &$state)
             observations = SourceReconciliationCore.observations(
-                tokens: tokens.eraseToAnyPublisher(),
+                tokens: tokens.merge(with: queue.reconciliationRequested).eraseToAnyPublisher(),
                 readActual: { [unowned self] in readActual() },
                 observed: { _ in }
             )
@@ -495,37 +787,71 @@ final class PrivateSelectionReconciliationTests: XCTestCase {
         }
 
         func receivePrivateActivation() {
-            actual = "CH"
-            activated.append("CH")
+            guard let target = privateRequests.last else { return XCTFail("No private activation requested") }
+            activate(target)
             observe()
         }
 
-        func finishPrivateActivation(allowFallback: Bool = true) {
-            guard let id = transactionID else { return XCTFail("No private activation in flight") }
-            transactionID = nil
-            let fallback: (() -> Void)? = allowFallback && actual != "CH" ? { self.activate("CH") } : nil
-            let next = queue.finish(id, current: actual, fallback: fallback)
+        func finishPrivateActivation(result: Result<Void, PrivateInputSourceSelector.Failure>? = .success(())) {
+            guard let request, let target = privateRequests.last else {
+                return XCTFail("No private activation in flight")
+            }
+            let isValid = request.validationFailure(focusPID: { focusPID }, now: { now }) == nil
+            let next = queue.finish(
+                request, current: actual, result: isValid ? result : nil, waitForDelivery: { self.waiting = request }
+            ) { _ in self.activate(target) }
+            self.request = nil
             next?()
-            observe()
+        }
+
+        func reachDeliveryDeadline() {
+            guard let waiting else { return XCTFail("No delivery pending") }
+            now = waiting.deadline
+            self.waiting = nil
+            let next = queue.release(waiting, current: actual)
+            next?()
         }
 
         private func readActual() -> String {
-            if queue.isUnexpectedSource(actual) { select(actual) }
+            if let request, !request.isCancelled, request.deadline <= now || request.pid != focusPID {
+                cancelPrivateSelection()
+            }
+            if queue.isUnexpectedSource(actual) {
+                cancelPrivateSelection()
+                let source = actual
+                let pid = focusPID
+                queue.enqueue(target: source, current: source) { [weak self] in
+                    guard self?.focusPID == pid, self?.actual != source else { return }
+                    self?.activate(source)
+                }
+            }
             return queue.sourceForReconciliation(actual)
         }
 
-        private func select(_ source: String) {
-            queue.discardPending(current: actual)
+        private func cancelPrivateSelection() {
+            queue.discardPending(current: queue.isBusy ? actual : nil)
+            request?.cancel()
+        }
+
+        private func select(_ source: String, origin: InputSourceSelectionOrigin) {
+            cancelPrivateSelection()
             if queue.isBusy {
-                queue.enqueue(target: source, current: actual) { [weak self] in self?.apply(source) }
+                let pid = focusPID
+                queue.enqueue(target: source, current: actual, origin: origin) { [weak self] in
+                    guard self?.focusPID == pid else { return }
+                    self?.apply(source, origin: origin)
+                }
             } else {
-                apply(source)
+                apply(source, origin: origin)
             }
         }
 
-        private func apply(_ source: String) {
-            if source == "CH" {
-                transactionID = queue.begin(target: source, current: actual)
+        private func apply(_ source: String, origin: InputSourceSelectionOrigin) {
+            if privateSources.contains(source) {
+                let request = PrivateInputSourceSelector.Request(pid: focusPID, data: Data(), deadline: now + 0.3)
+                queue.begin(request, target: source, current: actual, origin: origin)
+                self.request = request
+                privateRequests.append(source)
             } else {
                 activate(source)
             }

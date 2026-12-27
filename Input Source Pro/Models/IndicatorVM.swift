@@ -273,12 +273,7 @@ extension IndicatorVM {
         }
     }
 
-    enum Action {
-        case start
-        case appChanged(AppKind)
-        case switchInputSourceByShortcut(InputSource)
-        case inputSourceChanged(InputSource)
-    }
+    typealias Action = SourceReconciliationCore.Action<AppKind, InputSource>
 
     func send(_ action: Action) {
         actionRelay.send(action)
@@ -340,25 +335,20 @@ extension IndicatorVM {
                     guard let status = preferencesVM.getAppAutoSwitchKeyboard(app) else { return nil }
                     return (status.inputSource, .appSpecified(status))
                 },
-                select: { source, app in inputSourceVM.select(inputSource: source, app: app?.getApp()) },
-                cache: { app, source in self.applicationVM.cacheKeyboardFor(app, keyboard: source) },
+                select: { source, app, origin in
+                    inputSourceVM.select(inputSource: source, app: app?.getApp(), origin: origin)
+                },
+                cache: { app, source, reason in
+                    self.applicationVM.cacheKeyboardFor(app, keyboard: source, reason: reason)
+                },
                 noChanges: .noChanges,
                 system: .system,
                 shortcut: .shortcut,
-                prepareForContextChange: { _ in InputSourceSwitcher.prepareForContextChange() }
+                prepareForContextChange: InputSourceSwitcher.prepareForContextChange
             )
         }
-        let coreActions = actionRelay.publisher.map { action -> SourceReconciliationCore.Action<AppKind, InputSource> in
-            switch action {
-            case .start: return .start
-            case let .appChanged(app): return .appChanged(app)
-            case let .switchInputSourceByShortcut(source): return .switchInputSourceByShortcut(source)
-            case let .inputSourceChanged(source): return .inputSourceChanged(source)
-            }
-        }
-        .eraseToAnyPublisher()
         SourceReconciliationCore.states(
-            actions: coreActions,
+            actions: actionRelay.publisher,
             initial: initial,
             dependencies: dependencies,
             sameContext: { $0.isSameAppOrWebsite(with: $1, detectAddressBar: true) }
@@ -385,7 +375,7 @@ extension IndicatorVM {
             .store(in: cancelBag)
 
         applicationVM.terminalSwitches
-            .sink(receiveValue: { [weak self] in self?.send(.switchInputSourceByShortcut($0)) })
+            .sink(receiveValue: { [weak self] in self?.send(.terminalSelection($0)) })
             .store(in: cancelBag)
 
         preferencesVM.undoRedoChanges

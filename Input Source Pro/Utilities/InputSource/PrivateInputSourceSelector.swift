@@ -12,6 +12,21 @@ enum PrivateInputSourceSelector {
         case noPort, invalidReply, cancelled, timedOut
         case transport(Int32)
         case rejected(Int32)
+
+        var isReceiveTimeout: Bool { self == .transport(kCFMessagePortReceiveTimeout) }
+
+        var allowsTISFallback: Bool {
+            switch self {
+            case .cancelled, .focusChanged, .invalidSource, .timedOut:
+                return false
+            case .transport:
+                // The app may still handle the delivered request. Publishing its source
+                // through TIS first can make the app skip opening the input method.
+                return !isReceiveTimeout
+            case .unavailable, .noFocus, .serialization, .noPort, .invalidReply, .rejected:
+                return true
+            }
+        }
     }
 
     // Only the immutable serialized payload crosses threads; Carbon source

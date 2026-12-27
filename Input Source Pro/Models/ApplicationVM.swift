@@ -32,10 +32,28 @@ final class ApplicationVM: ObservableObject {
         let terminal: Terminal
         let tty: String
         let writer: TerminalProcess.Identity
-        let source: InputSource
+        var source: InputSource
         let epoch: UInt64
+        let shortcutTarget: InputSource?
     }
-    private var pendingPaneKeyboard: PaneKeyboardObservation?
+    private enum PaneKeyboard {
+        case verifying(PaneKeyboardObservation)
+        case verified(PaneKeyboardObservation)
+        case superseded(tty: String, shortcut: InputSource)
+
+        var observation: PaneKeyboardObservation? {
+            switch self {
+            case let .verifying(value), let .verified(value): return value
+            case .superseded: return nil
+            }
+        }
+
+        func supersedes(_ source: InputSource?, unconfirmed: InputSource?, on tty: String) -> Bool {
+            guard case let .superseded(pane, shortcut) = self, pane == tty else { return false }
+            return shortcut == source || shortcut == unconfirmed
+        }
+    }
+    private var paneKeyboard: PaneKeyboard?
     private var verifyingPaneKeyboard = false
     private struct FocusedControlWriter {
         let app: NSRunningApplication
@@ -90,6 +108,9 @@ final class ApplicationVM: ObservableObject {
         }
         var temporaryInputWindowRestored: AnyPublisher<Void, Never> = Empty().eraseToAnyPublisher()
         var inputSourceForReconciliation: @MainActor () -> InputSource = { InputSourceSwitcher.inputSourceForReconciliation() }
+        var privateSelection: @MainActor () -> InputSourceSwitcher.PrivateSelectionQueue<InputSource>.Status = {
+            InputSourceSwitcher.privateSelectionStatus
+        }
         var hasKeyboardFocus: (pid_t) -> Bool = { _ in true }
 
         @MainActor static func live(_ preferencesVM: PreferencesVM) -> Self {
@@ -321,44 +342,81 @@ extension ApplicationVM {
 
     static let terminalPanelRecheckInterval: TimeInterval = 0.5
 
-    /// TIS can announce the new window's source before its app or pane is
-    /// published. Only update a controlled pane after confirming it still has focus.
-    func cacheKeyboardFor(_ context: AppKind, keyboard: InputSource) {
-        pendingPaneKeyboard = nil
+    /// TIS can announce the new window's source before its app or pane is published.
+    func cacheKeyboardFor(
+        _ context: AppKind,
+        keyboard: InputSource,
+        reason: SourceReconciliationCore.CacheReason = .observation
+    ) {
+        let previous = paneKeyboard
+        paneKeyboard = nil
+        let selection = environment.privateSelection()
+        guard keyboard != selection.unconfirmedBaseline else { return }
         guard let pane = preferencesVM.controlledTerminalPane(context) else {
             preferencesVM.cacheKeyboardFor(context, keyboard: keyboard)
             return
         }
         let app = context.getApp()
-        guard preferencesVM.terminalControl.current(on: pane.tty, in: pane.terminal) != keyboard,
+        if reason == .observation,
+           previous?.supersedes(keyboard, unconfirmed: selection.unconfirmedShortcut, on: pane.tty) == true {
+            paneKeyboard = previous
+            return
+        }
+        if reason == .observation, var observation = previous?.observation, let target = observation.shortcutTarget,
+           target == keyboard || target == selection.unconfirmedShortcut,
+           observation.app == app, observation.terminal == pane.terminal, observation.tty == pane.tty {
+            if case .verifying = previous {
+                observation.source = keyboard
+                paneKeyboard = .verifying(observation)
+                return
+            }
+            guard isCurrentWriter(observation),
+                  preferencesVM.terminalControl.current(on: pane.tty, in: pane.terminal) == observation.source else { return }
+            preferencesVM.terminalControl.follow(keyboard, on: pane.tty, in: pane.terminal)
+            if target == selection.unconfirmedShortcut {
+                observation.source = keyboard
+                paneKeyboard = .verified(observation)
+            }
+            return
+        }
+        guard selection.unconfirmedShortcut != nil || preferencesVM.terminalControl.current(on: pane.tty, in: pane.terminal) != keyboard,
               currentTerminalForControl() == app,
               let writer = preferencesVM.terminalControl.activeWriter(on: pane.tty, in: pane.terminal) else { return }
-        pendingPaneKeyboard = PaneKeyboardObservation(
+        paneKeyboard = .verifying(PaneKeyboardObservation(
             app: app, terminal: pane.terminal, tty: pane.tty, writer: writer, source: keyboard,
-            epoch: preferencesVM.terminalControl.epoch
-        )
+            epoch: preferencesVM.terminalControl.epoch,
+            shortcutTarget: reason == .shortcut ? keyboard : selection.unconfirmedShortcut
+        ))
         guard !verifyingPaneKeyboard else { return }
         verifyingPaneKeyboard = true
         Task { @MainActor in
             defer { verifyingPaneKeyboard = false }
-            while let observation = pendingPaneKeyboard {
+            while case let .verifying(observation) = paneKeyboard {
                 let reading = await verifiedTerminalReading(for: observation.app)
-                guard pendingPaneKeyboard?.id == observation.id else { continue }
-                if let tty = reading?.tty { followObservedKeyboard(in: observation.app, on: tty) }
-                pendingPaneKeyboard = nil
+                guard case let .verifying(current) = paneKeyboard, current.id == observation.id else { continue }
+                guard let tty = reading?.tty, tty == current.tty else {
+                    paneKeyboard = nil
+                    continue
+                }
+                followObservedKeyboard(in: observation.app, on: tty)
             }
         }
     }
 
     private func followObservedKeyboard(in app: NSRunningApplication, on tty: String) {
-        guard let observation = pendingPaneKeyboard, observation.app == app, observation.tty == tty else { return }
-        pendingPaneKeyboard = nil
-        guard currentTerminalForControl() == app,
-              preferencesVM.terminalControl.acceptsCommands(from: observation.epoch, in: observation.terminal),
-              preferencesVM.terminalControl.activeWriter(on: tty, in: observation.terminal) == observation.writer,
-              terminalWriterState(observation.writer, on: tty) == .foreground,
-              environment.inputSourceForReconciliation() == observation.source else { return }
-        preferencesVM.terminalControl.follow(observation.source, on: tty, in: observation.terminal)
+        guard case let .verifying(observation) = paneKeyboard, observation.app == app, observation.tty == tty else { return }
+        paneKeyboard = nil
+        guard currentTerminalForControl() == app, isCurrentWriter(observation) else { return }
+        let actual = environment.inputSourceForReconciliation()
+        guard actual == observation.source || actual == observation.shortcutTarget else { return }
+        preferencesVM.terminalControl.follow(actual, on: tty, in: observation.terminal)
+        if observation.shortcutTarget != nil, actual == observation.source { paneKeyboard = .verified(observation) }
+    }
+
+    private func isCurrentWriter(_ observation: PaneKeyboardObservation) -> Bool {
+        preferencesVM.terminalControl.acceptsCommands(from: observation.epoch, in: observation.terminal)
+            && preferencesVM.terminalControl.activeWriter(on: observation.tty, in: observation.terminal) == observation.writer
+            && terminalWriterState(observation.writer, on: observation.tty) == .foreground
     }
 
     /// What programs wrote on the control pipe: `isp:` lines, handled in order.
@@ -683,13 +741,16 @@ extension ApplicationVM {
             }
         case let .push(id):
             if let source = resolve(id) {
-                let live = focusedTerminal.map { ($0, environment.inputSourceForReconciliation()) }
+                let live = focusedTerminal.map { (terminal: $0, source: environment.inputSourceForReconciliation()) }
+                let selection = environment.privateSelection()
                 // TIS can already know about a manual switch whose notification
                 // hasn't arrived. Sample it only for the writer that stayed in
                 // focus; a resumed pane still needs its own remembered source.
                 let useLiveForCurrentWriter = previousFocus?.app == focusedApp && previousFocus?.tty == tty
                     && previousFocus?.writer == writer && previousFocus?.focusRevision == terminalFocusRevision
-                    && previousWriter == writer && !InputSourceSwitcher.hasSupersededPrivateSelection
+                    && previousWriter == writer && !selection.hasSupersededSelection
+                    && live?.source != selection.unconfirmedBaseline
+                    && paneKeyboard?.supersedes(live?.source, unconfirmed: selection.unconfirmedShortcut, on: tty) != true
                 preferencesVM.terminalControl.push(
                     source, on: tty, writer: writer, live: live, useLiveForCurrentWriter: useLiveForCurrentWriter, epoch: epoch
                 )
@@ -699,6 +760,13 @@ extension ApplicationVM {
             target = preferencesVM.terminalControl.pop(on: tty, writer: writer, in: focusedTerminal, epoch: epoch)
         case .release:
             preferencesVM.terminalControl.release(tty, writer: writer)
+        }
+        let observation = paneKeyboard?.observation
+        if target != nil || (message.command == .release && (previousWriter == writer || observation?.writer == writer)),
+           observation?.tty == tty || appKind.flatMap(preferencesVM.controlledTerminalPane)?.tty == tty {
+            let selection = environment.privateSelection()
+            let shortcut = selection.inFlightShortcut ?? (focusedApp == nil ? selection.unconfirmedShortcut : nil)
+            paneKeyboard = shortcut.map { .superseded(tty: tty, shortcut: $0) }
         }
         // Consecutive commands in one delivery stack their preceding result,
         // even while the system is still applying that selection.
@@ -720,7 +788,7 @@ extension ApplicationVM {
         }
         // A focus-gained hook may repeat its selection when ISP's temporary
         // window hands focus back. Opening that window again would retrigger the hook.
-        if let target, target != environment.inputSourceForReconciliation() || InputSourceSwitcher.hasSupersededPrivateSelection {
+        if let target, target != environment.inputSourceForReconciliation() || environment.privateSelection().needsReapplication {
             terminalSwitches.send(target)
         }
         return nil

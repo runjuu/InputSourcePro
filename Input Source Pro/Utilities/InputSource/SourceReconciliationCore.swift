@@ -1,5 +1,10 @@
 import Combine
 
+enum InputSourceSelectionOrigin: Equatable {
+    case automatic
+    case shortcut
+}
+
 /// Shared PRODUCTION reconciliation implementation, specialized with immutable test values
 /// in the hostless SwiftPM XCTest target. This file is compiled into the app's target too.
 /// No AppKit, TIS, preference store or timer is ever created here.
@@ -14,6 +19,7 @@ enum SourceReconciliationCore {
     enum Action<Context, Source> {
         case start
         case appChanged(Context)
+        case terminalSelection(Source)
         case switchInputSourceByShortcut(Source)
         case inputSourceChanged(Source)
     }
@@ -123,17 +129,23 @@ enum SourceReconciliationCore {
         }
     }
 
+    enum CacheReason {
+        case selection
+        case shortcut
+        case observation
+    }
+
     struct Dependencies<Context, Source, Reason> {
         let readActual: () -> Source
         let rule: (Context) -> (inputSource: Source, reason: Reason)?
-        let select: (Source, Context?) -> Void
-        let cache: (Context, Source) -> Void
+        let select: (Source, Context?, InputSourceSelectionOrigin) -> Void
+        let cache: (Context, Source, CacheReason) -> Void
         let noChanges: Reason
         let system: Reason
         let shortcut: Reason
         // An in-flight selection requires reapplying the new context's choice,
         // even when TIS still reports that choice before the old request lands.
-        var prepareForContextChange: (Context) -> Bool = { _ in false }
+        var prepareForContextChange: () -> (pending: Bool, confirmedShortcut: Source?) = { (false, nil) }
     }
 
     /// Precisely mirrors R3 equality: source identity always matters, even at nil context.
@@ -157,8 +169,10 @@ enum SourceReconciliationCore {
         _ action: Action<Context, Source>,
         deps: Dependencies<Context, Source, Reason>
     ) -> Snapshot<Context, Source, Reason> {
-        func update(_ context: Context?, _ source: Source, _ reason: Reason) -> Snapshot<Context, Source, Reason> {
-            if let context = context { deps.cache(context, source) }
+        func update(
+            _ context: Context?, _ source: Source, _ reason: Reason, cacheAs: CacheReason = .selection
+        ) -> Snapshot<Context, Source, Reason> {
+            if let context { deps.cache(context, source, cacheAs) }
             return Snapshot(appKind: context, inputSource: source, inputSourceChangeReason: reason)
         }
 
@@ -166,26 +180,32 @@ enum SourceReconciliationCore {
         case .start:
             return state
         case let .appChanged(app):
-            let hasPendingSelection = deps.prepareForContextChange(app)
+            let (hasPendingSelection, confirmedShortcut) = deps.prepareForContextChange()
+            if let previous = state.appKind, let confirmedShortcut, confirmedShortcut != state.inputSource {
+                deps.cache(previous, confirmedShortcut, .observation)
+            }
             if let rule = deps.rule(app) {
                 let actual = deps.readActual()
                 if actual == rule.inputSource {
-                    if hasPendingSelection { deps.select(rule.inputSource, app) }
+                    if hasPendingSelection { deps.select(rule.inputSource, app, .automatic) }
                     return update(app, actual, deps.noChanges)
                 }
-                deps.select(rule.inputSource, app)
+                deps.select(rule.inputSource, app, .automatic)
                 return update(app, rule.inputSource, rule.reason)
             }
             let actual = deps.readActual()
-            if hasPendingSelection { deps.select(actual, app) }
+            if hasPendingSelection { deps.select(actual, app, .automatic) }
             let reason = actual == state.inputSource ? deps.noChanges : deps.system
             return update(app, actual, reason)
         case let .inputSourceChanged(source):
             guard source != state.inputSource else { return state }
-            return update(state.appKind, source, deps.system)
-        case let .switchInputSourceByShortcut(source):
-            deps.select(source, state.appKind)
+            return update(state.appKind, source, deps.system, cacheAs: .observation)
+        case let .terminalSelection(source):
+            deps.select(source, state.appKind, .automatic)
             return update(state.appKind, source, deps.shortcut)
+        case let .switchInputSourceByShortcut(source):
+            deps.select(source, state.appKind, .shortcut)
+            return update(state.appKind, source, deps.shortcut, cacheAs: .shortcut)
         }
     }
 

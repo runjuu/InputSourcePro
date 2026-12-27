@@ -152,8 +152,8 @@ final class CJKVSourceReconciliationTests: XCTestCase {
                     return SourceReconciliationCore.Dependencies(
                         readActual: { self.sourceForReconciliation() },
                         rule: { context in self.cache[context].map { ($0, "cached") } },
-                        select: { source, _ in self.select(source) },
-                        cache: { context, source in self.cache[context] = source },
+                        select: { source, _, _ in self.select(source) },
+                        cache: { context, source, _ in self.cache[context] = source },
                         noChanges: "noChanges",
                         system: "system",
                         shortcut: "shortcut"
