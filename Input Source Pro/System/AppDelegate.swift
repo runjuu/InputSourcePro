@@ -22,6 +22,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var pendingURLs: [URL] = []
 
     private var lastURLActionAt: Date?
+    private var lastSilentUpdateRestartAt: Date?
     private var pendingPreferencesOpen: DispatchWorkItem?
     static let urlActivationSuppressionWindow: TimeInterval = 2
     static let urlActivationGrace: TimeInterval = 0.35
@@ -84,9 +85,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         )
         
         LaunchAtLogin.migrateIfNeeded()
+        let isSilentUpdateRestart = preferencesVM.consumeSilentUpdateRestart()
         openPreferencesAtFirstLaunch(
             previousBuildVersion: preferencesVM.preferences.prevInstalledBuildVersion,
-            currentBuildVersion: preferencesVM.preferences.buildVersion
+            currentBuildVersion: preferencesVM.preferences.buildVersion,
+            isSilentUpdateRestart: isSilentUpdateRestart
         )
         sendLaunchPing()
         updateInstallVersionInfo()
@@ -117,6 +120,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             // A check may have started and finished while this activation was pending.
             guard self.updateCheckGeneration == updateCheckGeneration else { return }
             guard !Self.shouldSuppressPreferences(lastURLActionAt: self.lastURLActionAt, now: Date()) else { return }
+            guard !Self.shouldSuppressPreferences(lastURLActionAt: self.lastSilentUpdateRestartAt, now: Date()) else { return }
             self.openPreferences()
         }
         pendingPreferencesOpen = openPreferences
@@ -138,7 +142,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @MainActor
-    func openPreferencesAtFirstLaunch(previousBuildVersion: Int, currentBuildVersion: Int) {
+    func openPreferencesAtFirstLaunch(
+        previousBuildVersion: Int,
+        currentBuildVersion: Int,
+        isSilentUpdateRestart: Bool = false
+    ) {
+        if isSilentUpdateRestart && previousBuildVersion != 0 {
+            lastSilentUpdateRestartAt = Date()
+            return
+        }
         if previousBuildVersion != currentBuildVersion {
             openPreferences()
         }

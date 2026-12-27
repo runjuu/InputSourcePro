@@ -326,6 +326,25 @@ struct GeneralSettingsView: View {
                         SettingsRowDivider()
 
                         SettingsToggleRow(
+                            title: "Automatically download and install updates".i18n(),
+                            isOn: Binding(
+                                get: { preferencesVM.automaticallyDownloadsUpdates },
+                                set: preferencesVM.setAutomaticallyDownloadsUpdates
+                            ),
+                            disabled: preferencesVM.updateCheckFrequency == .manual
+                        )
+                        .help("Download updates in the background and install them when the app quits.".i18n())
+                        SettingsRowDivider()
+
+                        SettingsToggleRow(
+                            title: "Automatically restart after installing".i18n(),
+                            isOn: $preferencesVM.automaticallyRestartsAfterUpdate,
+                            disabled: !preferencesVM.canAutomaticallyRestartAfterUpdate
+                        )
+                        .help("When an automatic update is ready, restart silently in the background once idle without opening Settings.".i18n())
+                        SettingsRowDivider()
+
+                        SettingsToggleRow(
                             title: "Receive beta updates".i18n(),
                             isOn: $preferencesVM.receivesBetaUpdates
                         )
