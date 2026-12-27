@@ -31,4 +31,10 @@ class NavigationVM: ObservableObject {
     }
 
     @Published var selection: Nav = .general
+    @Published var scrollToSettingsSyncRequestID: UUID?
+
+    func openSettingsSync() {
+        selection = .general
+        scrollToSettingsSyncRequestID = UUID()
+    }
 }
