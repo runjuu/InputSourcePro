@@ -2,6 +2,9 @@ import AppKit
 import AXSwift
 
 final class CaretFocusObserver {
+    // Some editors expose only window focus when switching between documents.
+    static let focusNotifications: [AXNotification] = [.focusedUIElementChanged, .focusedWindowChanged]
+
     struct Focus: Equatable {
         let element: UIElement?
         let state: CaretPalette.TextFocus
@@ -23,13 +26,15 @@ final class CaretFocusObserver {
         let stop: () -> Void
     }
 
-    typealias Connect = (pid_t, @escaping () -> Void) throws -> Connection
+    typealias Connect = (pid_t, @escaping (AXNotification) -> Void) throws -> Connection
+    typealias SelectionChange = (pid_t, TimeInterval) -> Void
 
     private let worker: Worker
 
     init(connect: @escaping Connect = CaretFocusObserver.connect,
+         onSelectionChange: @escaping SelectionChange = { _, _ in },
          onChange: @escaping (Update) -> Void) {
-        let worker = Worker(connect: connect, onChange: onChange)
+        let worker = Worker(connect: connect, onSelectionChange: onSelectionChange, onChange: onChange)
         self.worker = worker
         let thread = Thread { worker.run() }
         thread.name = "Input Source Pro cursor accessibility"
@@ -48,11 +53,11 @@ final class CaretFocusObserver {
         worker.requestWatch(pid: pid, generation: generation)
     }
 
-    private static func connect(pid: pid_t, changed: @escaping () -> Void) throws -> Connection {
+    private static func connect(pid: pid_t, changed: @escaping (AXNotification) -> Void) throws -> Connection {
         let application = UIElement(AXUIElementCreateApplication(pid))
         application.messagingTimeout = 0.25
-        let observer = try AXSwift.Observer(processID: pid) { _, _, _ in changed() }
-        for notification: AXNotification in [.focusedUIElementChanged, .focusedWindowChanged] {
+        let observer = try AXSwift.Observer(processID: pid) { _, _, notification in changed(notification) }
+        for notification in focusNotifications {
             do {
                 try observer.addNotification(notification, forElement: application)
             } catch AXError.notificationUnsupported {
@@ -60,6 +65,9 @@ final class CaretFocusObserver {
                 continue
             }
         }
+        // A temporary label may be the only caret consumer. Unsupported selection
+        // notifications must not prevent the helper from observing focus.
+        try? observer.addNotification(.selectedTextChanged, forElement: application)
         return Connection(read: {
             let element: UIElement?
             do {
@@ -101,6 +109,7 @@ final class CaretFocusObserver {
         private var requested = Request(pid: nil, generation: 0)
         private var watchScheduled = false
         private let connect: Connect
+        private let onSelectionChange: SelectionChange
         private let onChange: (Update) -> Void
         private var connection: Connection?
         private var focus: Focus?
@@ -109,8 +118,9 @@ final class CaretFocusObserver {
         private var retryTimer: Timer?
         private var retryDelay: TimeInterval = 0.25
 
-        init(connect: @escaping Connect, onChange: @escaping (Update) -> Void) {
+        init(connect: @escaping Connect, onSelectionChange: @escaping SelectionChange, onChange: @escaping (Update) -> Void) {
             self.connect = connect
+            self.onSelectionChange = onSelectionChange
             self.onChange = onChange
         }
 
@@ -186,7 +196,18 @@ final class CaretFocusObserver {
         private func connect(for request: Request) {
             guard isCurrent(request), active == request, let pid = request.pid else { return }
             do {
-                connection = try connect(pid) { [weak self] in self?.scheduleRefresh(for: request) }
+                connection = try connect(pid) { [weak self] notification in
+                    guard notification == .selectedTextChanged else {
+                        self?.scheduleRefresh(for: request)
+                        return
+                    }
+                    // Selection changes invalidate pending geometry without another AX focus read.
+                    let observedAt = ProcessInfo.processInfo.systemUptime
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.isCurrent(request) else { return }
+                        self.onSelectionChange(pid, observedAt)
+                    }
+                }
                 guard isCurrent(request) else { disconnect(); return }
                 refresh(for: request)
             } catch {

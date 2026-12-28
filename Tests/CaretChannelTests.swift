@@ -81,6 +81,8 @@ final class CaretChannelTests: XCTestCase {
     func testAuthenticatedPeersExchangeMessagesAndDisconnect() async throws {
         let url = try socketURL()
         let requirement = try ownRequirement()
+        let appConnected = expectation(description: "application accepted the helper")
+        let helperConnected = expectation(description: "helper connected to the application")
         let received = expectation(description: "private activity received")
         let disconnected = expectation(description: "helper stops when owner disconnects")
         let ready = expectation(description: "authenticated helper acknowledges connection")
@@ -88,18 +90,23 @@ final class CaretChannelTests: XCTestCase {
                                    onMessage: { message in
             XCTAssertEqual(message, .ready)
             ready.fulfill()
-        }, onConnectionChange: { _ in })
+        }, onConnectionChange: { connected in
+            if connected { appConnected.fulfill() }
+        })
         let helper = try CaretChannel(role: .helper, socketURL: url, requirement: requirement,
                                      onMessage: { [activity] message in
             XCTAssertEqual(message, .activity(activity))
             received.fulfill()
-        }, onConnectionChange: { [activity] connected in
-            if connected { app.send(.activity(activity)) }
+        }, onConnectionChange: { connected in
+            if connected { helperConnected.fulfill() }
             else { disconnected.fulfill() }
         })
         defer { helper.stop(); app.stop() }
         try app.start()
         try helper.start()
+        // The helper can connect before the application has accepted its socket.
+        await fulfillment(of: [appConnected, helperConnected], timeout: 5)
+        app.send(.activity(activity))
         await fulfillment(of: [received], timeout: 5)
         helper.send(.ready)
         await fulfillment(of: [ready], timeout: 5)

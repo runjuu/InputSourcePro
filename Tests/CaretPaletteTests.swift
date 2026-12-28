@@ -5,9 +5,53 @@ import XCTest
 @testable import Input_Source_Pro
 
 #if DEBUG
+private extension CaretLookups {
+    func position(
+        in pid: pid_t, purpose: Purpose, activationID: String? = nil,
+        layout: IndicatorPosition.CaretLayout = .init(position: .above, height: 8),
+        stillNeedsAccessibility: @escaping () -> Bool = { true }, lookup: @escaping Lookup
+    ) -> AnyPublisher<PreferencesVM.CursorPosition?, Never> {
+        geometry(in: pid, purpose: purpose, activationID: activationID,
+                 stillNeedsAccessibility: stillNeedsAccessibility, lookup: lookup)
+            .map { $0?.position(for: layout, screens: [CGRect(x: 0, y: 0, width: 1440, height: 900)]) }
+            .eraseToAnyPublisher()
+    }
+}
+
 @MainActor
 final class CaretPaletteTests: XCTestCase {
     private let screen = CGRect(x: -1440, y: -200, width: 1440, height: 900)
+
+    func testWaitingForAHelperConnectionLeavesAccessibilityAvailable() {
+        var checks = 0
+        func fallback(connected: Bool, secure: Bool = false) -> CaretPalette.Fallback {
+            CaretPalette.fallback(enabled: true, connected: connected, secureInput: secure) {
+                checks += 1
+                return .waiting
+            }
+        }
+
+        XCTAssertEqual(fallback(connected: false), .available)
+        XCTAssertEqual(fallback(connected: false, secure: true), .suppressed)
+        XCTAssertEqual(checks, 0, "A listener without a ready helper cannot supply a focus answer")
+        XCTAssertEqual(fallback(connected: true), .waiting)
+        XCTAssertEqual(fallback(connected: true, secure: true), .suppressed)
+        XCTAssertEqual(fallback(connected: false), .available)
+        XCTAssertEqual(checks, 1)
+    }
+
+    func testAccessibilityFallbackExcludesSecureFieldsBeforeMeasuringTheirBounds() {
+        XCTAssertFalse(UIElement.permitsCaretGeometry(for: .textField) { .secureTextField })
+        XCTAssertFalse(UIElement.permitsCaretGeometry(for: .textField) { throw AXError.cannotComplete })
+        XCTAssertTrue(UIElement.permitsCaretGeometry(for: .textField) { .searchField })
+        XCTAssertTrue(UIElement.permitsCaretGeometry(for: .comboBox) { throw AXError.noValue })
+        XCTAssertTrue(UIElement.permitsCaretGeometry(for: .textArea) { throw AXError.attributeUnsupported })
+        XCTAssertTrue(UIElement.permitsCaretGeometry(for: .textField) { nil })
+        XCTAssertFalse(UIElement.permitsCaretGeometry(for: .button) {
+            XCTFail("A non-input element needs no subrole lookup")
+            return nil
+        })
+    }
 
     func testOwnSettingsNeverUsesAccessibilityFallback() {
         let palette = CaretPalette()
@@ -116,7 +160,7 @@ final class CaretPaletteTests: XCTestCase {
             return CaretFocusObserver.Connection(read: {
                 reads += 1
                 if reads == 1 {
-                    for _ in 0..<20 { changed() }
+                    for _ in 0..<20 { changed(.focusedUIElementChanged) }
                 }
                 return CaretFocusObserver.Focus(element: nil, state: reads == 1 ? .input : .nonInput)
             }, stop: {
@@ -139,7 +183,7 @@ final class CaretPaletteTests: XCTestCase {
             var reads = 0
             return CaretFocusObserver.Connection(read: {
                 reads += 1
-                if reads < 3 { changed() }
+                if reads < 3 { changed(.focusedUIElementChanged) }
                 if reads == 2 { throw AXError.cannotComplete }
                 return CaretFocusObserver.Focus(element: nil, state: .input)
             }, stop: {})
@@ -591,39 +635,760 @@ final class CaretPaletteTests: XCTestCase {
     private final class LookupHarness {
         var now: TimeInterval = 100
         var lastInputAt: TimeInterval = 0
-        var frontmostPID: pid_t = 42
         var started: [TimeInterval] = []
         var delays: [(seconds: TimeInterval, end: PassthroughSubject<Void, Never>)] = []
-        private var completions: [CaretLookups.Completion] = []
+        private var pending: [(CaretLookups.Lookup, CaretLookups.Completion)] = []
         private(set) lazy var lookups = CaretLookups(
             now: { self.now },
             secondsSinceInput: { self.now - self.lastInputAt },
-            frontmostPID: { self.frontmostPID },
             delay: {
                 let end = PassthroughSubject<Void, Never>()
                 self.delays.append(($0, end))
                 return end.eraseToAnyPublisher()
             },
-            run: { _, completion in
+            run: { lookup, completion in
                 self.started.append(self.now)
-                self.completions.append(completion)
+                self.pending.append((lookup, completion))
             }
         )
 
-        func finish(x: CGFloat, after duration: TimeInterval) {
-            let startedAt = started[started.count - completions.count]
+        /// Supply a synthetic position, or run the queued lookup against the current focus.
+        func finish(x: CGFloat? = nil, after duration: TimeInterval) {
+            guard !pending.isEmpty else { return XCTFail("No lookup running") }
+            let startedAt = started[started.count - pending.count]
+            let (lookup, completion) = pending.removeFirst()
             now = max(now, startedAt + duration)
-            completions.removeFirst()(CursorRectInfo(rect: CGRect(x: x, y: 0, width: 1, height: 10), kind: .text), startedAt, startedAt + duration)
+            let result: Result<CaretLookups.Position?, Error>
+            if let x {
+                result = .success(CursorRectInfo(rect: CGRect(x: x, y: 300, width: 0, height: 20), kind: .caret))
+            } else {
+                result = Result(catching: lookup)
+            }
+            completion(result, startedAt, startedAt + duration)
         }
 
         func request(pid: pid_t = 42, repeated: Bool = true, _ receive: @escaping (CGFloat?) -> Void) -> AnyCancellable {
-            lookups.position(in: pid, repeated: repeated) { nil }.sink { receive($0?.rect.minX) }
+            lookups.position(in: pid, purpose: repeated ? .tracking : .placement) { nil }.sink { receive($0?.point.x) }
         }
 
         func type() {
             now += 0.12
             lastInputAt = now
         }
+    }
+
+    func testSharedActivationAndCachedTrackingProjectTheSameReadForEachLayout() {
+        let harness = LookupHarness()
+        var points: [String: CGPoint] = [:]
+        let label = harness.lookups.position(
+            in: 42, purpose: .placement, activationID: "show", layout: .init(position: .below, height: 36)
+        ) { nil }.sink { points["label"] = $0?.point }
+        let dot = harness.lookups.position(
+            in: 42, purpose: .tracking, layout: .init(position: .below, height: 8)
+        ) { nil }.sink { points["dot"] = $0?.point }
+        harness.finish(x: 401, after: 0.1)
+        let moved = harness.lookups.position(
+            in: 42, purpose: .tracking, layout: .init(position: .above, height: 8)
+        ) { nil }.sink { points["moved"] = $0?.point }
+        defer {
+            label.cancel()
+            dot.cancel()
+            moved.cancel()
+        }
+
+        XCTAssertEqual(harness.started.count, 1)
+        XCTAssertEqual(points["label"], CGPoint(x: 401, y: 258))
+        XCTAssertEqual(points["dot"], CGPoint(x: 401, y: 286))
+        XCTAssertEqual(points["moved"], CGPoint(x: 401, y: 326))
+    }
+
+    private final class TrackingHarness {
+        let harness = LookupHarness()
+        let quiet = PassthroughSubject<Date, Never>()
+        var helper: CGFloat?
+        var lookup: CaretLookups.Lookup = { nil }
+        var received: [CGFloat?] = []
+        lazy var gate = CaretQueryGate<CGFloat>(
+            now: { [unowned self] in harness.now },
+            tracking: (harness.lookups, 42),
+            delay: { [unowned self] _ in quiet.eraseToAnyPublisher() },
+            helper: { [unowned self] in helper },
+            query: { [unowned self] in
+                harness.lookups.position(in: 42, purpose: .tracking, lookup: lookup)
+                    .map { $0?.point.x ?? 0 }
+                    .eraseToAnyPublisher()
+            },
+            send: { [unowned self] in received.append($0) }
+        )
+
+        func triggerDelay() {
+            gate.receive(.resumed)
+            harness.finish(x: 1, after: 0.1)
+            harness.type()
+            gate.receive(.text)
+            harness.now += CaretLookups.typingPause + 0.01
+            quiet.send(Date())
+        }
+    }
+
+    func testTypingGateAllowsALabelWhileTheDotIsHiddenEvenForAShortReply() async {
+        let tracking = TrackingHarness()
+        defer { tracking.gate.cancel() }
+        tracking.gate.receive(.resumed)
+        let harness = tracking.harness
+        // This is slow enough for the typing gate but below the per-app backoff.
+        harness.finish(x: 1, after: 0.035)
+        harness.type()
+        tracking.gate.receive(.text)
+        XCTAssertEqual(tracking.received, [1, nil])
+
+        let fallback = CGPoint(x: 200, y: 300)
+        let decided = expectation(description: "Selected a visible indicator")
+        let show = PreferencesVM.positionUnlessCaretAvailablePublisher(
+            caret: PreferencesVM.visibleCaretPublisher(
+                harness.lookups.position(in: 42, purpose: .placement, activationID: "show") { nil },
+                isVisible: { (tracking.received.last ?? nil) != nil }
+            ),
+            fallback: { Just((.nearMouse, fallback)).eraseToAnyPublisher() }
+        ).sink {
+            XCTAssertEqual($0?.point, fallback)
+            decided.fulfill()
+        }
+        defer { show.cancel() }
+        harness.finish(x: 2, after: 0.035)
+        await fulfillment(of: [decided], timeout: 2)
+    }
+
+    func testObserverAttachmentInvalidatesGeometryReadDuringStartup() {
+        let tracking = TrackingHarness()
+        defer { tracking.gate.cancel() }
+        tracking.gate.receive(.activated)
+        let harness = tracking.harness
+        harness.now += TimeInterval(AXWatchRetry.messagingTimeout)
+        tracking.quiet.send(Date())
+        harness.finish(x: 1, after: 0.2)
+        XCTAssertEqual(tracking.received.last, 1)
+
+        // The field changed without an input event while the observer was attaching.
+        tracking.gate.receive(.refresh)
+        XCTAssertEqual(tracking.received.last, 0, "The old field must not be shown during the pause")
+        XCTAssertEqual(harness.started.count, 1)
+        harness.now += 4.1
+        tracking.gate.receive(.poll)
+        harness.finish(x: 2, after: 0.01)
+        XCTAssertEqual(tracking.received.last, 2)
+    }
+
+    func testSelectionDuringScrollingInvalidatesPendingAndCachedActivationPositions() {
+        for inFlight in [true, false] {
+            let tracking = TrackingHarness()
+            let harness = tracking.harness
+            defer { tracking.gate.cancel() }
+            tracking.gate.receive(.scrolling)
+            var labels: [CGFloat?] = []
+            let label = harness.lookups.position(in: 42, purpose: .placement, activationID: "show") { nil }
+                .sink { labels.append($0?.point.x) }
+            defer { label.cancel() }
+            if !inFlight { harness.finish(x: 1, after: 0.35) }
+            harness.now += 0.1
+            tracking.gate.receive(.text)
+            harness.now += 0.2
+            tracking.gate.receive(.resumed)
+            if inFlight { harness.finish(x: 1, after: 0.35) }
+            XCTAssertEqual(labels, inFlight ? [nil] : [1])
+            XCTAssertEqual(tracking.received, [nil, 0], "The point from before the edit must stay hidden")
+            XCTAssertEqual(harness.started.count, 1, "Scrolling does not end the app pause")
+            harness.now += 7.1
+            tracking.gate.receive(.poll)
+            harness.finish(x: 2, after: 0.002)
+            XCTAssertEqual(tracking.received.last, 2)
+        }
+    }
+
+    func testGateDoesNotRedisplayTheOldSelectionDuringAnAppPause() {
+        let tracking = TrackingHarness()
+        let harness = tracking.harness
+        defer { tracking.gate.cancel() }
+        tracking.gate.receive(.resumed)
+        harness.finish(x: 1, after: 0.35)
+        tracking.gate.receive(.text) // The editor moved the selection without any keyboard input.
+        harness.now += CaretLookups.typingPause + 0.01
+        tracking.quiet.send(Date())
+        XCTAssertEqual(tracking.received, [1, nil, 0], "The stale point must not be restored")
+        XCTAssertEqual(harness.started.count, 1)
+        harness.now += 7
+        tracking.gate.receive(.poll)
+        harness.finish(x: 2, after: 0.01)
+        XCTAssertEqual(tracking.received.last, 2)
+    }
+
+    func testSpacedPollsHideStaleGeometryEvenWithoutASelectionNotification() {
+        for moved in [false, true] {
+            let tracking = TrackingHarness()
+            let harness = tracking.harness
+            defer { tracking.gate.cancel() }
+            tracking.gate.receive(.resumed)
+            harness.finish(x: 1, after: 0.35)
+            if moved { harness.type() }
+            for second in 1...6 {
+                harness.now = 100 + Double(second)
+                tracking.gate.receive(.poll)
+                XCTAssertEqual(tracking.received.last ?? nil, moved ? nil : 1)
+                XCTAssertEqual(harness.started.count, 1, "No extra AX calls during the app pause")
+            }
+            harness.now = 108
+            tracking.gate.receive(.poll)
+            harness.finish(x: 2, after: 0.002)
+            XCTAssertEqual(tracking.received.last, 2)
+        }
+    }
+
+    func testSpacedPollClearsAnInvalidatedTerminalPaneWithoutQueryingTheApp() {
+        let tracking = TrackingHarness()
+        let harness = tracking.harness
+        defer { tracking.gate.cancel() }
+        tracking.gate.receive(.resumed)
+        harness.finish(x: 1, after: 0.35)
+        harness.lookups.focusChanged(in: 43, confirmedAt: harness.now)
+        harness.now = 101
+        tracking.gate.receive(.poll)
+        XCTAssertEqual(tracking.received, [1], "The floating panel still owns the caret")
+
+        harness.lookups.focusChanged() // Another client changed the terminal pane.
+        harness.now = 102
+        tracking.gate.receive(.poll)
+        XCTAssertEqual(tracking.received, [1, nil])
+        XCTAssertEqual(harness.started.count, 1)
+    }
+
+    func testSkippedPollCanRefreshTheDotFromAShortcutInTheSameField() {
+        let tracking = TrackingHarness()
+        let harness = tracking.harness
+        defer { tracking.gate.cancel() }
+
+        tracking.gate.receive(.resumed)
+        harness.finish(x: 1, after: 0.35)
+
+        // Keyboard feedback completes between polls. Its result is current,
+        // but its slow reply postpones the next actual Accessibility request.
+        for index in 0 ..< 3 {
+            let nextPoll = TimeInterval(101 + 3 * index)
+            let x = CGFloat(index + 2)
+            harness.type()
+            let label = harness.lookups.position(in: 42, purpose: .placement, activationID: "show-\(index)") { nil }
+                .sink { XCTAssertEqual($0?.point.x, x) }
+            defer { label.cancel() }
+            harness.finish(x: x, after: 0.35)
+            harness.now = nextPoll
+            tracking.gate.receive(.poll)
+            XCTAssertEqual(tracking.received.last, x)
+            harness.now += 1
+            tracking.gate.receive(.poll)
+            XCTAssertEqual(tracking.received.count, index + 2, "A cached label should be used once")
+            XCTAssertEqual(harness.started.count, index + 2, "A skipped poll must not issue another request")
+            harness.now += 1
+        }
+    }
+
+    func testSkippedPollReusesTheShortcutAfterAMissingCaretOrAModerateReply() {
+        for duration in [0.035, 0.35] {
+            for initial: CGFloat? in [nil, 1] {
+                let tracking = TrackingHarness()
+                let harness = tracking.harness
+                defer { tracking.gate.cancel() }
+                tracking.gate.receive(.resumed)
+                harness.finish(x: initial, after: duration)
+
+                for second in 1 ... 3 {
+                    // A modifier-only shortcut can reveal a moved field without a key-down event.
+                    if second == 2 { harness.now += 0.12 } else { harness.type() }
+                    let x = CGFloat(second + 1)
+                    let label = harness.lookups.position(in: 42, purpose: .placement, activationID: "show-\(second)") { nil }
+                        .sink { XCTAssertEqual($0?.point.x, x) }
+                    defer { label.cancel() }
+                    harness.finish(x: x, after: duration)
+                    harness.now = 100 + Double(second)
+                    tracking.gate.receive(.poll)
+                    XCTAssertEqual(tracking.received.last, x, "First position \(String(describing: initial)), duration \(duration)")
+                    XCTAssertEqual(harness.started.count, second + 1, "A label supplied the new position")
+                }
+            }
+        }
+    }
+
+    func testSkippedPollClearsTheDotWhenAShortcutConfirmsTheCaretIsMissing() {
+        for duration in [0.035, 0.35] {
+            for focusReadFails in [false, true] {
+                let tracking = TrackingHarness()
+                let harness = tracking.harness
+                defer { tracking.gate.cancel() }
+                tracking.gate.receive(.resumed)
+                harness.finish(x: 1, after: 0.35)
+                XCTAssertEqual(tracking.received, [1])
+
+                // A modifier-only shortcut can discover a missing caret without any key-down or selection event.
+                harness.now = 100.5
+                let label = harness.lookups.position(in: 42, purpose: .placement, activationID: "show") {
+                    if focusReadFails { throw UIElement.CursorLookupError.missingFocus }
+                    return nil
+                }.sink { XCTAssertNil($0) }
+                defer { label.cancel() }
+                harness.finish(after: duration)
+                harness.now = 101
+                tracking.gate.receive(.poll)
+                XCTAssertEqual(tracking.received.last == 1, focusReadFails, "A failed focus lookup cannot clear a valid dot")
+                XCTAssertEqual(harness.started.count, 2, "A skipped poll must not ask the app again")
+            }
+        }
+    }
+
+    func testSkippedPollReusesAShortcutAfterTypingInANewFieldDuringBackoff() {
+        let tracking = TrackingHarness()
+        let harness = tracking.harness
+        defer { tracking.gate.cancel() }
+        tracking.gate.receive(.resumed)
+        harness.finish(x: 1, after: 0.35)
+
+        harness.now = 100.5
+        harness.lookups.focusChanged(in: 42)
+        tracking.gate.receive(.focus)
+        harness.type()
+        tracking.gate.receive(.text)
+        harness.now += CaretLookups.typingPause + 0.01
+        tracking.quiet.send(Date())
+        XCTAssertEqual(tracking.received, [1, nil, 0, nil, 0])
+        XCTAssertEqual(harness.started.count, 1, "The app is still paused after the edit")
+
+        harness.now = 101
+        let label = harness.lookups.position(in: 42, purpose: .placement, activationID: "show") { nil }
+            .sink { XCTAssertEqual($0?.point.x, 2) }
+        defer { label.cancel() }
+        harness.finish(x: 2, after: 0.35)
+        harness.now = 102
+        tracking.gate.receive(.poll)
+        XCTAssertEqual(tracking.received.last, 2, "The shortcut read the new field after the edit")
+        XCTAssertEqual(harness.started.count, 2, "The skipped poll should reuse the shortcut")
+    }
+
+    func testSkippedPollReusesAShortcutAfterFailedInitialTrackingOnlyInTheSameField() {
+        for duration in [0.035, 0.35] {
+            for changedField in [false, true] {
+                let tracking = TrackingHarness()
+                let harness = tracking.harness
+                defer { tracking.gate.cancel() }
+                tracking.lookup = { throw UIElement.CursorLookupError.missingFocus }
+                tracking.gate.receive(.refresh)
+                harness.finish(after: 0.005)
+                XCTAssertEqual(tracking.received, [0])
+
+                harness.now = 100.1
+                if changedField { harness.lookups.focusChanged(in: 42) }
+                harness.now = 100.2
+                var shortcut: CGFloat?
+                let label = harness.lookups.position(in: 42, purpose: .placement, activationID: "show") { nil }
+                    .sink { shortcut = $0?.point.x }
+                defer { label.cancel() }
+                harness.finish(x: 2, after: duration)
+                XCTAssertEqual(shortcut, 2)
+
+                harness.now = 101
+                tracking.gate.receive(.poll)
+                XCTAssertEqual(tracking.received, changedField ? [0, nil] : [0, 2])
+                XCTAssertEqual(harness.started.count, 2, "A skipped poll must not ask the app again")
+            }
+        }
+    }
+
+    func testSkippedPollUsesALaterShortcutOnlyAfterTrackingTheNewField() {
+        for trackedNewField in [false, true] {
+            let tracking = TrackingHarness()
+            let harness = tracking.harness
+            defer { tracking.gate.cancel() }
+            tracking.gate.receive(.resumed)
+            harness.finish(x: 1, after: 0.35)
+
+            harness.now = 100.5
+            harness.lookups.focusChanged(in: 42)
+            if trackedNewField {
+                tracking.gate.receive(.focus)
+                XCTAssertEqual(tracking.received.last, 0, "The app pause prevents reading the new field")
+            }
+            XCTAssertEqual(harness.started.count, 1)
+
+            // The label starts after the focus attempt has finished, so the tracker cannot join its read.
+            harness.now = 100.6
+            let label = harness.lookups.position(in: 42, purpose: .placement, activationID: "show") { nil }
+                .sink { XCTAssertEqual($0?.point.x, 2) }
+            defer { label.cancel() }
+            harness.finish(x: 2, after: 0.35)
+            harness.now = 101
+            tracking.gate.receive(.poll)
+            XCTAssertEqual(tracking.received.last ?? nil, trackedNewField ? 2 : nil)
+            XCTAssertEqual(harness.started.count, 2)
+        }
+    }
+
+    func testShortcutRestoresAHiddenCaretOnlyInTheSameField() {
+        for moved in [false, true] {
+            let tracking = TrackingHarness()
+            let harness = tracking.harness
+            defer { tracking.gate.cancel() }
+            tracking.gate.receive(.resumed)
+            harness.finish(x: 1, after: 0.35)
+            harness.type()
+            tracking.gate.receive(.text)
+            harness.now += CaretLookups.typingPause + 0.01
+            tracking.quiet.send(Date())
+            XCTAssertEqual(tracking.received, [1, nil, 0])
+
+            if moved { harness.lookups.focusChanged(in: 42) }
+            harness.type()
+            let label = harness.lookups.position(in: 42, purpose: .placement, activationID: "show") { nil }
+                .sink { XCTAssertEqual($0?.point.x, 2) }
+            defer { label.cancel() }
+            harness.finish(x: 2, after: 0.35)
+            harness.now = 102
+            tracking.gate.receive(.poll)
+            XCTAssertEqual(tracking.received.last ?? nil, moved ? nil : 2)
+            XCTAssertEqual(harness.started.count, 2)
+        }
+    }
+
+    func testPlacementInAnotherPaneCannotRevalidateTheDotOnASkippedPoll() {
+        let tracking = TrackingHarness()
+        let harness = tracking.harness
+        defer { tracking.gate.cancel() }
+        tracking.gate.receive(.resumed)
+        harness.finish(x: 1, after: 0.35)
+
+        // A second tmux client switches panes without any local input.
+        harness.now = 101
+        harness.lookups.focusChanged(in: 42)
+        let label = harness.lookups.position(in: 42, purpose: .placement, activationID: "pane") { nil }
+            .sink { XCTAssertEqual($0?.point.x, 2) }
+        defer { label.cancel() }
+        harness.finish(x: 2, after: 0.35)
+        harness.now = 102
+        tracking.gate.receive(.poll)
+        XCTAssertEqual(tracking.received, [1, nil])
+        XCTAssertEqual(harness.started.count, 2, "The poll must respect the app pause")
+    }
+
+    func testPaneFocusHidesThePreviousDotAndSharesTheNewLabelsRead() {
+        let tracking = TrackingHarness()
+        let harness = tracking.harness
+        defer { tracking.gate.cancel() }
+        tracking.gate.receive(.resumed)
+        harness.finish(x: 1, after: 0.35)
+
+        harness.now = 101
+        harness.lookups.focusChanged(in: 42)
+        let label = harness.lookups.position(in: 42, purpose: .placement, activationID: "pane") { nil }
+            .sink { XCTAssertEqual($0?.point.x, 2) }
+        defer { label.cancel() }
+        tracking.gate.receive(.focus)
+        XCTAssertEqual(tracking.received, [1, nil])
+        harness.finish(x: 2, after: 0.35)
+        XCTAssertEqual(tracking.received, [1, nil, 2])
+        harness.now = 102
+        tracking.gate.receive(.poll)
+        XCTAssertEqual(tracking.received.last, 2)
+        XCTAssertEqual(harness.started.count, 2)
+    }
+
+    func testPaneFocusCancelsTheOldWaitAndSharesTheNewLabelImmediately() throws {
+        let tracking = TrackingHarness()
+        let harness = tracking.harness
+        defer { tracking.gate.cancel() }
+        tracking.triggerDelay()
+        let pause = try XCTUnwrap(harness.delays.last)
+        XCTAssertGreaterThan(pause.seconds, 1)
+
+        harness.lookups.focusChanged(in: 42)
+        let label = harness.lookups.position(in: 42, purpose: .placement, activationID: "pane") { nil }
+            .sink { XCTAssertEqual($0?.point.x, 2) }
+        defer { label.cancel() }
+        tracking.gate.receive(.focus)
+        harness.finish(x: 2, after: 0.002)
+        XCTAssertEqual(tracking.received, [1, nil, nil, 2])
+
+        harness.now += pause.seconds + 0.01
+        pause.end.send(())
+        XCTAssertEqual(harness.started.count, 2, "The old timer must not start another lookup")
+    }
+
+    func testPlacementDoesNotEraseAnEarlierSelectionChangeOnASkippedPoll() {
+        for moved in [false, true] {
+            let tracking = TrackingHarness()
+            let harness = tracking.harness
+            defer { tracking.gate.cancel() }
+            tracking.gate.receive(.resumed)
+            harness.finish(x: 1, after: 0.35)
+
+            harness.now = 101
+            if moved { harness.lookups.selectionChanged(in: 42) }
+            let label = harness.request(repeated: false) { XCTAssertEqual($0, moved ? 2 : 1) }
+            defer { label.cancel() }
+            harness.finish(x: moved ? 2 : 1, after: 0.35)
+            harness.now = 102
+            tracking.gate.receive(.poll)
+            XCTAssertEqual(tracking.received, moved ? [1, nil] : [1])
+            XCTAssertEqual(harness.started.count, 2)
+        }
+    }
+
+    func testGateDoesNotCountAnAppPauseAsPartOfTheNextAccessibilityReply() throws {
+        let tracking = TrackingHarness()
+        let harness = tracking.harness
+        defer { tracking.gate.cancel() }
+        tracking.triggerDelay()
+        XCTAssertEqual(harness.started.count, 1)
+
+        // The typing pause has ended, but the PID still needs more than a second of rest.
+        let pause = try XCTUnwrap(harness.delays.last)
+        XCTAssertGreaterThan(pause.seconds, 1)
+        harness.now += pause.seconds + 0.01
+        pause.end.send(())
+        harness.finish(x: 2, after: 0.002)
+        XCTAssertEqual(tracking.received.last, 2)
+
+        // The app answered in 2 ms. The next keystroke should be tracked immediately.
+        harness.type()
+        tracking.gate.receive(.text)
+        XCTAssertEqual(harness.started.count, 3)
+    }
+
+    func testQuickLabelReadRestoresTrackingDuringTypingAndAppPauses() throws {
+        for waitingOnApp in [false, true] {
+            let tracking = TrackingHarness()
+            defer { tracking.gate.cancel() }
+            let harness = tracking.harness
+            if waitingOnApp {
+                tracking.triggerDelay()
+                XCTAssertEqual(harness.delays.count, 1)
+            } else {
+                tracking.gate.receive(.resumed)
+                harness.finish(x: 1, after: 0.35)
+                harness.type()
+                tracking.gate.receive(.text)
+            }
+
+            let label = harness.lookups.position(in: 42, purpose: .placement, activationID: "show") { nil }
+                .sink { XCTAssertEqual($0?.point.x, 2) }
+            defer { label.cancel() }
+            harness.finish(x: 2, after: 0.002)
+            harness.type()
+            tracking.gate.receive(.text)
+            XCTAssertEqual(harness.started.count, 3, "The label already established that this app is fast")
+            harness.finish(x: 3, after: 0.002)
+            XCTAssertEqual(tracking.received.last, 3)
+
+            harness.now += 3
+            tracking.quiet.send(Date())
+            if waitingOnApp { try XCTUnwrap(harness.delays.first).end.send(()) }
+            XCTAssertEqual(harness.started.count, 3, "The obsolete timer must not fire again")
+        }
+    }
+
+    func testSkippedPollLetsQueuedTrackerReuseASlowLabelWithoutAnotherLookup() throws {
+        let tracking = TrackingHarness()
+        defer { tracking.gate.cancel() }
+        let harness = tracking.harness
+        tracking.triggerDelay()
+        let pause = try XCTUnwrap(harness.delays.last)
+        let deadline = harness.now + pause.seconds
+
+        harness.now += 0.02
+        let label = harness.lookups.position(in: 42, purpose: .placement, activationID: "show") { nil }
+            .sink { XCTAssertEqual($0?.point.x, 2) }
+        defer { label.cancel() }
+        harness.finish(x: 2, after: 0.35)
+        harness.now = 101
+        tracking.gate.receive(.poll)
+
+        harness.now = deadline + 0.01
+        pause.end.send(())
+        XCTAssertEqual(tracking.received.last, 2)
+        XCTAssertEqual(harness.started.count, 2)
+    }
+
+    func testSkippedPollDoesNotKeepAnObsoleteAppPauseAfterAModerateReply() throws {
+        let tracking = TrackingHarness()
+        defer { tracking.gate.cancel() }
+        let harness = tracking.harness
+        tracking.triggerDelay()
+        let pause = try XCTUnwrap(harness.delays.last)
+        let deadline = harness.now + pause.seconds
+
+        // 35 ms ends the per-app pause but still warrants a typing debounce.
+        let label = harness.lookups.position(in: 42, purpose: .placement, activationID: "show") { nil }
+            .sink { XCTAssertEqual($0?.point.x, 2) }
+        defer { label.cancel() }
+        harness.finish(x: 2, after: 0.035)
+        harness.now = 101
+        tracking.gate.receive(.poll)
+        harness.type()
+        tracking.gate.receive(.text)
+        XCTAssertEqual(harness.started.count, 2)
+        harness.now += CaretLookups.typingPause + 0.01
+        tracking.quiet.send(Date())
+        XCTAssertEqual(harness.started.count, 3)
+        harness.finish(x: 3, after: 0.035)
+        XCTAssertEqual(tracking.received.last, 3)
+
+        harness.now = deadline - 0.05
+        tracking.gate.receive(.text)
+        harness.now = deadline
+        pause.end.send(())
+        XCTAssertEqual(harness.started.count, 3, "The previous timer must not interrupt renewed typing")
+    }
+
+    func testDelayedLookupCoversOnlyChangesFromBeforeTheReadStarted() throws {
+        for changedDuringRead in [false, true] {
+            let tracking = TrackingHarness()
+            defer { tracking.gate.cancel() }
+            tracking.triggerDelay()
+            let harness = tracking.harness
+            let pause = try XCTUnwrap(harness.delays.last)
+            harness.type()
+            tracking.gate.receive(.text)
+            harness.now += pause.seconds + 0.01
+            pause.end.send(())
+            XCTAssertEqual(harness.started.count, 2)
+            if changedDuringRead {
+                harness.now += 0.001
+                tracking.gate.receive(.text)
+            }
+            harness.finish(x: 2, after: 0.002)
+            XCTAssertEqual(harness.started.count, changedDuringRead ? 3 : 2)
+            if changedDuringRead {
+                XCTAssertNil(tracking.received.last ?? nil)
+                harness.finish(x: 3, after: 0.002)
+            }
+            XCTAssertEqual(tracking.received.last, changedDuringRead ? 3 : 2)
+        }
+    }
+
+    func testFailedDeferredFocusReadCoversOnlyEarlierChanges() throws {
+        for changedDuringRead in [false, true] {
+            let tracking = TrackingHarness()
+            defer { tracking.gate.cancel() }
+            tracking.lookup = { throw UIElement.CursorLookupError.missingFocus }
+            tracking.triggerDelay()
+            let harness = tracking.harness
+            let pause = try XCTUnwrap(harness.delays.last)
+            let deadline = harness.now + pause.seconds
+
+            harness.type()
+            tracking.gate.receive(.text)
+            harness.now = deadline + 0.01
+            pause.end.send(())
+            XCTAssertEqual(harness.started.count, 2)
+            if changedDuringRead {
+                harness.now += 0.001
+                tracking.gate.receive(.text)
+            }
+            harness.finish(after: 0.005)
+            XCTAssertEqual(harness.started.count, 2, "The failed read already checked focus after the queued change")
+
+            // A focus failure leaves the previous slow reply's typing delay in effect.
+            harness.now += CaretLookups.typingPause + 0.01
+            tracking.quiet.send(Date())
+            XCTAssertEqual(harness.started.count, changedDuringRead ? 3 : 2)
+            if changedDuringRead {
+                harness.finish(x: 3, after: 0.002)
+            }
+            XCTAssertEqual(tracking.received.last, changedDuringRead ? 3 : 0)
+        }
+    }
+
+    func testHelperAndScrollingCancelLookupsStillWaitingForTheAppPause() throws {
+        for scrolling in [false, true] {
+            let tracking = TrackingHarness()
+            defer { tracking.gate.cancel() }
+            tracking.triggerDelay()
+            let harness = tracking.harness
+            let pause = try XCTUnwrap(harness.delays.last)
+            if scrolling {
+                tracking.gate.receive(.scrolling)
+            } else {
+                tracking.helper = 9
+                tracking.gate.receive(.helper)
+            }
+            harness.now += pause.seconds + 0.01
+            pause.end.send(())
+            XCTAssertEqual(harness.started.count, 1)
+            XCTAssertEqual(tracking.received.last ?? nil, scrolling ? nil : 9)
+        }
+    }
+
+    func testScrollingCancelsTrackingQueuedBehindAPlacement() {
+        let tracking = TrackingHarness()
+        defer { tracking.gate.cancel() }
+        let oneTime = tracking.harness.request(repeated: false) { XCTAssertEqual($0, 5) }
+        defer { oneTime.cancel() }
+        tracking.gate.receive(.resumed)
+        tracking.gate.receive(.scrolling)
+        tracking.harness.finish(x: 5, after: 0.01)
+        XCTAssertEqual(tracking.harness.started.count, 1)
+        tracking.gate.receive(.resumed)
+        XCTAssertEqual(tracking.harness.started.count, 2)
+    }
+
+    func testTrackerSharesTheLabelReadStartedAsHelperSuppressionEnds() {
+        for duration: TimeInterval in [0.002, 0.2] {
+            let tracking = TrackingHarness()
+            defer { tracking.gate.cancel() }
+            let harness = tracking.harness
+            tracking.helper = 0 // No AX fallback while waiting for helper confirmation.
+            tracking.gate.receive(.refresh)
+            XCTAssertTrue(harness.started.isEmpty)
+
+            // The waiting label sees the pause report synchronously, before
+            // the tracker receives the same update on the main queue.
+            harness.now += 0.35
+            tracking.helper = nil
+            let label = harness.lookups.position(in: 42, purpose: .placement, activationID: "show") { nil }
+                .sink { XCTAssertEqual($0?.point.x, 2) }
+            defer { label.cancel() }
+            tracking.gate.receive(.helper)
+            harness.finish(x: 2, after: duration)
+            XCTAssertEqual(tracking.received, [0, nil, 2])
+            XCTAssertEqual(harness.started.count, 1)
+        }
+    }
+
+    func testHelperExpiryWaitsForRunningAccessibilityWorkBeforeStartingAnotherQuery() {
+        let tracking = TrackingHarness()
+        defer { tracking.gate.cancel() }
+        tracking.gate.receive(.resumed)
+        tracking.helper = 9
+        tracking.gate.receive(.helper)
+        tracking.helper = nil
+        tracking.gate.receive(.helper)
+        XCTAssertEqual(tracking.harness.started.count, 1, "The superseded AX call is still in flight")
+        tracking.harness.finish(x: 1, after: 0.01)
+        XCTAssertEqual(tracking.received, [9, nil])
+        XCTAssertEqual(tracking.harness.started.count, 2)
+        tracking.harness.finish(x: 3, after: 0.01)
+        XCTAssertEqual(tracking.received, [9, nil, 3])
+    }
+
+    func testExpiredHelperCannotBringBackSupersededAccessibilityGeometry() {
+        let tracking = TrackingHarness()
+        defer { tracking.gate.cancel() }
+        tracking.gate.receive(.resumed)
+        tracking.harness.finish(x: 1, after: 0.35)
+        tracking.helper = 9
+        tracking.gate.receive(.helper)
+        tracking.helper = nil
+        tracking.gate.receive(.helper)
+        XCTAssertEqual(tracking.received, [1, 9, nil, 0])
+        XCTAssertEqual(tracking.harness.started.count, 1, "Losing the helper must preserve the app pause")
+        tracking.harness.now += 7.1
+        tracking.gate.receive(.poll)
+        tracking.harness.finish(x: 3, after: 0.01)
+        XCTAssertEqual(tracking.received.last, 3)
     }
 
     func testAccessibilityLookupsInOneAppNeverOverlap() {
@@ -645,6 +1410,154 @@ final class CaretPaletteTests: XCTestCase {
         harness.finish(x: 3, after: 0.01)
         XCTAssertEqual(results, [2, 3])
         [request, oneTime, other].forEach { $0.cancel() }
+    }
+
+    private final class FocusNode: UIElement {
+        var focusedElement: UIElement?
+        var focusedApp: UIElement?
+        var focusReadFails = false
+        var reads: [String] = []
+
+        override func attribute<T>(_ attribute: String) throws -> T? {
+            reads.append(attribute)
+            if attribute == "AXFocusedUIElement", focusReadFails { throw AXError.cannotComplete }
+            if attribute == "AXFocusedApplication" { return focusedApp as? T }
+            return attribute == "AXFocusedUIElement" ? focusedElement as? T : nil
+        }
+    }
+
+    func testRemoteFieldRequiresTheFocusedHostToConfirmTheSameElement() throws {
+        let system = FocusNode(AXUIElementCreateSystemWide())
+        let host = FocusNode(AXUIElementCreateApplication(1_000_001))
+        let remote = FocusNode(AXUIElementCreateApplication(1_000_002))
+        let other = FocusNode(AXUIElementCreateApplication(1_000_003))
+        system.focusedElement = remote
+        system.focusedApp = host
+        host.focusedElement = remote
+        _ = try system.getCursorRectInfo(expectedPID: 1_000_001)
+        XCTAssertTrue(remote.reads.contains("AXRole"), "A hosted web field should reach the normal caret lookup")
+
+        remote.reads.removeAll()
+        host.focusedElement = other
+        XCTAssertThrowsError(try system.getCursorRectInfo(expectedPID: 1_000_001))
+        system.focusedApp = other
+        other.focusedElement = remote
+        XCTAssertThrowsError(try system.getCursorRectInfo(expectedPID: 1_000_001))
+        XCTAssertTrue(other.reads.isEmpty, "Never ask an unrelated app for its focused field")
+        XCTAssertTrue(remote.reads.isEmpty)
+
+        let ownField = FocusNode(AXUIElementCreateApplication(getpid()))
+        system.focusedElement = ownField
+        system.focusedApp = host
+        host.focusedElement = ownField
+        XCTAssertThrowsError(try system.getCursorRectInfo(expectedPID: 1_000_001))
+        XCTAssertTrue(ownField.reads.isEmpty)
+    }
+
+    func testQueuedLookupSkipsOtherProcessesWithoutPausingTheRequestedApp() {
+        let harness = LookupHarness()
+        let system = FocusNode(AXUIElementCreateSystemWide())
+        let original = FocusNode(AXUIElementCreateApplication(1_000_001))
+        let other = FocusNode(AXUIElementCreateApplication(1_000_002))
+        system.focusedElement = original
+        var results: [CGFloat?] = []
+        let lookup = harness.lookups.position(in: 1_000_001, purpose: .tracking) {
+            _ = try system.getCursorRectInfo(expectedPID: 1_000_001)
+            return nil
+        }
+        var request = lookup.sink { results.append($0?.point.x) }
+        system.focusedElement = other
+        harness.finish(after: 0.1)
+        XCTAssertEqual(results, [nil])
+        XCTAssertTrue(other.reads.isEmpty, "Do not query a different process's field")
+
+        // A matching field, including a floating panel, needs no workspace-frontmost check.
+        system.focusedElement = original
+        request = lookup.sink { results.append($0?.point.x) }
+        XCTAssertEqual(harness.started.count, 2)
+        harness.finish(after: 0.01)
+        XCTAssertTrue(original.reads.contains("AXRole"))
+        request.cancel()
+    }
+
+    func testMissingOrFailedFocusReadCannotStartOrClearAnAppsPause() {
+        for fails in [false, true] {
+            let harness = LookupHarness()
+            let system = FocusNode(AXUIElementCreateSystemWide())
+            system.focusReadFails = fails
+            let lookup = harness.lookups.position(in: 42, purpose: .placement) {
+                _ = try system.getCursorRectInfo(expectedPID: 42)
+                return nil
+            }
+            var results: [CGFloat?] = []
+            var request = lookup.sink { results.append($0?.point.x) }
+            harness.finish(after: 0.1)
+            request = harness.request { results.append($0) }
+            XCTAssertEqual(harness.started.count, 2, "The slow system-wide read had no verified owner")
+            harness.finish(x: 7, after: 0.1)
+            request = lookup.sink { results.append($0?.point.x) }
+            harness.finish(after: 0.01)
+            request = harness.request { results.append($0) }
+            XCTAssertEqual(harness.started.count, 3, "The app's own pause should still apply")
+            XCTAssertEqual(results, [nil, 7, nil, 7])
+            request.cancel()
+        }
+    }
+
+    func testFieldActivationSurvivesEitherOrderOfTheTwoFocusObservers() {
+        for activationFirst in [false, true] {
+            let harness = LookupHarness()
+            var activation: [CGFloat?] = []
+            var tracking: [CGFloat?] = []
+            let show = { harness.request(repeated: false) { activation.append($0) } }
+            var label = activationFirst ? show() : nil
+            harness.lookups.focusChanged()
+            let dot = harness.request { tracking.append($0) }
+            if !activationFirst { label = show() }
+            harness.finish(x: 7, after: 0.1)
+            if !activationFirst { harness.finish(x: 7, after: 0.1) }
+            XCTAssertEqual(activation, [7])
+            XCTAssertEqual(tracking, activationFirst ? [nil] : [7])
+            label?.cancel()
+            dot.cancel()
+        }
+    }
+
+    func testTrackingRestartLeavesAnActivationInTheSameFieldIntact() {
+        let harness = LookupHarness()
+        var activation: [CGFloat?] = []
+        var tracking: [CGFloat?] = []
+        let show = harness.request(repeated: false) { activation.append($0) }
+        harness.lookups.trackingStarted()
+        let track = harness.request { tracking.append($0) }
+        harness.finish(x: 7, after: 0.1)
+        XCTAssertEqual(activation, [7])
+        XCTAssertEqual(tracking, [nil], "A new tracking session cannot reuse an earlier session's position")
+        XCTAssertEqual(harness.started.count, 1)
+        show.cancel()
+        track.cancel()
+    }
+
+    func testNewFieldRechecksAfterRunningLookupUnlessTheAppNeedsAPause() {
+        for duration: TimeInterval in [0.01, 0.1] {
+            let harness = LookupHarness()
+            var results: [CGFloat?] = []
+            var request = harness.request { results.append($0) }
+            harness.lookups.focusChanged()
+            request = harness.request { results.append($0) }
+            XCTAssertTrue(results.isEmpty)
+            XCTAssertEqual(harness.started.count, 1)
+            harness.finish(x: 1, after: duration)
+            if duration < CaretQueryBackoff.slowAnswer {
+                XCTAssertEqual(harness.started.count, 2, "A fast app should not have to wait for another poll")
+                harness.finish(x: 2, after: 0.01)
+                XCTAssertEqual(results, [2])
+            } else {
+                XCTAssertEqual(harness.started.count, 1)
+                XCTAssertEqual(results, [nil])
+            }
+            request.cancel()
+        }
     }
 
     func testSlowAppIsAskedAgainOnlyAfterItsPauseAndAPauseInTyping() {
@@ -690,37 +1603,210 @@ final class CaretPaletteTests: XCTestCase {
         request.cancel()
     }
 
-    func testAnswerAfterAnAppSwitchIsNotCountedForTheAppThatAsked() {
+    func testCancelledProbesCannotKeepAnOldPositionVisibleThroughContinuousTyping() {
         let harness = LookupHarness()
-        var results: [CGFloat?] = []
-        var request = harness.request { results.append($0) }
-        harness.frontmostPID = 43
-        harness.finish(x: 1, after: 1.5)
-        XCTAssertEqual(results, [nil], "It may be the other app's caret")
-        harness.frontmostPID = 42
-        request = harness.request { results.append($0) }
-        XCTAssertEqual(harness.started.count, 2, "The slow answer may have been the other app's too")
-        harness.finish(x: 2, after: 0.01)
-        XCTAssertEqual(results, [nil, 2])
+        var visible: CGFloat?
+        let receive: (CGFloat?) -> Void = { visible = $0 }
+        var request = harness.request(receive)
+        harness.finish(x: 1, after: 0.1)
+        let displayedAt = harness.now
+        XCTAssertEqual(visible, 1)
+
+        // Every forced probe gets another keystroke before the slow reply arrives.
+        for tick in 1...80 {
+            harness.now = displayedAt + Double(tick) * 0.15
+            harness.lastInputAt = harness.now
+            let previousCount = harness.started.count
+            request = harness.request(receive)
+            if harness.started.count > previousCount {
+                harness.now += 0.05
+                harness.lastInputAt = harness.now
+                request = harness.request(receive)
+                harness.finish(x: 2, after: 0.1)
+            }
+            if harness.now - displayedAt >= CaretLookups.longestLag {
+                XCTAssertNil(visible, "An undelivered answer cannot refresh the old position")
+            }
+        }
+        XCTAssertEqual(harness.started.count, 3)
+        harness.now += 2.1
+        request = harness.request(receive)
+        harness.finish(x: 3, after: 0.01)
+        XCTAssertEqual(visible, 3)
         request.cancel()
     }
 
-    func testAnotherFieldDoesNotReuseTheLastPositionButStaysPaused() {
+    func testProgrammaticSelectionChangeInvalidatesCachedAndQueuedPositions() {
         let harness = LookupHarness()
         var results: [CGFloat?] = []
-        var request = harness.request { _ in }
-        harness.finish(x: 1, after: 1.5)
-        // Another app's lookup in between does not replace this one's position.
-        request = harness.request(pid: 43) { _ in }
-        harness.finish(x: 9, after: 0.01)
+        var request = harness.request { results.append($0) }
+        harness.finish(x: 1, after: 0.35)
+        harness.lookups.selectionChanged(in: 42)
+        harness.now += 0.31
         request = harness.request { results.append($0) }
-        XCTAssertEqual(results, [1])
-        // The app moved the focus itself, without any key press or click.
-        harness.lookups.noteFocusChange(in: 42)
+        XCTAssertEqual(results, [1, nil], "No keyboard or mouse event accompanied the selection change")
+        XCTAssertEqual(harness.started.count, 1, "Keep respecting the slow app's pause")
+
+        harness.now += 7
+        let activation = harness.lookups.position(in: 42, purpose: .placement, activationID: "show") { nil }
+            .sink { _ in }
+        harness.now += 0.005
+        harness.lookups.selectionChanged(in: 42)
+        request = harness.request { results.append($0) }
+        harness.finish(x: 2, after: 0.01)
+        XCTAssertEqual(results, [1, nil], "A queued tracker cannot reuse a pre-change activation")
+        XCTAssertEqual(harness.started.count, 3)
+        harness.finish(x: 3, after: 0.01)
+        XCTAssertEqual(results, [1, nil, 3])
+        activation.cancel()
+        request.cancel()
+    }
+
+    func testFrontmostAppCannotRestoreOrClearTheFloatingPanelsCaret() {
+        for pending in [false, true] {
+            let harness = LookupHarness()
+            var positions: [CGFloat?] = []
+            var request = harness.request { positions.append($0) }
+            if !pending { harness.finish(x: 1, after: 0.35) }
+            // The panel owns the caret. The helper follows a different, still-frontmost process.
+            harness.now += 0.05
+            harness.lookups.focusChanged(in: 43, confirmedAt: harness.now)
+            if pending { harness.finish(x: 1, after: 0.35) }
+            request = harness.request { positions.append($0) }
+            XCTAssertEqual(positions, [1, 1], "A field change in another app must leave the panel alone")
+
+            harness.now += 0.01
+            harness.lookups.selectionChanged(in: 42)
+            request = harness.request { positions.append($0) }
+            harness.now += 0.01
+            harness.lookups.selectionChanged(in: 43)
+            request = harness.request { positions.append($0) }
+            XCTAssertEqual(positions, [1, 1, nil, nil], "The panel's old position must stay invalid")
+            XCTAssertEqual(harness.started.count, 1)
+            request.cancel()
+        }
+    }
+
+    func testWindowFocusAloneInvalidatesThePreviousWindowsCaretDuringBackoff() {
+        let harness = LookupHarness()
+        var results: [CGFloat?] = []
+        var request = harness.request { results.append($0) }
+        harness.finish(x: 1, after: 0.35)
+        XCTAssertTrue(CaretFocusObserver.focusNotifications.contains(.focusedWindowChanged))
+        let trigger = IndicatorWindowController.AlwaysNearMouse.trigger(
+            for: .focusedWindowChanged, pid: 42, lookups: harness.lookups
+        )
+        XCTAssertEqual(trigger, .focus)
         request = harness.request { results.append($0) }
         XCTAssertEqual(results, [1, nil])
+        XCTAssertEqual(harness.started.count, 1, "Changing documents should not bypass the per-app pause")
+        request.cancel()
+    }
+
+    func testNewFieldCannotReuseAnEarlierFieldsAnswerDuringTheAppPause() {
+        for changesBeforeAnswer in [false, true] {
+            let harness = LookupHarness()
+            var results: [CGFloat?] = []
+            var request = harness.request { results.append($0) }
+            if changesBeforeAnswer { harness.lookups.focusChanged() }
+            harness.finish(x: 1, after: 0.1)
+            XCTAssertEqual(results, changesBeforeAnswer ? [nil] : [1])
+            if !changesBeforeAnswer { harness.lookups.focusChanged() }
+
+            // Programmatic focus changes do not necessarily have a matching key or mouse event.
+            request = harness.request { results.append($0) }
+            XCTAssertEqual(results.count, 2)
+            XCTAssertNil(results.last ?? nil)
+            XCTAssertEqual(harness.started.count, 1)
+            harness.now += 2.1
+            request = harness.request { results.append($0) }
+            harness.finish(x: 2, after: 0.01)
+            XCTAssertEqual(results.last, 2)
+            request.cancel()
+        }
+    }
+
+    func testReturningToAPausedAppClearsTheOtherAppsPinnedCaret() {
+        let harness = LookupHarness()
+        var results: [CGFloat?] = []
+        var request = harness.request { results.append($0) }
+        harness.finish(x: 1, after: 0.1)
+        harness.lookups.trackingStarted()
+        request = harness.request(pid: 43) { results.append($0) }
+        harness.finish(x: 2, after: 0.01)
+        harness.lookups.trackingStarted()
+        request = harness.request { results.append($0) }
+        XCTAssertEqual(results, [1, 2, nil])
         XCTAssertEqual(harness.started.count, 2)
         request.cancel()
+    }
+
+    func testQueuedActivationRechecksTheHelperBeforeStartingAnotherLookup() {
+        for helperAvailable in [true, false] {
+            let harness = LookupHarness()
+            let tracking = harness.request { _ in }
+            defer { tracking.cancel() }
+            var helper: CGPoint?
+            var suppressed = false
+            var received: [CGPoint?] = []
+            let activation = PreferencesVM.preferredCaretPositionPublisher(
+                palette: { helper },
+                accessibility: {
+                    harness.lookups.position(
+                        in: 42, purpose: .placement, activationID: "switch",
+                        stillNeedsAccessibility: { helper == nil && !suppressed }
+                    ) { nil }
+                },
+                awaitingConfirmation: { suppressed }
+            ).sink { received.append($0?.point) }
+            defer { activation.cancel() }
+            XCTAssertTrue(received.isEmpty)
+            if helperAvailable {
+                helper = CGPoint(x: 30, y: 40)
+                harness.lookups.helperProvidedPosition(in: 42)
+            } else {
+                suppressed = true
+            }
+            harness.finish(x: 1, after: 0.3)
+            XCTAssertEqual(harness.started.count, 1)
+            XCTAssertEqual(received, [helper])
+        }
+    }
+
+    func testLosingTheHelperCannotRestoreAnOlderAXPositionWithoutInput() {
+        for hasRunningLookup in [false, true] {
+            let harness = LookupHarness()
+            var helper: CGPoint?
+            var positions: [CGFloat?] = []
+            let track = {
+                PreferencesVM.preferredCaretPositionPublisher(
+                    palette: { helper },
+                    accessibility: { harness.lookups.position(in: 42, purpose: .tracking) { nil } }
+                ).sink { positions.append($0?.point.x) }
+            }
+            var request = track()
+            harness.finish(x: 1, after: 0.3)
+            if hasRunningLookup {
+                harness.now += 6.1
+                request = track()
+            }
+
+            // The helper observes a programmatic move. The new subscription cancels any pending AX read.
+            helper = CGPoint(x: 2, y: 0)
+            harness.lookups.helperProvidedPosition(in: 42)
+            request = track()
+            if hasRunningLookup { harness.finish(x: 1, after: 0.3) }
+            helper = nil
+            request = track()
+            XCTAssertEqual(positions, [1, 2, nil])
+            XCTAssertEqual(harness.started.count, hasRunningLookup ? 2 : 1, "Keep the slow app's pause")
+
+            harness.now += 6.1
+            request = track()
+            harness.finish(x: 3, after: 0.01)
+            XCTAssertEqual(positions, [1, 2, nil, 3])
+            request.cancel()
+        }
     }
 
     func testPositionIsUnknownWhenAFreezingAppWillNotBeAskedSoon() {
@@ -739,6 +1825,105 @@ final class CaretPaletteTests: XCTestCase {
         harness.finish(x: 2, after: 0.01)
         XCTAssertEqual(results, [nil, 2])
         request.cancel()
+    }
+
+    func testTrackingUsesTheQuickActivationAnswerOnlyIfTheFieldHasNotChanged() async {
+        for moved in [false, true] {
+            let harness = LookupHarness()
+            var dot: CGFloat?
+            let decided = expectation(description: "Checked visibility after the queued tracker ran")
+            let check = PreferencesVM.visibleCaretPublisher(
+                harness.lookups.position(in: 42, purpose: .placement, activationID: "show") { nil },
+                isVisible: { dot != nil }
+            ).sink {
+                XCTAssertEqual($0?.point.x, moved ? nil : 7)
+                decided.fulfill()
+            }
+            if moved { harness.lookups.focusChanged() }
+            let tracker = harness.request { dot = $0 }
+            harness.finish(x: 7, after: 0.01)
+            await fulfillment(of: [decided], timeout: 2)
+            XCTAssertEqual(harness.started.count, moved ? 2 : 1)
+            XCTAssertEqual(dot, moved ? nil : 7)
+            if moved {
+                harness.finish(x: 8, after: 0.01)
+                XCTAssertEqual(dot, 8)
+            }
+            tracker.cancel()
+            check.cancel()
+        }
+    }
+
+    func testDefaultLabelAppearsWhenInputDuringASlowLookupLeavesTheDotHidden() async {
+        enum InputTiming: CaseIterable {
+            case none, duringLookup, beforeNextPoll, beforeNextPollAfterRecovery, typingAfterPause
+        }
+        for input in InputTiming.allCases {
+            let recovered = input == .beforeNextPollAfterRecovery || input == .typingAfterPause
+            let betweenPolls = input == .beforeNextPoll || recovered
+            let harness = LookupHarness()
+            var dots: [CGFloat?] = []
+            var labels: [CGPoint?] = []
+            var dot = harness.request { dots.append($0) }
+            harness.finish(x: 1, after: 0.3)
+            harness.type()
+            dot = harness.request { dots.append($0) }
+            XCTAssertEqual(dots, [1, nil], "The first input hides the dot during the six-second pause")
+
+            if input == .typingAfterPause {
+                harness.now = 106.3
+                harness.type()
+                dot = harness.request { dots.append($0) }
+                XCTAssertNil(dots.last ?? nil, "Typing still hides the dot after the app pause ends")
+            }
+            harness.now += 0.05
+            let fallback = CGPoint(x: 200, y: 300)
+            let decided = expectation(description: "Decided whether to show the label")
+            let show = PreferencesVM.positionUnlessCaretAvailablePublisher(
+                caret: PreferencesVM.visibleCaretPublisher(
+                    harness.lookups.position(in: 42, purpose: .placement, activationID: "show") { nil },
+                    isVisible: { (dots.last ?? nil) != nil }
+                ),
+                fallback: { Just((.nearMouse, fallback)).eraseToAnyPublisher() }
+            ).sink {
+                labels.append($0?.point)
+                decided.fulfill()
+            }
+            if input == .duringLookup { harness.type() }
+            if !betweenPolls { dot = harness.request { dots.append($0) } }
+            harness.finish(x: 2, after: recovered ? 0.01 : 0.3)
+            await fulfillment(of: [decided], timeout: 2)
+            XCTAssertEqual(harness.started.count, 2)
+            XCTAssertEqual(labels, input == .none ? [nil] : [fallback])
+            if betweenPolls {
+                harness.type()
+                dot = harness.request { dots.append($0) }
+            }
+            if recovered {
+                XCTAssertEqual(dots, input == .typingAfterPause ? [1, nil, nil] : [1, nil],
+                               "A quick availability check does not place the dot")
+                harness.finish(x: 3, after: 0.01)
+                XCTAssertEqual(dots.last, 3)
+            } else {
+                XCTAssertEqual(harness.started.count, 2)
+                XCTAssertEqual(dots, input == .none ? [1, nil, 2] : [1, nil, nil])
+            }
+            show.cancel()
+            dot.cancel()
+        }
+    }
+
+    func testCancelledSlowAvailabilityCheckCannotShowALateFallback() async {
+        let harness = LookupHarness()
+        let check = PreferencesVM.visibleCaretPublisher(
+            harness.lookups.position(in: 42, purpose: .placement, activationID: "show") { nil },
+            isVisible: { false }
+        ).sink { _ in XCTFail("The activation was cancelled before the visibility check") }
+        harness.finish(x: 1, after: 0.3)
+        check.cancel()
+        let drained = expectation(description: "Pending main-queue work finished")
+        DispatchQueue.main.async { drained.fulfill() }
+        await fulfillment(of: [drained], timeout: 2)
     }
 
     func testDefaultLabelNeverGetsPlacedWhenPendingCaretBecomesAvailable() {
@@ -964,6 +2149,202 @@ final class CaretPaletteTests: XCTestCase {
         XCTAssertTrue(focus.receivePause(from: 42, at: 10.04, focusedAt: 10.02, pid: 42))
         updates.send(())
         XCTAssertEqual(results.first??.point, CGPoint(x: 20, y: 30))
+        subscription.cancel()
+    }
+
+    func testVisibilityCheckPrefersAHelperPointThatArrivesAfterTheAXReply() async {
+        let reply = PassthroughSubject<PreferencesVM.CursorPosition?, Never>()
+        var helper: CGPoint?
+        let decided = expectation(description: "Used the helper point from the next main queue turn")
+        let subscription = PreferencesVM.visibleCaretPublisher(
+            reply.eraseToAnyPublisher(), palette: { helper }, isVisible: { false }
+        ).sink {
+            XCTAssertEqual($0?.point.x, 9)
+            decided.fulfill()
+        }
+        defer { subscription.cancel() }
+        reply.send((CGPoint(x: 7, y: 0), false))
+        helper = CGPoint(x: 9, y: 0)
+        await fulfillment(of: [decided], timeout: 2)
+    }
+
+    func testHeartbeatBetweenAXCompletionAndVisibilityCheckCannotStartAnotherLookup() async {
+        let harness = LookupHarness()
+        let updates = PassthroughSubject<Void, Never>()
+        var awaiting = true
+        let ready = PreferencesVM.caretPositionWhenReadyPublisher(
+            query: {
+                PreferencesVM.preferredCaretPositionPublisher(
+                    palette: { nil },
+                    accessibility: { harness.lookups.position(in: 42, purpose: .placement, activationID: "show") { nil } },
+                    awaitingConfirmation: { awaiting }
+                )
+            },
+            changes: updates.eraseToAnyPublisher(),
+            awaitingConfirmation: { awaiting },
+            deadline: { Empty(completeImmediately: false).eraseToAnyPublisher() }
+        )
+        let decided = expectation(description: "Delivered the original lookup after the visibility check")
+        let subscription = PreferencesVM.visibleCaretPublisher(ready, isVisible: { true }).sink {
+            XCTAssertEqual($0?.point.x, 7)
+            decided.fulfill()
+        }
+        defer { subscription.cancel() }
+        awaiting = false
+        updates.send(())
+        harness.finish(x: 7, after: 0.35)
+        updates.send(())
+        XCTAssertEqual(harness.started.count, 1)
+        await fulfillment(of: [decided], timeout: 2)
+    }
+
+    func testHelperObserverInvalidatesAPendingLabelWithoutAlwaysOnTracking() async {
+        let harness = LookupHarness()
+        harness.now = ProcessInfo.processInfo.systemUptime - 0.1
+        var results: [CGFloat?] = []
+        let lookup = harness.lookups.position(in: 42, purpose: .placement, activationID: "show") { nil }
+        var activation = lookup.sink { results.append($0?.point.x) }
+        let moved = expectation(description: "Selection reached the pending placement")
+        let stopped = expectation(description: "Stopped without rereading the focused element")
+        var observer: CaretFocusObserver? = CaretFocusObserver(connect: { _, changed in
+            var reads = 0
+            return CaretFocusObserver.Connection(read: {
+                reads += 1
+                if reads == 1 { changed(.selectedTextChanged) }
+                return CaretFocusObserver.Focus(element: nil, state: .input)
+            }, stop: {
+                XCTAssertEqual(reads, 1)
+                stopped.fulfill()
+            })
+        }, onSelectionChange: { pid, observedAt in
+            harness.lookups.selectionChanged(in: pid, at: observedAt)
+            moved.fulfill()
+        }, onChange: { _ in })
+        observer?.watch(pid: 42, generation: 1)
+        await fulfillment(of: [moved], timeout: 3)
+        activation.cancel()
+        activation = lookup.sink { results.append($0?.point.x) } // Helper heartbeat.
+        harness.finish(x: 7, after: 0.35)
+        XCTAssertEqual(results, [nil])
+        XCTAssertEqual(harness.started.count, 1)
+        activation.cancel()
+        observer = nil
+        await fulfillment(of: [stopped], timeout: 3)
+    }
+
+    func testPausedHelperHeartbeatsDoNotRestartTheActivationFallback() {
+        checkPausedHelperHeartbeats(moveCaret: { _ in }, expected: 7)
+        checkPausedHelperHeartbeats(moveCaret: { $0.lookups.selectionChanged(in: 43) }, expected: 7)
+        checkPausedHelperHeartbeats(moveCaret: { $0.lookups.focusChanged(in: 43, confirmedAt: $0.now) }, expected: 7)
+        checkPausedHelperHeartbeats(moveCaret: { $0.lookups.selectionChanged(in: 42, at: 99) }, expected: 7)
+    }
+
+    func testPausedHelperHeartbeatsCannotReuseGeometryAfterTheCaretMoves() {
+        checkPausedHelperHeartbeats(moveCaret: { $0.lookups.selectionChanged(in: 42) }, expected: nil)
+        checkPausedHelperHeartbeats(moveCaret: { harness in
+            harness.lookups.selectionChanged(in: 42)
+            harness.now += 0.01
+            harness.lookups.selectionChanged(in: 43)
+        }, expected: nil)
+        checkPausedHelperHeartbeats(moveCaret: { $0.type() }, expected: nil)
+    }
+
+    private func checkPausedHelperHeartbeats(moveCaret: (LookupHarness) -> Void, expected: CGFloat?) {
+        let harness = LookupHarness()
+        let updates = PassthroughSubject<Void, Never>()
+        let deadline = PassthroughSubject<Void, Never>()
+        var awaiting = true
+        var results: [CGFloat?] = []
+        let subscription = PreferencesVM.caretPositionWhenReadyPublisher(
+            query: {
+                PreferencesVM.preferredCaretPositionPublisher(
+                    palette: { nil },
+                    accessibility: { harness.lookups.position(in: 42, purpose: .placement, activationID: "show") { nil } },
+                    awaitingConfirmation: { awaiting }
+                )
+            },
+            changes: updates.eraseToAnyPublisher(),
+            awaitingConfirmation: { awaiting },
+            deadline: { deadline.eraseToAnyPublisher() }
+        ).sink { results.append($0?.point.x) }
+        awaiting = false
+        updates.send(())
+        harness.lookups.trackingStarted() // The AX observer attaches without a focus change.
+        for tick in 0..<2 {
+            harness.now += 0.25
+            if tick == 0 { moveCaret(harness) }
+            updates.send(()) // Helper paused.
+            updates.send(()) // Main app heartbeat.
+        }
+        harness.finish(x: 7, after: 0.6)
+        XCTAssertEqual(results, [expected])
+        XCTAssertEqual(harness.started.count, 1)
+        deadline.send(())
+        XCTAssertEqual(results, [expected])
+        subscription.cancel()
+    }
+
+    func testConfirmedFocusChangeDiscardsAnInitialReadBeforeTheHelperPausesAgain() {
+        for movedAfterStart in [false, true] {
+            let harness = LookupHarness()
+            let updates = PassthroughSubject<Void, Never>()
+            var awaiting = false
+            var results: [CGFloat?] = []
+            let subscription = PreferencesVM.caretPositionWhenReadyPublisher(
+                query: {
+                    PreferencesVM.preferredCaretPositionPublisher(
+                        palette: { nil },
+                        accessibility: {
+                            harness.lookups.position(in: 42, purpose: .placement, activationID: "show") { nil }
+                        },
+                        awaitingConfirmation: { awaiting }
+                    )
+                },
+                changes: updates.eraseToAnyPublisher(),
+                awaitingConfirmation: { awaiting }
+            ).sink { results.append($0?.point.x) }
+            defer { subscription.cancel() }
+            // A late notification of the same field must not discard a newer lookup.
+            harness.lookups.focusChanged(confirmedAt: harness.now + (movedAfterStart ? 0.05 : -0.05))
+            awaiting = true
+            updates.send(())
+            awaiting = false
+            updates.send(())
+            harness.finish(x: 1, after: 0.35)
+            XCTAssertEqual(results, movedAfterStart ? [nil] : [1])
+            XCTAssertEqual(harness.started.count, 1)
+        }
+    }
+
+    func testNewFocusSupersedesThePreviousActivationFallback() {
+        let harness = LookupHarness()
+        let updates = PassthroughSubject<Void, Never>()
+        var awaiting = true
+        var results: [CGFloat?] = []
+        let subscription = PreferencesVM.caretPositionWhenReadyPublisher(
+            query: {
+                PreferencesVM.preferredCaretPositionPublisher(
+                    palette: { nil },
+                    accessibility: { harness.lookups.position(in: 42, purpose: .placement, activationID: "show") { nil } },
+                    awaitingConfirmation: { awaiting }
+                )
+            },
+            changes: updates.eraseToAnyPublisher(),
+            awaitingConfirmation: { awaiting },
+            deadline: { Empty(completeImmediately: false).eraseToAnyPublisher() }
+        ).sink { results.append($0?.point.x) }
+        awaiting = false
+        updates.send(())
+        harness.lookups.focusChanged()
+        awaiting = true
+        updates.send(())
+        awaiting = false
+        updates.send(())
+        harness.finish(x: 1, after: 0.1)
+        XCTAssertTrue(results.isEmpty)
+        XCTAssertEqual(harness.started.count, 2)
+        harness.finish(x: 2, after: 0.01)
+        XCTAssertEqual(results, [2])
         subscription.cancel()
     }
 

@@ -196,8 +196,6 @@ class IndicatorWindowController: FloatWindowController {
     }
 
     var pendingPinnedPlacement: Future<Void, Never>.Promise?
-    /// An indicator shown on request may look up the caret once without waiting for a slow app's pause.
-    var hasUnusedPinnedLookup = false
     var mouseSmoother = AlwaysNearMouse.MouseFollowSmoother()
     var mouseFollowTimer: Foundation.Timer?
     var lastMouseSmoothTimestamp: CFTimeInterval = 0

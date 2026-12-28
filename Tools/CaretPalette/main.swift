@@ -155,6 +155,12 @@ final class CaretProbeController: IMKInputController {
         _ = client.attributes(forCharacterIndex: 0, lineHeightRectangle: &rect)
         Self.backoff.noteAnswer(from: app.processIdentifier, startedAt: startedAt,
                                 endedAt: ProcessInfo.processInfo.systemUptime)
+        // A slow sample would flash for one poll before the pause cleared it.
+        guard Self.backoff.pauseEnd(for: app.processIdentifier) == nil else {
+            geometryFilter = CaretGeometryFilter()
+            publish(rect: nil, pid: app.processIdentifier, paused: true)
+            return
+        }
         if rect != lastPublishedRect || app.processIdentifier != lastPublishedPID {
             // Follow ongoing programmatic movement after the idle poll discovers it.
             polling.noteActivity(at: ProcessInfo.processInfo.systemUptime)

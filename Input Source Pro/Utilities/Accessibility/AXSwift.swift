@@ -167,27 +167,41 @@ enum JavaCursorGeometry {
 }
 
 extension UIElement {
-    func getCursorRectInfo(traceID: String = UUID().uuidString) -> CursorRectInfo? {
-        let focusedElement: UIElement
+    enum CursorLookupError: Error { case missingFocus, unexpectedProcess }
+
+    // A web field can live in a separate content process. Require the focused
+    // host to confirm the same AX element before asking it for geometry.
+    private func focusedApplication(_ expectedPID: pid_t, owns field: UIElement) -> Bool {
+        guard let app: UIElement = try? attribute(.focusedApplication),
+              (try? app.pid()) == expectedPID,
+              let focused: UIElement = try? app.attribute(.focusedUIElement)
+        else { return false }
+        return focused == field
+    }
+
+    func getCursorRectInfo(expectedPID: pid_t, traceID: String = UUID().uuidString) throws -> CursorRectInfo? {
+        let focusedElement: UIElement?
         do {
-            guard let element: UIElement = try attribute(.focusedUIElement) else {
-                IndicatorDiagnostics.record("AX.focusMissing id=\(traceID) reason=nil")
-                return nil
-            }
-            focusedElement = element
+            focusedElement = try attribute(.focusedUIElement)
         } catch {
             IndicatorDiagnostics.record("AX.focusMissing id=\(traceID) error=\(error)")
-            return nil
+            throw error
+        }
+        guard let focusedElement else {
+            IndicatorDiagnostics.record("AX.focusMissing id=\(traceID) reason=nil")
+            throw CursorLookupError.missingFocus
         }
         var pid: pid_t = 0
         let pidStatus = AXUIElementGetPid(focusedElement.element, &pid)
         IndicatorDiagnostics.record("AX.focus id=\(traceID) actualPID=\(pid) pidStatus=\(pidStatus.rawValue)")
-        // This app never follows its own caret; while the temporary input window holds focus, that is a hidden 3x3 text view.
-        guard pid != getpid() else {
-            IndicatorDiagnostics.record("AX.rejected id=\(traceID) reason=own-process")
-            return nil
+        // A floating panel can have keyboard focus while another app is frontmost. Check the field itself.
+        guard pidStatus == .success, pid > 0, pid != getpid(), expectedPID > 0, expectedPID != getpid(),
+              pid == expectedPID || focusedApplication(expectedPID, owns: focusedElement)
+        else {
+            IndicatorDiagnostics.record("AX.rejected id=\(traceID) reason=unexpected-process expectedPID=\(expectedPID)")
+            throw CursorLookupError.unexpectedProcess
         }
-        guard Self.isInputContainer(focusedElement) else {
+        guard Self.permitsCaretGeometry(for: try? focusedElement.role(), subrole: focusedElement.subrole) else {
             IndicatorDiagnostics.record("AX.rejected id=\(traceID) reason=non-input-focus")
             return nil
         }
@@ -214,11 +228,20 @@ extension UIElement {
 
 extension UIElement {
     static func isInputContainer(_ elm: UIElement?) -> Bool {
-        guard let elm = elm,
-              let role = try? elm.role()
-        else { return false }
+        isInputRole(try? elm?.role())
+    }
 
-        return role == .textArea || role == .textField || role == .comboBox
+    private static func isInputRole(_ role: Role?) -> Bool {
+        role == .textArea || role == .textField || role == .comboBox
+    }
+
+    static func permitsCaretGeometry(for role: Role?, subrole: () throws -> Subrole?) -> Bool {
+        guard isInputRole(role) else { return false }
+        // The helper may be disconnected. Check the field itself before
+        // reading text ranges or using the input area as a fallback.
+        do { return try subrole() != .secureTextField }
+        catch AXError.attributeUnsupported, AXError.noValue { return true }
+        catch { return false }
     }
 
     static func findInputAreaRect(_ focusedElement: UIElement) -> CGRect? {
