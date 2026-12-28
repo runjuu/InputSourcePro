@@ -147,6 +147,7 @@
 "(unknown)" = "（不明）";
 
 "Permission Required" = "許可が必要です";
+"Cursor Helper still needs permission. Retry setup to continue." = "Cursor Helper の許可が必要です。続行するには、もう一度設定を行ってください。";
 "Authorized" = "認証済み";
 "Browser Rules Accessibility Permission Description" = "ブラウザタブが切り替わるのを検知するために、Input Source Proには**アクセシビリティ**権限が必要です。";
 

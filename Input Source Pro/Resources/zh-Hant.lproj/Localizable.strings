@@ -149,6 +149,7 @@
 "(unknown)" = "（未知）";
 
 "Permission Required" = "需要授權";
+"Cursor Helper still needs permission. Retry setup to continue." = "Cursor Helper 仍需授權。請重新嘗試設定以繼續。";
 "Authorized" = "授權成功";
 "Browser Rules Accessibility Permission Description" = "為了知道瀏覽器什麼時候切換頁面，您需要為其開啟系統的「輔助功能」權限。";
 

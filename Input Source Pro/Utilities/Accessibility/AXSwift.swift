@@ -162,7 +162,7 @@ extension UIElement {
             IndicatorDiagnostics.record("AX.rejected id=\(traceID) reason=own-process")
             return nil
         }
-        guard Self.isInputContainer(focusedElement) else {
+        guard Self.permitsCaretGeometry(for: try? focusedElement.role(), subrole: focusedElement.subrole) else {
             IndicatorDiagnostics.record("AX.rejected id=\(traceID) reason=non-input-focus")
             return nil
         }
@@ -189,11 +189,20 @@ extension UIElement {
 
 extension UIElement {
     static func isInputContainer(_ elm: UIElement?) -> Bool {
-        guard let elm = elm,
-              let role = try? elm.role()
-        else { return false }
+        isInputRole(try? elm?.role())
+    }
 
-        return role == .textArea || role == .textField || role == .comboBox
+    private static func isInputRole(_ role: Role?) -> Bool {
+        role == .textArea || role == .textField || role == .comboBox
+    }
+
+    static func permitsCaretGeometry(for role: Role?, subrole: () throws -> Subrole?) -> Bool {
+        guard isInputRole(role) else { return false }
+        // The helper may be disconnected. Check the field itself before
+        // reading text ranges or using the input area as a fallback.
+        do { return try subrole() != .secureTextField }
+        catch AXError.attributeUnsupported, AXError.noValue { return true }
+        catch { return false }
     }
 
     static func findInputAreaRect(_ focusedElement: UIElement) -> CGRect? {

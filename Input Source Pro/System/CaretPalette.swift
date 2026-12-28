@@ -10,7 +10,7 @@ final class CaretPalette {
     private let updates = PassthroughSubject<Void, Never>()
     private(set) var isEnabled = false
     private(set) var isConnected = false
-    var resumeSource: (() -> Void)?
+    var isSuspended: Bool { suspension.isSuspended }
 
     var changes: AnyPublisher<Void, Never> { updates.eraseToAnyPublisher() }
 
@@ -166,9 +166,11 @@ final class CaretPalette {
                     guard let self = self, self.channelGeneration == generation else { return }
                     switch message {
                     case .ready:
+                        guard !self.isConnected else { return }
                         self.isConnected = true
-                        self.sendActivity(isInputEvent: false)
-                        self.updates.send(())
+                        // A listener alone cannot supply a caret. Start the
+                        // confirmation window only when the helper is ready.
+                        self.watchTextFocus()
                     case let .position(position):
                         self.receive(position)
                     case .activity: break
@@ -176,11 +178,14 @@ final class CaretPalette {
                 }
             }, onConnectionChange: { [weak self] connected in
                 MainActor.assumeIsolated {
-                    guard let self = self, self.channelGeneration == generation else { return }
+                    guard let self, self.channelGeneration == generation, !connected, self.isConnected else { return }
+                    self.isConnected = false
                     self.sample = nil
                     self.pendingConfirmation = nil
-                    if !connected { self.isConnected = false }
-                    if connected { self.sendActivity(isInputEvent: false) }
+                    self.focusID = nil
+                    self.focusApplication = nil
+                    self.focusGeneration += 1
+                    self.focusObserver?.watch(pid: nil, generation: self.focusGeneration)
                     self.updates.send(())
                 }
             })
@@ -217,34 +222,14 @@ final class CaretPalette {
                 else { return }
                 self.watchTextFocus()
             }
-        let lifecycleEvents: [(Notification.Name, Suspension.Reason, Bool)] = [
-            (NSWorkspace.willSleepNotification, .systemSleep, true),
-            (NSWorkspace.didWakeNotification, .systemSleep, false),
-            (NSWorkspace.screensDidSleepNotification, .displaySleep, true),
-            (NSWorkspace.screensDidWakeNotification, .displaySleep, false),
-            (NSWorkspace.sessionDidResignActiveNotification, .inactiveSession, true),
-            (NSWorkspace.sessionDidBecomeActiveNotification, .inactiveSession, false),
-        ]
-        for (name, reason, suspended) in lifecycleEvents {
-            observers.append(NSWorkspace.shared.notificationCenter.addObserver(
-                forName: name, object: nil, queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.handleLifecycleEvent(reason: reason, suspended: suspended)
-                }
-            })
-        }
         observers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.stop() } })
         isEnabled = true
-        // The setup utility selects the source and verifies it in a fresh process.
-        // This process can retain a pre-installation TIS cache indefinitely.
-        watchTextFocus()
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             // Expire a stale sample even if the helper stops sending.
             MainActor.assumeIsolated {
-                guard let self, !self.suspension.isSuspended else { return }
+                guard let self, self.isConnected, !self.suspension.isSuspended else { return }
                 self.sendActivity(isInputEvent: false)
                 self.updates.send(())
             }
@@ -278,7 +263,7 @@ final class CaretPalette {
     }
 
     private func sendActivity(isInputEvent: Bool = true) {
-        guard isEnabled else { return }
+        guard isConnected else { return }
         let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
         let permitsTracking = !suspension.isSuspended && !IsSecureEventInputEnabled()
             && pid != ProcessInfo.processInfo.processIdentifier && pid == focusApplication?.processIdentifier
@@ -289,6 +274,7 @@ final class CaretPalette {
     }
 
     private func watchTextFocus() {
+        guard isConnected else { return }
         focusGeneration += 1
         sample = nil
         pendingConfirmation = nil
@@ -296,7 +282,7 @@ final class CaretPalette {
         focusedAt = ProcessInfo.processInfo.systemUptime
         focusApplication = NSWorkspace.shared.frontmostApplication
         focus.begin(pid: focusApplication?.processIdentifier, at: focusedAt)
-        guard isEnabled, !suspension.isSuspended,
+        guard !suspension.isSuspended,
               focusApplication?.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
             focusApplication = nil
             focusObserver?.watch(pid: nil, generation: focusGeneration)
@@ -315,7 +301,7 @@ final class CaretPalette {
     }
 
     private func receiveFocus(_ update: CaretFocusObserver.Update) {
-        guard isEnabled, !suspension.isSuspended,
+        guard isConnected, !suspension.isSuspended,
               focus.receive(update, generation: focusGeneration, pid: focusApplication?.processIdentifier,
                             since: focusedAt, frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier)
         else { return }
@@ -329,8 +315,9 @@ final class CaretPalette {
         sendActivity()
     }
 
-    private func handleLifecycleEvent(reason: Suspension.Reason, suspended: Bool) {
+    func handleLifecycleEvent(reason: Suspension.Reason, suspended: Bool) {
         suspension.set(reason, suspended: suspended)
+        guard isEnabled else { return }
         sample = nil
         pendingConfirmation = nil
         focus.confirmation = nil
@@ -346,9 +333,6 @@ final class CaretPalette {
             watchTextFocus()
         }
         sendActivity(isInputEvent: false)
-        // Wake/session activation can deselect auxiliary sources. Never switch the keyboard
-        // or re-enable revoked permission, and wait until all suspension reasons have ended.
-        if isEnabled, !suspension.isSuspended { resumeSource?() }
     }
 
     func stop() {
@@ -370,7 +354,6 @@ final class CaretPalette {
         focusObserver = nil
         focusApplication = nil
         focus = FocusReadiness()
-        suspension = Suspension()
         if let source = source() { TISDeselectInputSource(source) }
         for observer in observers {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
@@ -381,7 +364,7 @@ final class CaretPalette {
     }
 
     private func receive(_ position: CaretPosition) {
-        guard isEnabled, !suspension.isSuspended, !IsSecureEventInputEnabled() else { return }
+        guard isConnected, !suspension.isSuspended, !IsSecureEventInputEnabled() else { return }
         let rectString = position.rect
         let pid = Int(position.pid)
         let uptime = position.uptime
@@ -438,7 +421,7 @@ final class CaretPalette {
     }
 
     func point(for app: NSRunningApplication) -> CGPoint? {
-        guard isEnabled, !suspension.isSuspended, !IsSecureEventInputEnabled(), textFocus.permitsCaret,
+        guard isConnected, !suspension.isSuspended, !IsSecureEventInputEnabled(), textFocus.permitsCaret,
               focusApplication?.processIdentifier == app.processIdentifier,
               Self.holdsFocus(app.processIdentifier)
         else {
@@ -476,28 +459,38 @@ final class CaretPalette {
         return pending.isCurrent(for: pid, now: now, focusedAt: focusedAt)
     }
 
+    enum Fallback { case available, waiting, suppressed }
+
+    static func fallback(
+        enabled: Bool, connected: Bool, secureInput: @autoclosure () -> Bool, focus: () -> Fallback
+    ) -> Fallback {
+        guard enabled else { return .available }
+        if secureInput() { return .suppressed }
+        guard connected else { return .available }
+        return focus()
+    }
+
+    private func fallback(for app: NSRunningApplication) -> Fallback {
+        let pid = app.processIdentifier
+        guard pid != ProcessInfo.processInfo.processIdentifier else { return .suppressed }
+        return Self.fallback(enabled: isEnabled, connected: isConnected, secureInput: IsSecureEventInputEnabled()) {
+            guard !suspension.isSuspended, Self.holdsFocus(pid) else { return .available }
+            // The indicator may receive an activation before our workspace observer.
+            guard focusApplication?.processIdentifier == pid else { return .waiting }
+            let now = ProcessInfo.processInfo.systemUptime
+            if focus.isAwaitingConfirmation(for: pid, now: now, focusedAt: focusedAt)
+                || isWaitingOnStaleSample(for: pid, now: now) { return .waiting }
+            guard textFocus.permitsCaret else { return .suppressed }
+            return pendingConfirmation?.isCurrent(for: pid, now: now, focusedAt: focusedAt) == true
+                ? .waiting : .available
+        }
+    }
+
     func suppressesAccessibilityFallback(for app: NSRunningApplication) -> Bool {
-        if isEnabled && IsSecureEventInputEnabled() { return true }
-        if app.processIdentifier == ProcessInfo.processInfo.processIdentifier { return true }
-        guard isEnabled, !suspension.isSuspended,
-              Self.holdsFocus(app.processIdentifier)
-        else { return false }
-        return focusApplication?.processIdentifier != app.processIdentifier
-            || !textFocus.permitsCaret || isAwaitingConfirmation(for: app)
+        fallback(for: app) != .available
     }
 
     func isAwaitingConfirmation(for app: NSRunningApplication) -> Bool {
-        guard isEnabled, !suspension.isSuspended,
-              app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
-              Self.holdsFocus(app.processIdentifier)
-        else { return false }
-        // The indicator's activation subscriber can run before our workspace observer.
-        if focusApplication?.processIdentifier != app.processIdentifier { return true }
-        let now = ProcessInfo.processInfo.systemUptime
-        if focus.isAwaitingConfirmation(for: app.processIdentifier, now: now, focusedAt: focusedAt) { return true }
-        if isWaitingOnStaleSample(for: app.processIdentifier, now: now) { return true }
-        return textFocus.permitsCaret && pendingConfirmation?.isCurrent(
-            for: app.processIdentifier, now: now, focusedAt: focusedAt
-        ) == true
+        fallback(for: app) == .waiting
     }
 }

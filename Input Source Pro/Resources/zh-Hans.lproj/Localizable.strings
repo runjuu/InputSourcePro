@@ -149,6 +149,7 @@
 "(unknown)" = "（未知）";
 
 "Permission Required" = "需要授权";
+"Cursor Helper still needs permission. Retry setup to continue." = "Cursor Helper 仍需授权。请重新尝试设置以继续。";
 "Authorized" = "授权成功";
 "Browser Rules Accessibility Permission Description" = "为了知道浏览器什么时候切换页面，需要你为它开启系统的「辅助功能」权限。";
 

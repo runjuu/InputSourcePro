@@ -147,6 +147,7 @@
 "(unknown)" = "(ناشناخته)";
 
 "Permission Required" = "مجوز لازم است";
+"Cursor Helper still needs permission. Retry setup to continue." = "Cursor Helper هنوز به مجوز نیاز دارد. برای ادامه، راه‌اندازی را دوباره امتحان کنید.";
 "Authorized" = "مجاز";
 "Browser Rules Accessibility Permission Description" = "برای دریافت اعلان هنگام جابه‌جایی تب‌های مرورگر، Input Source Pro به مجوز **Accessibility** نیاز دارد.";
 

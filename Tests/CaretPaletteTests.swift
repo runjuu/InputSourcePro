@@ -9,6 +9,37 @@ import XCTest
 final class CaretPaletteTests: XCTestCase {
     private let screen = CGRect(x: -1440, y: -200, width: 1440, height: 900)
 
+    func testWaitingForAHelperConnectionLeavesAccessibilityAvailable() {
+        var checks = 0
+        func fallback(connected: Bool, secure: Bool = false) -> CaretPalette.Fallback {
+            CaretPalette.fallback(enabled: true, connected: connected, secureInput: secure) {
+                checks += 1
+                return .waiting
+            }
+        }
+
+        XCTAssertEqual(fallback(connected: false), .available)
+        XCTAssertEqual(fallback(connected: false, secure: true), .suppressed)
+        XCTAssertEqual(checks, 0, "A listener without a ready helper cannot supply a focus answer")
+        XCTAssertEqual(fallback(connected: true), .waiting)
+        XCTAssertEqual(fallback(connected: true, secure: true), .suppressed)
+        XCTAssertEqual(fallback(connected: false), .available)
+        XCTAssertEqual(checks, 1)
+    }
+
+    func testAccessibilityFallbackExcludesSecureFieldsBeforeMeasuringTheirBounds() {
+        XCTAssertFalse(UIElement.permitsCaretGeometry(for: .textField) { .secureTextField })
+        XCTAssertFalse(UIElement.permitsCaretGeometry(for: .textField) { throw AXError.cannotComplete })
+        XCTAssertTrue(UIElement.permitsCaretGeometry(for: .textField) { .searchField })
+        XCTAssertTrue(UIElement.permitsCaretGeometry(for: .comboBox) { throw AXError.noValue })
+        XCTAssertTrue(UIElement.permitsCaretGeometry(for: .textArea) { throw AXError.attributeUnsupported })
+        XCTAssertTrue(UIElement.permitsCaretGeometry(for: .textField) { nil })
+        XCTAssertFalse(UIElement.permitsCaretGeometry(for: .button) {
+            XCTFail("A non-input element needs no subrole lookup")
+            return nil
+        })
+    }
+
     func testOwnSettingsNeverUsesAccessibilityFallback() {
         let palette = CaretPalette()
         XCTAssertTrue(palette.suppressesAccessibilityFallback(for: .current))

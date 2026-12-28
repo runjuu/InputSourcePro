@@ -147,6 +147,7 @@
 "(unknown)" = "(알 수 없음)";
 
 "Permission Required" = "권한 필요";
+"Cursor Helper still needs permission. Retry setup to continue." = "Cursor Helper에 아직 권한이 필요합니다. 계속하려면 설정을 다시 시도하세요.";
 "Authorized" = "승인됨";
 "Browser Rules Accessibility Permission Description" = "브라우저 탭이 전환되는 것을 알리기 위해, Input Source Pro는 **접근성** 권한이 필요합니다.";
 
