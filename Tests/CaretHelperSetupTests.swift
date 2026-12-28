@@ -466,9 +466,10 @@ final class CaretHelperSetupTests: XCTestCase {
                 retries.uptime += 59
                 manager.checkConnection() // Another sample while verification is pending.
             }
+            if attempt > 1 { retries.fire() }
             await waitUntil("Fresh status confirms recovery") { manager.isActive }
             XCTAssertNil(manager.error)
-            await waitUntil("Ready cancels the pending retry") { retries.elapsed == attempt }
+            await waitUntil("Only the first reconnect skips the delay") { retries.elapsed == attempt }
         }
 
         manager.checkConnection() // A subsequent sample must not restart the stability clock.
@@ -477,7 +478,59 @@ final class CaretHelperSetupTests: XCTestCase {
         manager.checkConnection()
         await waitUntil("The stable socket earns a fresh retry budget") { retries.delays == delays + [5] }
         XCTAssertEqual(helper.commands, Array(repeating: "status", count: delays.count))
+        helper.connected = true
+        manager.checkConnection()
+        await waitUntil("A stable connection restores quick recovery") { manager.isActive }
         XCTAssertEqual(helper.starts, 1)
+    }
+
+    @MainActor
+    func testSocketReplacementDuringDelayedStatusKeepsBackoff() async throws {
+        let helper = FakeHelper(), retries = RetryGate()
+        helper.connected = true
+        helper.selected = true
+        var holdStatus = false
+        var releaseStatus: CheckedContinuation<Void, Never>?
+        let manager = try makeManager(command: { arguments in
+            let result = try helper.run(arguments)
+            if holdStatus {
+                holdStatus = false
+                await withCheckedContinuation { releaseStatus = $0 }
+            }
+            return result
+        }, connected: { helper.connected }, retries: retries)
+        await manager.restore()
+        helper.commands = []
+        for attempt in 1...2 {
+            helper.connected = false
+            manager.checkConnection()
+            await waitUntil("Disconnect schedules a retry") { retries.delays.count == attempt }
+            helper.connected = true
+            manager.checkConnection()
+            if attempt == 1 {
+                await waitUntil("The first reconnect is checked immediately") { manager.isActive }
+            }
+        }
+        let early = expectation(description: "Second reconnect bypassed the delay")
+        early.isInverted = true
+        let observation = manager.$status.dropFirst().sink { _ in early.fulfill() }
+        await fulfillment(of: [early], timeout: 0.1)
+        observation.cancel()
+        XCTAssertEqual(helper.commands, ["status"])
+
+        holdStatus = true
+        retries.fire()
+        await waitUntil("The delayed check is pending") { releaseStatus != nil }
+        helper.connected = false
+        manager.checkConnection()
+        helper.connected = true
+        manager.checkConnection()
+        releaseStatus?.resume()
+        await waitUntil("A replacement defers verification to the next retry") { retries.delays == [5, 10, 20] }
+        XCTAssertFalse(manager.isActive)
+        retries.fire()
+        await waitUntil("The replacement is verified") { manager.isActive }
+        XCTAssertEqual(helper.commands, ["status", "status", "status"])
     }
 
     @MainActor
@@ -1255,8 +1308,7 @@ final class CaretHelperSetupTests: XCTestCase {
     }
 
     @MainActor
-    func testHelperThatReconnectsByItselfIsActiveAgain() async throws {
-        let helper = FakeHelper(), retries = RetryGate()
+    private func exhaustDisconnectRetries(_ helper: FakeHelper, _ retries: RetryGate) async throws -> CaretHelperManager {
         helper.connects = true
         let manager = try makeManager(helper, retries)
         await manager.restore()
@@ -1270,6 +1322,13 @@ final class CaretHelperSetupTests: XCTestCase {
             retries.fire()
             await waitUntil("Retry \(attempt) restores tracking") { manager.isActive }
         }
+        return manager
+    }
+
+    @MainActor
+    func testHelperThatReconnectsByItselfIsActiveAgain() async throws {
+        let helper = FakeHelper(), retries = RetryGate()
+        let manager = try await exhaustDisconnectRetries(helper, retries)
         let starts = helper.starts
         helper.commands = []
         helper.connected = true
@@ -1279,6 +1338,41 @@ final class CaretHelperSetupTests: XCTestCase {
         XCTAssertNil(manager.error)
         XCTAssertEqual(helper.commands, ["status"])
         XCTAssertEqual(helper.starts, starts, "Nothing needed to be started")
+        XCTAssertEqual(retries.delays, [5, 10, 20, 40, 80])
+    }
+
+    @MainActor
+    func testFlappingHelperWaitsForStableSocketAfterRetriesRunOut() async throws {
+        let helper = FakeHelper(), retries = RetryGate()
+        let manager = try await exhaustDisconnectRetries(helper, retries)
+        helper.connected = true
+        manager.checkConnection()
+        await waitUntil("The first reconnect is checked immediately") { manager.isActive }
+        helper.commands = []
+
+        let early = expectation(description: "A brief reconnect launched a status check")
+        early.isInverted = true
+        let observation = manager.$status.dropFirst().sink { _ in early.fulfill() }
+        for _ in 0..<10 {
+            helper.connected = false
+            manager.checkConnection()
+            helper.connected = true
+            manager.checkConnection()
+            retries.uptime += 59
+            manager.checkConnection()
+            await Task.yield()
+        }
+        await fulfillment(of: [early], timeout: 0.1)
+        observation.cancel()
+        XCTAssertTrue(helper.commands.isEmpty)
+        XCTAssertFalse(manager.isActive)
+
+        retries.uptime += 1
+        manager.checkConnection()
+        manager.checkConnection()
+        await waitUntil("One minute of uninterrupted connection permits verification") { manager.isActive }
+        XCTAssertEqual(helper.commands, ["status"])
+        XCTAssertNil(manager.error)
         XCTAssertEqual(retries.delays, [5, 10, 20, 40, 80])
     }
 

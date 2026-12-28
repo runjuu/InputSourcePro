@@ -52,6 +52,8 @@ final class CaretHelperManager: ObservableObject {
     private var needsInitialPermission = false
     private var retryTask: Task<Void, Never>?
     private var failedAttempts = 0
+    private enum ReconnectCheck { case immediate, waitingForStability, checked }
+    private var reconnectCheck = ReconnectCheck.immediate
     private var connectedSince: TimeInterval?
     private static let maxRetries = 5
     private var revision = 0
@@ -158,19 +160,43 @@ final class CaretHelperManager: ObservableObject {
 
     func checkConnection() {
         let connected = isTrackingConnected()
-        guard canActivate, recordConnection(connected) else { return }
-        // A new socket needs fresh selection status, even during a wake check or activation.
-        if connected || isBusy { revision += 1 }
+        guard canActivate else { return }
+        let changed = recordConnection(connected)
+        if changed {
+            // A new socket needs fresh selection status, even during a wake check or activation.
+            if connected || isBusy { revision += 1 }
+        } else {
+            // Once retries run out, regular palette samples can confirm a stable socket.
+            guard reconnectCheck == .waitingForStability, failedAttempts > Self.maxRetries,
+                  connectionIsStable else { return }
+        }
         guard !isBusy else { return }
         if connected {
             guard !isActive, canRecover else { return }
-            Task { await self.refresh() }
+            if changed, reconnectCheck != .immediate {
+                // Only the first reconnect can bypass backoff. A replacement may have
+                // invalidated a retry's in-flight status check, so keep a retry pending.
+                reconnectCheck = .waitingForStability
+                scheduleRetry()
+                return
+            }
+            reconnectCheck = .checked
+            let requestedRevision = revision
+            Task {
+                guard requestedRevision == self.revision, self.canRecover else { return }
+                await self.refresh()
+            }
             return
         }
         guard isActive else { return }
         isActive = false
         issue = .connection(Failure("Cursor Helper disconnected. Choose Set up to reconnect it."))
         scheduleRetry()
+    }
+
+    private var connectionIsStable: Bool {
+        guard let connectedSince else { return false }
+        return uptime() - connectedSince >= 60
     }
 
     /// Palette updates include regular samples. Only a socket transition changes the clock.
@@ -180,7 +206,7 @@ final class CaretHelperManager: ObservableObject {
         if connected {
             connectedSince = uptime()
         } else {
-            if isActive, let connectedSince, uptime() - connectedSince >= 60 { failedAttempts = 0 }
+            if isActive, connectionIsStable { resetRetries() }
             connectedSince = nil
         }
         return true
@@ -283,6 +309,7 @@ final class CaretHelperManager: ObservableObject {
         retryTask?.cancel()
         retryTask = nil
         failedAttempts = 0
+        reconnectCheck = .immediate
     }
 
     /// Retries after 5, 10, 20, 40 and 80 seconds, then waits for a wake, a settings change or the user.
