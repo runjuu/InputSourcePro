@@ -102,7 +102,17 @@ final class CaretHelperManager: ObservableObject {
     }
 
     func checkConnection() {
-        guard isActive, canActivate, !isBusy, !isTrackingConnected() else { return }
+        guard canActivate, !isBusy else { return }
+        if !isActive, failedAttempts > 0, isTrackingConnected() {
+            // The helper was still running and connected again by itself.
+            retryTask?.cancel()
+            retryTask = nil
+            isActive = true
+            activeSince = uptime()
+            error = nil
+            return
+        }
+        guard isActive, !isTrackingConnected() else { return }
         isActive = false
         error = "Cursor Helper disconnected. Choose Set up to reconnect it."
         scheduleRetry()
@@ -152,12 +162,20 @@ final class CaretHelperManager: ObservableObject {
                 isActive = false
                 stopTracking()
             }
+            if !status.isReady, failedAttempts > 0 {
+                // Setup says what is missing now; the lost connection no longer matters.
+                error = nil
+                resetRetries()
+            }
             if status.isReady, canActivate, !isActive, !setupCancelled,
                error == nil || (retryTask == nil && failedAttempts <= Self.maxRetries) {
                 await activate(allowPermission: false)
             }
         } catch {
-            if requestedRevision == revision { self.error = error.localizedDescription }
+            guard requestedRevision == revision else { return }
+            self.error = error.localizedDescription
+            // Reading the status failed during a retry: that used up the attempt, not the rest of them.
+            if canActivate, !isActive, !isBusy, !setupCancelled, retryTask == nil, failedAttempts > 0 { scheduleRetry() }
         }
     }
 
@@ -302,8 +320,9 @@ final class CaretHelperManager: ObservableObject {
         stopTracking()
         isActive = false
         if canActivate, !setupCancelled { self.error = error.localizedDescription }
-        // Every install stops the helper and saves another backup, so do not repeat a failed one by itself.
-        if canActivate, operation == .installing { setupCancelled = true }
+        // A failed install stops the helper and may save another backup each time, and a permission is only asked for
+        // when the user chooses to: neither is repeated, or worked around, without them.
+        if operation == .installing || operation == .permission { setupCancelled = true }
         _ = try? await run(["stop"])
         if let current = try? await readStatus() { status = current }
         if canActivate, !setupCancelled { scheduleRetry() }
@@ -321,6 +340,11 @@ final class CaretHelperManager: ObservableObject {
     }
 
     func uninstall() async {
+        if operation == .activating || operation == .installing {
+            // An automatic start may have begun while the user was confirming. It stops at its next check.
+            setupCancelled = true
+            for await operation in $operation.values where operation == nil { break }
+        }
         guard !isBusy else { return }
         operation = .removing
         setupCancelled = true
