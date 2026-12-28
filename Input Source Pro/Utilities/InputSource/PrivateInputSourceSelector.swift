@@ -7,6 +7,8 @@ import Foundation
 // Copyright (c) 2026 Haruka. MIT license: Resources/MacIMEKit-LICENSE.txt
 
 enum PrivateInputSourceSelector {
+    static let deliveryTimeout: TimeInterval = 0.3
+
     enum Failure: Error, Equatable {
         case unavailable, noFocus, focusChanged, invalidSource, serialization
         case noPort, invalidReply, cancelled, timedOut
@@ -37,6 +39,15 @@ enum PrivateInputSourceSelector {
         let deadline: TimeInterval
         private let lock = NSLock()
         private var cancelled = false
+        enum DispatchState { case idle, sending, delivered, rejected }
+        private var dispatchState = DispatchState.idle
+        private var finished = false
+
+        var finishedWithoutDelivery: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return finished && dispatchState != .delivered
+        }
 
         init(pid: pid_t, data: Data, deadline: TimeInterval) {
             self.pid = pid
@@ -56,12 +67,31 @@ enum PrivateInputSourceSelector {
             return cancelled
         }
 
+        var dispatchStatus: DispatchState {
+            lock.lock()
+            defer { lock.unlock() }
+            return dispatchState
+        }
+
+        private func beginDispatch() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !cancelled else { return false }
+            dispatchState = .sending
+            return true
+        }
+
         func perform<Port>(
             focusPID: () -> pid_t?,
             now: () -> TimeInterval,
             connect: (pid_t) -> Result<Port, Failure>,
             send: (Port, Data, TimeInterval) -> Result<Void, Failure>
         ) -> Result<Void, Failure> {
+            defer {
+                lock.lock()
+                finished = true
+                lock.unlock()
+            }
             if let error = validationFailure(focusPID: focusPID, now: now) { return .failure(error) }
             let connection = connect(pid)
             // Port lookup can block. Revalidate before sending anything and
@@ -74,7 +104,16 @@ enum PrivateInputSourceSelector {
             }
             let remaining = deadline - now()
             guard remaining > 0 else { return .failure(.timedOut) }
+            guard beginDispatch() else { return .failure(.cancelled) }
             let result = send(port, data, remaining)
+            // A matching observation during send can still be a manual change.
+            // Only the reply tells us whether delivery was possible.
+            lock.lock()
+            switch result {
+            case .success: dispatchState = .delivered
+            case let .failure(error): dispatchState = error.isReceiveTimeout ? .delivered : .rejected
+            }
+            lock.unlock()
             // An IPC already sent cannot be recalled. Never retry it in another
             // app or run follow-up work after cancellation or a focus change.
             if let error = validationFailure(focusPID: focusPID, now: now) { return .failure(error) }
@@ -151,7 +190,7 @@ enum PrivateInputSourceSelector {
             let data = try PropertyListSerialization.data(
                 fromPropertyList: ["tsmInputSourceSelectedInpSrcKey": value], format: .xml, options: 0
             )
-            return .success(Request(pid: pid, data: data, deadline: ProcessInfo.processInfo.systemUptime + 0.3))
+            return .success(Request(pid: pid, data: data, deadline: ProcessInfo.processInfo.systemUptime + deliveryTimeout))
         } catch {
             return .failure(.serialization)
         }

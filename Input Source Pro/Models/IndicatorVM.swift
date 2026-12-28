@@ -327,7 +327,7 @@ extension IndicatorVM {
 
     private static func keyboardOwner(_ context: AppKind?) -> SourceReconciliationCore.KeyboardOwner<AppKind> {
         let expected = context?.getApp().processIdentifier
-        let focus = InputSourceSwitcher.switchFocus(expectedPID: expected)
+        let focus = InputSourceSwitcher.groupFocus(expectedPID: expected)
         guard let pid = focus.pid else { return .unavailable }
         guard pid != expected else { return .current }
         guard let app = NSRunningApplication(processIdentifier: pid) else { return .unavailable }
@@ -363,13 +363,16 @@ extension IndicatorVM {
                 system: .system,
                 shortcut: .shortcut,
                 prepareForContextChange: InputSourceSwitcher.prepareForContextChange,
+                isPanelFocused: { PrivateInputSourceSelector.keyFocusPID() == $0.getApp().processIdentifier },
+                panelSelectionSources: { InputSourceSwitcher.panelSelectionSources },
                 keyboardOwner: Self.keyboardOwner,
                 sameApplication: { $0.getApp().processIdentifier == $1.getApp().processIdentifier },
                 shortcutContextRevision: { self.applicationVM.shortcutContextRevision },
                 isResolvingContext: { self.applicationVM.isResolvingTerminal($0.getApp()) },
                 isPublishedContext: { self.applicationVM.isPublishedContext($0) },
                 noteEarlyShortcut: { self.applicationVM.noteEarlyShortcut(in: $0.getApp()) },
-                pendingShortcut: { InputSourceSwitcher.pendingShortcut }
+                pendingShortcut: { InputSourceSwitcher.pendingShortcut },
+                prepareForPanelHandback: InputSourceSwitcher.prepareForPanelHandback
             )
         }
         SourceReconciliationCore.states(
@@ -510,22 +513,34 @@ extension IndicatorVM {
     }
 
     private func triggerHotKeyGroup(_ group: HotKeyGroup) {
-        guard let next = Self.nextInputSource(in: group.inputSources) else { return }
+        let published = state.appKind?.getApp().processIdentifier
+        let focus = InputSourceSwitcher.groupFocus(expectedPID: published)
+        let pid = focus.pid ?? published
+        guard let next = Self.nextInputSource(in: group.inputSources, expectedPID: pid) else { return }
 
-        send(.switchInputSourceByShortcut(next))
+        var panel: AppKind?
+        // The second read expects the focused PID and can no longer
+        // distinguish the panel from its underlying browser.
+        if let panelPID = focus.panelPID ?? next.panelPID {
+            guard let app = NSRunningApplication(processIdentifier: panelPID) else { return }
+            panel = .normal(app: app, info: (nil, true))
+        }
+        send(.switchInputSourceByShortcut(next.source, panel: panel))
     }
 
-    static func nextInputSource(in inputSources: [InputSource]) -> InputSource? {
+    static func nextInputSource(
+        in inputSources: [InputSource], expectedPID: pid_t? = nil
+    ) -> (source: InputSource, panelPID: pid_t?)? {
         guard inputSources.count > 0 else { return nil }
 
         // A switch still in progress counts as current, so a quick second press moves on from its target.
-        let currentInputSource = InputSourceSwitcher.sourceForNextPress()
+        guard let current = InputSourceSwitcher.sourceForNextPress(expectedPID: expectedPID) else { return nil }
         let nextIndex = (
             (inputSources.firstIndex {
-                currentInputSource.persistentIdentifier == $0.persistentIdentifier
+                current.source.persistentIdentifier == $0.persistentIdentifier
             } ?? -1) + 1
         ) % inputSources.count
 
-        return inputSources[nextIndex]
+        return (inputSources[nextIndex], current.panelPID)
     }
 }
