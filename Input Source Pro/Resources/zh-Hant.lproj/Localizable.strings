@@ -314,6 +314,8 @@
 "When an automatic update is ready, restart silently in the background once idle without opening Settings." = "自動更新就緒且閒置時，在背景靜默重新啟動以完成更新，且不會彈出設定視窗。";
 "Receive beta updates" = "接收測試版更新";
 "A downloaded beta may install on quit." = "已下載的測試版可能會在結束時安裝。";
+"A downloaded update may still install on quit." = "已下載的更新仍可能在結束時安裝。";
+"Click “Check for Updates”, then choose “Skip This Version” if available." = "按一下「檢查更新」，如果有「跳過此版本」選項，請選取它。";
 "Stable updates resume when a newer stable build is available." = "當有更新的穩定版組建可用時，將恢復穩定版更新。";
 
 "Enable your terminal, then send one command per line to control the input source in your pane." = "啟用使用的終端機後，將指令寫入以下檔案即可控制目前窗格的輸入法，每行一個指令。";

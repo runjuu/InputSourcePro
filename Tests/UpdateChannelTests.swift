@@ -294,13 +294,17 @@ final class UpdateChannelTests: XCTestCase {
         ]))
     }
 
-    func testAutomaticDownloadRechecksPreferencesAfterLoadingTheFeed() throws {
-        let (settings, updater, beta) = try makeBetaOffer()
-        let stable = try XCTUnwrap(SUAppcastItem(dictionary: [
-            "sparkle:version": "707",
+    private func makeStableItem() throws -> SUAppcastItem {
+        try XCTUnwrap(SUAppcastItem(dictionary: [
+            "sparkle:version": String(Bundle.main.buildVersion + 1),
             "sparkle:shortVersionString": "2.13.0",
             "enclosure": ["url": "https://example.invalid/stable.dmg", "length": "10"]
         ]))
+    }
+
+    func testAutomaticDownloadRechecksPreferencesAfterLoadingTheFeed() throws {
+        let (settings, updater, beta) = try makeBetaOffer()
+        let stable = try makeStableItem()
         XCTAssertTrue(settings.responds(to: #selector(SPUUpdaterDelegate.updater(_:shouldProceedWithUpdate:updateCheck:))))
 
         try settings.updater(updater, mayPerform: .updatesInBackground)
@@ -339,6 +343,105 @@ final class UpdateChannelTests: XCTestCase {
 
         settings.automaticallyRestartsAfterUpdate = false
         XCTAssertFalse(UpdateChannelSettings(defaults: defaults, isBetaBuild: false).automaticallyRestartsAfterUpdate)
+    }
+
+    func testManualChecksDuringStableDownloadWarnOnlyOnceStagedAndClearOnFailure() throws {
+        let (preferences, updater, _) = try makeStoppedUpdater()
+        let settings = try XCTUnwrap(preferences.updateUserDriverDelegate.updateChannel)
+        let stable = try makeStableItem()
+        preferences.setUpdateCheckFrequency(.weekly)
+        preferences.automaticallyDownloadsUpdates = true
+        preferences.automaticallyRestartsAfterUpdate = true
+
+        try settings.updater(updater, mayPerform: .updatesInBackground)
+        settings.updater(updater, didFindValidUpdate: stable)
+        preferences.setUpdateCheckFrequency(.manual)
+        XCTAssertEqual(preferences.updateStatus, .available("2.13.0"))
+        XCTAssertFalse(settings.updater(updater, willInstallUpdateOnQuit: stable) { XCTFail("Checks are manual") })
+        XCTAssertEqual(preferences.updateStatus, .pendingInstall)
+
+        let error = CocoaError(.fileWriteNoPermission)
+        settings.updater(updater, didAbortWithError: error)
+        settings.updater(updater, didFinishUpdateCycleFor: .updatesInBackground, error: error)
+        XCTAssertEqual(preferences.updateStatus, .unchecked)
+        preferences.setUpdateCheckFrequency(.weekly)
+        preferences.setUpdateCheckFrequency(.manual)
+        XCTAssertEqual(preferences.updateStatus, .unchecked)
+    }
+
+    func testStableOptOutAfterStagingWarnsUntilReenabledOrSkipped() throws {
+        let (preferences, updater, _) = try makeStoppedUpdater()
+        let settings = try XCTUnwrap(preferences.updateUserDriverDelegate.updateChannel)
+        let stable = try makeStableItem()
+        preferences.setUpdateCheckFrequency(.weekly)
+        preferences.automaticallyDownloadsUpdates = true
+
+        try settings.updater(updater, mayPerform: .updatesInBackground)
+        settings.updater(updater, didFindValidUpdate: stable)
+        XCTAssertFalse(settings.updater(updater, willInstallUpdateOnQuit: stable) { XCTFail("Automatic restart is off") })
+        settings.updater(updater, didFinishUpdateCycleFor: .updatesInBackground, error: nil)
+        XCTAssertEqual(preferences.updateStatus, .available("2.13.0"))
+        preferences.setUpdateCheckFrequency(.manual)
+        XCTAssertEqual(preferences.updateStatus, .pendingInstall)
+        preferences.setUpdateCheckFrequency(.weekly)
+        XCTAssertEqual(preferences.updateStatus, .available("2.13.0"))
+        preferences.automaticallyDownloadsUpdates = false
+        XCTAssertEqual(preferences.updateStatus, .pendingInstall)
+        preferences.automaticallyDownloadsUpdates = true
+        XCTAssertEqual(preferences.updateStatus, .available("2.13.0"))
+        preferences.automaticallyDownloadsUpdates = false
+
+        let state = try XCTUnwrap(SPUUserUpdateState(coder: UpdateStageCoder(.installing)))
+        for choice in [SPUUserUpdateChoice.dismiss, .skip] {
+            try settings.updater(updater, mayPerform: .updates)
+            settings.updater(updater, didFindValidUpdate: stable)
+            preferences.updateUserDriverDelegate.standardUserDriverWillHandleShowingUpdate(true, forUpdate: stable, state: state)
+            XCTAssertEqual(preferences.updateStatus, .pendingInstall)
+            settings.updater(updater, userDidMake: choice, forUpdate: stable, state: state)
+            preferences.updateUserDriverDelegate.standardUserDriverWillFinishUpdateSession()
+            settings.updater(updater, didFinishUpdateCycleFor: .updates, error: nil)
+            XCTAssertEqual(preferences.updateStatus, choice == .skip ? .unchecked : .pendingInstall)
+        }
+        preferences.automaticallyDownloadsUpdates = true
+        preferences.automaticallyDownloadsUpdates = false
+        XCTAssertEqual(preferences.updateStatus, .unchecked)
+    }
+
+    func testDisablingAutomaticDownloadsVetoesRestartButKeepsInstallOnQuitWarning() throws {
+        let (preferences, updater, _) = try makeStoppedUpdater()
+        let settings = try XCTUnwrap(preferences.updateUserDriverDelegate.updateChannel)
+        let stable = try makeStableItem()
+        preferences.setUpdateCheckFrequency(.weekly)
+        preferences.automaticallyDownloadsUpdates = true
+        preferences.automaticallyRestartsAfterUpdate = true
+
+        try settings.updater(updater, mayPerform: .updatesInBackground)
+        settings.updater(updater, didFindValidUpdate: stable)
+        XCTAssertTrue(settings.updater(updater, willInstallUpdateOnQuit: stable) {})
+        preferences.automaticallyDownloadsUpdates = false
+        XCTAssertFalse(settings.updaterShouldRelaunchApplication(updater))
+        settings.updater(updater, didFinishUpdateCycleFor: .updatesInBackground, error: nil)
+        XCTAssertEqual(preferences.updateStatus, .pendingInstall)
+        XCTAssertFalse(preferences.consumeSilentUpdateRestart())
+    }
+
+    func testManualStableInstallDoesNotShowAutomaticInstallWarning() throws {
+        let (preferences, updater, _) = try makeStoppedUpdater()
+        let settings = try XCTUnwrap(preferences.updateUserDriverDelegate.updateChannel)
+        let stable = try makeStableItem()
+        preferences.setUpdateCheckFrequency(.manual)
+
+        for stage in [SPUUserUpdateStage.downloaded, .installing] {
+            let state = try XCTUnwrap(SPUUserUpdateState(coder: UpdateStageCoder(stage)))
+            try settings.updater(updater, mayPerform: .updates)
+            settings.updater(updater, didFindValidUpdate: stable)
+            preferences.updateUserDriverDelegate.standardUserDriverWillHandleShowingUpdate(true, forUpdate: stable, state: state)
+            XCTAssertEqual(preferences.updateStatus, .available("2.13.0"))
+            settings.updater(updater, userDidMake: .install, forUpdate: stable, state: state)
+            XCTAssertNotEqual(preferences.updateStatus, .pendingInstall)
+            preferences.updateUserDriverDelegate.standardUserDriverWillFinishUpdateSession()
+            settings.updater(updater, didFinishUpdateCycleFor: .updates, error: nil)
+        }
     }
 
     func testResumedBetaOnlyWarnsOnPresentationWhenInstalling() throws {

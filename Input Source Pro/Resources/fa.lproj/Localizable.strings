@@ -314,6 +314,8 @@
 "When an automatic update is ready, restart silently in the background once idle without opening Settings." = "وقتی به‌روزرسانی خودکار آماده است و سیستم بیکار شد، بدون باز کردن تنظیمات به‌صورت بی‌صدا در پس‌زمینه راه‌اندازی مجدد می‌شود.";
 "Receive beta updates" = "دریافت به‌روزرسانی‌های بتا";
 "A downloaded beta may install on quit." = "ممکن است نسخهٔ آزمایشی دانلودشده هنگام خروج نصب شود.";
+"A downloaded update may still install on quit." = "ممکن است به‌روزرسانی دانلودشده همچنان هنگام خروج نصب شود.";
+"Click “Check for Updates”, then choose “Skip This Version” if available." = "روی «بررسی به‌روزرسانی‌ها» کلیک کنید و اگر گزینهٔ «Skip This Version» را دیدید، آن را انتخاب کنید.";
 "Stable updates resume when a newer stable build is available." = "به‌روزرسانی‌های پایدار زمانی از سر گرفته می‌شوند که نسخهٔ پایدار جدیدتری در دسترس باشد.";
 
 "About %@" = "درباره %@";

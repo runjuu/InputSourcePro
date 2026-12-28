@@ -482,20 +482,15 @@ extension PreferencesVM {
             .combineLatest(updater.publisher(for: \.updateCheckInterval))
             .map { UpdateCheckFrequency.from(automaticallyChecks: $0, interval: $1) }
             .removeDuplicates()
-            .handleEvents(receiveOutput: { [weak self] frequency in
-                if frequency == .manual {
-                    self?.updateChannel.cancelPendingAutomaticRestart()
-                }
-            })
             .assign(to: &$updateCheckFrequency)
 
         updater.publisher(for: \.automaticallyDownloadsUpdates)
+            .combineLatest(updater.publisher(for: \.automaticallyChecksForUpdates))
+            .map { $0 && $1 }
             .removeDuplicates()
             .sink { [weak self] enabled in
                 self?.objectWillChange.send()
-                if !enabled {
-                    self?.updateChannel.cancelPendingAutomaticRestart()
-                }
+                self?.updateChannel.automaticInstallationChanged(enabled)
             }
             .store(in: cancelBag)
 
@@ -1266,6 +1261,7 @@ enum UpdateStatus: Equatable {
     case checking
     case upToDate
     case available(String)
+    case pendingInstall
     case pendingBeta
 }
 
@@ -1455,8 +1451,12 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
 
     private let defaults: UserDefaults
     @Published private(set) var status: UpdateStatus = .unchecked
+    private var checkStatus: UpdateStatus = .unchecked {
+        didSet { refreshStatus() }
+    }
     private var backgroundCheckStartedWithDownloads = false
-    private var hasStagedBeta = false
+    private var automaticInstallationEnabled = false
+    private var stagedUpdate: (item: SUAppcastItem, automatic: Bool)?
     var isAutomaticRestartEnabled: (() -> Bool)?
     private(set) lazy var restartCoordinator = AutomaticUpdateRestartCoordinator(
         isAutoRestartEnabled: { [weak self] update in
@@ -1481,7 +1481,7 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
         set {
             guard newValue != receivesBetaUpdates else { return }
             defaults.set(newValue, forKey: Self.preferenceKey)
-            status = !newValue && hasStagedBeta ? .pendingBeta : .unchecked
+            checkStatus = .unchecked
             if !newValue {
                 restartCoordinator.cancel(onlyBeta: true)
             }
@@ -1519,8 +1519,22 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
         return age >= -Self.silentRestartFutureClockSkewTolerance && age <= Self.silentRestartValidityWindow
     }
 
-    func cancelPendingAutomaticRestart() {
-        restartCoordinator.cancel()
+    func automaticInstallationChanged(_ enabled: Bool) {
+        automaticInstallationEnabled = enabled
+        refreshStatus()
+        if !enabled {
+            restartCoordinator.cancel()
+        }
+    }
+
+    private func refreshStatus() {
+        if let stagedUpdate, isBetaUpdate(stagedUpdate.item) && !receivesBetaUpdates {
+            status = .pendingBeta
+        } else if stagedUpdate?.automatic == true && !automaticInstallationEnabled {
+            status = .pendingInstall
+        } else {
+            status = checkStatus
+        }
     }
 
     func feedURLString(for updater: SPUUpdater) -> String? {
@@ -1534,36 +1548,32 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
         if updateCheck == .updatesInBackground && !updater.automaticallyChecksForUpdates {
             throw CocoaError(.userCancelled, userInfo: [NSLocalizedDescriptionKey: "Automatic update checks are disabled."])
         }
-        status = .checking
+        checkStatus = .checking
     }
 
     func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
-        guard status == .checking else { return }
-        let isBeta = isBetaUpdate(item)
-        if !isBeta { hasStagedBeta = false }
-        if isBeta && !receivesBetaUpdates {
-            // Sparkle also resumes downloads awaiting authorization. The user driver reports their stage.
-            status = hasStagedBeta ? .pendingBeta : .unchecked
-        } else {
-            status = .available(item.displayVersionString)
+        guard checkStatus == .checking else { return }
+        if stagedUpdate?.item.versionString != item.versionString {
+            stagedUpdate = nil
         }
+        checkStatus = isBetaUpdate(item) && !receivesBetaUpdates ? .unchecked : .available(item.displayVersionString)
     }
 
     func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) {
-        guard status == .checking else { return }
-        hasStagedBeta = false
+        guard checkStatus == .checking else { return }
+        stagedUpdate = nil
         let code = (error as NSError).userInfo[SPUNoUpdateFoundReasonKey] as? Int32
         switch code.flatMap(SPUNoUpdateFoundReason.init(rawValue:)) {
         case .onLatestVersion, .onNewerThanLatestVersion:
-            status = .upToDate
+            checkStatus = .upToDate
         default:
-            status = .unchecked
+            checkStatus = .unchecked
         }
     }
 
     func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
-        if status == .checking {
-            status = .unchecked
+        if checkStatus == .checking {
+            checkStatus = .unchecked
         }
     }
 
@@ -1586,22 +1596,27 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
         item.displayVersionString == "Beta" || item.channel == "beta"
     }
 
-    private func setBetaStaged(_ staged: Bool) {
-        hasStagedBeta = staged
-        if staged && !receivesBetaUpdates {
-            status = .pendingBeta
-        } else if status == .pendingBeta {
-            status = .unchecked
-        }
+    private func clearStagedUpdate() {
+        guard stagedUpdate != nil else { return }
+        stagedUpdate = nil
+        checkStatus = .unchecked
     }
 
-    fileprivate func trackBetaStage(
+    fileprivate func trackUpdateStage(
         _ stage: SPUUserUpdateStage,
         for item: SUAppcastItem,
         choice: SPUUserUpdateChoice? = nil
     ) {
-        guard isBetaUpdate(item) else { return }
-        setBetaStaged(stage == .installing && choice != .skip)
+        guard stage == .installing, choice == nil || choice == .dismiss else {
+            clearStagedUpdate()
+            return
+        }
+        // A resumed installer can also come from a manual install. Only the
+        // automatic driver's willInstallUpdateOnQuit confirms its origin.
+        if stagedUpdate?.item.versionString != item.versionString {
+            stagedUpdate = (item, false)
+            refreshStatus()
+        }
     }
 
     func updater(
@@ -1610,7 +1625,7 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
         forUpdate item: SUAppcastItem,
         state: SPUUserUpdateState
     ) {
-        trackBetaStage(state.stage, for: item, choice: choice)
+        trackUpdateStage(state.stage, for: item, choice: choice)
     }
 
     private func automaticUpdate(from item: SUAppcastItem) -> AutomaticUpdateRestartCoordinator.Update? {
@@ -1624,10 +1639,10 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
         immediateInstallationBlock immediateInstallHandler: @escaping () -> Void
     ) -> Bool {
         // Sparkle installs on quit even when we decline an immediate restart.
-        setBetaStaged(isBetaUpdate(item))
+        stagedUpdate = (item, true)
+        automaticInstallationChanged(updater.automaticallyChecksForUpdates && updater.automaticallyDownloadsUpdates)
         guard automaticallyRestartsAfterUpdate,
-              updater.automaticallyChecksForUpdates,
-              updater.automaticallyDownloadsUpdates,
+              automaticInstallationEnabled,
               let update = automaticUpdate(from: item)
         else {
             return false
@@ -1662,7 +1677,7 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
         if let error {
             // Rejecting a background check in mayPerform leaves the installer running.
             if (error as? CocoaError)?.code != .userCancelled {
-                setBetaStaged(false)
+                clearStagedUpdate()
             }
             clearSilentUpdateRestart()
         }
@@ -1686,7 +1701,7 @@ final class UpdateUserDriverDelegate: NSObject, @MainActor SPUStandardUserDriver
         forUpdate item: SUAppcastItem,
         state: SPUUserUpdateState
     ) {
-        updateChannel?.trackBetaStage(state.stage, for: item)
+        updateChannel?.trackUpdateStage(state.stage, for: item)
         handleShowingUpdatePresentation(handleShowingUpdate)
     }
 

@@ -314,6 +314,8 @@
 "When an automatic update is ready, restart silently in the background once idle without opening Settings." = "자동 업데이트가 준비되고 유휴 상태가 되면 설정 창을 열지 않고 백그라운드에서 조용히 다시 시작합니다.";
 "Receive beta updates" = "베타 업데이트 받기";
 "A downloaded beta may install on quit." = "종료할 때 다운로드한 베타 버전이 설치될 수 있습니다.";
+"A downloaded update may still install on quit." = "종료할 때 이미 다운로드한 업데이트가 설치될 수 있습니다.";
+"Click “Check for Updates”, then choose “Skip This Version” if available." = "‘업데이트 확인’을 클릭한 후 ‘이 버전 건너뛰기’가 표시되면 선택하세요.";
 "Stable updates resume when a newer stable build is available." = "더 높은 빌드 번호의 안정 버전이 나오면 안정 버전 업데이트가 재개됩니다.";
 
 "About %@" = "%@에 관하여";

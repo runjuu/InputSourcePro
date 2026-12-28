@@ -26,9 +26,11 @@ struct GeneralSettingsView: View {
         case .upToDate:
             return ("Input Source Pro is up to date.".i18n(), "checkmark.circle.fill",
                     [Color(hex: "#34C759"), Color(hex: "#248A3D")])
-        case .pendingBeta:
-            return ("A downloaded beta may install on quit.".i18n(), "clock.arrow.circlepath",
-                    [Color(hex: "#FF9F0A"), Color(hex: "#D97706")])
+        case .pendingInstall, .pendingBeta:
+            let title = preferencesVM.updateStatus == .pendingBeta
+                ? "A downloaded beta may install on quit.".i18n()
+                : "A downloaded update may still install on quit.".i18n()
+            return (title, "clock.arrow.circlepath", [Color(hex: "#FF9F0A"), Color(hex: "#D97706")])
         case let .available(version):
             return (String(format: "Update available: %@".i18n(), version), "arrow.down.circle.fill",
                     [Color(hex: "#FF9F0A"), Color(hex: "#D97706")])
@@ -276,6 +278,14 @@ struct GeneralSettingsView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(badge.title)
                                     .font(.body.weight(.medium))
+                                    .fixedSize(horizontal: false, vertical: true)
+
+                                if preferencesVM.updateStatus == .pendingInstall || preferencesVM.updateStatus == .pendingBeta {
+                                    Text("Click “Check for Updates”, then choose “Skip This Version” if available.".i18n())
+                                        .font(.callout)
+                                        .foregroundColor(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
 
                                 Text("Version".i18n() + " \(preferencesVM.versionStr) (\(preferencesVM.buildStr))")
                                     .font(.callout)
