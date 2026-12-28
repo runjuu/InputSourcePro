@@ -80,13 +80,18 @@ final class ApplicationVMTerminalTests: XCTestCase {
         let subscription = IndicatorWindowController.focusTriggeredIndicatorPublisher(
             initialEvent: nil,
             inputSource: InputSource.getCurrentInputSource(),
-            focusedInputs: applicationVM.terminalPaneFocusChanges.filter { $0 == .ghostty }.mapToVoid().eraseToAnyPublisher()
+            focusedInputs: applicationVM.terminalPaneFocusChanges(for: ghostty)
         ) { _ in
             shows += 1
             return Just(()).eraseToAnyPublisher()
         }
         .sink { _ in }
         defer { subscription.cancel() }
+
+        let other = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_004)
+        let unrelated = applicationVM.terminalPaneFocusChanges(for: other)
+            .sink { XCTFail("A different process must not lose its tracked position") }
+        defer { unrelated.cancel() }
 
         // Each read is waited on. Flipping Ghostty's switch off and on rebuilds its watch, which probes at once.
         func read(_ key: String?, pane: String?) {
@@ -123,6 +128,44 @@ final class ApplicationVMTerminalTests: XCTestCase {
         read(nil, pane: nil)
         read("vim", pane: "B")
         XCTAssertEqual(shows, 2, "A read without a pane neither shows nor forgets the pane")
+
+        read(nil, pane: "C")
+        read(nil, pane: "D")
+        XCTAssertEqual(shows, 4, "Two shell prompts are distinct fields even with identical rules")
+    }
+
+    func testSwitchingTerminalProcessesCannotSendPaneFocusToThePreviousProcess() async throws {
+        let first = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_204)
+        let second = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_205)
+        var front = first
+        let preferences = try Self.inMemoryPreferencesVM()
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { front },
+            focusedApplication: { nil },
+            runningApplications: Just([first, second]).eraseToAnyPublisher(),
+            isTerminalEnabled: { $0 == .ghostty },
+            probedProgram: { _, pid in
+                let pane = String(pid)
+                return TerminalReading(program: TerminalProgram(key: "vim", pane: pane), pane: pane)
+            },
+            terminalPanelFocus: Self.standardTerminalWindow
+        ))
+        try await Self.waitFor("first pane") {
+            preferences.terminalPrograms[.ghostty]?.pane == String(first.processIdentifier)
+        }
+        let previous = vm.terminalPaneFocusChanges(for: first)
+            .sink { XCTFail("The previous process must not receive the new process's pane") }
+        defer { previous.cancel() }
+
+        front = second
+        NSWorkspace.shared.notificationCenter.post(
+            name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared,
+            userInfo: [NSWorkspace.applicationUserInfoKey: second]
+        )
+        try await Self.waitFor("second process and pane") {
+            vm.appKind?.getApp() === second
+                && preferences.terminalPrograms[.ghostty]?.pane == String(second.processIdentifier)
+        }
     }
 
     // MARK: Herdr lookups

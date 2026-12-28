@@ -18,8 +18,7 @@ final class ApplicationVM: ObservableObject {
     typealias TerminalLookup = () -> AnyPublisher<TerminalReading, Never>
 
     private let terminalProgramChanges = PassthroughSubject<Terminal, Never>()
-    /// The terminal in front whose focused pane changed, once per new pane.
-    let terminalPaneFocusChanges = PassthroughSubject<Terminal, Never>()
+    private let terminalPaneFocus = PassthroughSubject<pid_t, Never>()
     /// Per terminal, the last focused pane read.
     private var terminalPanes: [Terminal: String] = [:]
     private weak var watchedTerminalApp: NSRunningApplication?
@@ -845,6 +844,13 @@ extension ApplicationVM {
         }
     }
 
+    /// The label and the always-on tracker follow the same pane, even when
+    /// switching between shell prompts leaves the app's rules unchanged.
+    func terminalPaneFocusChanges(for app: NSRunningApplication) -> AnyPublisher<Void, Never> {
+        let pid = app.processIdentifier
+        return terminalPaneFocus.filter { $0 == pid }.mapToVoid().eraseToAnyPublisher()
+    }
+
     /// How long after a focus change the terminal is asked again for its focused pane.
     static let terminalFocusSettleMilliseconds = 100
 
@@ -861,9 +867,15 @@ extension ApplicationVM {
         // Before the gate: a held shell is always in the same pane, so this fires once, right away.
         if let pane = reading.pane, terminalPanes[terminal] != pane {
             terminalPanes[terminal] = pane
-            if appKind.flatMap({ Terminal($0.getApp()) }) == terminal {
+            // Until the first probe finishes, appKind may still name a
+            // different process with the same terminal bundle identifier.
+            if let app = watchedTerminalApp, Terminal(app) == terminal,
+               appKind?.getApp().processIdentifier == app.processIdentifier {
                 IndicatorDiagnostics.record("terminal.paneFocus bundle=\(terminal.rawValue) pane=\(pane)")
-                terminalPaneFocusChanges.send(terminal)
+                // A title probe can be the only signal. Invalidate the old pane
+                // before either subscriber starts reading the new one.
+                CaretPalette.shared.markSampleStale(in: app.processIdentifier)
+                terminalPaneFocus.send(app.processIdentifier)
             }
         }
         terminalProgramGate.receive(reading, current: preferencesVM.terminalPrograms[terminal], for: terminal, recheck: recheck) { [weak self] published in

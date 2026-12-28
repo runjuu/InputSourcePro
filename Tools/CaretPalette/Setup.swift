@@ -56,7 +56,7 @@ private func verify(_ app: URL) throws {
     guard process.terminationStatus == 0 else { throw SetupError(message: "The helper's code signature is invalid.") }
 }
 
-private func install(_ builtApp: URL) throws {
+private func install(_ builtApp: URL, restoreSelection: Bool) throws {
     try verify(builtApp)
     let manager = FileManager.default
     let parent = destination.deletingLastPathComponent()
@@ -74,7 +74,7 @@ private func install(_ builtApp: URL) throws {
     let wasSelected = flag(kTISPropertyInputSourceIsSelected)
     if let source = source(), wasSelected { try check(TISDeselectInputSource(source), "Deselect") }
     defer {
-        if wasSelected, flag(kTISPropertyInputSourceIsEnabled), let source = source() {
+        if restoreSelection, wasSelected, flag(kTISPropertyInputSourceIsEnabled), let source = source() {
             let result = TISSelectInputSource(source)
             if result != noErr { fputs("Could not reselect the palette (\(result)). Run setup start.\n", stderr) }
         }
@@ -255,8 +255,10 @@ enum CaretSetupCommand {
             let arguments = Array(CommandLine.arguments.dropFirst())
             switch arguments.first {
             case "install":
-                guard arguments.count == 2 else { throw SetupError(message: "Usage: setup install <built .app path>") }
-                try install(URL(fileURLWithPath: arguments[1]).standardizedFileURL)
+                guard arguments.count == 2 || (arguments.count == 3 && arguments[2] == "--no-reselect") else {
+                    throw SetupError(message: "Usage: setup install <built .app path> [--no-reselect]")
+                }
+                try install(URL(fileURLWithPath: arguments[1]).standardizedFileURL, restoreSelection: arguments.count == 2)
                 status()
             case "authorize":
                 let options = Set(arguments.dropFirst())
@@ -280,7 +282,7 @@ enum CaretSetupCommand {
                 if let source = source(), flag(kTISPropertyInputSourceIsSelected) { try check(TISDeselectInputSource(source), "Deselect") }
                 status()
             default:
-                throw SetupError(message: "Usage: setup install <app> | authorize [--reopen-settings | --check-request] | status [--json] | start | stop | uninstall")
+                throw SetupError(message: "Usage: setup install <app> [--no-reselect] | authorize [--reopen-settings | --check-request] | status [--json] | start | stop | uninstall")
             }
         } catch {
             fputs("\(error.localizedDescription)\n", stderr)
