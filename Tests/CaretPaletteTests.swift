@@ -591,12 +591,14 @@ final class CaretPaletteTests: XCTestCase {
     private final class LookupHarness {
         var now: TimeInterval = 100
         var lastInputAt: TimeInterval = 0
+        var frontmostPID: pid_t = 42
         var started: [TimeInterval] = []
         var delays: [(seconds: TimeInterval, end: PassthroughSubject<Void, Never>)] = []
         private var completions: [CaretLookups.Completion] = []
         private(set) lazy var lookups = CaretLookups(
             now: { self.now },
             secondsSinceInput: { self.now - self.lastInputAt },
+            frontmostPID: { self.frontmostPID },
             delay: {
                 let end = PassthroughSubject<Void, Never>()
                 self.delays.append(($0, end))
@@ -685,6 +687,21 @@ final class CaretPaletteTests: XCTestCase {
             if harness.started.count == 2 { break }
         }
         XCTAssertEqual(harness.now - 100.1, 0.1 * CaretQueryBackoff.pauseFactor + CaretLookups.longestLag, accuracy: 0.13)
+        request.cancel()
+    }
+
+    func testAnswerAfterAnAppSwitchIsNotCountedForTheAppThatAsked() {
+        let harness = LookupHarness()
+        var results: [CGFloat?] = []
+        var request = harness.request { results.append($0) }
+        harness.frontmostPID = 43
+        harness.finish(x: 1, after: 1.5)
+        XCTAssertEqual(results, [nil], "It may be the other app's caret")
+        harness.frontmostPID = 42
+        request = harness.request { results.append($0) }
+        XCTAssertEqual(harness.started.count, 2, "The slow answer may have been the other app's too")
+        harness.finish(x: 2, after: 0.01)
+        XCTAssertEqual(results, [nil, 2])
         request.cancel()
     }
 

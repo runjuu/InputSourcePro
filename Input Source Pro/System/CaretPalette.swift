@@ -340,6 +340,7 @@ final class CaretPalette {
                             since: focusedAt, frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier)
         else { return }
         focusedAt = update.uptime
+        caretLookups.noteFocusChange(in: update.pid)
         IndicatorDiagnostics.record("helper.focus pid=\(update.pid) kind=\(textFocus) focusedAt=\(focusedAt)")
         sample = nil
         pendingConfirmation = nil

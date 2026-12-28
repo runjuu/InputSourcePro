@@ -23,6 +23,7 @@ final class CaretLookups {
 
     private let now: () -> TimeInterval
     private let secondsSinceInput: () -> TimeInterval
+    private let frontmostPID: () -> pid_t?
     private let delay: (TimeInterval) -> AnyPublisher<Void, Never>
     private let run: (@escaping () -> Position?, @escaping Completion) -> Void
     private var backoff = CaretQueryBackoff()
@@ -33,11 +34,13 @@ final class CaretLookups {
     init(
         now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         secondsSinceInput: @escaping () -> TimeInterval = CaretLookups.secondsSinceInput,
+        frontmostPID: @escaping () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier },
         delay: @escaping (TimeInterval) -> AnyPublisher<Void, Never> = { Timer.delay(seconds: $0).mapToVoid().eraseToAnyPublisher() },
         run: @escaping (@escaping () -> Position?, @escaping Completion) -> Void = CaretLookups.runInBackground
     ) {
         self.now = now
         self.secondsSinceInput = secondsSinceInput
+        self.frontmostPID = frontmostPID
         self.delay = delay
         self.run = run
     }
@@ -52,8 +55,14 @@ final class CaretLookups {
             }
             if repeated, let postponed = postponed(in: pid, lookup: lookup) { return postponed }
 
+            let front = frontmostPID()
             let result = Future<Position?, Never> { promise in
                 self.run(lookup) { position, startedAt, endedAt in
+                    guard self.frontmostPID() == front else {
+                        // The lookup follows the focus, so another app may have answered. Not this one's time or caret.
+                        self.running[pid] = nil
+                        return promise(.success(nil))
+                    }
                     self.backoff.noteAnswer(from: pid, startedAt: startedAt, endedAt: endedAt)
                     self.last[pid] = (startedAt, position)
                     self.running[pid] = nil

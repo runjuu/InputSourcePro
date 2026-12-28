@@ -470,7 +470,10 @@ extension IndicatorWindowController {
         let temporaryEvent = indicatorVM.functionKeyModeChangesPublisher()
             .merge(with: indicatorVM.showCurrentInputSourcePublisher())
             .flatMapLatest { [weak self, preferencesVM] event -> AnyPublisher<IndicatorVM.ActivateEvent?, Never> in
-                Future<Void, Never> { self?.pendingPinnedPlacement = $0 }
+                Future<Void, Never> {
+                    self?.pendingPinnedPlacement = $0
+                    self?.hasUnusedPinnedLookup = true
+                }
                     .flatMap { _ in delay(preferencesVM.preferences.effectiveIndicatorHideDelay) }
                     .map { _ -> IndicatorVM.ActivateEvent? in nil }
                     .prepend(.some(event))
@@ -558,10 +561,10 @@ extension IndicatorWindowController {
                     placement = self.pinnedCaretPlacementPublisher(
                         refresh: refresh, isScrolling: Self.caretTrackingEvents(app: app)
                     ) { [weak self, preferencesVM = self.preferencesVM] in
-                        // An indicator shown on request is placed once without waiting, then tracked like the rest.
-                        preferencesVM.getAlwaysOnIndicatorPositionPublisher(
-                            app: app, layout: $0, isRepeated: self?.pendingPinnedPlacement == nil
-                        )
+                        // Only once: the updates that arrive before it is placed must not keep asking a slow app.
+                        let isFirst = self?.pendingPinnedPlacement != nil && self?.hasUnusedPinnedLookup == true
+                        self?.hasUnusedPinnedLookup = false
+                        return preferencesVM.getAlwaysOnIndicatorPositionPublisher(app: app, layout: $0, isRepeated: !isFirst)
                     }
                 } else {
                     placement = refresh.map { .mouse }.eraseToAnyPublisher()
