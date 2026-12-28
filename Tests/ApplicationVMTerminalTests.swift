@@ -7,6 +7,245 @@ import XCTest
 
 @MainActor
 final class ApplicationVMTerminalTests: XCTestCase {
+    func testRestorationRetargetsAppActivatedWhileAXStillFocusedTheTemporaryWindow() throws {
+        let editor = FakeApp(bundleIdentifier: "test.editor", pid: 999_205)
+        let notes = FakeApp(bundleIdentifier: "test.notes", pid: 999_206)
+        let window = FakeApp(bundleIdentifier: "example.isp", pid: getpid())
+        var front = editor
+        var focused = editor
+        var temporary = false
+        let ticks = PassthroughSubject<Void, Never>()
+        let restored = PassthroughSubject<Void, Never>()
+        let vm = ApplicationVM(preferencesVM: try Self.inMemoryPreferencesVM(), environment: .init(
+            frontmostApplication: { front },
+            focusedApplication: { focused },
+            runningApplications: Just([editor, notes]).eraseToAnyPublisher(),
+            isTerminalEnabled: { _ in false },
+            probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) },
+            terminalPanelFocus: Self.standardTerminalWindow,
+            temporaryInputWindowInProgress: { temporary },
+            isTemporaryInputWindowActivation: { $0 === window },
+            temporaryInputWindowRestored: restored.eraseToAnyPublisher(),
+            activationRechecks: { ticks.eraseToAnyPublisher() }
+        ))
+        var targets: [pid_t] = []
+        let subscription = vm.punctuationContexts
+            .map { $0.app.processIdentifier }
+            .removeDuplicates()
+            .sink { targets.append($0) }
+        defer { subscription.cancel() }
+
+        temporary = true
+        front = notes
+        focused = window
+        NSWorkspace.shared.notificationCenter.post(
+            name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared,
+            userInfo: [NSWorkspace.applicationUserInfoKey: notes]
+        )
+        ticks.send(())
+        XCTAssertEqual(targets, [editor.processIdentifier])
+
+        // Notes already activated, so only the handback announces the change.
+        temporary = false
+        focused = notes
+        restored.send(())
+        XCTAssertEqual(targets, [editor.processIdentifier, notes.processIdentifier])
+        XCTAssertTrue(vm.appKind?.getApp() === notes)
+    }
+
+    func testActivationRechecksWhenWorkspaceStillNamesThePreviousAppOnTheFirstTick() throws {
+        let editor = FakeApp(bundleIdentifier: "test.editor", pid: 999_208)
+        let notes = FakeApp(bundleIdentifier: "test.notes", pid: 999_209)
+        var front = editor
+        var frontReads = 0
+        var focusReads = 0
+        let ticks = PassthroughSubject<Void, Never>()
+        let vm = ApplicationVM(preferencesVM: try Self.inMemoryPreferencesVM(), environment: .init(
+            frontmostApplication: {
+                frontReads += 1
+                return front
+            },
+            focusedApplication: {
+                focusReads += 1
+                return front
+            },
+            runningApplications: Empty().eraseToAnyPublisher(),
+            isTerminalEnabled: { _ in false },
+            probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) },
+            terminalPanelFocus: Self.standardTerminalWindow,
+            activationRechecks: { ticks.eraseToAnyPublisher() }
+        ))
+        var targets: [pid_t] = []
+        let subscription = vm.punctuationContexts
+            .map { $0.app.processIdentifier }
+            .removeDuplicates()
+            .sink { targets.append($0) }
+        defer { subscription.cancel() }
+
+        NSWorkspace.shared.notificationCenter.post(
+            name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared,
+            userInfo: [NSWorkspace.applicationUserInfoKey: notes]
+        )
+        let initialFocusReads = focusReads
+        let initialFrontReads = frontReads
+        ticks.send(())
+        XCTAssertEqual(targets, [editor.processIdentifier])
+        XCTAssertEqual(focusReads, initialFocusReads)
+
+        front = notes
+        ticks.send(())
+        XCTAssertEqual(targets, [editor.processIdentifier, notes.processIdentifier])
+        XCTAssertEqual(frontReads - initialFrontReads, 2, "Use the same Workspace sample to pick the app")
+        XCTAssertEqual(focusReads - initialFocusReads, 1)
+        for _ in 0 ..< 8 { ticks.send(()) }
+        XCTAssertEqual(frontReads - initialFrontReads, 4, "Even skipped checks count toward the limit")
+        XCTAssertEqual(focusReads - initialFocusReads, 1, "Once settled, no further AX reads are needed")
+    }
+
+    func testActivationRechecksLaggingAXFocusWithoutAnotherWindowEvent() throws {
+        let editor = FakeApp(bundleIdentifier: "test.editor", pid: 999_203)
+        let notes = FakeApp(bundleIdentifier: "test.notes", pid: 999_204)
+        var front = editor
+        var focused = editor
+        var temporaryWindow = false
+        var focusReads = 0
+        var ticks = PassthroughSubject<Void, Never>()
+        let preferences = try Self.inMemoryPreferencesVM()
+        let editorRule = preferences.addAppCustomization(URL(fileURLWithPath: "/Editor.app"), bundleId: "test.editor")
+        let notesRule = preferences.addAppCustomization(URL(fileURLWithPath: "/Notes.app"), bundleId: "test.notes")
+        preferences.setForceEnglishPunctuation(editorRule, true)
+        preferences.setForceEnglishPunctuation(notesRule, true)
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { front },
+            focusedApplication: {
+                focusReads += 1
+                return focused
+            },
+            runningApplications: Just([editor, notes]).eraseToAnyPublisher(),
+            isTerminalEnabled: { _ in false },
+            probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) },
+            terminalPanelFocus: Self.standardTerminalWindow,
+            temporaryInputWindowInProgress: { temporaryWindow },
+            activationRechecks: { ticks.eraseToAnyPublisher() }
+        ))
+        let punctuation = PunctuationService(preferencesVM: preferences)
+        var targets: [pid_t?] = []
+        let subscription = vm.punctuationContexts
+            .map { punctuation.shouldEnable(for: $0) ? $0.app.processIdentifier : nil }
+            .removeDuplicates()
+            .sink { targets.append($0) }
+        defer { subscription.cancel() }
+        func activate(_ app: FakeApp) {
+            front = app
+            NSWorkspace.shared.notificationCenter.post(
+                name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared,
+                userInfo: [NSWorkspace.applicationUserInfoKey: app]
+            )
+        }
+
+        activate(notes)
+        XCTAssertEqual(targets, [editor.processIdentifier])
+        focused = notes
+        ticks.send(())
+        XCTAssertEqual(targets, [editor.processIdentifier, notes.processIdentifier])
+        let settledReads = focusReads
+        ticks.send(())
+        XCTAssertEqual(focusReads, settledReads)
+
+        focused = editor
+        activate(editor)
+        let matchedReads = focusReads
+        ticks.send(())
+        XCTAssertEqual(focusReads, matchedReads, "A matched activation needs no further AX reads")
+
+        // AX still names the editor at 40, 80 and 120 ms, then catches up without an event.
+        activate(notes)
+        for _ in 0 ..< 3 { ticks.send(()) }
+        XCTAssertEqual(targets.last ?? nil, editor.processIdentifier)
+        focused = notes
+        ticks.send(())
+        XCTAssertEqual(targets.last ?? nil, notes.processIdentifier, "The tap must follow the new process even with the same rule")
+
+        focused = editor
+        activate(editor)
+        activate(notes)
+        let mismatchedReads = focusReads
+        for _ in 0 ..< 10 { ticks.send(()) }
+        XCTAssertEqual(focusReads - mismatchedReads, 4, "A lasting disagreement must stop after one late read")
+        XCTAssertEqual(targets.last ?? nil, editor.processIdentifier)
+
+        // A new activation cancels even the last outstanding check.
+        activate(notes)
+        for _ in 0 ..< 3 { ticks.send(()) }
+        let previousTicks = ticks
+        ticks = PassthroughSubject<Void, Never>()
+        activate(notes)
+        let currentReads = focusReads
+        previousTicks.send(())
+        XCTAssertEqual(focusReads, currentReads)
+
+        for _ in 0 ..< 3 { ticks.send(()) }
+        preferences.terminalPanel = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_207)
+        ticks.send(())
+        XCTAssertTrue(vm.appKind?.getApp() === editor, "The panel watcher handles a newly focused panel")
+        preferences.terminalPanel = nil
+
+        activate(notes)
+        for _ in 0 ..< 3 { ticks.send(()) }
+        temporaryWindow = true
+        focused = notes
+        ticks.send(())
+        XCTAssertTrue(vm.appKind?.getApp() === editor, "A retry must respect a temporary input window")
+    }
+
+    func testAppRulesFollowFocusAndEditsWhileTerminalProbeIsPending() throws {
+        let editor = FakeApp(bundleIdentifier: "test.editor", pid: 999_201)
+        let terminal = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_202)
+        let preferences = try Self.inMemoryPreferencesVM()
+        let editorRule = preferences.addAppCustomization(URL(fileURLWithPath: "/Editor.app"), bundleId: "test.editor")
+        let terminalRule = preferences.addAppCustomization(URL(fileURLWithPath: "/Ghostty.app"), bundleId: Terminal.ghostty.rawValue)
+        preferences.setForceEnglishPunctuation(editorRule, true)
+        preferences.setForceEnglishPunctuation(terminalRule, true)
+
+        var front = editor
+        let probing = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { front },
+            focusedApplication: { nil },
+            runningApplications: Just([editor, terminal]).eraseToAnyPublisher(),
+            isTerminalEnabled: { $0 == .ghostty },
+            probedProgram: { _, _ in
+                probing.signal()
+                _ = release.wait(timeout: .now() + 5)
+                return TerminalReading(program: nil, pane: nil)
+            },
+            terminalPanelFocus: Self.standardTerminalWindow
+        ))
+        let punctuation = PunctuationService(preferencesVM: preferences)
+        var targets: [pid_t?] = []
+        let subscription = vm.punctuationContexts
+            .map { punctuation.shouldEnable(for: $0) ? $0.app.processIdentifier : nil }
+            .removeDuplicates()
+            .sink { targets.append($0) }
+        defer { subscription.cancel() }
+        XCTAssertEqual(targets, [editor.processIdentifier])
+
+        front = terminal
+        NSWorkspace.shared.notificationCenter.post(
+            name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared,
+            userInfo: [NSWorkspace.applicationUserInfoKey: terminal]
+        )
+        XCTAssertEqual(probing.wait(timeout: .now() + 2), .success)
+        XCTAssertTrue(vm.appKind?.getApp() === editor)
+        XCTAssertEqual(targets, [editor.processIdentifier, terminal.processIdentifier])
+
+        preferences.setForceEnglishPunctuation(terminalRule, false)
+        preferences.setForceEnglishPunctuation(terminalRule, true)
+        XCTAssertEqual(targets, [editor.processIdentifier, terminal.processIdentifier, nil, terminal.processIdentifier])
+    }
+
     func testFlippingTheFrontTerminalsSwitchRebuildsItsSubscription() {
         var isEnabled = false
         let evaluations = PassthroughSubject<Void, Never>()
@@ -14,8 +253,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
         var cancelled: [String] = []
 
         let subscription = ApplicationVM.frontmostSubscriptions(
-            evaluations: evaluations.eraseToAnyPublisher(),
-            ruledApp: { "ghostty" },
+            applications: evaluations.prepend(()).map { "ghostty" }.eraseToAnyPublisher(),
             watchedTerminal: { _ in isEnabled ? Terminal.ghostty : nil },
             subscribe: { app, terminal -> AnyPublisher<Void, Never> in
                 let label = "\(app):\(terminal?.rawValue ?? "-")"

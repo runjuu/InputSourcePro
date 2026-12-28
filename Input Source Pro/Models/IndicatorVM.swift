@@ -185,20 +185,28 @@ final class IndicatorVM: ObservableObject {
     }
 
     private func watchPunctuationRules() {
-        applicationVM.$appKind
-            .compactMap { $0 }
-            .sink { [weak self] appKind in
-                guard let self = self else { return }
-                
-                let app = appKind.getApp()
-                if self.punctuationService.shouldEnable(for: appKind) {
-                    self.logger.debug { "Enabling English punctuation for app: \(app.localizedName ?? app.bundleIdentifier ?? "Unknown")" }
-                    self.punctuationService.enable()
-                } else {
-                    self.punctuationService.disable()
-                }
-            }
-            .store(in: cancelBag)
+        Self.englishPunctuationPublisher(
+            app: applicationVM.punctuationContexts,
+            hasRule: { [weak self] target in self?.punctuationService.shouldEnable(for: target) == true }
+        )
+        .sink { [weak self] in self?.punctuationService.apply($0) }
+        .store(in: cancelBag)
+    }
+
+    typealias PunctuationTarget = (app: NSRunningApplication, context: AppKind?)
+
+    static func englishPunctuationPublisher(
+        app: AnyPublisher<PunctuationTarget, Never>,
+        hasRule: @escaping (PunctuationTarget) -> Bool
+    ) -> AnyPublisher<PunctuationService.Decision, Never> {
+        app.map { target in
+            PunctuationService.Decision(
+                app: target.app,
+                isOn: hasRule(target),
+                awaitingPage: target.context == nil && NSApplication.isBrowser(target.app)
+            )
+        }
+        .eraseToAnyPublisher()
     }
 
     private func watchFunctionKeyMode() {

@@ -244,6 +244,7 @@ enum InputSourceSwitcher {
     private static var privateSelectionQueue = PrivateSelectionQueue<InputSource>()
     static var privateSelectionStatus: PrivateSelectionQueue<InputSource>.Status { privateSelectionQueue.status }
     static var reconciliationRequested: AnyPublisher<Void, Never> { privateSelectionQueue.reconciliationRequested }
+    static var isDirectActivationInProgress: Bool { privateSelectionQueue.isBusy }
     private static var privateSelectionActivationObserver: NSObjectProtocol?
     private static var temporaryInputWindow: NSWindow?
     private static var temporaryInputWindowPreviousApplication: NSRunningApplication?
@@ -260,6 +261,15 @@ enum InputSourceSwitcher {
     private(set) static var isShowingTemporaryInputWindow = false
 
     private static let restored = PassthroughSubject<Void, Never>()
+
+    enum LayoutUpdate { case invalidate, refresh }
+
+    private static let layoutUpdate = PassthroughSubject<LayoutUpdate, Never>()
+    static var layoutUpdates: AnyPublisher<LayoutUpdate, Never> { layoutUpdate.eraseToAnyPublisher() }
+
+    static func invalidateLayout() {
+        layoutUpdate.send(.invalidate)
+    }
 
     /// Sends once the temporary input window has closed and focus has left this app,
     /// or once waiting for that has given up.
@@ -506,6 +516,9 @@ enum InputSourceSwitcher {
                 }
             }
             PrivateInputSourceSelector.select(request) { result in
+                // A synchronous layout refresh must not use the remaining
+                // request deadline before we decide whether to fall back.
+                defer { layoutUpdate.send(.refresh) }
                 IndicatorDiagnostics.record("switch.directActivation pid=\(request.pid) result=\(result)")
                 let actual = InputSource.getCurrentInputSource()
                 let isValid = pendingPrivateSelection === request && request.validationFailure(
@@ -612,6 +625,7 @@ enum InputSourceSwitcher {
 
         scheduleWorkItem(after: 0.1, execute: {
             triggerShortcut(previousShortcut, onFinish: { currentInputSource in
+                layoutUpdate.send(.refresh)
                 defer { temporarySelection.finish(selectionID) }
                 if !target.matches(currentInputSource) {
                     selectInputSource(tisTarget, reason: "CJKV target mismatch fallback")
@@ -621,8 +635,15 @@ enum InputSourceSwitcher {
     }
 
     @discardableResult
-    private static func selectInputSource(_ source: TISInputSource, reason: String) -> OSStatus {
-        let status = TISSelectInputSource(source)
+    static func selectInputSource(
+        _ source: TISInputSource,
+        reason: String,
+        select: (TISInputSource) -> OSStatus = { TISSelectInputSource($0) }
+    ) -> OSStatus {
+        // TIS may change the layout before the selection call returns.
+        invalidateLayout()
+        let status = select(source)
+        layoutUpdate.send(.refresh)
         IndicatorDiagnostics.record("switch.TISSelect source=\(source.id) reason=\(reason) status=\(status)")
         if status != noErr {
             logger.debug { "TISSelectInputSource failed (\(reason)) with status \(status)" }
@@ -890,6 +911,7 @@ extension InputSourceSwitcher {
         markSyntheticEvent(keyUp)
         keyDown.flags = hotKey.modifiers
         keyUp.flags = hotKey.modifiers
+        invalidateLayout()
         keyDown.post(tap: .cghidEventTap)
         keyUp.post(tap: .cghidEventTap)
         

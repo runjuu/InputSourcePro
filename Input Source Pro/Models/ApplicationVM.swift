@@ -6,8 +6,19 @@ import os
 
 @MainActor
 final class ApplicationVM: ObservableObject {
-    @Published private(set) var appKind: AppKind? = nil
+    @Published private(set) var appKind: AppKind? = nil {
+        didSet { appKindNeedsRuleRefresh = false }
+    }
     @Published private(set) var appsDiff: AppsDiff = .empty
+    private var appKindNeedsRuleRefresh = false
+
+    // A terminal's new probe can still be pending when appKind names the same
+    // process from a previous activation. Keep the pick and its own result together.
+    private let pickedApplication = CurrentValueSubject<(app: NSRunningApplication, context: AppKind?)?, Never>(nil)
+
+    var punctuationContexts: AnyPublisher<(app: NSRunningApplication, context: AppKind?), Never> {
+        pickedApplication.compactMap { $0 }.eraseToAnyPublisher()
+    }
 
     let logger = ISPLogger(category: String(describing: ApplicationVM.self))
 
@@ -98,6 +109,29 @@ final class ApplicationVM: ObservableObject {
         /// Asks a terminal for its focused pane; runs off the main thread.
         var probedProgram: (Terminal, pid_t) -> TerminalReading
         var terminalPanelFocus: TerminalPanelFocus.Environment
+        var readContext: @MainActor (NSRunningApplication, PreferencesVM) -> AppKind = {
+            .from($0, preferencesVM: $1)
+        }
+        var browserChanges: @MainActor (NSRunningApplication, PreferencesVM) -> AnyPublisher<NSRunningApplication, Never> = {
+            app, preferencesVM in
+            Timer
+                .interval(seconds: 1)
+                .prepend(Date())
+                .compactMap { _ in app.focusedUIElement(preferencesVM: preferencesVM) }
+                .first()
+                .flatMapLatest { _ in
+                    // ⌘L right after switching to the browser moves focus into the address bar. Skip the
+                    // default 0.5s attach delay (the browser already answers AX) and re-read once attached.
+                    app.watchAX([
+                        .focusedUIElementChanged,
+                        .titleChanged,
+                        .windowCreated,
+                    ], [.application, .window], attachImmediately: true)
+                        .filter { $0.notification != .windowCreated }
+                        .map { event in event.runningApp }
+                }
+                .eraseToAnyPublisher()
+        }
         /// The process a program's command is traced back to, with its tty.
         var ttyOwner: (pid_t) -> TerminalProcess.TTYOwner? = { TerminalProcess.ttyOwner(ofPID: $0) }
         /// Where a controlling program's process stands on its tty.
@@ -112,6 +146,15 @@ final class ApplicationVM: ObservableObject {
             InputSourceSwitcher.privateSelectionStatus
         }
         var hasKeyboardFocus: (pid_t) -> Bool = { _ in true }
+        var activationRechecks: () -> AnyPublisher<Void, Never> = {
+            // Keep one check at the end of the AX focus window even if the
+            // three quick reads finish before Accessibility catches up.
+            Timer.interval(seconds: 0.04)
+                .prefix(3)
+                .merge(with: Timer.delay(seconds: 0.8))
+                .mapToVoid()
+                .eraseToAnyPublisher()
+        }
 
         @MainActor static func live(_ preferencesVM: PreferencesVM) -> Self {
             Self(
@@ -156,13 +199,59 @@ final class ApplicationVM: ObservableObject {
 }
 
 extension ApplicationVM {
+    private var activationRecheckApp: NSRunningApplication? {
+        guard preferencesVM.terminalPanel == nil, !environment.temporaryInputWindowInProgress(),
+              let front = environment.frontmostApplication(), front.processIdentifier != getpid(),
+              pickedApplication.value?.app.processIdentifier != front.processIdentifier else { return nil }
+        return front
+    }
+
+    private func readTerminalContext(_ app: NSRunningApplication) -> AppKind {
+        // The program is already known. Switch the tap before reading AX focus
+        // so typing in a new pane cannot use the previous program's rule.
+        let context = AppKind.terminalOrNormal(app, preferencesVM: preferencesVM)
+        pickedApplication.send((app, context))
+        return environment.readContext(app, preferencesVM)
+    }
+
+    private func readBrowserContext(_ app: NSRunningApplication, refreshingRules: Bool = false) -> AppKind {
+        let previous = pickedApplication.value?.context
+        // A title or focus event can mean a new tab in the same process.
+        // The tap can still receive keys while the browser answers AX.
+        if previous != nil { pickedApplication.send((app, nil)) }
+        let next = environment.readContext(app, preferencesVM)
+        // Suggestions in the address bar are not navigations.
+        if !refreshingRules, let previous, previous.getBrowserInfo()?.isFocusedOnAddressBar == true,
+           next.getBrowserInfo()?.isFocusedOnAddressBar == true {
+            return previous
+        }
+        return next
+    }
+
     private func watchApplicationChange() {
+        let preferencesVM = preferencesVM
+        let environment = environment
         let axNotification = windowAXNotificationPublisher
             .mapToVoid()
 
-        let didActivateAppNotification = NSWorkspace.shared.notificationCenter
+        // A different app can already be in front when the temporary window
+        // closes. It won't activate again. Leave same-app handbacks to the pane watcher.
+        let changedDuringHandback = environment.temporaryInputWindowRestored
+            .compactMap { [weak self] in self?.activationRecheckApp }
+            .map(Optional.some)
+
+        // Workspace and AX can both still name the previous app. Skip the AX
+        // read when they agree, but keep the remaining checks for a late change.
+        let activations = NSWorkspace.shared.notificationCenter
             .publisher(for: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared)
-            .mapToVoid()
+            .map { _ in environment.frontmostApplication() }
+            .merge(with: changedDuringHandback)
+            .flatMapLatest { [weak self] front in
+                environment.activationRechecks().prefix(4)
+                    .compactMap { [weak self] in self?.activationRecheckApp }
+                    .map(Optional.some)
+                    .prepend(front)
+            }
 
         let activeSpaceDidChangeNotification = NSWorkspace.shared.notificationCenter
             .publisher(for: NSWorkspace.activeSpaceDidChangeNotification, object: NSWorkspace.shared)
@@ -177,23 +266,19 @@ extension ApplicationVM {
                     .mapToVoid()
             }
 
-        let preferencesVM = preferencesVM
-        let environment = environment
-        let evaluations = Publishers
+        let applications = Publishers
             .MergeMany([
                 axNotificationBurst.eraseToAnyPublisher(),
-                didActivateAppNotification.eraseToAnyPublisher(),
                 activeSpaceDidChangeNotification.eraseToAnyPublisher(),
                 terminalPanelChanges.eraseToAnyPublisher(),
                 // A terminal's switch flipped while it is in front starts or stops its watch.
                 preferencesVM.runtimeRuleChanges,
             ])
-            .eraseToAnyPublisher()
-
-        Self.frontmostSubscriptions(
-            evaluations: evaluations,
-            ruledApp: { () -> NSRunningApplication? in
-                let frontmost = environment.frontmostApplication()
+            // Watch the current app at launch as well as on later changes.
+            .prepend(())
+            .map { _ in environment.frontmostApplication() }
+            .merge(with: activations)
+            .compactMap { frontmost -> NSRunningApplication? in
                 let app = Self.ruledApp(
                     front: frontmost,
                     isOwn: frontmost?.processIdentifier == ProcessInfo.processInfo.processIdentifier,
@@ -201,7 +286,11 @@ extension ApplicationVM {
                 ) { environment.focusedApplication() ?? frontmost }
                 guard let app, !environment.isTemporaryInputWindowActivation(app) else { return nil }
                 return app
-            },
+            }
+            .eraseToAnyPublisher()
+
+        Self.frontmostSubscriptions(
+            applications: applications,
             watchedTerminal: { app in Terminal(app).flatMap { environment.isTerminalEnabled($0) ? $0 : nil } },
             subscribe: { [weak self] app, terminal -> AnyPublisher<AppKind, Never> in
                 guard let self else { return Empty().eraseToAnyPublisher() }
@@ -210,37 +299,41 @@ extension ApplicationVM {
                 self.lastTerminalHandback = nil
                 self.terminalControlPendingTTYs.removeAll()
                 self.terminalFocusDidChange()
+                // Retarget the tap before a synchronous AX read can block the main
+                // thread. Page and program rules wait for this pick's own result.
+                self.pickedApplication.send((app, nil))
                 if let terminal {
                     return self.watchTerminalProgram(app, terminal)
                 }
 
-                guard NSApplication.isBrowser(app)
+                guard let browser = NSApplication.getBrowser(app)
                 else { return Just(.from(app, preferencesVM: preferencesVM)).eraseToAnyPublisher() }
 
-                return Timer
-                    .interval(seconds: 1)
-                    .prepend(Date())
-                    .compactMap { _ in app.focusedUIElement(preferencesVM: preferencesVM) }
-                    .first()
-                    .flatMapLatest { _ in
-                        // ⌘L right after switching to the browser moves focus into the address bar. Skip the
-                        // default 0.5s attach delay (the browser already answers AX) and re-read once attached.
-                        app.watchAX([
-                            .focusedUIElementChanged,
-                            .titleChanged,
-                            .windowCreated,
-                        ], [.application, .window], attachImmediately: true)
-                            .filter { $0.notification != .windowCreated }
-                            .map { event in event.runningApp }
-                    }
+                // A switch can change the current page's rules without an AX event.
+                // Both @UserDefault switches are written before $preferences publishes.
+                let browserSettingChanges = preferencesVM.$preferences
+                    .map { $0.isEnhancedModeEnabled && preferencesVM.isBrowserEnabled(browser) }
+                    .removeDuplicates()
+                    .dropFirst()
+                    .map { _ in app }
+
+                return environment.browserChanges(app, preferencesVM)
                     .prepend(app)
-                    .compactMap { app -> AppKind? in .from(app, preferencesVM: preferencesVM) }
+                    .merge(with: browserSettingChanges)
+                    .compactMap { [weak self] app in self?.readBrowserContext(app) }
                     .eraseToAnyPublisher()
             }
         )
             .sink { [weak self] next in
-                guard let self, !next.isSameAppOrWebsite(with: self.appKind, detectAddressBar: true) else { return }
-                self.appKind = next
+                guard let self else { return }
+                let changed = self.appKindNeedsRuleRefresh ||
+                    !next.isSameAppOrWebsite(with: self.appKind, detectAddressBar: true)
+                // The first result confirms this pick even when the program or page
+                // matches the last one the indicator saw before switching away.
+                if changed || self.pickedApplication.value?.context == nil {
+                    self.pickedApplication.send((next.getApp(), next))
+                }
+                if changed { self.appKind = next }
             }
             .store(in: cancelBag)
     }
@@ -258,19 +351,12 @@ extension ApplicationVM {
     /// evaluation. It is rebuilt when the app changes, or when whether Terminal
     /// Rules watch it does (its switch flipped while it is in front).
     static func frontmostSubscriptions<App: Equatable, Output>(
-        evaluations: AnyPublisher<Void, Never>,
-        ruledApp: @escaping () -> App?,
+        applications: AnyPublisher<App, Never>,
         watchedTerminal: @escaping (App) -> Terminal?,
         subscribe: @escaping (App, Terminal?) -> AnyPublisher<Output, Never>
     ) -> AnyPublisher<Output, Never> {
-        evaluations
-            // Evaluate at launch too, so a terminal in front is watched
-            // before the user first switches apps.
-            .prepend(())
-            .compactMap { _ -> (app: App, terminal: Terminal?)? in
-                guard let app = ruledApp() else { return nil }
-                return (app, watchedTerminal(app))
-            }
+        applications
+            .map { app in (app: app, terminal: watchedTerminal(app)) }
             .removeDuplicates { (a: (app: App, terminal: Terminal?), b: (app: App, terminal: Terminal?)) in
                 a.app == b.app && a.terminal == b.terminal
             }
@@ -960,7 +1046,6 @@ extension ApplicationVM {
     }
 
     private func watchTerminalProgram(_ app: NSRunningApplication, _ terminal: Terminal) -> AnyPublisher<AppKind, Never> {
-        let preferencesVM = preferencesVM
         let pid = app.processIdentifier
         // What was read before the terminal left the front may have ended, or be another
         // pane's: the terminal is published once its focused pane has been read again.
@@ -1042,7 +1127,7 @@ extension ApplicationVM {
             .handleEvents(receiveCancel: { [weak self] in
                 self?.terminalProgramGate.cancel(for: terminal)
             })
-            .map { AppKind.from(app, preferencesVM: preferencesVM) }
+            .compactMap { [weak self] in self?.readTerminalContext(app) }
             .eraseToAnyPublisher()
     }
 }
@@ -1050,23 +1135,37 @@ extension ApplicationVM {
 extension ApplicationVM {
     private func watchRuntimeRuleChange() {
         preferencesVM.runtimeRuleChangeNotifier.scopedChanges
-            .compactMap { [weak self] scope -> AppKind? in
-                guard let self else { return nil }
-                let app = self.appKind?.getApp() ?? self.environment.frontmostApplication()
+            .sink { [weak self] scope in
+                guard let self, let pick = self.pickedApplication.value,
+                      !self.environment.isTemporaryInputWindowActivation(pick.app) else { return }
+                // While a lookup is pending, an edit can affect the page or program
+                // we just left. Returning to it compares equal even with new rules.
+                let publishedApp = pick.context?.getApp() ?? self.appKind?.getApp()
                 switch scope {
                 case .browser:
-                    guard let app, NSApplication.isBrowser(app) else { return nil }
+                    guard let publishedApp, NSApplication.isBrowser(publishedApp) else { return }
                 case .terminal:
-                    guard let app, Terminal(app) != nil else { return nil }
+                    guard let publishedApp, Terminal(publishedApp) != nil else { return }
                 case .all:
                     break
                 }
-                return AppKind.from(app, preferencesVM: self.preferencesVM)
+                guard pick.context != nil else {
+                    self.appKindNeedsRuleRefresh = true
+                    // Only app rules can apply before the lookup finishes.
+                    if case .all = scope { self.pickedApplication.send(pick) }
+                    return
+                }
+                let next: AppKind
+                if NSApplication.isBrowser(pick.app) {
+                    next = self.readBrowserContext(pick.app, refreshingRules: true)
+                } else if Terminal(pick.app) != nil {
+                    next = self.readTerminalContext(pick.app)
+                } else {
+                    next = .from(pick.app, preferencesVM: self.preferencesVM)
+                }
+                self.pickedApplication.send((pick.app, next))
+                self.appKind = next
             }
-            .filter { [environment] appKind in
-                !environment.isTemporaryInputWindowActivation(appKind.getApp())
-            }
-            .sink { [weak self] in self?.appKind = $0 }
             .store(in: cancelBag)
     }
 

@@ -66,14 +66,18 @@ class InputSourceVM: ObservableObject {
         selectInputSourceSubject.send(SelectionRequest(inputSource: inputSource, app: app, origin: origin))
     }
 
+    func systemInputSourceChanged() {
+        // Reconciliation can block while reading the new system layout.
+        InputSourceSwitcher.invalidateLayout()
+        IndicatorDiagnostics.record("inputSource.trigger reason=TIS-notification")
+        inputSourceChangesSubject.send(())
+    }
+
     private func watchSystemNotification() {
         DistributedNotificationCenter.default()
             .publisher(for: Notification.Name(rawValue: kTISNotifySelectedKeyboardInputSourceChanged as String))
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                IndicatorDiagnostics.record("inputSource.trigger reason=TIS-notification")
-                self?.inputSourceChangesSubject.send(())
-            }
+            .sink { [weak self] _ in self?.systemInputSourceChanged() }
             .store(in: cancelBag)
     }
 }
