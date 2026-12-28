@@ -129,8 +129,9 @@ final class CaretLookups {
         trackingStarted(in: pid)
     }
 
-    func isReading(in pid: pid_t) -> Bool {
-        running[pid] != nil
+    func hasTrackableRead(in pid: pid_t) -> Bool {
+        guard let read = running[pid] else { return false }
+        return read.state.canTrack && !read.superseded
     }
 
     /// A pending tracker can replace its timer when a label has cleared

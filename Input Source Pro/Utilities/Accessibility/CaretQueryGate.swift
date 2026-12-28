@@ -175,14 +175,14 @@ final class CaretQueryGate<Position> {
         }
 
         if running, trigger == .shortcut {
-            // Replace a delayed subscription, but let a real AX read finish.
-            // Its reply is checked against the shortcut's input and selection.
             guard let tracking else { return }
-            if tracking.lookups.isReading(in: tracking.pid) {
+            if tracking.lookups.hasTrackableRead(in: tracking.pid) {
                 // The new request covers earlier selection changes and polls.
                 if pending?.trigger == .text || pending?.trigger == .poll { pending = nil }
                 return
             }
+            // Replace a timer or a tracker queued behind an invalidated read.
+            // CaretLookups still waits for the old read before starting the shortcut.
             cancelPendingLookup()
         }
         // Check the app pause itself. A skipped poll may already have seen

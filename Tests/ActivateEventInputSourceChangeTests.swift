@@ -173,13 +173,14 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
                 var results: [IndicatorActuallyPositionKind?] = []
                 controller.preferencesVM.getIndicatorPositionPublisher(
                     appSize: CGSize(width: 67, height: 30), app: app, event: event,
-                    alwaysOnHeight: { controller.standaloneCaretHeight }
-                ) { layout in
-                    let point = field.indicatorPoint(
-                        on: [screen], caretPosition: layout.position, indicatorHeight: layout.height
-                    )
-                    return Just(point.map { ($0, true) }).eraseToAnyPublisher()
-                }.sink { results.append($0?.kind) }.cancel()
+                    alwaysOnHeight: { controller.standaloneCaretHeight },
+                    query: { layout in
+                        let point = field.indicatorPoint(
+                            on: [screen], caretPosition: layout.position, indicatorHeight: layout.height
+                        )
+                        return Just(point.map { ($0, true) }).eraseToAnyPublisher()
+                    }
+                ).sink { results.append($0?.kind) }.cancel()
                 return results
             }
 

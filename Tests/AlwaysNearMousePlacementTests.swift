@@ -625,6 +625,58 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
         }
     }
 
+    func testPinnedShortcutChecksTheNewFieldAfterASlowPreviousFieldReply() throws {
+        let screen = try XCTUnwrap(NSScreen.main).frame
+        let rect = CGRect(x: screen.midX, y: screen.midY, width: 2, height: 20)
+        var now: TimeInterval = 100
+        var reads: [(start: TimeInterval, finish: CaretLookups.Completion)] = []
+        let lookups = CaretLookups(
+            now: { now }, secondsSinceInput: { .infinity }, frontmostPID: { 42 },
+            run: { _, finish in reads.append((now, finish)) }
+        )
+        let changes = PassthroughSubject<Tracker.Trigger, Never>()
+        let layouts = CurrentValueSubject<IndicatorPosition.CaretLayout, Never>(dotLayout)
+        var request: IndicatorWindowController.PinnedPlacementRequest?
+        var placements: [Placement] = []
+        let states = Tracker.trackingPublisher(
+            isScrolling: Empty().eraseToAnyPublisher(), changes: changes.eraseToAnyPublisher(),
+            tracking: (lookups, 42), now: { now }
+        ) { purpose in
+            lookups.geometry(in: 42, purpose: purpose) { nil }
+                .map { Tracker.TrackingState.accessibility($0) }
+                .eraseToAnyPublisher()
+        }
+        let subscription = IndicatorWindowController.caretPlacementPublisher(
+            states: states, layouts: layouts.eraseToAnyPublisher(),
+            badgeRequested: { request?.takeLookup() == true }, badgeVisible: { request != nil }
+        ).sink { placements.append($0) }
+        defer { subscription.cancel() }
+
+        changes.send(.refresh)
+        let previous = try XCTUnwrap(reads.first)
+        now += 0.05
+        changes.send(Tracker.trigger(for: .focusedUIElementChanged, pid: 42, lookups: lookups))
+        now += 0.05
+        placements.removeAll()
+        request = .init(placed: { _ in })
+        layouts.send(labelLayout)
+        XCTAssertEqual(reads.count, 1, "The two fields must never be queried concurrently")
+
+        now += 0.25
+        previous.finish(.success(CursorRectInfo(rect: rect, kind: .caret)), previous.start, now)
+        XCTAssertEqual(placements, [.mouse], "Never pin the badge to the previous field")
+        let fresh = try XCTUnwrap(reads.dropFirst().first, "The shortcut must bypass the previous field's pause")
+        XCTAssertEqual(fresh.start, now)
+        now += 0.1
+        let moved = CursorRectInfo(rect: rect.offsetBy(dx: 50, dy: 0), kind: .caret)
+        fresh.finish(.success(moved), fresh.start, now)
+        XCTAssertEqual(placements.last, .caret(CGPoint(x: moved.rect.midX, y: moved.rect.minY - 42)))
+
+        layouts.send(labelLayout)
+        changes.send(.poll)
+        XCTAssertEqual(reads.count, 2, "A badge refresh and ordinary poll must respect the new pause")
+    }
+
     func testPinnedShortcutReplacesADeferredPollAndFallsBackAfterAFreshFocusFailure() throws {
         try checkPinnedShortcutDuringDeferredPoll(shortcutBeforeRead: true)
     }
