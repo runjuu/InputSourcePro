@@ -246,6 +246,94 @@ final class ApplicationVMTerminalTests: XCTestCase {
         XCTAssertEqual(targets, [editor.processIdentifier, terminal.processIdentifier, nil, terminal.processIdentifier])
     }
 
+    func testPanelChangesUseAppPunctuationUntilTheSameTerminalIsProbed() throws {
+        restoreDefaultsAfterTest(["enabledTerminals", "terminalRules"])
+        let ghostty = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_221)
+        let preferences = try Self.inMemoryPreferencesVM()
+        preferences.update {
+            $0.enabledTerminals = [Terminal.ghostty.rawValue]
+            $0.terminalRules = [TerminalRule(program: "vim", forceEnglishPunctuation: true)]
+        }
+        let appRule = preferences.addAppCustomization(URL(fileURLWithPath: "/Ghostty.app"), bundleId: Terminal.ghostty.rawValue)
+        let service = PunctuationService(preferencesVM: preferences)
+        let panel = TerminalPanelFocus.Attributes(isFrontmost: true, focusedWindowSubrole: "AXFloatingWindow")
+        var answer: ((TerminalPanelFocus.Attributes?) -> Void)?
+        let lock = NSLock()
+        var program: TerminalProgram? = TerminalProgram(key: "vim")
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { ghostty }, focusedApplication: { nil },
+            runningApplications: Just([ghostty]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+            probedProgram: { _, _ in TerminalReading(program: lock.withLock { program }, pane: nil) },
+            terminalPanelFocus: .init(
+                read: { _, reply in
+                    answer = reply
+                    return AnyCancellable {}
+                },
+                controlAttributes: { _ in panel }
+            )
+        ))
+        var enabled: [Bool] = []
+        let subscription = vm.punctuationContexts
+            .map { service.shouldEnable(for: $0) }
+            .removeDuplicates()
+            .sink { enabled.append($0) }
+        defer { subscription.cancel() }
+
+        Self.waitUntil("Vim is active in the window") { vm.appKind?.getTerminalInfo() != nil && answer != nil }
+        var keyboardUpdates = 0
+        let keyboard = vm.$appKind.dropFirst().sink { _ in keyboardUpdates += 1 }
+        defer { keyboard.cancel() }
+        let showPanel = try XCTUnwrap(answer)
+        answer = nil
+        showPanel(panel)
+        XCTAssertNil(preferences.terminalPrograms[.ghostty])
+        XCTAssertEqual(vm.appKind?.getTerminalInfo()?.program.key, "vim")
+        XCTAssertEqual(enabled, [false, true, false])
+
+        Self.waitUntil("The panel confirms the same Vim rule") { preferences.terminalPrograms[.ghostty] != nil }
+        XCTAssertEqual(enabled, [false, true, false, true])
+        NSWorkspace.shared.notificationCenter.post(
+            name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared,
+            userInfo: [NSWorkspace.applicationUserInfoKey: ghostty]
+        )
+        let hidePanel = try XCTUnwrap(answer)
+        lock.withLock { program = nil }
+        hidePanel(.init(isFrontmost: true, focusedWindowSubrole: "AXStandardWindow"))
+        XCTAssertEqual(vm.appKind?.getTerminalInfo()?.program.key, "vim")
+        XCTAssertEqual(keyboardUpdates, 0)
+        XCTAssertEqual(enabled.last, false)
+        preferences.setForceEnglishPunctuation(appRule, true)
+        XCTAssertEqual(enabled.last, true)
+        Self.waitUntil("The window now has a shell") { vm.appKind?.getTerminalInfo() == nil }
+        XCTAssertEqual(keyboardUpdates, 1)
+        XCTAssertEqual(enabled.last, true)
+    }
+
+    func testPanelChangesLeaveTheSelectedISPWindowAlone() throws {
+        let ghostty = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_222)
+        let window = FakeApp(bundleIdentifier: "example.isp", pid: getpid())
+        var answer: ((TerminalPanelFocus.Attributes?) -> Void)?
+        let apps = CurrentValueSubject<[NSRunningApplication], Never>([window, ghostty])
+        let vm = ApplicationVM(preferencesVM: try Self.inMemoryPreferencesVM(), environment: .init(
+            frontmostApplication: { window }, focusedApplication: { nil },
+            runningApplications: apps.eraseToAnyPublisher(), isTerminalEnabled: { $0 == .ghostty },
+            probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) },
+            terminalPanelFocus: .init(read: { _, reply in
+                answer = reply
+                return AnyCancellable {}
+            })
+        ))
+        var targets: [pid_t] = []
+        let subscription = vm.punctuationContexts.sink { targets.append($0.app.processIdentifier) }
+        defer { subscription.cancel() }
+        Self.waitUntil("The panel watcher is ready") { answer != nil }
+        answer?(.init(isFrontmost: true, focusedWindowSubrole: "AXFloatingWindow"))
+        XCTAssertTrue(vm.preferencesVM.terminalPanel === ghostty)
+        apps.send([window])
+        XCTAssertNil(vm.preferencesVM.terminalPanel)
+        XCTAssertEqual(targets, [window.processIdentifier])
+    }
+
     func testFlippingTheFrontTerminalsSwitchRebuildsItsSubscription() {
         var isEnabled = false
         let evaluations = PassthroughSubject<Void, Never>()

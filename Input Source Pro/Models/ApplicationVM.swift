@@ -401,15 +401,16 @@ extension ApplicationVM {
         IndicatorDiagnostics.record("terminal.panel bundle=\((panel ?? preferencesVM.terminalPanel)?.bundleIdentifier ?? "-") focused=\(panel != nil)")
         // The program last read belongs to the other side of the panel: forget it, and
         // probe this side next (in order with the reads on the queue).
-        let terminals = [(preferencesVM.terminalPanel, false), (panel, true)].compactMap { app, isFocused in
-            app.flatMap { Terminal($0) }.map { (terminal: $0, isFocused: isFocused) }
-        }
         terminalFocusDidChange()
-        for (terminal, isFocused) in terminals {
+        for (app, isFocused) in [(preferencesVM.terminalPanel, false), (panel, true)] {
+            guard let app, let terminal = Terminal(app) else { continue }
             TerminalProcess.queue.async { terminal.setPanelFocused(isFocused) }
-            // A terminal still picked (its panel gave focus to its window) keeps its
-            // context until this side is read, so a ruled program on both sides switches once.
             awaitTerminalProgram(terminal)
+            // A panel and its window share one subscription. Keep the keyboard
+            // context until the probe answers, but drop the old program's punctuation now.
+            if let pick = pickedApplication.value, pick.app == app, pick.context != nil {
+                pickedApplication.send((app, nil))
+            }
         }
         preferencesVM.terminalPanel = panel
         // Re-evaluates the frontmost app, which the panel now stands in for or hands back to.
