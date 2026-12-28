@@ -362,6 +362,7 @@ final class CaretPalette {
 
     func stop() {
         guard isEnabled else { return }
+        let wasConnected = isConnected
         isEnabled = false
         isConnected = false
         channelGeneration = UUID()
@@ -376,8 +377,9 @@ final class CaretPalette {
         pendingConfirmation = nil
         focusID = nil
         focusGeneration += 1
-        // A listener that never connected did not change the active field.
-        if focusObserver != nil {
+        // During a reconnect, a new AX read can already be placing a shortcut.
+        // Stopping a disconnected listener does not change that field.
+        if wasConnected {
             focusedAt = ProcessInfo.processInfo.systemUptime
             CaretLookups.shared.focusChanged(confirmedAt: focusedAt)
         }

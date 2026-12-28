@@ -27,7 +27,7 @@ final class CaretQueryGate<Position> {
     typealias Tracking = (lookups: CaretLookups, pid: pid_t)
 
     enum Trigger {
-        case activated, refresh, text, focus, poll, helper, scrolling, resumed, layout
+        case activated, refresh, text, focus, poll, helper, scrolling, resumed, layout, shortcut
     }
 
     private let now: () -> TimeInterval
@@ -174,6 +174,17 @@ final class CaretQueryGate<Position> {
             }
         }
 
+        if running, trigger == .shortcut {
+            // Replace a delayed subscription, but let a real AX read finish.
+            // Its reply is checked against the shortcut's input and selection.
+            guard let tracking else { return }
+            if tracking.lookups.isReading(in: tracking.pid) {
+                // The new request covers earlier selection changes and polls.
+                if pending?.trigger == .text || pending?.trigger == .poll { pending = nil }
+                return
+            }
+            cancelPendingLookup()
+        }
         // Check the app pause itself. A skipped poll may already have seen
         // the new timing without replacing the old timer.
         if running, let tracking, tracking.lookups.canResumeAfterQuickReply(in: tracking.pid) {
@@ -191,7 +202,7 @@ final class CaretQueryGate<Position> {
         }
 
         wait = nil
-        if slow, !recheck, time < quietUntil, trigger != .focus, trigger != .resumed {
+        if slow, !recheck, time < quietUntil, trigger != .focus, trigger != .resumed, trigger != .shortcut {
             postpone("typing")
             wait = delay(quietUntil - time).first().sink { [weak self] _ in
                 self?.request(.text)

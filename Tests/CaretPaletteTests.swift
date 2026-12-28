@@ -633,6 +633,7 @@ final class CaretPaletteTests: XCTestCase {
 
     /// Accessibility lookups with a controlled clock. `finish` answers the oldest running one.
     private final class LookupHarness {
+        var frontmostPID: pid_t? = 42
         var now: TimeInterval = 100
         var lastInputAt: TimeInterval = 0
         var started: [TimeInterval] = []
@@ -641,6 +642,7 @@ final class CaretPaletteTests: XCTestCase {
         private(set) lazy var lookups = CaretLookups(
             now: { self.now },
             secondsSinceInput: { self.now - self.lastInputAt },
+            frontmostPID: { self.frontmostPID },
             delay: {
                 let end = PassthroughSubject<Void, Never>()
                 self.delays.append(($0, end))
@@ -1500,6 +1502,57 @@ final class CaretPaletteTests: XCTestCase {
             request = harness.request { results.append($0) }
             XCTAssertEqual(harness.started.count, 3, "The app's own pause should still apply")
             XCTAssertEqual(results, [nil, 7, nil, 7])
+            request.cancel()
+        }
+    }
+
+    func testAnswerAfterAnAppSwitchIsNotCountedForTheAppThatAsked() {
+        let harness = LookupHarness()
+        var results: [CGFloat?] = []
+        var request = harness.request { results.append($0) }
+        harness.frontmostPID = 43
+        harness.finish(x: 1, after: 1.5)
+        XCTAssertEqual(results, [nil], "It may be the other app's caret")
+        harness.frontmostPID = 42
+        request = harness.request { results.append($0) }
+        XCTAssertEqual(harness.started.count, 2, "The slow answer may have been the other app's too")
+        harness.finish(x: 2, after: 0.01)
+        XCTAssertEqual(results, [nil, 2])
+        request.cancel()
+    }
+
+    func testAnotherFieldDoesNotReuseTheLastPositionButStaysPaused() {
+        let harness = LookupHarness()
+        var results: [CGFloat?] = []
+        var request = harness.request { _ in }
+        harness.finish(x: 1, after: 1.5)
+        // Another app's lookup in between does not replace this one's position.
+        request = harness.request(pid: 43) { _ in }
+        harness.finish(x: 9, after: 0.01)
+        request = harness.request { results.append($0) }
+        XCTAssertEqual(results, [1])
+        // The app moved the focus itself, without any key press or click.
+        harness.lookups.focusChanged(in: 42)
+        request = harness.request { results.append($0) }
+        XCTAssertEqual(results, [1, nil])
+        XCTAssertEqual(harness.started.count, 2)
+        request.cancel()
+    }
+
+    func testProgrammaticFocusChangeDiscardsAStandaloneShortcutAnswer() {
+        for notification in [AXNotification.focusedUIElementChanged, .focusedWindowChanged] {
+            let harness = LookupHarness()
+            var results: [CGFloat?] = []
+            let request = harness.lookups.position(
+                in: 42, purpose: .placement(for: .showCurrentInputSource), activationID: "shortcut"
+            ) { nil }.sink { results.append($0?.point.x) }
+            harness.now += 0.03
+            _ = IndicatorWindowController.AlwaysNearMouse.trigger(
+                for: notification, pid: 42, lookups: harness.lookups
+            )
+            harness.finish(x: 1, after: 0.1)
+            XCTAssertEqual(results, [nil], "Use the fallback instead of the previous field")
+            XCTAssertNil(harness.lookups.lastQueryTiming(in: 42))
             request.cancel()
         }
     }

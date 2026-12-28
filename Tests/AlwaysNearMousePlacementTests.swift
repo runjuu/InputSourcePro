@@ -47,7 +47,7 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
                     }
                 }
             },
-            query: {
+            query: { _ in
                 getPosition()
                     .map { position in .resolved { _ in position } }
                     .eraseToAnyPublisher()
@@ -417,7 +417,7 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
         var placements: [Placement] = []
         let states = Tracker.trackingPublisher(
             isScrolling: scrolling.eraseToAnyPublisher(), changes: changes.eraseToAnyPublisher()
-        ) {
+        ) { _ in
             queries += 1
             return Just(.accessibility(geometry)).eraseToAnyPublisher()
         }
@@ -456,7 +456,7 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
         var placements: [Placement] = []
         let states = Tracker.trackingPublisher(
             isScrolling: Empty().eraseToAnyPublisher(), changes: changes.eraseToAnyPublisher(), now: { 0 }
-        ) {
+        ) { _ in
             queries += 1
             return reply.eraseToAnyPublisher()
         }
@@ -487,7 +487,7 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
         var placements: [Placement] = []
         let states = Tracker.trackingPublisher(
             isScrolling: Empty().eraseToAnyPublisher(), changes: changes.eraseToAnyPublisher(), now: { 0 }
-        ) { reply.eraseToAnyPublisher() }
+        ) { _ in reply.eraseToAnyPublisher() }
         let subscription = IndicatorWindowController.caretPlacementPublisher(
             states: states, layouts: layouts.eraseToAnyPublisher()
         ).sink { placements.append($0) }
@@ -513,23 +513,25 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
             var lastInput: TimeInterval = 0
             var reads: [CaretLookups.Completion] = []
             let lookups = CaretLookups(
-                now: { now }, secondsSinceInput: { now - lastInput },
+                now: { now }, secondsSinceInput: { now - lastInput }, frontmostPID: { 42 },
                 run: { _, complete in reads.append(complete) }
             )
             let changes = PassthroughSubject<Tracker.Trigger, Never>()
             let layouts = CurrentValueSubject<IndicatorPosition.CaretLayout, Never>(dotLayout)
             var badge = false
+            var request: IndicatorWindowController.PinnedPlacementRequest?
             var placements: [Placement] = []
             let states = Tracker.trackingPublisher(
                 isScrolling: Empty().eraseToAnyPublisher(), changes: changes.eraseToAnyPublisher(),
                 tracking: (lookups, 42), now: { now }
-            ) {
-                lookups.geometry(in: 42, purpose: .tracking) { nil }
+            ) { purpose in
+                lookups.geometry(in: 42, purpose: purpose) { nil }
                     .map { Tracker.TrackingState.accessibility($0) }
                     .eraseToAnyPublisher()
             }
             let subscription = IndicatorWindowController.caretPlacementPublisher(
-                states: states, layouts: layouts.eraseToAnyPublisher(), badgeVisible: { badge }
+                states: states, layouts: layouts.eraseToAnyPublisher(),
+                badgeRequested: { request?.takeLookup() == true }, badgeVisible: { badge }
             ).sink { placements.append($0) }
             defer { subscription.cancel() }
 
@@ -537,6 +539,7 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
             now += slow ? 0.35 : 0.005
             try XCTUnwrap(reads.first)(.success(CursorRectInfo(rect: rect, kind: .caret)), 100, now)
             badge = true
+            request = .init(placed: { _ in })
             layouts.send(labelLayout)
             let oldLabel = Placement.caret(CGPoint(x: rect.midX, y: rect.minY - 42))
             XCTAssertEqual(placements.last, oldLabel)
@@ -560,18 +563,18 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
                 now += 0.001
             }
             badge = true
+            request = .init(placed: { _ in })
             layouts.send(labelLayout)
-            XCTAssertEqual(placements, slow ? [.mouse] : [], "Never start feedback at the previous caret")
+            XCTAssertTrue(placements.isEmpty, "Never start feedback at the previous caret")
             layouts.send(labelLayout)
+            changes.send(.helper)
             XCTAssertFalse(placements.contains(oldLabel))
-            XCTAssertEqual(reads.count, slow ? 1 : 2, "Repeated feedback must respect the gate")
-            if !slow {
-                let moved = CursorRectInfo(rect: rect.offsetBy(dx: 50, dy: 0), kind: .caret)
-                now += 0.005
-                try XCTUnwrap(reads.dropFirst().first)(.success(moved), started, now)
-                XCTAssertEqual(placements, [.caret(CGPoint(x: rect.midX + 50, y: rect.minY - 42))])
-                XCTAssertEqual(reads.count, 2)
-            }
+            XCTAssertEqual(reads.count, 2, "The shortcut may bypass a slow app's pause once")
+            let moved = CursorRectInfo(rect: rect.offsetBy(dx: 50, dy: 0), kind: .caret)
+            now += 0.005
+            try XCTUnwrap(reads.dropFirst().first)(.success(moved), started, now)
+            XCTAssertEqual(placements, [.caret(CGPoint(x: rect.midX + 50, y: rect.minY - 42))])
+            XCTAssertEqual(reads.count, 2)
         }
     }
 
@@ -583,7 +586,7 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
             var lastInput: TimeInterval = 0
             var reads: [CaretLookups.Completion] = []
             let lookups = CaretLookups(
-                now: { now }, secondsSinceInput: { now - lastInput },
+                now: { now }, secondsSinceInput: { now - lastInput }, frontmostPID: { 42 },
                 run: { _, finish in reads.append(finish) }
             )
             let changes = PassthroughSubject<Tracker.Trigger, Never>()
@@ -592,13 +595,14 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
             let states = Tracker.trackingPublisher(
                 isScrolling: Empty().eraseToAnyPublisher(), changes: changes.eraseToAnyPublisher(),
                 tracking: (lookups, 42), now: { now }
-            ) {
-                lookups.geometry(in: 42, purpose: .tracking) { nil }
+            ) { purpose in
+                lookups.geometry(in: 42, purpose: purpose) { nil }
                     .map { Tracker.TrackingState.accessibility($0) }
                     .eraseToAnyPublisher()
             }
             let subscription = IndicatorWindowController.caretPlacementPublisher(
-                states: states, layouts: layouts.eraseToAnyPublisher(), badgeVisible: { layouts.value.height > 8 }
+                states: states, layouts: layouts.eraseToAnyPublisher(),
+                badgeRequested: { true }, badgeVisible: { layouts.value.height > 8 }
             ).sink { placements.append($0) }
             defer { subscription.cancel() }
 
@@ -621,7 +625,7 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
         }
     }
 
-    func testPinnedShortcutFallsBackAfterAFreshDeferredFocusFailure() throws {
+    func testPinnedShortcutReplacesADeferredPollAndFallsBackAfterAFreshFocusFailure() throws {
         try checkPinnedShortcutDuringDeferredPoll(shortcutBeforeRead: true)
     }
 
@@ -638,7 +642,7 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
         let resume = PassthroughSubject<Void, Never>()
         var deadline: TimeInterval?
         let lookups = CaretLookups(
-            now: { now }, secondsSinceInput: { now - lastInput },
+            now: { now }, secondsSinceInput: { now - lastInput }, frontmostPID: { 42 },
             delay: { seconds in
                 deadline = now + seconds
                 return resume.first().eraseToAnyPublisher()
@@ -651,13 +655,14 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
         let states = Tracker.trackingPublisher(
             isScrolling: Empty().eraseToAnyPublisher(), changes: changes.eraseToAnyPublisher(),
             tracking: (lookups, 42), now: { now }
-        ) {
-            lookups.geometry(in: 42, purpose: .tracking) { nil }
+        ) { purpose in
+            lookups.geometry(in: 42, purpose: purpose) { nil }
                 .map { Tracker.TrackingState.accessibility($0) }
                 .eraseToAnyPublisher()
         }
         let subscription = IndicatorWindowController.caretPlacementPublisher(
-            states: states, layouts: layouts.eraseToAnyPublisher(), badgeVisible: { layouts.value.height > 8 }
+            states: states, layouts: layouts.eraseToAnyPublisher(),
+            badgeRequested: { true }, badgeVisible: { layouts.value.height > 8 }
         ).sink { placements.append($0) }
         defer { subscription.cancel() }
 
@@ -679,19 +684,19 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
         // A modifier-only shortcut can arrive on either side of the actual AX read.
         now = (now + due) / 2
         if shortcutBeforeRead { layouts.send(labelLayout) }
-        XCTAssertEqual(reads.count, 1, "The shortcut should share the queued poll")
+        XCTAssertEqual(reads.count, shortcutBeforeRead ? 2 : 1, "A shortcut replaces a deferred poll immediately")
         now = due + 0.001
         resume.send(())
         let poll = try XCTUnwrap(reads.dropFirst().first)
         now += 0.002
         if !shortcutBeforeRead { layouts.send(labelLayout) }
-        XCTAssertEqual(reads.count, 2)
+        XCTAssertEqual(reads.count, 2, "The original timer must not start a second lookup")
         XCTAssertTrue(placements.isEmpty)
         now += 0.003
         poll.finish(.failure(UIElement.CursorLookupError.missingFocus), poll.start, now)
 
         if shortcutBeforeRead {
-            XCTAssertEqual(placements, [.mouse], "The deferred read already checked focus for this shortcut")
+            XCTAssertEqual(placements, [.mouse], "The shortcut already checked focus")
             XCTAssertEqual(reads.count, 2)
         } else {
             XCTAssertTrue(placements.isEmpty)
@@ -750,30 +755,30 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
     func testPinnedShortcutRechecksAMissingCaretBeforeTheNextPoll() throws {
         let screen = try XCTUnwrap(NSScreen.main).frame
         let rect = CGRect(x: screen.midX, y: screen.midY, width: 2, height: 20)
-        for (slow, recovered) in [(false, true), (false, false), (true, false)] {
+        for (slow, recovered) in [(false, true), (false, false), (true, false), (true, true)] {
             var now: TimeInterval = 100
             var lastInput: TimeInterval = 0
             var reads: [CaretLookups.Completion] = []
             let lookups = CaretLookups(
-                now: { now }, secondsSinceInput: { now - lastInput },
+                now: { now }, secondsSinceInput: { now - lastInput }, frontmostPID: { 42 },
                 run: { _, finish in reads.append(finish) }
             )
             let changes = PassthroughSubject<Tracker.Trigger, Never>()
             let layouts = CurrentValueSubject<IndicatorPosition.CaretLayout, Never>(dotLayout)
             var badge = false
-            var requested = false
+            var request: IndicatorWindowController.PinnedPlacementRequest?
             var placements: [Placement] = []
             let states = Tracker.trackingPublisher(
                 isScrolling: Empty().eraseToAnyPublisher(), changes: changes.eraseToAnyPublisher(),
                 tracking: (lookups, 42), now: { now }
-            ) {
-                lookups.geometry(in: 42, purpose: .tracking) { nil }
+            ) { purpose in
+                lookups.geometry(in: 42, purpose: purpose) { nil }
                     .map { Tracker.TrackingState.accessibility($0) }
                     .eraseToAnyPublisher()
             }
             let subscription = IndicatorWindowController.caretPlacementPublisher(
                 states: states, layouts: layouts.eraseToAnyPublisher(),
-                badgeRequested: { requested }, badgeVisible: { badge }
+                badgeRequested: { request?.takeLookup() == true }, badgeVisible: { badge }
             ).sink { placements.append($0) }
             defer { subscription.cancel() }
 
@@ -789,23 +794,35 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
             placements.removeAll()
             badge = true
             layouts.send(labelLayout)
-            XCTAssertEqual(reads.count, slow ? 1 : 2, "A shortcut should recheck a responsive app immediately")
-            if !slow, let finish = reads.dropFirst().first {
-                let started = now
-                now += 0.005
-                finish(.success(recovered ? CursorRectInfo(rect: rect, kind: .caret) : nil), started, now)
-            }
+            XCTAssertEqual(reads.count, 1, "Showing a badge without a shortcut is only a restyle")
+            request = .init(placed: { _ in })
+            layouts.send(labelLayout)
+            XCTAssertEqual(reads.count, 2, "An explicit request should recheck even a slow app immediately")
+            let started = now
+            now += slow ? 0.35 : 0.005
+            let result = recovered ? CursorRectInfo(rect: rect, kind: .caret) : nil
+            try XCTUnwrap(reads.dropFirst().first)(.success(result), started, now)
             XCTAssertEqual(placements.last, recovered ? .caret(CGPoint(x: rect.midX, y: rect.minY - 42)) : .mouse)
 
             layouts.send(labelLayout)
             layouts.send(.init(position: .below, height: 38))
-            XCTAssertEqual(reads.count, slow ? 1 : 2, "Refreshing a visible badge must not start another lookup")
+            changes.send(.helper)
+            XCTAssertEqual(reads.count, 2, "Refreshing a visible badge must not start another lookup")
 
             now += 0.1
             lastInput = now
-            requested = true
+            request = .init(placed: { _ in })
             layouts.send(layouts.value)
-            XCTAssertEqual(reads.count, slow ? 1 : 3, "A repeated shortcut can request a new position at the same size")
+            XCTAssertEqual(reads.count, 3, "A repeated shortcut can request a new position at the same size")
+            let repeated = now
+            now += 0.001
+            lastInput = now
+            layouts.send(layouts.value)
+            changes.send(.helper)
+            now += 0.005
+            try XCTUnwrap(reads.dropFirst(2).first)(.success(result), repeated, now)
+            XCTAssertEqual(placements.last, .mouse)
+            XCTAssertEqual(reads.count, 3, "A refresh during the read cannot renew the shortcut's one lookup")
         }
     }
 
@@ -827,7 +844,7 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
             var lastInput: TimeInterval = 0
             var reads: [(start: TimeInterval, finish: CaretLookups.Completion)] = []
             let lookups = CaretLookups(
-                now: { now }, secondsSinceInput: { now - lastInput },
+                now: { now }, secondsSinceInput: { now - lastInput }, frontmostPID: { 42 },
                 run: { _, finish in reads.append((now, finish)) }
             )
             let changes = PassthroughSubject<Tracker.Trigger, Never>()
@@ -836,13 +853,14 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
             let states = Tracker.trackingPublisher(
                 isScrolling: Empty().eraseToAnyPublisher(), changes: changes.eraseToAnyPublisher(),
                 tracking: (lookups, 42), now: { now }
-            ) {
-                lookups.geometry(in: 42, purpose: .tracking) { nil }
+            ) { purpose in
+                lookups.geometry(in: 42, purpose: purpose) { nil }
                     .map { Tracker.TrackingState.accessibility($0) }
                     .eraseToAnyPublisher()
             }
             let subscription = IndicatorWindowController.caretPlacementPublisher(
-                states: states, layouts: layouts.eraseToAnyPublisher(), badgeVisible: { layouts.value.height > 8 }
+                states: states, layouts: layouts.eraseToAnyPublisher(),
+                badgeRequested: { true }, badgeVisible: { layouts.value.height > 8 }
             ).sink { placements.append($0) }
             defer { subscription.cancel() }
 
@@ -876,11 +894,7 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
                 after: pendingReply == .slowMissing ? 0.35 : 0.005
             )
             XCTAssertEqual(placements, fallback, "The \(trigger) read began before the click moved the caret")
-            if pendingReply == .slowMissing {
-                XCTAssertEqual(reads.count, pending + 1, "A missing caret must not bypass the slow app's pause")
-                continue
-            }
-            XCTAssertEqual(reads.count, pending + 2, "\(trigger)")
+            XCTAssertEqual(reads.count, pending + 2, "Allow one shortcut lookup after a stale \(trigger) reply")
             guard reads.count == pending + 2 else { continue }
 
             if keepsTyping {
@@ -895,29 +909,42 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
         }
     }
 
-    func testSkippedPollKeepsTheLabelRequestWhileAFocusReadIsRunning() throws {
+    func testSkippedPollRejectsAPreClickFocusReplyWithoutAnotherLayout() throws {
+        try checkSkippedPollDuringFocusRead(.dot)
+        try checkSkippedPollDuringFocusRead(.badge)
+    }
+
+    func testSkippedPollAllowsOnlyAnExplicitShortcutToBypassPollSpacing() throws {
+        try checkSkippedPollDuringFocusRead(.restyle)
+        try checkSkippedPollDuringFocusRead(.shortcut)
+    }
+
+    private enum FocusLayout { case dot, badge, restyle, shortcut }
+
+    private func checkSkippedPollDuringFocusRead(_ layout: FocusLayout) throws {
         let screen = try XCTUnwrap(NSScreen.main).frame
         let rect = CGRect(x: screen.midX, y: screen.midY, width: 2, height: 20)
         var now: TimeInterval = 100.10
         var lastInput: TimeInterval = 0
         var reads: [CaretLookups.Completion] = []
         let lookups = CaretLookups(
-            now: { now }, secondsSinceInput: { now - lastInput },
+            now: { now }, secondsSinceInput: { now - lastInput }, frontmostPID: { 42 },
             run: { _, finish in reads.append(finish) }
         )
         let changes = PassthroughSubject<Tracker.Trigger, Never>()
-        let layouts = CurrentValueSubject<IndicatorPosition.CaretLayout, Never>(dotLayout)
+        let layouts = CurrentValueSubject<IndicatorPosition.CaretLayout, Never>(layout == .badge ? labelLayout : dotLayout)
         var placements: [Placement] = []
         let states = Tracker.trackingPublisher(
             isScrolling: Empty().eraseToAnyPublisher(), changes: changes.eraseToAnyPublisher(),
             tracking: (lookups, 42), now: { now }
-        ) {
-            lookups.geometry(in: 42, purpose: .tracking) { nil }
+        ) { purpose in
+            lookups.geometry(in: 42, purpose: purpose) { nil }
                 .map { Tracker.TrackingState.accessibility($0) }
                 .eraseToAnyPublisher()
         }
         let subscription = IndicatorWindowController.caretPlacementPublisher(
-            states: states, layouts: layouts.eraseToAnyPublisher(), badgeVisible: { layouts.value.height > 8 }
+            states: states, layouts: layouts.eraseToAnyPublisher(),
+            badgeRequested: { layout == .shortcut }, badgeVisible: { layouts.value.height > 8 }
         ).sink { placements.append($0) }
         defer { subscription.cancel() }
 
@@ -927,27 +954,37 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
         let initial = CursorRectInfo(rect: rect, kind: .caret)
         try XCTUnwrap(reads.first)(.success(initial), 100.10, now)
         now = 100.98
-        changes.send(Tracker.trigger(for: .focusedWindowChanged, pid: 42, lookups: lookups))
         placements.removeAll()
+        changes.send(Tracker.trigger(for: .focusedWindowChanged, pid: 42, lookups: lookups))
+        var expected: [Placement] = layout == .badge ? [.mouse] : [.hidden]
         now = 100.985
         lastInput = now
-        layouts.send(labelLayout)
+        if layout == .restyle || layout == .shortcut {
+            layouts.send(labelLayout)
+            expected.append(.mouse)
+        }
         now = 101
         changes.send(.poll)
-        XCTAssertEqual(placements, [.mouse])
+        XCTAssertEqual(placements, expected)
         XCTAssertEqual(reads.count, 2)
 
         now = 101.015
         try XCTUnwrap(reads.dropFirst().first)(.success(initial), 100.98, now)
-        XCTAssertEqual(placements, [.mouse], "The skipped poll must not make a pre-click reply current")
-        XCTAssertEqual(reads.count, 2, "The label must respect the slow app's poll interval")
+        if layout == .dot { expected.append(.mouse) }
+        XCTAssertEqual(placements, expected, "The skipped poll must not make a pre-click reply current")
+        XCTAssertEqual(reads.count, layout == .shortcut ? 3 : 2, "Only the shortcut warrants an immediate read")
 
-        now = 102
-        changes.send(.poll)
-        now = 102.005
+        if layout != .shortcut {
+            now = 102
+            changes.send(.poll)
+        }
+        let start = now
+        now += 0.005
         let moved = CursorRectInfo(rect: rect.offsetBy(dx: 50, dy: 0), kind: .caret)
-        try XCTUnwrap(reads.dropFirst(2).first)(.success(moved), 102, now)
-        XCTAssertEqual(placements, [.mouse, .caret(CGPoint(x: rect.midX + 50, y: rect.minY - 42))])
+        try XCTUnwrap(reads.dropFirst(2).first)(.success(moved), start, now)
+        let point = CGPoint(x: rect.midX + 50, y: rect.minY - layouts.value.height - 6)
+        XCTAssertEqual(placements, expected + [.caret(point)])
+        XCTAssertEqual(reads.count, 3)
     }
 
     func testSkippedPollReplacesAStaleCaretWithMouseTrackingUntilTheAppRecovers() throws {
@@ -957,7 +994,7 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
         var lastInput: TimeInterval = 0
         var reads: [CaretLookups.Completion] = []
         let lookups = CaretLookups(
-            now: { now }, secondsSinceInput: { now - lastInput },
+            now: { now }, secondsSinceInput: { now - lastInput }, frontmostPID: { 42 },
             run: { _, finish in reads.append(finish) }
         )
         let changes = PassthroughSubject<Tracker.Trigger, Never>()
@@ -967,8 +1004,8 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
         let states = Tracker.trackingPublisher(
             isScrolling: scrolling.eraseToAnyPublisher(), changes: changes.eraseToAnyPublisher(),
             tracking: (lookups, 42), now: { now }
-        ) {
-            lookups.geometry(in: 42, purpose: .tracking) { nil }
+        ) { purpose in
+            lookups.geometry(in: 42, purpose: purpose) { nil }
                 .map { Tracker.TrackingState.accessibility($0) }
                 .eraseToAnyPublisher()
         }
@@ -1135,6 +1172,46 @@ final class AlwaysNearMousePlacementTests: XCTestCase {
         badge.send(false)
         XCTAssertEqual(placements.last, .caret(point))
         XCTAssertEqual(queries, 2)
+    }
+
+    func testExplicitShortcutDuringTypingChecksOnceAndKeepsFeedbackVisible() {
+        let changes = PassthroughSubject<Tracker.Trigger, Never>()
+        let layouts = CurrentValueSubject<IndicatorPosition.CaretLayout, Never>(dotLayout)
+        let reply = PassthroughSubject<Tracker.TrackingState, Never>()
+        var time: TimeInterval = 0
+        var request: IndicatorWindowController.PinnedPlacementRequest?
+        var purposes: [CaretLookups.Purpose] = []
+        var placements: [Placement] = []
+        let states = Tracker.trackingPublisher(
+            isScrolling: Empty().eraseToAnyPublisher(), changes: changes.eraseToAnyPublisher(), now: { time }
+        ) { purpose in
+            purposes.append(purpose)
+            return reply.eraseToAnyPublisher()
+        }
+        let subscription = IndicatorWindowController.caretPlacementPublisher(
+            states: states, layouts: layouts.eraseToAnyPublisher(),
+            badgeRequested: { request?.takeLookup() == true }, badgeVisible: { request != nil }
+        ).sink { placements.append($0) }
+        defer { subscription.cancel() }
+
+        changes.send(.refresh)
+        time += 0.1
+        reply.send(.resolved { [point] _ in (.inputCursor, point) })
+        changes.send(.text)
+        XCTAssertEqual(placements.last, .hidden)
+        request = .init(placed: { _ in })
+        layouts.send(labelLayout)
+        XCTAssertEqual(placements.last, .mouse)
+        XCTAssertEqual(purposes, [.tracking, .pinnedShortcut])
+
+        layouts.send(labelLayout)
+        changes.send(.helper)
+        time += 0.1
+        reply.send(.resolved { [point] _ in (.inputCursor, point) })
+        XCTAssertEqual(placements.last, .caret(point))
+        changes.send(.text)
+        XCTAssertEqual(placements.last, .mouse)
+        XCTAssertEqual(purposes, [.tracking, .pinnedShortcut], "Typing should use the normal pause again")
     }
 
     func testFunctionKeyBadgesRemainReadableAtCaretUntilExpiry() {

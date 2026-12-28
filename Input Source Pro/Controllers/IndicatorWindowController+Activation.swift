@@ -447,17 +447,19 @@ extension IndicatorWindowController {
         // Keep a single observer and query gate alive across layout changes. A
         // badge or a larger label can reuse the same geometry as the dot.
         enum TrackingState {
+            typealias LayoutChange = (_ shortcut: Bool) -> Void
+
             case scrolling
-            case waiting(onLayout: () -> Void)
-            case selectionChanged(onLayout: () -> Void)
+            case waiting(onLayout: LayoutChange)
+            case selectionChanged(onLayout: LayoutChange)
             case ready(Position)
-            case accessibility(CursorRectInfo?, onLayout: (() -> Void)? = nil)
+            case accessibility(CursorRectInfo?, onLayout: LayoutChange? = nil)
 
             func prepareForLayoutChange(requestingBadge: Bool) {
                 switch self {
-                case let .waiting(note), let .selectionChanged(note): note()
+                case let .waiting(note), let .selectionChanged(note): note(requestingBadge)
                 case let .accessibility(geometry, update):
-                    if geometry != nil || requestingBadge { update?() }
+                    if geometry != nil || requestingBadge { update?(requestingBadge) }
                 case .ready, .scrolling: break
                 }
             }
@@ -484,39 +486,45 @@ extension IndicatorWindowController {
             tracking: CaretQueryGate<TrackingState>.Tracking? = nil,
             now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
             helper: @escaping () -> TrackingState? = { nil },
-            query: @escaping () -> AnyPublisher<TrackingState, Never>
+            query: @escaping (CaretLookups.Purpose) -> AnyPublisher<TrackingState, Never>
         ) -> AnyPublisher<TrackingState, Never> {
             AnyPublisher.create { subscriber in
                 var scrolling = false
                 enum LayoutRequest {
-                    case pending(since: TimeInterval)
+                    case pending(since: TimeInterval, shortcut: Bool)
                     case checking
                 }
                 var layoutRequest: LayoutRequest?
-                // Repeated feedback must not move the cutoff and grant another retry.
-                let rememberLayout: () -> Void = {
-                    if layoutRequest == nil { layoutRequest = .pending(since: now()) }
-                }
                 let rechecks = PassthroughSubject<Trigger, Never>()
-                func replaceStaleCaret() {
+                // Only a new shortcut can move the cutoff or grant another immediate lookup.
+                let rememberLayout: TrackingState.LayoutChange = { shortcut in
+                    if shortcut || layoutRequest == nil {
+                        layoutRequest = .pending(since: now(), shortcut: shortcut)
+                    }
+                    if shortcut { rechecks.send(.shortcut) }
+                }
+                func replaceStaleCaret(shortcut: Bool) {
                     subscriber.send(.selectionChanged(onLayout: rememberLayout))
-                    rechecks.send(.layout)
+                    rememberLayout(shortcut)
+                    if !shortcut { rechecks.send(.layout) }
                 }
                 // Keep the pointer available while a shortcut checks for a
                 // newly focused field. The gate shares any read in progress.
-                let mouse = TrackingState.accessibility(nil) {
-                    rememberLayout()
-                    rechecks.send(.layout)
-                }
+                let mouse = TrackingState.accessibility(nil, onLayout: rememberLayout)
                 let gate = CaretQueryGate<TrackingState>(
                     now: now,
                     tracking: tracking,
                     delay: { Timer.delay(seconds: $0) },
                     helper: helper,
                     query: {
-                        // A query requested for this layout already uses its one retry.
+                        let purpose: CaretLookups.Purpose
+                        if case .pending(_, true) = layoutRequest {
+                            purpose = .pinnedShortcut
+                        } else {
+                            purpose = .tracking
+                        }
                         if layoutRequest != nil { layoutRequest = .checking }
-                        return query()
+                        return query(purpose)
                     },
                     stalePollFallback: mouse,
                     send: { state in
@@ -534,13 +542,14 @@ extension IndicatorWindowController {
                             subscriber.send(state)
                             return
                         }
-                        if let request, !tracking.lookups.isDisplayedPositionCurrent(in: tracking.pid) {
+                        // A click during a skipped poll can invalidate the dot too,
+                        // even when the indicator did not change size or content.
+                        if !tracking.lookups.isDisplayedPositionCurrent(in: tracking.pid) {
                             // Even a missing caret can describe the field before
                             // the click. Allow one read for the new layout.
-                            if case let .pending(requestedAt) = request,
+                            if case let .pending(requestedAt, shortcut) = request,
                                let start = tracking.lookups.lastAttemptStart(in: tracking.pid), start < requestedAt {
-                                layoutRequest = .checking
-                                replaceStaleCaret()
+                                replaceStaleCaret(shortcut: shortcut)
                             } else {
                                 subscriber.send(mouse)
                             }
@@ -550,10 +559,9 @@ extension IndicatorWindowController {
                             subscriber.send(mouse)
                             return
                         }
-                        subscriber.send(.accessibility(geometry) {
+                        subscriber.send(.accessibility(geometry) { shortcut in
                             guard !tracking.lookups.isDisplayedPositionCurrent(in: tracking.pid) else { return }
-                            rememberLayout()
-                            replaceStaleCaret()
+                            replaceStaleCaret(shortcut: shortcut)
                         })
                     }
                 )
@@ -611,7 +619,7 @@ extension IndicatorWindowController {
         let temporaryEvent = indicatorVM.functionKeyModeChangesPublisher()
             .merge(with: indicatorVM.showCurrentInputSourcePublisher())
             .flatMapLatest { [weak self, preferencesVM] event -> AnyPublisher<IndicatorVM.ActivateEvent?, Never> in
-                Future<Void, Never> { self?.pendingPinnedPlacement = $0 }
+                Future<Void, Never> { self?.pendingPinnedPlacement = .init(placed: $0) }
                     .flatMap { _ in delay(preferencesVM.preferences.effectiveIndicatorHideDelay) }
                     .map { _ -> IndicatorVM.ActivateEvent? in nil }
                     .prepend(.some(event))
@@ -749,8 +757,8 @@ extension IndicatorWindowController {
         return AlwaysNearMouse.trackingPublisher(
             isScrolling: isScrolling, changes: caretTrackingEvents(app: app),
             tracking: (.shared, app.processIdentifier), helper: helper
-        ) { [preferencesVM] in
-            preferencesVM.getAlwaysOnCaretPublisher(app: app)
+        ) { [preferencesVM] purpose in
+            preferencesVM.getAlwaysOnCaretPublisher(app: app, purpose: purpose)
                 .map { geometry -> AlwaysNearMouse.TrackingState in
                     // The helper can connect while Accessibility is answering.
                     return helper() ?? .accessibility(geometry)
@@ -769,7 +777,7 @@ extension IndicatorWindowController {
             .eraseToAnyPublisher()
         return Self.caretPlacementPublisher(
             states: states, layouts: layouts,
-            badgeRequested: { [weak self] in self?.pendingPinnedPlacement != nil },
+            badgeRequested: { [weak self] in self?.pendingPinnedPlacement?.takeLookup() == true },
             badgeVisible: { [weak self] in
                 self?.indicatorVC.config?.badge != nil || self?.pinnedCaretDisplayMode == .normal
             }
@@ -787,7 +795,6 @@ extension IndicatorWindowController {
         Deferred {
             var lastPlacement = AlwaysNearMouse.Placement.mouse
             var renderedLayout: IndicatorPosition.CaretLayout?
-            var hadBadge = false
             var latestState: AlwaysNearMouse.TrackingState?
             var latestRefresh: (index: Int, element: IndicatorPosition.CaretLayout)?
             let tracking = states.handleEvents(receiveOutput: { latestState = $0 })
@@ -798,10 +805,8 @@ extension IndicatorWindowController {
                     let previous = latestRefresh?.element
                     latestRefresh = current
                     let visible = badgeVisible()
-                    let requestingBadge = visible && (!hadBadge || badgeRequested())
-                    hadBadge = visible
                     if visible || (previous != nil && previous != current.element) {
-                        latestState?.prepareForLayoutChange(requestingBadge: requestingBadge)
+                        latestState?.prepareForLayoutChange(requestingBadge: visible && badgeRequested())
                     }
                 })
                 .share(replay: 1)
@@ -882,7 +887,7 @@ extension IndicatorWindowController {
     }
 
     private func didPlacePinnedIndicator() {
-        guard isActive, let placed = pendingPinnedPlacement else { return }
+        guard isActive, let placed = pendingPinnedPlacement?.placed else { return }
         pendingPinnedPlacement = nil
         placed(.success(()))
     }

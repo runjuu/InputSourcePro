@@ -197,6 +197,53 @@ final class CaretQueryGateTests: XCTestCase {
         XCTAssertEqual(h.starts.count, 2)
     }
 
+    func testShortcutBypassesTypingDelayOnceAndLeavesOrdinaryUpdatesThrottled() {
+        let h = Harness()
+        h.startSlow()
+        h.advance(to: 0.2)
+        h.gate.receive(.text)
+        h.gate.receive(.layout)
+        h.gate.receive(.helper)
+        XCTAssertEqual(h.starts, [0])
+
+        h.gate.receive(.shortcut)
+        XCTAssertEqual(h.starts, [0, 0.2])
+        h.gate.receive(.layout)
+        h.gate.receive(.helper)
+        h.gate.receive(.poll)
+        h.finish(after: 0.125)
+        h.advance(to: 0.6)
+        XCTAssertEqual(h.positions, [1, nil, 2])
+        XCTAssertEqual(h.starts, [0, 0.2], "The old typing timer must stay cancelled")
+
+        h.gate.receive(.text)
+        h.gate.receive(.layout)
+        h.gate.receive(.helper)
+        h.advance(to: 0.899)
+        XCTAssertEqual(h.starts.count, 2)
+        h.advance(to: 0.901)
+        XCTAssertEqual(h.starts.count, 3)
+    }
+
+    func testShortcutSharesAnActiveReadAndUsesAnAvailableHelper() {
+        let h = Harness()
+        h.gate.receive(.resumed)
+        h.gate.receive(.shortcut)
+        h.gate.receive(.shortcut)
+        h.finish(after: 0.125)
+        XCTAssertEqual(h.positions, [1])
+        XCTAssertEqual(h.starts, [0], "A current reply can satisfy repeated requests")
+
+        h.helper = 42
+        h.gate.receive(.shortcut)
+        XCTAssertEqual(h.positions, [1, 42])
+        h.gate.receive(.scrolling)
+        h.helper = nil
+        h.gate.receive(.shortcut)
+        XCTAssertEqual(h.positions, [1, 42, nil])
+        XCTAssertEqual(h.starts, [0])
+    }
+
     func testChangingFieldHidesTheOldCaretWhileThePreviousPollFinishes() {
         let h = Harness()
         h.gate.receive(.resumed)

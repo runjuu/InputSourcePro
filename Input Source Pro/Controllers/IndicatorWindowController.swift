@@ -195,7 +195,17 @@ class IndicatorWindowController: FloatWindowController {
         return transform
     }
 
-    var pendingPinnedPlacement: Future<Void, Never>.Promise?
+    struct PinnedPlacementRequest {
+        let placed: Future<Void, Never>.Promise
+        private(set) var needsLookup = true
+
+        mutating func takeLookup() -> Bool {
+            defer { needsLookup = false }
+            return needsLookup
+        }
+    }
+
+    var pendingPinnedPlacement: PinnedPlacementRequest?
     var mouseSmoother = AlwaysNearMouse.MouseFollowSmoother()
     var mouseFollowTimer: Foundation.Timer?
     var lastMouseSmoothTimestamp: CFTimeInterval = 0

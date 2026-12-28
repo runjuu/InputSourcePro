@@ -25,11 +25,19 @@ extension CursorRectInfo {
 /// Main queue only. Every request gets a result.
 final class CaretLookups {
     enum Purpose {
-        case tracking, placement
+        case tracking, pinnedShortcut, placement, shortcutPlacement
 
-        var isTracking: Bool {
-            if case .tracking = self { return true }
-            return false
+        var isTracking: Bool { self == .tracking || self == .pinnedShortcut }
+
+        @MainActor
+        static func placement(for event: IndicatorVM.ActivateEvent) -> Self {
+            switch event {
+            case .showCurrentInputSource, .functionKeyModeChanges, .inputSourceChanges(_, .shortcut),
+                 .capsLockChanges, .longMouseDown:
+                return .shortcutPlacement
+            default:
+                return .placement
+            }
         }
     }
 
@@ -74,6 +82,7 @@ final class CaretLookups {
 
     private let now: () -> TimeInterval
     private let secondsSinceInput: () -> TimeInterval
+    private let frontmostPID: () -> pid_t?
     private let delay: (TimeInterval) -> AnyPublisher<Void, Never>
     private let run: (@escaping Lookup, @escaping Completion) -> Void
     private var backoff = CaretQueryBackoff()
@@ -81,7 +90,7 @@ final class CaretLookups {
     // A failed focus read counts as an attempt for shortcut placement,
     // but it says nothing about the cost of a geometry query.
     private var lastAttempt: (pid: pid_t, startedAt: TimeInterval)?
-    private var last: (pid: pid_t, startedAt: TimeInterval, duration: TimeInterval, position: Position?, state: ReadState)?
+    private var answers: [pid_t: (startedAt: TimeInterval, duration: TimeInterval, position: Position?, state: ReadState)] = [:]
     // A one-time label can replace the cached answer while the tracker still
     // displays an earlier read. Keep the dot's own selection and input history.
     private var tracked: (pid: pid_t, startedAt: TimeInterval, state: ReadState, position: Position?, shownAt: TimeInterval)?
@@ -89,11 +98,13 @@ final class CaretLookups {
     init(
         now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         secondsSinceInput: @escaping () -> TimeInterval = CaretLookups.secondsSinceInput,
+        frontmostPID: @escaping () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier },
         delay: @escaping (TimeInterval) -> AnyPublisher<Void, Never> = { Timer.delay(seconds: $0).mapToVoid().eraseToAnyPublisher() },
         run: @escaping (@escaping Lookup, @escaping Completion) -> Void = CaretLookups.runInBackground
     ) {
         self.now = now
         self.secondsSinceInput = secondsSinceInput
+        self.frontmostPID = frontmostPID
         self.delay = delay
         self.run = run
     }
@@ -104,7 +115,7 @@ final class CaretLookups {
             request.state.canTrack = false
         }
         if pid == nil || lastAttempt?.pid == pid { lastAttempt = nil }
-        if pid == nil || last?.pid == pid { last = nil }
+        if let pid { answers[pid] = nil } else { answers.removeAll() }
         if pid == nil || tracked?.pid == pid { tracked = nil }
     }
 
@@ -116,6 +127,10 @@ final class CaretLookups {
             }
         }
         trackingStarted(in: pid)
+    }
+
+    func isReading(in pid: pid_t) -> Bool {
+        running[pid] != nil
     }
 
     /// A pending tracker can replace its timer when a label has cleared
@@ -131,7 +146,7 @@ final class CaretLookups {
 
     /// Only time spent asking the app counts toward its next polling interval.
     func lastQueryTiming(in pid: pid_t) -> (startedAt: TimeInterval, duration: TimeInterval)? {
-        guard let last, last.pid == pid else { return nil }
+        guard let last = answers[pid] else { return nil }
         return (last.startedAt, last.duration)
     }
 
@@ -139,8 +154,8 @@ final class CaretLookups {
     func selectionChanged(in pid: pid_t, at uptime: TimeInterval? = nil) {
         let time = uptime ?? now()
         running[pid]?.state.noteSelection(at: time)
-        if let last, last.pid == pid { last.state.noteSelection(at: time) }
-        if let tracked, tracked.pid == pid, tracked.state !== last?.state {
+        if let last = answers[pid] { last.state.noteSelection(at: time) }
+        if let tracked, tracked.pid == pid, tracked.state !== answers[pid]?.state {
             tracked.state.noteSelection(at: time)
         }
     }
@@ -154,7 +169,7 @@ final class CaretLookups {
     /// for the same field, even when the last tracking read found no caret.
     func canReuseNewerPosition(in pid: pid_t) -> Bool {
         guard let tracked, tracked.pid == pid, tracked.state.selectionUnchanged(since: tracked.startedAt),
-              let last, last.pid == pid, last.startedAt > tracked.startedAt, running[pid] == nil else { return false }
+              let last = answers[pid], last.startedAt > tracked.startedAt, running[pid] == nil else { return false }
         let time = now()
         guard last.duration >= CaretQueryLimit.slowReply,
               time - last.startedAt < CaretQueryLimit.pollInterval(for: last.duration) else { return false }
@@ -169,14 +184,14 @@ final class CaretLookups {
     }
 
     private func isCurrent(_ startedAt: TimeInterval, in pid: pid_t, lastInputAt: TimeInterval? = nil) -> Bool {
-        guard let last, last.pid == pid else { return false }
+        guard let last = answers[pid] else { return false }
         return last.state.isCurrent(startedAt, lastInputAt: lastInputAt ?? now() - secondsSinceInput())
     }
 
     /// The helper can observe programmatic movement with no matching keyboard or mouse event.
     func helperProvidedPosition(in pid: pid_t) {
         if lastAttempt?.pid == pid { lastAttempt = nil }
-        if last?.pid == pid { last = nil }
+        answers[pid] = nil
         if tracked?.pid == pid { tracked = nil }
         running[pid]?.superseded = true
     }
@@ -194,7 +209,7 @@ final class CaretLookups {
             }
             // A tracker with no point can still acknowledge a selection
             // change during backoff. A later shortcut may find the caret.
-            if purpose.isTracking, tracked?.pid != pid || (tracked?.position == nil && last?.pid != pid) {
+            if purpose.isTracking, tracked?.pid != pid || (tracked?.position == nil && answers[pid] == nil) {
                 let time = now()
                 tracked = (pid, time, ReadState(), nil, time)
             }
@@ -208,7 +223,7 @@ final class CaretLookups {
                 return running.result
                     .flatMap { [self] position -> AnyPublisher<Position?, Never> in
                         if purpose.isTracking, running.activationID != nil, let position,
-                           running.state.sameField, let last, last.state === running.state,
+                           running.state.sameField, let last = answers[pid], last.state === running.state,
                            isCurrent(last.startedAt, in: pid), stillNeedsAccessibility() {
                             return Just(position).eraseToAnyPublisher()
                         }
@@ -216,7 +231,7 @@ final class CaretLookups {
                     }
                     .eraseToAnyPublisher()
             }
-            if purpose.isTracking {
+            if purpose == .tracking {
                 switch trackingDecision(in: pid) {
                 case .query: break
                 case .hide: return Just(nil).eraseToAnyPublisher()
@@ -229,9 +244,15 @@ final class CaretLookups {
             }
 
             let state = ReadState()
+            // A floating panel may own the field while another app stays frontmost.
+            let front = frontmostPID()
             let result = Future<Position?, Never> { promise in
                 self.run(lookup) { result, startedAt, endedAt in
                     let superseded = self.running.removeValue(forKey: pid)?.superseded == true
+                    guard self.frontmostPID() == front else {
+                        self.trackingStarted(in: pid)
+                        return promise(.success(nil))
+                    }
                     if state.canTrack, !superseded {
                         self.lastAttempt = (pid, startedAt)
                     }
@@ -240,10 +261,12 @@ final class CaretLookups {
                     self.backoff.noteAnswer(from: pid, startedAt: startedAt, endedAt: endedAt)
                     // A resolved helper focus supersedes even a one-time read of the previous field.
                     guard !superseded, startedAt >= state.confirmedFocusAt else { return promise(.success(nil)) }
+                    // An explicit shortcut has no matching focus activation to replace its old field.
+                    if purpose == .shortcutPlacement, !state.sameField { return promise(.success(nil)) }
                     // The activation observer may have started this lookup for the new field before
                     // the tracking observer heard about it. Superseded activations cancel their own subscription.
                     if state.canTrack {
-                        self.last = (pid, startedAt, endedAt - startedAt, position, state)
+                        self.answers[pid] = (startedAt, endedAt - startedAt, position, state)
                     } else if purpose.isTracking {
                         return promise(.success(nil))
                     }
@@ -261,7 +284,7 @@ final class CaretLookups {
         .handleEvents(receiveOutput: { [self] position in
             // Completing a cancelled lookup must not extend the life of the position still on screen.
             guard purpose.isTracking else { return }
-            if let last, last.pid == pid {
+            if let last = answers[pid] {
                 let time = now()
                 // Keep field identity when the caret is missing. A focus
                 // change or a helper handoff clears the whole record.
@@ -279,7 +302,7 @@ final class CaretLookups {
 
     private func trackingDecision(in pid: pid_t) -> TrackingDecision {
         // Poll spacing starts at 25 ms, before per-app backoff starts at 50 ms.
-        if canReuseNewerPosition(in: pid) { return .reuse(last?.position) }
+        if canReuseNewerPosition(in: pid) { return .reuse(answers[pid]?.position) }
         guard let pauseEnd = backoff.pauseEnd(for: pid) else { return .query }
         let time = now()
         let lastInputAt = time - secondsSinceInput()
@@ -288,7 +311,7 @@ final class CaretLookups {
         guard wait > 0 else { return .query }
 
         IndicatorDiagnostics.record("AX.postponed pid=\(pid) wait=\(wait)")
-        if let last, last.pid == pid, isCurrent(last.startedAt, in: pid, lastInputAt: lastInputAt) {
+        if let last = answers[pid], isCurrent(last.startedAt, in: pid, lastInputAt: lastInputAt) {
             return .reuse(last.position)
         }
         guard let tracked, tracked.pid == pid, tracked.position != nil,
@@ -419,8 +442,9 @@ extension PreferencesVM {
         traceID: String = UUID().uuidString,
         query: ((IndicatorPosition.CaretLayout) -> AnyPublisher<CursorPosition?, Never>)? = nil
     ) -> AnyPublisher<IndicatorPositionInfo?, Never> {
+        let purpose = CaretLookups.Purpose.placement(for: event)
         let fallback = {
-            self.getDefaultIndicatorPositionPublisher(appSize: appSize, app: app, traceID: traceID)
+            self.getDefaultIndicatorPositionPublisher(appSize: appSize, app: app, traceID: traceID, purpose: purpose)
         }
         if case .showCurrentInputSource = event {
             return fallback()
@@ -434,7 +458,7 @@ extension PreferencesVM {
         else { return fallback() }
 
         IndicatorDiagnostics.record("position.waitForAlwaysOn id=\(traceID) pid=\(app.processIdentifier)")
-        let query = query ?? { self.getPositionAroundInputCursor(app: app, traceID: traceID, layout: $0) }
+        let query = query ?? { self.getPositionAroundInputCursor(app: app, traceID: traceID, layout: $0, purpose: purpose) }
         let layout = { alwaysOnHeight().map { self.caretLayout(indicatorHeight: $0) } }
         let ready = Self.caretPositionWhenReadyPublisher(
             query: {
@@ -488,7 +512,8 @@ extension PreferencesVM {
     private func getDefaultIndicatorPositionPublisher(
         appSize: CGSize,
         app: NSRunningApplication,
-        traceID: String
+        traceID: String,
+        purpose: CaretLookups.Purpose
     ) -> AnyPublisher<IndicatorPositionInfo?, Never> {
         IndicatorDiagnostics.record("position.begin id=\(traceID) pid=\(app.processIdentifier) size=\(appSize) base=\(String(describing: preferences.indicatorPosition)) enhanced=\(preferences.isEnhancedModeEnabled) nearCursor=\(String(describing: preferences.tryToDisplayIndicatorNearCursor)) alwaysOn=\(preferences.isAlwaysOnIndicatorEnabled) alwaysNearMouse=\(preferences.isAlwaysDisplayIndicatorNearMouseEnabled)")
         return Just(preferences.indicatorPosition)
@@ -532,7 +557,8 @@ extension PreferencesVM {
                                     self.getPositionAroundInputCursor(
                                         app: app,
                                         traceID: traceID,
-                                        layout: self.caretLayout(indicatorHeight: appSize.height)
+                                        layout: self.caretLayout(indicatorHeight: appSize.height),
+                                        purpose: purpose
                                     )
                                 },
                                 changes: CaretPalette.shared.changes,
@@ -555,7 +581,9 @@ extension PreferencesVM {
             .eraseToAnyPublisher()
     }
 
-    func getAlwaysOnCaretPublisher(app: NSRunningApplication) -> AnyPublisher<CursorRectInfo?, Never> {
+    func getAlwaysOnCaretPublisher(
+        app: NSRunningApplication, purpose: CaretLookups.Purpose = .tracking
+    ) -> AnyPublisher<CursorRectInfo?, Never> {
         guard preferences.isEnhancedModeEnabled,
               isAbleToQueryLocation(app),
               !NSApplication.isSpotlightLikeApp(app.bundleIdentifier)
@@ -563,7 +591,7 @@ extension PreferencesVM {
 
         let traceID = UUID().uuidString
         IndicatorDiagnostics.record("position.alwaysOn id=\(traceID) pid=\(app.processIdentifier)")
-        return getCaretGeometry(app: app, traceID: traceID, purpose: .tracking)
+        return getCaretGeometry(app: app, traceID: traceID, purpose: purpose)
     }
 
     func windowCornerPosition(size: CGSize, windowBounds: CGRect) -> IndicatorPositionInfo? {
@@ -648,12 +676,13 @@ private extension PreferencesVM {
     func getPositionAroundInputCursor(
         app: NSRunningApplication,
         traceID: String,
-        layout: IndicatorPosition.CaretLayout
+        layout: IndicatorPosition.CaretLayout,
+        purpose: CaretLookups.Purpose
     ) -> AnyPublisher<CursorPosition?, Never> {
         Self.preferredCaretPositionPublisher(
             palette: { CaretPalette.shared.point(for: app, layout: layout) },
             accessibility: {
-                self.getCaretGeometry(app: app, traceID: traceID, purpose: .placement)
+                self.getCaretGeometry(app: app, traceID: traceID, purpose: purpose)
                     .map { $0?.position(for: layout) }
                     .eraseToAnyPublisher()
             },
