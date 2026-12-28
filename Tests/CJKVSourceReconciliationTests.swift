@@ -869,6 +869,11 @@ final class CJKVSourceReconciliationTests: XCTestCase {
         queue.discardPending(current: "A")
         queue.enqueue(target: "C", current: "A", origin: .shortcut) {}
         for actual in ["A", "B"] { XCTAssertEqual(queue.sourceForNextPress(actual) { _ in true }, "C") }
+        // B landed and was seen, then the user went back to A by hand.
+        var landed = queue
+        XCTAssertFalse(landed.isUnexpectedSource("B"))
+        XCTAssertEqual(landed.sourceForNextPress("B") { _ in true }, "C")
+        XCTAssertEqual(landed.sourceForNextPress("A") { _ in true }, "A")
 
         XCTAssertNotNil(queue.release(request, current: "A"), "C is applied now")
         XCTAssertEqual(queue.sourceForNextPress("A") { _ in true }, "A")

@@ -191,11 +191,9 @@ enum InputSourceSwitcher {
         /// else the actual one. Unlike `sourceForReconciliation`, which decides what to remember, this counts a
         /// request still waiting for a late delivery, and ignores one that was cancelled or has expired.
         func sourceForNextPress(_ actual: Source, isLive: (PrivateInputSourceSelector.Request) -> Bool) -> Source {
-            guard let active else { return actual }
-            if let pending {
-                let isOnTheWay = actual == active.target || actual == active.baseline || actual == pending.previous
-                return isOnTheWay ? pending.target : actual
-            }
+            // Anything but what was last seen, or the target landing, was chosen meanwhile.
+            guard let active, actual == active.observed || actual == active.target else { return actual }
+            if let pending { return pending.target }
             return active.isCurrent && actual == active.baseline && isLive(active.request) ? active.target : actual
         }
     }
