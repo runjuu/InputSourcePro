@@ -207,13 +207,17 @@ final class CaretHelperSetupTests: XCTestCase {
         var selected = false
         var failsUninstall = false
         var failsInstall = false
+        var failsStatus = false
+        var failsAuthorize = false
         var starts = 0
         var commands: [String] = []
 
         func run(_ arguments: [String]) throws -> String {
             commands.append(arguments[0])
             switch arguments[0] {
-            case "uninstall" where failsUninstall, "install" where failsInstall: throw CocoaError(.fileWriteNoPermission)
+            case "uninstall" where failsUninstall, "install" where failsInstall,
+                 "status" where failsStatus, "authorize" where failsAuthorize: throw CocoaError(.fileWriteNoPermission)
+            case "install": installed = true
             case "start": selected = true
             case "stop": selected = false
             default: break
@@ -398,6 +402,127 @@ final class CaretHelperSetupTests: XCTestCase {
         helper.failsInstall = false
         await manager.setup()
         XCTAssertTrue(manager.isActive)
+        XCTAssertNil(manager.error)
+    }
+
+    @MainActor
+    func testFailedPermissionRequestIsNotWorkedAroundByARetry() async throws {
+        let helper = FakeHelper(), retries = RetryGate()
+        // macOS can report a helper as enabled right after installing it, before the user agreed.
+        helper.installed = false
+        helper.failsAuthorize = true
+        helper.connects = true
+        let manager = try makeManager(helper, retries)
+        await manager.setup()
+        XCTAssertNotNil(manager.error)
+        await manager.refresh()
+        await manager.retryAfterWake()
+        XCTAssertEqual(helper.starts, 0)
+        XCTAssertFalse(helper.commands.contains("start"))
+        XCTAssertEqual(retries.delays, [])
+
+        helper.failsAuthorize = false
+        await manager.setup()
+        XCTAssertTrue(manager.isActive)
+    }
+
+    @MainActor
+    func testUpdateFailingAfterEnhancedModeWasTurnedOffIsNotRepeated() async throws {
+        let update = root.appendingPathComponent("Update.app")
+        try bundle(at: update, version: "new")
+        try bundle(at: destination, version: "old")
+        let helper = FakeHelper(), retries = RetryGate()
+        helper.failsInstall = true
+        var manager: CaretHelperManager!
+        manager = CaretHelperManager(
+            command: { arguments in
+                if arguments[0] == "install" { await manager.updateAvailability(enhanced: false, allowed: true) }
+                return try helper.run(arguments)
+            }, helperURL: update, installedURL: destination,
+            startTracking: { true }, isTrackingConnected: { true }, stopTracking: {},
+            retrySleep: { await retries.wait($0) }, uptime: { retries.uptime })
+        manager.updateAvailability(enhanced: true, allowed: true)
+        await manager.restore()
+        manager.updateAvailability(enhanced: true, allowed: true)
+        await manager.restore()
+        XCTAssertEqual(helper.commands.filter { $0 == "install" }.count, 1)
+    }
+
+    @MainActor
+    func testUnreadableStatusDuringARetryKeepsRetrying() async throws {
+        let helper = FakeHelper(), retries = RetryGate()
+        let manager = try makeManager(helper, retries)
+        await manager.restore()
+        await waitUntil("The failure schedules a retry") { retries.delays == [5] }
+        helper.failsStatus = true
+        retries.fire()
+        await waitUntil("The next retry is scheduled") { retries.delays == [5, 10] }
+        helper.failsStatus = false
+        helper.connects = true
+        retries.fire()
+        await waitUntil("It starts the helper") { manager.isActive }
+        XCTAssertNil(manager.error)
+    }
+
+    @MainActor
+    func testHelperThatReconnectsByItselfIsActiveAgain() async throws {
+        let helper = FakeHelper(), retries = RetryGate()
+        helper.connects = true
+        let manager = try makeManager(helper, retries)
+        await manager.restore()
+        // Six short connections use up the retries.
+        for attempt in 1...6 {
+            helper.connected = false
+            manager.checkConnection()
+            XCTAssertFalse(manager.isActive)
+            guard attempt < 6 else { break }
+            await waitUntil("Retry \(attempt) is scheduled") { retries.delays.count == attempt }
+            retries.fire()
+            await waitUntil("Retry \(attempt) restores tracking") { manager.isActive }
+        }
+        let starts = helper.starts
+        helper.connected = true
+        manager.checkConnection()
+        XCTAssertTrue(manager.isActive)
+        XCTAssertNil(manager.error)
+        XCTAssertEqual(helper.starts, starts, "Nothing needed to be started")
+    }
+
+    @MainActor
+    func testLostPermissionReplacesTheDisconnectError() async throws {
+        let helper = FakeHelper(), retries = RetryGate()
+        helper.connects = true
+        let manager = try makeManager(helper, retries)
+        await manager.restore()
+        helper.connected = false
+        helper.enabled = false
+        manager.checkConnection()
+        XCTAssertNotNil(manager.error)
+        await waitUntil("A retry is scheduled") { retries.delays == [5] }
+        retries.fire()
+        await waitUntil("Setup can say what is missing") { manager.error == nil }
+        XCTAssertFalse(manager.isActive)
+        XCTAssertFalse(manager.status.isReady)
+    }
+
+    @MainActor
+    func testUninstallConfirmedDuringAnAutomaticStartIsCarriedOut() async throws {
+        let helper = FakeHelper(), retries = RetryGate()
+        var manager: CaretHelperManager!
+        var uninstalling: Task<Void, Never>?
+        manager = try makeManager(command: { arguments in
+            if arguments[0] == "start", uninstalling == nil {
+                uninstalling = Task { await manager.uninstall() }
+                await Task.yield()
+            }
+            if arguments[0] == "uninstall" { helper.installed = false }
+            return try helper.run(arguments)
+        }, start: { true }, connected: { true }, retries: retries)
+        await manager.restore()
+        await uninstalling?.value
+        XCTAssertEqual(helper.commands.filter { $0 == "uninstall" }.count, 1)
+        XCTAssertFalse(manager.isActive)
+        XCTAssertFalse(manager.status.installed)
         XCTAssertNil(manager.error)
     }
 
