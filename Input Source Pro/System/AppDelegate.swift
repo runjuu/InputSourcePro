@@ -27,6 +27,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     static let urlActivationSuppressionWindow: TimeInterval = 2
     static let urlActivationGrace: TimeInterval = 0.35
 
+    @MainActor
+    var activationTime: Date { Date() }
+
     static func shouldSuppressPreferences(
         lastURLActionAt: Date?,
         now: Date,
@@ -112,8 +115,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         guard !isUpdateUIInProgress else { return }
         let updateCheckGeneration = self.updateCheckGeneration
 
+        cancelPendingPreferencesOpen()
+        // A busy main queue can delay the work item past the silent launch window.
+        guard !Self.shouldSuppressPreferences(lastURLActionAt: lastSilentUpdateRestartAt, now: activationTime) else { return }
+
         // URL opens can activate the app before delivering the URL action.
-        pendingPreferencesOpen?.cancel()
         let openPreferences = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.pendingPreferencesOpen = nil
@@ -121,16 +127,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             // An update check or dialog may have started and finished while this activation was pending.
             guard self.updateCheckGeneration == updateCheckGeneration else { return }
             guard !Self.shouldSuppressPreferences(lastURLActionAt: self.lastURLActionAt, now: Date()) else { return }
-            guard !Self.shouldSuppressPreferences(lastURLActionAt: self.lastSilentUpdateRestartAt, now: Date()) else { return }
             self.openPreferences()
         }
         pendingPreferencesOpen = openPreferences
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.urlActivationGrace, execute: openPreferences)
     }
 
-    func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows _: Bool) -> Bool {
+    private func cancelPendingPreferencesOpen() {
         pendingPreferencesOpen?.cancel()
         pendingPreferencesOpen = nil
+    }
+
+    func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows _: Bool) -> Bool {
+        cancelPendingPreferencesOpen()
         openPreferences()
         return false
     }
@@ -148,8 +157,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         currentBuildVersion: Int,
         isSilentUpdateRestart: Bool = false
     ) {
-        if isSilentUpdateRestart && previousBuildVersion != 0 {
-            lastSilentUpdateRestartAt = Date()
+        if isSilentUpdateRestart && previousBuildVersion > 0 && currentBuildVersion > previousBuildVersion {
+            cancelPendingPreferencesOpen()
+            lastSilentUpdateRestartAt = activationTime
             return
         }
         if previousBuildVersion != currentBuildVersion {

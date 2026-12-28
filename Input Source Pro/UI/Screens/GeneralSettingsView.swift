@@ -26,6 +26,9 @@ struct GeneralSettingsView: View {
         case .upToDate:
             return ("Input Source Pro is up to date.".i18n(), "checkmark.circle.fill",
                     [Color(hex: "#34C759"), Color(hex: "#248A3D")])
+        case .pendingBeta:
+            return ("A downloaded beta may install on quit.".i18n(), "clock.arrow.circlepath",
+                    [Color(hex: "#FF9F0A"), Color(hex: "#D97706")])
         case let .available(version):
             return (String(format: "Update available: %@".i18n(), version), "arrow.down.circle.fill",
                     [Color(hex: "#FF9F0A"), Color(hex: "#D97706")])
@@ -327,10 +330,7 @@ struct GeneralSettingsView: View {
 
                         SettingsToggleRow(
                             title: "Automatically download and install updates".i18n(),
-                            isOn: Binding(
-                                get: { preferencesVM.automaticallyDownloadsUpdates },
-                                set: preferencesVM.setAutomaticallyDownloadsUpdates
-                            ),
+                            isOn: $preferencesVM.automaticallyDownloadsUpdates,
                             disabled: preferencesVM.updateCheckFrequency == .manual
                         )
                         .help("Download updates in the background and install them when the app quits.".i18n())

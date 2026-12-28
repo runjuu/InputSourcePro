@@ -1,3 +1,4 @@
+import Combine
 import CoreData
 import Sparkle
 import XCTest
@@ -29,49 +30,123 @@ final class UpdateChannelTests: XCTestCase {
         XCTAssertTrue(UpdateChannelSettings(defaults: defaults, isBetaBuild: false).receivesBetaUpdates)
     }
 
-    private func preserveUpdateDefaults() throws {
-        let defaults = UserDefaults.standard
-        let domain = defaults.persistentDomain(forName: try XCTUnwrap(Bundle.main.bundleIdentifier))
-        let keys = [
-            "SUEnableAutomaticChecks",
-            "SUScheduledCheckInterval",
-            "SUAutomaticallyUpdate",
-            UpdateChannelSettings.preferenceKey,
-            UpdateChannelSettings.autoRestartPreferenceKey,
-            UpdateChannelSettings.silentRestartTimestampKey,
-        ]
+    // Even a stopped Sparkle updater observes and writes its host bundle's
+    // defaults. Give every fixture its own domain, including for relaunch.
+    private func makeUpdateHost() throws -> (Bundle, UserDefaults) {
+        let id = "UpdateChannelTests.\(UUID().uuidString)"
+        let location = FileManager.default.temporaryDirectory.appendingPathComponent("\(id).bundle")
+        let contents = location.appendingPathComponent("Contents")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
         addTeardownBlock {
-            for key in keys {
-                defaults.set(domain?[key], forKey: key)
-            }
+            UserDefaults(suiteName: id)?.removePersistentDomain(forName: id)
+            try FileManager.default.removeItem(at: location)
         }
+        let info = ["CFBundleIdentifier": id, "CFBundleName": "Test Host", "CFBundleVersion": "1"]
+        try PropertyListEncoder().encode(info).write(to: contents.appendingPathComponent("Info.plist"))
+        return try (XCTUnwrap(Bundle(url: location)), XCTUnwrap(UserDefaults(suiteName: id)))
     }
 
-    private func makeStoppedUpdater() throws -> (PreferencesVM, SPUUpdater) {
-        try preserveUpdateDefaults()
-        UserDefaults.standard.set(true, forKey: UpdateChannelSettings.preferenceKey)
+    private func makeStoppedUpdater() throws -> (PreferencesVM, SPUUpdater, UserDefaults) {
+        let (host, defaults) = try makeUpdateHost()
+        defaults.set(true, forKey: UpdateChannelSettings.preferenceKey)
+        defaults.set(false, forKey: UpdateChannelSettings.autoRestartPreferenceKey)
         let container = NSPersistentContainer(name: "Main", managedObjectModel: PreferencesVM.managedObjectModel)
-        let preferences = PreferencesVM(permissionsVM: PermissionsVM(), container: container)
-        preferences.setupAutoUpdate(startingUpdater: false)
-        return (preferences, try XCTUnwrap(preferences.updaterController?.updater))
+        let preferences = PreferencesVM(permissionsVM: PermissionsVM(), container: container, updateDefaults: defaults)
+        preferences.setupAutoUpdate { channel, driver in
+            SPUUpdater(
+                hostBundle: host, applicationBundle: .main,
+                userDriver: SPUStandardUserDriver(hostBundle: host, delegate: driver), delegate: channel
+            )
+        }
+        return (preferences, try XCTUnwrap(preferences.updater), defaults)
     }
 
     func testEnablingWeeklyChecksFromManualShowsSparklesActualSchedule() throws {
-        let (preferences, updater) = try makeStoppedUpdater()
+        let keys = ["SUEnableAutomaticChecks", "SUScheduledCheckInterval"]
+        func appSchedule() -> [NSNumber?] {
+            keys.map { UserDefaults.standard.object(forKey: $0) as? NSNumber }
+        }
+        let initial = appSchedule()
+        let (preferences, updater, _) = try makeStoppedUpdater()
         preferences.setUpdateCheckFrequency(.daily)
         preferences.setUpdateCheckFrequency(.manual)
         XCTAssertEqual(preferences.updateCheckFrequency, .manual)
         XCTAssertFalse(updater.automaticallyChecksForUpdates)
+        XCTAssertEqual(appSchedule(), initial, "The test updater must leave the app’s schedule alone")
         preferences.setUpdateCheckFrequency(.weekly)
         XCTAssertTrue(updater.automaticallyChecksForUpdates)
         XCTAssertEqual(updater.updateCheckInterval, TimeInterval(UpdateCheckFrequency.weekly.rawValue))
         XCTAssertEqual(preferences.updateCheckFrequency, .weekly)
+        XCTAssertEqual(appSchedule(), initial)
+        let reopened = SPUUpdater(
+            hostBundle: updater.hostBundle, applicationBundle: .main,
+            userDriver: SPUStandardUserDriver(hostBundle: updater.hostBundle, delegate: nil), delegate: nil
+        )
+        XCTAssertTrue(reopened.automaticallyChecksForUpdates)
+        XCTAssertEqual(reopened.updateCheckInterval, TimeInterval(UpdateCheckFrequency.weekly.rawValue))
         updater.updateCheckInterval = TimeInterval(UpdateCheckFrequency.monthly.rawValue)
         XCTAssertEqual(preferences.updateCheckFrequency, .monthly)
     }
 
+    func testManualScheduleSuspendsAutomaticDownloadsAndRestartsUntilChecksResume() throws {
+        let (preferences, updater, _) = try makeStoppedUpdater()
+        preferences.setUpdateCheckFrequency(.weekly)
+        preferences.automaticallyDownloadsUpdates = true
+        preferences.automaticallyRestartsAfterUpdate = true
+        XCTAssertTrue(updater.automaticallyDownloadsUpdates)
+        XCTAssertTrue(preferences.canAutomaticallyRestartAfterUpdate)
+
+        preferences.setUpdateCheckFrequency(.manual)
+        XCTAssertFalse(preferences.automaticallyDownloadsUpdates)
+        XCTAssertFalse(preferences.canAutomaticallyRestartAfterUpdate)
+
+        preferences.setUpdateCheckFrequency(.daily)
+        XCTAssertTrue(preferences.automaticallyDownloadsUpdates)
+        XCTAssertTrue(preferences.canAutomaticallyRestartAfterUpdate)
+        XCTAssertTrue(preferences.automaticallyRestartsAfterUpdate)
+
+        updater.automaticallyDownloadsUpdates = false
+        XCTAssertFalse(preferences.automaticallyDownloadsUpdates)
+        XCTAssertFalse(preferences.canAutomaticallyRestartAfterUpdate)
+    }
+
+    func testAutomaticDownloadUndoAndRedoChangeSparklesPreference() throws {
+        let (preferences, updater, _) = try makeStoppedUpdater()
+        updater.automaticallyChecksForUpdates = true
+        updater.automaticallyDownloadsUpdates = false
+        XCTAssertFalse(preferences.undoManager.canUndo)
+        preferences.automaticallyDownloadsUpdates = false
+        XCTAssertFalse(preferences.undoManager.canUndo)
+
+        preferences.automaticallyDownloadsUpdates = true
+        XCTAssertTrue(updater.automaticallyDownloadsUpdates)
+        preferences.undoManager.undo()
+        XCTAssertFalse(updater.automaticallyDownloadsUpdates)
+        preferences.undoManager.redo()
+        XCTAssertTrue(updater.automaticallyDownloadsUpdates)
+    }
+
+    func testAutomaticRestartUndoAndRedoPersistTheChoice() throws {
+        let key = UpdateChannelSettings.autoRestartPreferenceKey
+        let initial = UserDefaults.standard.object(forKey: key) as? NSNumber
+        let (preferences, updater, defaults) = try makeStoppedUpdater()
+        updater.automaticallyChecksForUpdates = true
+        updater.automaticallyDownloadsUpdates = true
+        preferences.automaticallyRestartsAfterUpdate = false
+        XCTAssertFalse(preferences.undoManager.canUndo)
+
+        preferences.automaticallyRestartsAfterUpdate = true
+        XCTAssertTrue(UpdateChannelSettings(defaults: defaults).automaticallyRestartsAfterUpdate)
+        XCTAssertEqual(UserDefaults.standard.object(forKey: key) as? NSNumber, initial)
+        preferences.undoManager.undo()
+        XCTAssertFalse(UpdateChannelSettings(defaults: defaults).automaticallyRestartsAfterUpdate)
+        XCTAssertEqual(UserDefaults.standard.object(forKey: key) as? NSNumber, initial)
+        preferences.undoManager.redo()
+        XCTAssertTrue(UpdateChannelSettings(defaults: defaults).automaticallyRestartsAfterUpdate)
+    }
+
     func testUndoAndRedoUpdateFrequencyRestoreManualAndExactInterval() throws {
-        let (preferences, updater) = try makeStoppedUpdater()
+        let (preferences, updater, _) = try makeStoppedUpdater()
         let customInterval: TimeInterval = 172800
         updater.updateCheckInterval = customInterval
         updater.automaticallyChecksForUpdates = false
@@ -92,28 +167,32 @@ final class UpdateChannelTests: XCTestCase {
     }
 
     func testBetaToggleUndoAndRedoPersistTheSelectedChannel() throws {
-        let (preferences, _) = try makeStoppedUpdater()
+        let key = UpdateChannelSettings.preferenceKey
+        let initial = UserDefaults.standard.object(forKey: key) as? NSNumber
+        let (preferences, _, defaults) = try makeStoppedUpdater()
         XCTAssertTrue(preferences.receivesBetaUpdates)
         preferences.receivesBetaUpdates = true
         XCTAssertFalse(preferences.undoManager.canUndo)
 
         preferences.receivesBetaUpdates = false
-        XCTAssertFalse(UpdateChannelSettings().receivesBetaUpdates)
+        XCTAssertFalse(UpdateChannelSettings(defaults: defaults).receivesBetaUpdates)
+        XCTAssertEqual(UserDefaults.standard.object(forKey: key) as? NSNumber, initial)
         preferences.undoManager.undo()
         XCTAssertTrue(preferences.receivesBetaUpdates)
-        XCTAssertTrue(UpdateChannelSettings().receivesBetaUpdates)
+        XCTAssertTrue(UpdateChannelSettings(defaults: defaults).receivesBetaUpdates)
+        XCTAssertEqual(UserDefaults.standard.object(forKey: key) as? NSNumber, initial)
         preferences.undoManager.redo()
         XCTAssertFalse(preferences.receivesBetaUpdates)
-        XCTAssertFalse(UpdateChannelSettings().receivesBetaUpdates)
+        XCTAssertFalse(UpdateChannelSettings(defaults: defaults).receivesBetaUpdates)
     }
 
     func testManualChecksRejectOnlyBackgroundRequestsAfterFeedChange() throws {
-        try preserveUpdateDefaults()
-        let channel = UpdateChannelSettings()
-        let controller = SPUStandardUpdaterController(
-            startingUpdater: false, updaterDelegate: channel, userDriverDelegate: nil
+        let (host, defaults) = try makeUpdateHost()
+        let channel = UpdateChannelSettings(defaults: defaults)
+        let updater = SPUUpdater(
+            hostBundle: host, applicationBundle: .main,
+            userDriver: SPUStandardUserDriver(hostBundle: host, delegate: nil), delegate: channel
         )
-        let updater = controller.updater
         channel.receivesBetaUpdates.toggle()
         updater.automaticallyChecksForUpdates = false
         XCTAssertThrowsError(try channel.updater(updater, mayPerform: .updatesInBackground))
@@ -165,6 +244,88 @@ final class UpdateChannelTests: XCTestCase {
         XCTAssertEqual(channel.status, .unchecked)
     }
 
+    func testChangingFeedsThenOptingOutRejectsOnlyBackgroundChecks() {
+        let name = "UpdateChannelTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+
+        let settings = UpdateChannelSettings(defaults: defaults, isBetaBuild: false)
+        let updater = InMemoryUpdater(
+            hostBundle: .main,
+            applicationBundle: .main,
+            userDriver: SPUStandardUserDriver(hostBundle: .main, delegate: nil),
+            delegate: settings
+        )
+        XCTAssertTrue(settings.responds(to: #selector(SPUUpdaterDelegate.updater(_:mayPerform:))))
+        XCTAssertEqual(settings.feedURLString(for: updater), "https://inputsource.pro/stable/appcast.xml")
+        XCTAssertNoThrow(try settings.updater(updater, mayPerform: .updatesInBackground))
+
+        settings.receivesBetaUpdates = true
+        updater.automaticallyChecksForUpdates = false
+        XCTAssertEqual(settings.feedURLString(for: updater), "https://inputsource.pro/beta/appcast.xml")
+        XCTAssertThrowsError(try settings.updater(updater, mayPerform: .updatesInBackground))
+        XCTAssertNoThrow(try settings.updater(updater, mayPerform: .updates))
+        XCTAssertNoThrow(try settings.updater(updater, mayPerform: .updateInformation))
+
+        updater.automaticallyChecksForUpdates = true
+        XCTAssertNoThrow(try settings.updater(updater, mayPerform: .updatesInBackground))
+    }
+
+    private func makeBetaOffer() throws -> (UpdateChannelSettings, InMemoryUpdater, SUAppcastItem) {
+        let name = "UpdateChannelTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+
+        let settings = UpdateChannelSettings(defaults: defaults, isBetaBuild: true)
+        let updater = InMemoryUpdater(
+            hostBundle: .main,
+            applicationBundle: .main,
+            userDriver: SPUStandardUserDriver(hostBundle: .main, delegate: nil),
+            delegate: settings
+        )
+        return (settings, updater, try makeBetaItem())
+    }
+
+    private func makeBetaItem() throws -> SUAppcastItem {
+        try XCTUnwrap(SUAppcastItem(dictionary: [
+            "sparkle:version": String(Bundle.main.buildVersion + 1),
+            "sparkle:shortVersionString": "Beta",
+            "enclosure": ["url": "https://example.invalid/beta.dmg", "length": "10"]
+        ]))
+    }
+
+    func testAutomaticDownloadRechecksPreferencesAfterLoadingTheFeed() throws {
+        let (settings, updater, beta) = try makeBetaOffer()
+        let stable = try XCTUnwrap(SUAppcastItem(dictionary: [
+            "sparkle:version": "707",
+            "sparkle:shortVersionString": "2.13.0",
+            "enclosure": ["url": "https://example.invalid/stable.dmg", "length": "10"]
+        ]))
+        XCTAssertTrue(settings.responds(to: #selector(SPUUpdaterDelegate.updater(_:shouldProceedWithUpdate:updateCheck:))))
+
+        try settings.updater(updater, mayPerform: .updatesInBackground)
+        XCTAssertEqual(settings.status, .checking)
+        settings.receivesBetaUpdates = false
+        XCTAssertThrowsError(try settings.updater(updater, shouldProceedWithUpdate: beta, updateCheck: .updatesInBackground))
+        XCTAssertNoThrow(try settings.updater(updater, shouldProceedWithUpdate: stable, updateCheck: .updatesInBackground))
+        settings.updater(updater, didFindValidUpdate: stable)
+        XCTAssertEqual(settings.status, .unchecked, "An offer from the old feed must not update the Settings badge")
+
+        updater.automaticallyChecksForUpdates = false
+        XCTAssertThrowsError(try settings.updater(updater, shouldProceedWithUpdate: stable, updateCheck: .updatesInBackground))
+        updater.automaticallyChecksForUpdates = true
+        updater.automaticallyDownloadsUpdates = false
+        XCTAssertThrowsError(try settings.updater(updater, shouldProceedWithUpdate: stable, updateCheck: .updatesInBackground))
+        XCTAssertNoThrow(try settings.updater(updater, shouldProceedWithUpdate: stable, updateCheck: .updates))
+        XCTAssertNoThrow(try settings.updater(updater, shouldProceedWithUpdate: stable, updateCheck: .updateInformation))
+
+        // A fresh check with downloads already disabled only presents an update.
+        try settings.updater(updater, mayPerform: .updatesInBackground)
+        XCTAssertNoThrow(try settings.updater(updater, shouldProceedWithUpdate: stable, updateCheck: .updatesInBackground))
+        settings.updater(updater, didFindValidUpdate: stable)
+        XCTAssertEqual(settings.status, .available("2.13.0"))
+    }
+
     func testAutoRestartDefaultsToOffAndPersistsAcrossRelaunch() {
         let name = "UpdateChannelTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
@@ -180,50 +341,99 @@ final class UpdateChannelTests: XCTestCase {
         XCTAssertFalse(UpdateChannelSettings(defaults: defaults, isBetaBuild: false).automaticallyRestartsAfterUpdate)
     }
 
-    func testAutoRestartUndoAndRedoPersistChoice() throws {
-        let (preferences, _) = try makeStoppedUpdater()
-        UserDefaults.standard.set(false, forKey: UpdateChannelSettings.autoRestartPreferenceKey)
-        XCTAssertFalse(preferences.automaticallyRestartsAfterUpdate)
-        preferences.automaticallyRestartsAfterUpdate = false
-        XCTAssertFalse(preferences.undoManager.canUndo)
+    func testResumedBetaOnlyWarnsOnPresentationWhenInstalling() throws {
+        let (preferences, updater, _) = try makeStoppedUpdater()
+        let settings = try XCTUnwrap(preferences.updateUserDriverDelegate.updateChannel)
+        let beta = try makeBetaItem()
+        preferences.receivesBetaUpdates = false
 
-        preferences.automaticallyRestartsAfterUpdate = true
-        XCTAssertTrue(UpdateChannelSettings().automaticallyRestartsAfterUpdate)
-        preferences.undoManager.undo()
-        XCTAssertFalse(preferences.automaticallyRestartsAfterUpdate)
-        XCTAssertFalse(UpdateChannelSettings().automaticallyRestartsAfterUpdate)
-        preferences.undoManager.redo()
-        XCTAssertTrue(preferences.automaticallyRestartsAfterUpdate)
-        XCTAssertTrue(UpdateChannelSettings().automaticallyRestartsAfterUpdate)
+        // A previously downloaded beta may still need authorization before it can install.
+        for stage in [SPUUserUpdateStage.downloaded, .installing] {
+            let state = try XCTUnwrap(SPUUserUpdateState(coder: UpdateStageCoder(stage)))
+            try settings.updater(updater, mayPerform: .updates)
+            settings.updater(updater, didFindValidUpdate: beta)
+            XCTAssertEqual(preferences.updateStatus, .unchecked)
+            preferences.updateUserDriverDelegate.standardUserDriverWillHandleShowingUpdate(true, forUpdate: beta, state: state)
+            XCTAssertEqual(preferences.updateStatus, stage == .installing ? .pendingBeta : .unchecked)
+            settings.updater(updater, userDidMake: .dismiss, forUpdate: beta, state: state)
+            preferences.updateUserDriverDelegate.standardUserDriverWillFinishUpdateSession()
+            settings.updater(updater, didFinishUpdateCycleFor: .updates, error: nil)
+        }
     }
 
-    func testAutomaticallyDownloadsUpdatesTracksSparkleAndSupportsUndoRedo() throws {
-        let (preferences, updater) = try makeStoppedUpdater()
-        updater.automaticallyChecksForUpdates = true
-        updater.automaticallyDownloadsUpdates = false
-        preferences.resetUndoHistory()
+    func testOptOutWarnsAboutInstallOnQuitUntilTheBetaIsSkipped() throws {
+        let (settings, updater, beta) = try makeBetaOffer()
+        try settings.updater(updater, mayPerform: .updatesInBackground)
+        settings.updater(updater, didFindValidUpdate: beta)
+        XCTAssertFalse(settings.updater(updater, willInstallUpdateOnQuit: beta) { XCTFail("Automatic restart is off") })
+        settings.updater(updater, didFinishUpdateCycleFor: .updatesInBackground, error: nil)
+        settings.receivesBetaUpdates = false
+        XCTAssertEqual(settings.status, .pendingBeta)
 
-        XCTAssertFalse(preferences.automaticallyDownloadsUpdates)
-        XCTAssertFalse(preferences.canAutomaticallyRestartAfterUpdate)
+        // A feed change may trigger a background check even with automatic checks off.
+        updater.automaticallyChecksForUpdates = false
+        XCTAssertThrowsError(try settings.updater(updater, mayPerform: .updatesInBackground)) { error in
+            settings.updater(updater, didAbortWithError: error)
+            settings.updater(updater, didFinishUpdateCycleFor: .updatesInBackground, error: error)
+        }
+        XCTAssertEqual(settings.status, .pendingBeta)
 
-        preferences.setAutomaticallyDownloadsUpdates(true)
-        XCTAssertTrue(updater.automaticallyDownloadsUpdates)
-        XCTAssertTrue(preferences.automaticallyDownloadsUpdates)
-        XCTAssertTrue(preferences.canAutomaticallyRestartAfterUpdate)
+        let delegate: any SPUUpdaterDelegate = settings
+        let state = try XCTUnwrap(SPUUserUpdateState(coder: UpdateStageCoder(.installing)))
+        for choice in [SPUUserUpdateChoice.dismiss, .skip] {
+            try settings.updater(updater, mayPerform: .updates)
+            settings.updater(updater, didFindValidUpdate: beta)
+            XCTAssertEqual(settings.status, .pendingBeta)
+            delegate.updater?(updater, userDidMake: choice, forUpdate: beta, state: state)
+            settings.updater(updater, didFinishUpdateCycleFor: .updates, error: nil)
+            XCTAssertEqual(settings.status, choice == .skip ? .unchecked : .pendingBeta)
+        }
+        settings.receivesBetaUpdates = true
+        settings.receivesBetaUpdates = false
+        XCTAssertEqual(settings.status, .unchecked)
+    }
 
-        preferences.undoManager.undo()
-        XCTAssertFalse(updater.automaticallyDownloadsUpdates)
-        XCTAssertFalse(preferences.automaticallyDownloadsUpdates)
-        XCTAssertFalse(preferences.canAutomaticallyRestartAfterUpdate)
+    func testOptOutDuringDownloadWarnsOnlyOnceStagedAndClearsOnFailure() throws {
+        let (settings, updater, beta) = try makeBetaOffer()
+        try settings.updater(updater, mayPerform: .updatesInBackground)
+        settings.updater(updater, didFindValidUpdate: beta)
+        settings.receivesBetaUpdates = false
+        XCTAssertEqual(settings.status, .unchecked)
+        XCTAssertFalse(settings.updater(updater, willInstallUpdateOnQuit: beta) { XCTFail("Beta updates are off") })
+        XCTAssertEqual(settings.status, .pendingBeta)
+        let error = CocoaError(.fileWriteNoPermission)
+        settings.updater(updater, didAbortWithError: error)
+        settings.updater(updater, didFinishUpdateCycleFor: .updatesInBackground, error: error)
+        XCTAssertEqual(settings.status, .unchecked)
+    }
 
-        preferences.undoManager.redo()
-        XCTAssertTrue(updater.automaticallyDownloadsUpdates)
-        XCTAssertTrue(preferences.automaticallyDownloadsUpdates)
+    func testBetaOptOutVetoesTheQueuedRestartAndRejectsSubsequentBetaOffers() throws {
+        let (settings, updater, item) = try makeBetaOffer()
+        settings.automaticallyRestartsAfterUpdate = true
+        var resumeCount = 0
 
-        // Switching frequency to manual disables auto-download and auto-restart availability.
-        preferences.setUpdateCheckFrequency(.manual)
-        XCTAssertFalse(preferences.automaticallyDownloadsUpdates)
-        XCTAssertFalse(preferences.canAutomaticallyRestartAfterUpdate)
+        XCTAssertTrue(settings.updater(updater, willInstallUpdateOnQuit: item) { resumeCount += 1 })
+        settings.receivesBetaUpdates = false
+        XCTAssertEqual(resumeCount, 1)
+        XCTAssertFalse(settings.updaterShouldRelaunchApplication(updater))
+        settings.updater(updater, didFinishUpdateCycleFor: .updatesInBackground, error: nil)
+        XCTAssertEqual(settings.status, .pendingBeta)
+        XCTAssertFalse(settings.consumeSilentUpdateRestart(currentBuild: Bundle.main.buildVersion + 1))
+        XCTAssertFalse(settings.updater(updater, willInstallUpdateOnQuit: item) { XCTFail("Beta updates are disabled") })
+        XCTAssertTrue(settings.restartCoordinator.scheduleInstall(.init(build: 708, isBeta: false)) {})
+        settings.restartCoordinator.reset()
+    }
+
+    func testUnrelatedLaunchDiscardsSilentRestartMarker() {
+        let name = "UpdateChannelTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+
+        let settings = UpdateChannelSettings(defaults: defaults, isBetaBuild: false)
+        settings.markSilentUpdateRestart(build: 707)
+
+        XCTAssertFalse(settings.consumeSilentUpdateRestart(currentBuild: 708))
+        XCTAssertFalse(settings.consumeSilentUpdateRestart(currentBuild: 707))
     }
 
     func testSilentRestartMarkerIsOneShotAndRespectsValidityWindow() {
@@ -234,27 +444,27 @@ final class UpdateChannelTests: XCTestCase {
         let settings = UpdateChannelSettings(defaults: defaults, isBetaBuild: false)
         let markedAt = Date(timeIntervalSinceReferenceDate: 1_000_000)
 
-        XCTAssertFalse(settings.consumeSilentUpdateRestart(now: markedAt))
+        XCTAssertFalse(settings.consumeSilentUpdateRestart(currentBuild: 707, now: markedAt))
 
-        settings.markSilentUpdateRestart(now: markedAt)
-        XCTAssertTrue(settings.consumeSilentUpdateRestart(now: markedAt.addingTimeInterval(30)))
-        XCTAssertFalse(settings.consumeSilentUpdateRestart(now: markedAt.addingTimeInterval(31)), "Marker must be consumed only once")
+        settings.markSilentUpdateRestart(build: 707, now: markedAt)
+        XCTAssertTrue(settings.consumeSilentUpdateRestart(currentBuild: 707, now: markedAt.addingTimeInterval(30)))
+        XCTAssertFalse(settings.consumeSilentUpdateRestart(currentBuild: 707, now: markedAt.addingTimeInterval(31)), "Marker must be consumed only once")
 
-        settings.markSilentUpdateRestart(now: markedAt)
+        settings.markSilentUpdateRestart(build: 707, now: markedAt)
         XCTAssertFalse(
-            settings.consumeSilentUpdateRestart(now: markedAt.addingTimeInterval(UpdateChannelSettings.silentRestartValidityWindow + 1)),
+            settings.consumeSilentUpdateRestart(currentBuild: 707, now: markedAt.addingTimeInterval(UpdateChannelSettings.silentRestartValidityWindow + 1)),
             "Stale marker must expire"
         )
 
-        settings.markSilentUpdateRestart(now: markedAt)
+        settings.markSilentUpdateRestart(build: 707, now: markedAt)
         XCTAssertTrue(
-            settings.consumeSilentUpdateRestart(now: markedAt.addingTimeInterval(-30)),
+            settings.consumeSilentUpdateRestart(currentBuild: 707, now: markedAt.addingTimeInterval(-30)),
             "Small backward clock skew should be tolerated"
         )
 
-        settings.markSilentUpdateRestart(now: markedAt)
+        settings.markSilentUpdateRestart(build: 707, now: markedAt)
         XCTAssertFalse(
-            settings.consumeSilentUpdateRestart(now: markedAt.addingTimeInterval(-(UpdateChannelSettings.silentRestartFutureClockSkewTolerance + 1))),
+            settings.consumeSilentUpdateRestart(currentBuild: 707, now: markedAt.addingTimeInterval(-(UpdateChannelSettings.silentRestartFutureClockSkewTolerance + 1))),
             "Far-future marker must be rejected"
         )
     }
@@ -270,11 +480,24 @@ final class UpdateChannelTests: XCTestCase {
                 to: #selector(SPUUpdaterDelegate.updater(_:willInstallUpdateOnQuit:immediateInstallationBlock:))
             )
         )
+        XCTAssertTrue(settings.responds(to: #selector(SPUUpdaterDelegate.updaterShouldRelaunchApplication(_:))))
+        XCTAssertTrue(
+            settings.responds(
+                to: #selector(SPUUpdaterDelegate.updater(_:shouldPostponeRelaunchForUpdate:untilInvokingBlock:))
+            )
+        )
+        XCTAssertTrue(settings.responds(to: #selector(SPUUpdaterDelegate.updater(_:willInstallUpdate:))))
         XCTAssertTrue(
             settings.responds(
                 to: #selector(SPUUpdaterDelegate.updater(_:didFinishUpdateCycleFor:error:))
             )
         )
+    }
+
+    func testHiddenSettingsBlocksSilentRestartUntilTheWindowCloses() {
+        // Command-H leaves the app in regular mode even if the window is no longer visible.
+        XCTAssertFalse(AutomaticUpdateRestartCoordinator.defaultCanRestartNow(activationPolicy: .regular))
+        XCTAssertTrue(AutomaticUpdateRestartCoordinator.defaultCanRestartNow(activationPolicy: .accessory))
     }
 
     func testAutomaticRestartCoordinatorReturnsFalseWhenDisabled() {
@@ -285,11 +508,14 @@ final class UpdateChannelTests: XCTestCase {
             pollInterval: 60,
             secondsSinceLastInput: { 10 },
             canRestartNow: { true },
-            isAutoRestartEnabled: { false },
-            onWillTriggerSilentRestart: { markedDates.append($0) }
+            isAutoRestartEnabled: { _ in false },
+            onWillTriggerSilentRestart: { build, date in
+                XCTAssertEqual(build, 707)
+                markedDates.append(date)
+            }
         )
 
-        let handled = coordinator.scheduleInstall { installCount += 1 }
+        let handled = coordinator.scheduleInstall(.init(build: 707, isBeta: false)) { installCount += 1 }
 
         XCTAssertFalse(handled)
         XCTAssertFalse(coordinator.hasPendingInstall)
@@ -297,10 +523,12 @@ final class UpdateChannelTests: XCTestCase {
         XCTAssertTrue(markedDates.isEmpty)
     }
 
-    func testAutomaticRestartCoordinatorWaitsUntilIdleAndSafeBeforeInstalling() {
-        var autoRestartEnabled = true
-        var safeToRestart = false
-        var idleSeconds: TimeInterval = 1
+    func testActivityDuringSparkleHandoffPostponesRestartUntilSafeAndIdleAgain() {
+        let update = AutomaticUpdateRestartCoordinator.Update(build: 707, isBeta: false)
+        var safeToRestart = true
+        var suspension = CaretPalette.Suspension()
+        var idleSeconds: TimeInterval = 10
+        var handoffCount = 0
         var installCount = 0
         var markedDates: [Date] = []
         let fixedNow = Date(timeIntervalSinceReferenceDate: 2_000_000)
@@ -310,18 +538,26 @@ final class UpdateChannelTests: XCTestCase {
             pollInterval: 60,
             now: { fixedNow },
             secondsSinceLastInput: { idleSeconds },
-            canRestartNow: { safeToRestart },
-            isAutoRestartEnabled: { autoRestartEnabled },
-            onWillTriggerSilentRestart: { markedDates.append($0) }
+            canRestartNow: { safeToRestart && !suspension.isSuspended },
+            isAutoRestartEnabled: { _ in true },
+            onWillTriggerSilentRestart: { build, date in
+                XCTAssertEqual(build, 707)
+                markedDates.append(date)
+            }
         )
-        defer { coordinator.cancel() }
+        defer { coordinator.reset() }
 
-        XCTAssertTrue(coordinator.scheduleInstall { installCount += 1 })
+        XCTAssertTrue(coordinator.scheduleInstall(update) { handoffCount += 1 })
+        XCTAssertEqual(handoffCount, 1)
+
+        // The user was idle at download completion but active when Sparkle called back.
+        idleSeconds = 1
+        XCTAssertTrue(coordinator.shouldRelaunchApplication())
+        XCTAssertTrue(coordinator.shouldPostponeRelaunch(for: update) { installCount += 1 })
         XCTAssertTrue(coordinator.hasPendingInstall)
         XCTAssertEqual(installCount, 0)
 
         // Safe, but still actively receiving user input.
-        safeToRestart = true
         coordinator.attemptInstallIfReady()
         XCTAssertTrue(coordinator.hasPendingInstall)
         XCTAssertEqual(installCount, 0)
@@ -333,34 +569,75 @@ final class UpdateChannelTests: XCTestCase {
         XCTAssertTrue(coordinator.hasPendingInstall)
         XCTAssertEqual(installCount, 0)
 
-        // Both safe and idle: marks silent restart and installs once.
+        // Waking the display alone must not resume an inactive session.
         safeToRestart = true
+        suspension.set(.displaySleep, suspended: true)
+        suspension.set(.inactiveSession, suspended: true)
+        coordinator.attemptInstallIfReady()
+        XCTAssertEqual(installCount, 0)
+        suspension.set(.displaySleep, suspended: false)
+        coordinator.attemptInstallIfReady()
+        XCTAssertEqual(installCount, 0)
+
+        // The continuation re-enters the veto synchronously and skips postponement.
+        suspension.set(.inactiveSession, suspended: false)
         coordinator.attemptInstallIfReady()
         XCTAssertFalse(coordinator.hasPendingInstall)
         XCTAssertEqual(installCount, 1)
+        XCTAssertTrue(markedDates.isEmpty)
+        XCTAssertTrue(coordinator.shouldRelaunchApplication())
+        XCTAssertTrue(markedDates.isEmpty)
+        coordinator.willInstall(update)
         XCTAssertEqual(markedDates, [fixedNow])
 
         // Re-polling after completion does not trigger again.
-        autoRestartEnabled = true
         coordinator.attemptInstallIfReady()
         XCTAssertEqual(installCount, 1)
     }
 
-    func testAutomaticRestartCoordinatorCancelsPendingInstallWhenTurnedOff() {
+    func testOnlyTheIntendedAutomaticInstallationSetsASilentRestartMarker() {
+        let update = AutomaticUpdateRestartCoordinator.Update(build: 707, isBeta: false)
+        var markedBuilds: [Int] = []
+        let coordinator = AutomaticUpdateRestartCoordinator(
+            secondsSinceLastInput: { 10 },
+            canRestartNow: { true },
+            isAutoRestartEnabled: { _ in true },
+            onWillTriggerSilentRestart: { build, _ in markedBuilds.append(build) }
+        )
+
+        XCTAssertTrue(coordinator.scheduleInstall(update) {})
+        XCTAssertTrue(coordinator.shouldRelaunchApplication())
+        XCTAssertFalse(coordinator.shouldPostponeRelaunch(for: update) { XCTFail("Already idle") })
+        coordinator.willInstall(.init(build: 708, isBeta: false))
+        coordinator.willInstall(update)
+        XCTAssertTrue(markedBuilds.isEmpty)
+
+        XCTAssertTrue(coordinator.scheduleInstall(update) {})
+        XCTAssertTrue(coordinator.shouldRelaunchApplication())
+        XCTAssertFalse(coordinator.shouldPostponeRelaunch(for: update) { XCTFail("Already idle") })
+        coordinator.willInstall(update)
+        coordinator.willInstall(update)
+        XCTAssertEqual(markedBuilds, [707])
+    }
+
+    func testDisablingAutomaticRestartResumesSparkleOnceAndVetoesRelaunch() {
         var autoRestartEnabled = true
         var idleSeconds: TimeInterval = 0
-        var installCount = 0
+        var resumeCount = 0
 
         let coordinator = AutomaticUpdateRestartCoordinator(
             minimumIdleDuration: 5,
             pollInterval: 60,
             secondsSinceLastInput: { idleSeconds },
             canRestartNow: { true },
-            isAutoRestartEnabled: { autoRestartEnabled },
-            onWillTriggerSilentRestart: { _ in }
+            isAutoRestartEnabled: { _ in autoRestartEnabled },
+            onWillTriggerSilentRestart: { _, _ in XCTFail("A cancelled restart must not set a marker") }
         )
 
-        XCTAssertTrue(coordinator.scheduleInstall { installCount += 1 })
+        let update = AutomaticUpdateRestartCoordinator.Update(build: 707, isBeta: false)
+        XCTAssertTrue(coordinator.scheduleInstall(update) {})
+        XCTAssertTrue(coordinator.shouldRelaunchApplication())
+        XCTAssertTrue(coordinator.shouldPostponeRelaunch(for: update) { resumeCount += 1 })
         XCTAssertTrue(coordinator.hasPendingInstall)
 
         autoRestartEnabled = false
@@ -368,6 +645,126 @@ final class UpdateChannelTests: XCTestCase {
         coordinator.attemptInstallIfReady()
 
         XCTAssertFalse(coordinator.hasPendingInstall)
-        XCTAssertEqual(installCount, 0)
+        coordinator.cancel()
+        XCTAssertEqual(resumeCount, 1)
+        autoRestartEnabled = true
+        XCTAssertFalse(coordinator.shouldRelaunchApplication(), "An opt-in before Sparkle checks must not revive the cancelled request")
+        XCTAssertTrue(coordinator.shouldRelaunchApplication(), "A later manual install must still be allowed")
+    }
+
+    func testCancellationAfterIdleHandoffStillVetoesRelaunch() {
+        var resumeCount = 0
+        let coordinator = AutomaticUpdateRestartCoordinator(
+            secondsSinceLastInput: { 10 },
+            canRestartNow: { true },
+            isAutoRestartEnabled: { _ in true },
+            onWillTriggerSilentRestart: { _, _ in XCTFail("A cancelled restart must not set a marker") }
+        )
+
+        XCTAssertTrue(coordinator.scheduleInstall(.init(build: 707, isBeta: false)) { resumeCount += 1 })
+        XCTAssertEqual(resumeCount, 1)
+        coordinator.cancel()
+        XCTAssertFalse(coordinator.shouldRelaunchApplication())
+        XCTAssertEqual(resumeCount, 1)
+    }
+
+    func testManualCheckVetoesAutomaticRestartAndRunsOnceWhenSparkleIsReady() {
+        for alreadyPostponed in [false, true] {
+            let controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil)
+            let updater = controller.updater
+            updater.setValue(true, forKey: "sessionInProgress")
+            updater.setValue(false, forKey: "canCheckForUpdates")
+            var resumeCount = 0
+            var manualCheckCount = 0
+            let coordinator = AutomaticUpdateRestartCoordinator(
+                secondsSinceLastInput: { 10 },
+                canRestartNow: { false },
+                isAutoRestartEnabled: { _ in true },
+                onWillTriggerSilentRestart: { _, _ in XCTFail("A manual check must keep the restart interactive") }
+            )
+
+            var manualAvailability: [Bool] = []
+            let subscription = coordinator.canPrioritizeManualCheck.sink { manualAvailability.append($0) }
+            defer { subscription.cancel() }
+            let update = AutomaticUpdateRestartCoordinator.Update(build: 707, isBeta: false)
+            XCTAssertTrue(coordinator.scheduleInstall(update) {})
+            XCTAssertEqual(manualAvailability, [false, true])
+            if alreadyPostponed {
+                XCTAssertTrue(coordinator.shouldRelaunchApplication())
+                XCTAssertTrue(coordinator.shouldPostponeRelaunch(for: update) { resumeCount += 1 })
+            }
+            XCTAssertEqual(coordinator.hasPendingInstall, alreadyPostponed)
+            coordinator.prioritizeManualCheck(with: updater) {
+                XCTAssertFalse(updater.sessionInProgress)
+                manualCheckCount += 1
+                // Starting the manual check immediately changes Sparkle's readiness again.
+                updater.setValue(true, forKey: "sessionInProgress")
+                updater.setValue(false, forKey: "canCheckForUpdates")
+            }
+            coordinator.prioritizeManualCheck(with: updater) { XCTFail("Duplicate click") }
+            XCTAssertEqual(manualAvailability, [false, true, false])
+            XCTAssertEqual(resumeCount, alreadyPostponed ? 1 : 0)
+            XCTAssertFalse(coordinator.shouldRelaunchApplication())
+            XCTAssertEqual(manualCheckCount, 0)
+
+            updater.setValue(false, forKey: "sessionInProgress")
+            updater.setValue(true, forKey: "canCheckForUpdates")
+            XCTAssertEqual(manualCheckCount, 1)
+            XCTAssertTrue(coordinator.shouldRelaunchApplication(), "The user can still choose to install")
+            XCTAssertFalse(coordinator.shouldPostponeRelaunch(for: update) { XCTFail("Manual install") })
+            coordinator.willInstall(update)
+
+            coordinator.prioritizeManualCheck(with: updater) { XCTFail("Unrelated sessions must not queue checks") }
+            updater.setValue(false, forKey: "sessionInProgress")
+            updater.setValue(true, forKey: "canCheckForUpdates")
+            XCTAssertEqual(manualCheckCount, 1)
+        }
+    }
+
+    func testFinishedUpdateCycleDiscardsTheHandlerWithoutResumingSparkle() {
+        let coordinator = AutomaticUpdateRestartCoordinator(
+            secondsSinceLastInput: { 0 },
+            canRestartNow: { true },
+            isAutoRestartEnabled: { _ in true },
+            onWillTriggerSilentRestart: { _, _ in XCTFail("The update cycle already ended") }
+        )
+
+        let update = AutomaticUpdateRestartCoordinator.Update(build: 707, isBeta: false)
+        XCTAssertTrue(coordinator.scheduleInstall(update) {})
+        XCTAssertTrue(coordinator.shouldRelaunchApplication())
+        XCTAssertTrue(coordinator.shouldPostponeRelaunch(for: update) { XCTFail("The handler is obsolete") })
+        coordinator.reset()
+        coordinator.cancel()
+        XCTAssertFalse(coordinator.hasPendingInstall)
+        XCTAssertTrue(coordinator.shouldRelaunchApplication())
+    }
+}
+
+// Sparkle exposes the state through NSSecureCoding but has no public initializer for a stage.
+private final class UpdateStageCoder: NSCoder {
+    private let stage: SPUUserUpdateStage
+
+    init(_ stage: SPUUserUpdateStage) {
+        self.stage = stage
+        super.init()
+    }
+
+    override func decodeInteger(forKey key: String) -> Int { stage.rawValue }
+    override func decodeBool(forKey key: String) -> Bool { true }
+}
+
+// Keep Sparkle's automatic-check preference out of the host app's defaults.
+private final class InMemoryUpdater: SPUUpdater {
+    private var automaticChecks = true
+    private var automaticDownloads = true
+
+    override var automaticallyChecksForUpdates: Bool {
+        get { automaticChecks }
+        set { automaticChecks = newValue }
+    }
+
+    override var automaticallyDownloadsUpdates: Bool {
+        get { automaticDownloads }
+        set { automaticDownloads = newValue }
     }
 }

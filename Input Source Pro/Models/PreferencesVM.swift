@@ -47,7 +47,8 @@ final class PreferencesVM: ObservableObject {
     private let appIconController: AppIconController?
     @Published private(set) var appIconIssue: AppIconController.Issue?
 
-    private let updateChannel = UpdateChannelSettings()
+    private let updateDefaults: UserDefaults
+    private lazy var updateChannel = UpdateChannelSettings(defaults: updateDefaults)
     let updateUserDriverDelegate = UpdateUserDriverDelegate()
 
     var receivesBetaUpdates: Bool {
@@ -58,6 +59,17 @@ final class PreferencesVM: ObservableObject {
             objectWillChange.send()
             updateChannel.receivesBetaUpdates = newValue
             undoManager.registerUndo(withTarget: self) { $0.receivesBetaUpdates = previous }
+        }
+    }
+
+    var automaticallyDownloadsUpdates: Bool {
+        get { updater?.automaticallyDownloadsUpdates ?? false }
+        set {
+            guard let updater, updater.automaticallyChecksForUpdates else { return }
+            let previous = updater.automaticallyDownloadsUpdates
+            guard previous != newValue else { return }
+            updater.automaticallyDownloadsUpdates = newValue
+            undoManager.registerUndo(withTarget: self) { $0.automaticallyDownloadsUpdates = previous }
         }
     }
 
@@ -72,7 +84,12 @@ final class PreferencesVM: ObservableObject {
         }
     }
 
-    var updaterController: SPUStandardUpdaterController?
+    var canAutomaticallyRestartAfterUpdate: Bool {
+        updater?.automaticallyChecksForUpdates == true && automaticallyDownloadsUpdates
+    }
+
+    private var updaterController: SPUStandardUpdaterController?
+    private(set) var updater: SPUUpdater?
 
     private(set) var isUserInitiatedUpdateSessionInProgress = false
     private(set) var updateCheckGeneration = 0
@@ -139,19 +156,14 @@ final class PreferencesVM: ObservableObject {
     @Published
     private(set) var updateCheckFrequency: UpdateCheckFrequency = .manual
 
-    @Published
-    private(set) var automaticallyDownloadsUpdates = false
-
-    var canAutomaticallyRestartAfterUpdate: Bool {
-        updateCheckFrequency != .manual && automaticallyDownloadsUpdates
-    }
-
     init(
         permissionsVM: PermissionsVM,
         container: NSPersistentContainer,
         appIconController: AppIconController? = nil,
-        inputSourceNotificationCenter: NotificationCenter = DistributedNotificationCenter.default()
+        inputSourceNotificationCenter: NotificationCenter = DistributedNotificationCenter.default(),
+        updateDefaults: UserDefaults = .standard
     ) {
+        self.updateDefaults = updateDefaults
         self.permissionsVM = permissionsVM
         self.container = container
         self.appIconController = appIconController
@@ -213,7 +225,13 @@ final class PreferencesVM: ObservableObject {
             appIconController: AppIconController()
         )
 
-        setupAutoUpdate(startingUpdater: true)
+        setupAutoUpdate { channel, driver in
+            let controller = SPUStandardUpdaterController(
+                startingUpdater: true, updaterDelegate: channel, userDriverDelegate: driver
+            )
+            self.updaterController = controller
+            return controller.updater
+        }
 
         // TODO: - Move to MainStorage
         container.loadPersistentStores { _, error in
@@ -441,19 +459,16 @@ extension PreferencesVM {
 }
 
 extension PreferencesVM {
-    func setupAutoUpdate(startingUpdater: Bool) {
+    func setupAutoUpdate(makeUpdater: (UpdateChannelSettings, UpdateUserDriverDelegate) -> SPUUpdater) {
         updateChannel.$status.assign(to: &$updateStatus)
+        updateUserDriverDelegate.updateChannel = updateChannel
         updateChannel.isAutomaticRestartEnabled = { [weak self] in
             guard let self else { return false }
             return self.automaticallyRestartsAfterUpdate && self.canAutomaticallyRestartAfterUpdate
         }
-        let controller = SPUStandardUpdaterController(
-            startingUpdater: startingUpdater,
-            updaterDelegate: updateChannel,
-            userDriverDelegate: updateUserDriverDelegate
-        )
-        updaterController = controller
-        let updater = controller.updater
+
+        let updater = makeUpdater(updateChannel, updateUserDriverDelegate)
+        self.updater = updater
 
         updater.publisher(for: \.sessionInProgress)
             .filter { !$0 }
@@ -467,23 +482,43 @@ extension PreferencesVM {
             .combineLatest(updater.publisher(for: \.updateCheckInterval))
             .map { UpdateCheckFrequency.from(automaticallyChecks: $0, interval: $1) }
             .removeDuplicates()
+            .handleEvents(receiveOutput: { [weak self] frequency in
+                if frequency == .manual {
+                    self?.updateChannel.cancelPendingAutomaticRestart()
+                }
+            })
             .assign(to: &$updateCheckFrequency)
 
         updater.publisher(for: \.automaticallyDownloadsUpdates)
             .removeDuplicates()
-            .assign(to: &$automaticallyDownloadsUpdates)
+            .sink { [weak self] enabled in
+                self?.objectWillChange.send()
+                if !enabled {
+                    self?.updateChannel.cancelPendingAutomaticRestart()
+                }
+            }
+            .store(in: cancelBag)
 
         updater.publisher(for: \.canCheckForUpdates)
             .debounce(for: 0.5, scheduler: DispatchQueue.main)
+            .combineLatest(updateChannel.restartCoordinator.canPrioritizeManualCheck)
+            .map { $0 || $1 }
+            .removeDuplicates()
             .assign(to: &$canChecksForUpdates)
     }
 
     func consumeSilentUpdateRestart(now: Date = Date()) -> Bool {
-        updateChannel.consumeSilentUpdateRestart(now: now)
+        updateChannel.consumeSilentUpdateRestart(currentBuild: preferences.buildVersion, now: now)
     }
 
     func checkUpdates() {
-        guard let updater = updaterController?.updater, updater.canCheckForUpdates else { return }
+        guard let updater else { return }
+        guard updater.canCheckForUpdates else {
+            updateChannel.restartCoordinator.prioritizeManualCheck(with: updater) { [weak self] in
+                self?.checkUpdates()
+            }
+            return
+        }
         updateCheckGeneration += 1
         isUserInitiatedUpdateSessionInProgress = true
         updater.checkForUpdates()
@@ -498,7 +533,7 @@ extension PreferencesVM {
     }
 
     private func setUpdateSchedule(automatic: Bool, interval: TimeInterval?) {
-        guard let updater = updaterController?.updater else { return }
+        guard let updater else { return }
         let previousAutomatic = updater.automaticallyChecksForUpdates
         let previousInterval = updater.updateCheckInterval
         let nextInterval = interval ?? previousInterval
@@ -510,25 +545,8 @@ extension PreferencesVM {
         if automatic != updater.automaticallyChecksForUpdates {
             updater.automaticallyChecksForUpdates = automatic
         }
-        if !automatic {
-            updateChannel.cancelPendingAutomaticRestart()
-        }
         undoManager.registerUndo(withTarget: self) { vm in
             vm.setUpdateSchedule(automatic: previousAutomatic, interval: previousInterval)
-        }
-    }
-
-    func setAutomaticallyDownloadsUpdates(_ enabled: Bool) {
-        guard let updater = updaterController?.updater, updater.automaticallyChecksForUpdates else { return }
-        let previous = updater.automaticallyDownloadsUpdates
-        guard enabled != previous else { return }
-
-        updater.automaticallyDownloadsUpdates = enabled
-        if !enabled {
-            updateChannel.cancelPendingAutomaticRestart()
-        }
-        undoManager.registerUndo(withTarget: self) { vm in
-            vm.setAutomaticallyDownloadsUpdates(previous)
         }
     }
 }
@@ -1248,10 +1266,21 @@ enum UpdateStatus: Equatable {
     case checking
     case upToDate
     case available(String)
+    case pendingBeta
 }
 
 @MainActor
 final class AutomaticUpdateRestartCoordinator {
+    struct Update: Equatable {
+        let build: Int
+        let isBeta: Bool
+    }
+
+    private enum Request {
+        case install(Update)
+        case cancel
+    }
+
     nonisolated static let defaultMinimumIdleDuration: TimeInterval = 5
     nonisolated static let defaultPollInterval: TimeInterval = 2
     private nonisolated static let anyInputEventType = CGEventType(rawValue: ~0)!
@@ -1261,10 +1290,22 @@ final class AutomaticUpdateRestartCoordinator {
     private let now: () -> Date
     private let secondsSinceLastInput: () -> TimeInterval
     private let canRestartNow: @MainActor () -> Bool
-    private let isAutoRestartEnabled: @MainActor () -> Bool
-    private let onWillTriggerSilentRestart: @MainActor (Date) -> Void
+    private let isAutoRestartEnabled: @MainActor (Update) -> Bool
+    private let onWillTriggerSilentRestart: @MainActor (Int, Date) -> Void
+
+    @Published private var request: Request?
+
+    var canPrioritizeManualCheck: AnyPublisher<Bool, Never> {
+        $request.map { request in
+            if case .install? = request { return true }
+            return false
+        }
+        .removeDuplicates()
+        .eraseToAnyPublisher()
+    }
 
     private var pendingInstallHandler: (() -> Void)?
+    private var pendingManualCheck: AnyCancellable?
     private var pollTimer: Timer?
 
     var hasPendingInstall: Bool {
@@ -1279,10 +1320,10 @@ final class AutomaticUpdateRestartCoordinator {
             CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: AutomaticUpdateRestartCoordinator.anyInputEventType)
         },
         canRestartNow: @escaping @MainActor () -> Bool = {
-            AutomaticUpdateRestartCoordinator.defaultCanRestartNow()
+            AutomaticUpdateRestartCoordinator.defaultCanRestartNow(activationPolicy: NSApp.activationPolicy())
         },
-        isAutoRestartEnabled: @escaping @MainActor () -> Bool,
-        onWillTriggerSilentRestart: @escaping @MainActor (Date) -> Void
+        isAutoRestartEnabled: @escaping @MainActor (Update) -> Bool,
+        onWillTriggerSilentRestart: @escaping @MainActor (Int, Date) -> Void
     ) {
         self.minimumIdleDuration = minimumIdleDuration
         self.pollInterval = pollInterval
@@ -1297,59 +1338,107 @@ final class AutomaticUpdateRestartCoordinator {
         pollTimer?.invalidate()
     }
 
-    static func defaultCanRestartNow() -> Bool {
-        let isPreferencesVisible = NSApp.windows.contains {
-            $0.isVisible && $0.windowController is PreferencesWindowController
+    static func defaultCanRestartNow(activationPolicy: NSApplication.ActivationPolicy) -> Bool {
+        // Opening Settings switches the app to .regular until windowWillClose.
+        // Hiding it with Command-H can leave an unsent feedback sheet open.
+        guard activationPolicy != .regular else { return false }
+        let preferencesOpen = NSApp.windows.contains {
+            $0.windowController is PreferencesWindowController && ($0.isVisible || $0.attachedSheet != nil)
         }
-        return !isPreferencesVisible
+        return !preferencesOpen
             && NSApp.modalWindow == nil
             && !CaretHelperManager.shared.isBusy
+            && !CaretPalette.shared.isSuspended
             && !InputSourceSwitcher.isHandlingTemporaryInputWindowActivation
     }
 
-    func scheduleInstall(_ immediateInstallHandler: @escaping () -> Void) -> Bool {
-        guard isAutoRestartEnabled() else {
-            cancel()
-            return false
-        }
+    func scheduleInstall(_ update: Update, handler: () -> Void) -> Bool {
+        guard request == nil, isAutoRestartEnabled(update) else { return false }
+        request = .install(update)
+        handler()
+        return true
+    }
 
-        pendingInstallHandler = immediateInstallHandler
-        attemptInstallIfReady()
+    private var isReady: Bool {
+        canRestartNow() && secondsSinceLastInput() >= minimumIdleDuration
+    }
 
-        if pendingInstallHandler != nil && pollTimer == nil {
-            let timer = Timer(timeInterval: pollInterval, repeats: true) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.attemptInstallIfReady()
-                }
+    // The initial Sparkle handler dispatches asynchronously. Wait for idle here,
+    // where the continuation resumes installation synchronously on the main thread.
+    func shouldPostponeRelaunch(for update: Update?, until handler: @escaping () -> Void) -> Bool {
+        guard case let .install(requested) = request, requested == update, !isReady else { return false }
+        pendingInstallHandler = handler
+        let timer = Timer(timeInterval: pollInterval, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.attemptInstallIfReady()
             }
-            RunLoop.main.add(timer, forMode: .common)
-            pollTimer = timer
         }
-
+        RunLoop.main.add(timer, forMode: .common)
+        pollTimer = timer
         return true
     }
 
     func attemptInstallIfReady() {
-        guard let handler = pendingInstallHandler else {
+        guard case let .install(update) = request, hasPendingInstall else { return }
+        guard isAutoRestartEnabled(update) else {
             cancel()
             return
         }
 
-        guard isAutoRestartEnabled() else {
-            cancel()
-            return
-        }
-
-        guard canRestartNow(), secondsSinceLastInput() >= minimumIdleDuration else {
-            return
-        }
-
-        cancel()
-        onWillTriggerSilentRestart(now())
-        handler()
+        guard isReady else { return }
+        resumeSparkle()
     }
 
-    func cancel() {
+    func cancel(onlyBeta: Bool = false) {
+        guard case let .install(update) = request, !onlyBeta || update.isBeta else { return }
+        request = .cancel
+        resumeSparkle()
+    }
+
+    func prioritizeManualCheck(with updater: SPUUpdater, check: @escaping () -> Void) {
+        guard request != nil, pendingManualCheck == nil else { return }
+
+        // Sparkle restores readiness before scheduling its next cycle. A critical
+        // update can start another cycle without sending didFinishUpdateCycle.
+        pendingManualCheck = updater.publisher(for: \.canCheckForUpdates, options: [.new])
+            .first(where: { $0 })
+            .sink { [weak self] _ in
+                self?.pendingManualCheck = nil
+                check()
+            }
+        cancel()
+    }
+
+    // Sparkle 2.10 checks updaterShouldRelaunchApplication again when we resume,
+    // so even cancellation must release the postponed installation.
+    private func resumeSparkle() {
+        let handler = pendingInstallHandler
+        stopWaiting()
+        handler?()
+    }
+
+    func shouldRelaunchApplication() -> Bool {
+        guard let request else { return true } // Manual install.
+        guard case let .install(update) = request, isAutoRestartEnabled(update) else {
+            reset()
+            return false
+        }
+        return true
+    }
+
+    func willInstall(_ update: Update?) {
+        guard case let .install(requested) = request, !hasPendingInstall else { return }
+        reset()
+        guard requested == update else { return }
+        onWillTriggerSilentRestart(requested.build, now())
+    }
+
+    func reset() {
+        request = nil
+        stopWaiting()
+    }
+
+    private func stopWaiting() {
         pollTimer?.invalidate()
         pollTimer = nil
         pendingInstallHandler = nil
@@ -1360,20 +1449,22 @@ final class AutomaticUpdateRestartCoordinator {
 final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
     static let preferenceKey = "receivesBetaUpdates"
     static let autoRestartPreferenceKey = "automaticallyRestartsAfterUpdate"
-    static let silentRestartTimestampKey = "silentUpdateRestartTimestamp"
+    static let silentRestartKey = "silentUpdateRestart"
     static let silentRestartValidityWindow: TimeInterval = 10 * 60
     static let silentRestartFutureClockSkewTolerance: TimeInterval = 60
 
     private let defaults: UserDefaults
     @Published private(set) var status: UpdateStatus = .unchecked
+    private var backgroundCheckStartedWithDownloads = false
+    private var hasStagedBeta = false
     var isAutomaticRestartEnabled: (() -> Bool)?
     private(set) lazy var restartCoordinator = AutomaticUpdateRestartCoordinator(
-        isAutoRestartEnabled: { [weak self] in
-            guard let self else { return false }
+        isAutoRestartEnabled: { [weak self] update in
+            guard let self, !update.isBeta || self.receivesBetaUpdates else { return false }
             return self.isAutomaticRestartEnabled?() ?? self.automaticallyRestartsAfterUpdate
         },
-        onWillTriggerSilentRestart: { [weak self] now in
-            self?.markSilentUpdateRestart(now: now)
+        onWillTriggerSilentRestart: { [weak self] build, now in
+            self?.markSilentUpdateRestart(build: build, now: now)
         }
     )
 
@@ -1390,14 +1481,16 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
         set {
             guard newValue != receivesBetaUpdates else { return }
             defaults.set(newValue, forKey: Self.preferenceKey)
-            status = .unchecked
+            status = !newValue && hasStagedBeta ? .pendingBeta : .unchecked
+            if !newValue {
+                restartCoordinator.cancel(onlyBeta: true)
+            }
         }
     }
 
     var automaticallyRestartsAfterUpdate: Bool {
         get { defaults.bool(forKey: Self.autoRestartPreferenceKey) }
         set {
-            guard newValue != automaticallyRestartsAfterUpdate else { return }
             defaults.set(newValue, forKey: Self.autoRestartPreferenceKey)
             if !newValue {
                 restartCoordinator.cancel()
@@ -1409,22 +1502,20 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
         "https://inputsource.pro/\(receivesBetaUpdates ? "beta" : "stable")/appcast.xml"
     }
 
-    func markSilentUpdateRestart(now: Date = Date()) {
-        defaults.set(now.timeIntervalSinceReferenceDate, forKey: Self.silentRestartTimestampKey)
+    func markSilentUpdateRestart(build: Int, now: Date = Date()) {
+        defaults.set(["build": build, "date": now], forKey: Self.silentRestartKey)
     }
 
     func clearSilentUpdateRestart() {
-        defaults.removeObject(forKey: Self.silentRestartTimestampKey)
+        defaults.removeObject(forKey: Self.silentRestartKey)
     }
 
     @discardableResult
-    func consumeSilentUpdateRestart(now: Date = Date()) -> Bool {
-        guard defaults.object(forKey: Self.silentRestartTimestampKey) != nil else {
-            return false
-        }
-        let timestamp = defaults.double(forKey: Self.silentRestartTimestampKey)
-        defaults.removeObject(forKey: Self.silentRestartTimestampKey)
-        let age = now.timeIntervalSince(Date(timeIntervalSinceReferenceDate: timestamp))
+    func consumeSilentUpdateRestart(currentBuild: Int, now: Date = Date()) -> Bool {
+        guard let marker = defaults.dictionary(forKey: Self.silentRestartKey) else { return false }
+        clearSilentUpdateRestart()
+        guard marker["build"] as? Int == currentBuild, let date = marker["date"] as? Date else { return false }
+        let age = now.timeIntervalSince(date)
         return age >= -Self.silentRestartFutureClockSkewTolerance && age <= Self.silentRestartValidityWindow
     }
 
@@ -1437,19 +1528,30 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
     }
 
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
-        if updateCheck == .updatesInBackground, !updater.automaticallyChecksForUpdates {
-            throw CocoaError(.userCancelled)
+        backgroundCheckStartedWithDownloads = updateCheck == .updatesInBackground && updater.automaticallyDownloadsUpdates
+        // Sparkle 2.10 can schedule an immediate check when the feed URL changes,
+        // even if the user just turned off automatic checks.
+        if updateCheck == .updatesInBackground && !updater.automaticallyChecksForUpdates {
+            throw CocoaError(.userCancelled, userInfo: [NSLocalizedDescriptionKey: "Automatic update checks are disabled."])
         }
         status = .checking
     }
 
     func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
         guard status == .checking else { return }
-        status = .available(item.displayVersionString)
+        let isBeta = isBetaUpdate(item)
+        if !isBeta { hasStagedBeta = false }
+        if isBeta && !receivesBetaUpdates {
+            // Sparkle also resumes downloads awaiting authorization. The user driver reports their stage.
+            status = hasStagedBeta ? .pendingBeta : .unchecked
+        } else {
+            status = .available(item.displayVersionString)
+        }
     }
 
     func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) {
         guard status == .checking else { return }
+        hasStagedBeta = false
         let code = (error as NSError).userInfo[SPUNoUpdateFoundReasonKey] as? Int32
         switch code.flatMap(SPUNoUpdateFoundReason.init(rawValue:)) {
         case .onLatestVersion, .onNewerThanLatestVersion:
@@ -1465,19 +1567,89 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
         }
     }
 
+    func updater(_ updater: SPUUpdater, shouldProceedWithUpdate item: SUAppcastItem, updateCheck: SPUUpdateCheck) throws {
+        // Sparkle chooses its driver before loading the feed. Resumed installs
+        // skip this callback. Exclude offers that require user interaction.
+        guard updateCheck == .updatesInBackground, backgroundCheckStartedWithDownloads,
+              !item.isInformationOnlyUpdate, !item.isMajorUpgrade, item.signingValidationStatus != .failed
+        else { return }
+
+        guard updater.automaticallyChecksForUpdates, updater.automaticallyDownloadsUpdates,
+              !isBetaUpdate(item) || receivesBetaUpdates
+        else {
+            throw CocoaError(.userCancelled, userInfo: [NSLocalizedDescriptionKey: "Automatic download is no longer enabled for this update."])
+        }
+    }
+
+    private func isBetaUpdate(_ item: SUAppcastItem) -> Bool {
+        // Our beta feed can also serve stable builds. release.py labels beta items "Beta".
+        item.displayVersionString == "Beta" || item.channel == "beta"
+    }
+
+    private func setBetaStaged(_ staged: Bool) {
+        hasStagedBeta = staged
+        if staged && !receivesBetaUpdates {
+            status = .pendingBeta
+        } else if status == .pendingBeta {
+            status = .unchecked
+        }
+    }
+
+    fileprivate func trackBetaStage(
+        _ stage: SPUUserUpdateStage,
+        for item: SUAppcastItem,
+        choice: SPUUserUpdateChoice? = nil
+    ) {
+        guard isBetaUpdate(item) else { return }
+        setBetaStaged(stage == .installing && choice != .skip)
+    }
+
+    func updater(
+        _: SPUUpdater,
+        userDidMake choice: SPUUserUpdateChoice,
+        forUpdate item: SUAppcastItem,
+        state: SPUUserUpdateState
+    ) {
+        trackBetaStage(state.stage, for: item, choice: choice)
+    }
+
+    private func automaticUpdate(from item: SUAppcastItem) -> AutomaticUpdateRestartCoordinator.Update? {
+        guard let build = Int(item.versionString), build > Bundle.main.buildVersion else { return nil }
+        return .init(build: build, isBeta: isBetaUpdate(item))
+    }
+
     func updater(
         _ updater: SPUUpdater,
-        willInstallUpdateOnQuit _: SUAppcastItem,
+        willInstallUpdateOnQuit item: SUAppcastItem,
         immediateInstallationBlock immediateInstallHandler: @escaping () -> Void
     ) -> Bool {
+        // Sparkle installs on quit even when we decline an immediate restart.
+        setBetaStaged(isBetaUpdate(item))
         guard automaticallyRestartsAfterUpdate,
               updater.automaticallyChecksForUpdates,
-              updater.automaticallyDownloadsUpdates
+              updater.automaticallyDownloadsUpdates,
+              let update = automaticUpdate(from: item)
         else {
             return false
         }
 
-        return restartCoordinator.scheduleInstall(immediateInstallHandler)
+        return restartCoordinator.scheduleInstall(update, handler: immediateInstallHandler)
+    }
+
+    func updaterShouldRelaunchApplication(_ updater: SPUUpdater) -> Bool {
+        restartCoordinator.shouldRelaunchApplication()
+    }
+
+    func updater(
+        _: SPUUpdater,
+        shouldPostponeRelaunchForUpdate item: SUAppcastItem,
+        untilInvokingBlock installHandler: @escaping () -> Void
+    ) -> Bool {
+        restartCoordinator.shouldPostponeRelaunch(for: automaticUpdate(from: item), until: installHandler)
+    }
+
+    func updater(_: SPUUpdater, willInstallUpdate item: SUAppcastItem) {
+        restartCoordinator.willInstall(automaticUpdate(from: item))
     }
 
     func updater(
@@ -1485,15 +1657,21 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
         didFinishUpdateCycleFor _: SPUUpdateCheck,
         error: Error?
     ) {
-        restartCoordinator.cancel()
-        if error != nil {
+        backgroundCheckStartedWithDownloads = false
+        restartCoordinator.reset()
+        if let error {
+            // Rejecting a background check in mayPerform leaves the installer running.
+            if (error as? CocoaError)?.code != .userCancelled {
+                setBetaStaged(false)
+            }
             clearSilentUpdateRestart()
         }
     }
 }
 
 @MainActor
-final class UpdateUserDriverDelegate: NSObject, SPUStandardUserDriverDelegate {
+final class UpdateUserDriverDelegate: NSObject, @MainActor SPUStandardUserDriverDelegate {
+    weak var updateChannel: UpdateChannelSettings?
     var onUpdatePresentationStateChanged: ((Bool) -> Void)?
 
     private var isPresentingUpdate = false
@@ -1505,9 +1683,10 @@ final class UpdateUserDriverDelegate: NSObject, SPUStandardUserDriverDelegate {
 
     func standardUserDriverWillHandleShowingUpdate(
         _ handleShowingUpdate: Bool,
-        forUpdate _: SUAppcastItem,
-        state _: SPUUserUpdateState
+        forUpdate item: SUAppcastItem,
+        state: SPUUserUpdateState
     ) {
+        updateChannel?.trackBetaStage(state.stage, for: item)
         handleShowingUpdatePresentation(handleShowingUpdate)
     }
 

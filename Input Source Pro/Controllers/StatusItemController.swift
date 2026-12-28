@@ -2,7 +2,7 @@ import Cocoa
 import Combine
 
 @MainActor
-class StatusItemController {
+class StatusItemController: NSObject, NSMenuItemValidation {
     let navigationVM: NavigationVM
     let permissionsVM: PermissionsVM
     let preferencesVM: PreferencesVM
@@ -93,6 +93,10 @@ class StatusItemController {
         )
     }
 
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.action != #selector(checkForUpdates) || preferencesVM.canChecksForUpdates
+    }
+
     var checkUpdatesMenu: NSMenuItem? {
         NSMenuItem(
             title: "Check for Updates".i18n() + "…",
@@ -157,6 +161,7 @@ class StatusItemController {
         self.indicatorVM = indicatorVM
         self.feedbackVM = feedbackVM
         self.inputSourceVM = inputSourceVM
+        super.init()
 
         preferencesVM.$preferences
             .map(\.isShowIconInMenuBar)

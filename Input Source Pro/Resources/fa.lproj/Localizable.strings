@@ -313,6 +313,7 @@
 "Automatically restart after installing" = "راه‌اندازی مجدد خودکار پس از نصب";
 "When an automatic update is ready, restart silently in the background once idle without opening Settings." = "وقتی به‌روزرسانی خودکار آماده است و سیستم بیکار شد، بدون باز کردن تنظیمات به‌صورت بی‌صدا در پس‌زمینه راه‌اندازی مجدد می‌شود.";
 "Receive beta updates" = "دریافت به‌روزرسانی‌های بتا";
+"A downloaded beta may install on quit." = "ممکن است نسخهٔ آزمایشی دانلودشده هنگام خروج نصب شود.";
 "Stable updates resume when a newer stable build is available." = "به‌روزرسانی‌های پایدار زمانی از سر گرفته می‌شوند که نسخهٔ پایدار جدیدتری در دسترس باشد.";
 
 "About %@" = "درباره %@";

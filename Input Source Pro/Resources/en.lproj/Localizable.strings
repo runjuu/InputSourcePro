@@ -313,6 +313,7 @@
 "Automatically restart after installing" = "Automatically Restart After Installing";
 "When an automatic update is ready, restart silently in the background once idle without opening Settings." = "When an automatic update is ready, restart silently in the background once idle without opening Settings.";
 "Receive beta updates" = "Receive Beta Updates";
+"A downloaded beta may install on quit." = "A downloaded beta may install on quit.";
 "Stable updates resume when a newer stable build is available." = "Stable updates resume when a newer stable build is available.";
 
 "Enable your terminal, then send one command per line to control the input source in your pane." = "Enable your terminal, then send one command per line to control the input source in your pane.";

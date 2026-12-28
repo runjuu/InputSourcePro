@@ -74,6 +74,28 @@ final class AppLaunchBehaviorTests: XCTestCase {
         XCTAssertEqual(delegate.preferencesOpenCount, 1)
     }
 
+    func testSilentLaunchCancelsAnEarlierActivationButAllowsLaterActivations() async {
+        let delegate = RecordingAppDelegate()
+        activate(delegate)
+        delegate.openPreferencesAtFirstLaunch(
+            previousBuildVersion: 706,
+            currentBuildVersion: 707,
+            isSilentUpdateRestart: true
+        )
+        await waitForActivation()
+        XCTAssertEqual(delegate.preferencesOpenCount, 0)
+
+        // The main queue recovers after the suppression window has elapsed.
+        activate(delegate)
+        delegate.simulatedTime.addTimeInterval(AppDelegate.urlActivationSuppressionWindow + 1)
+        await waitForActivation()
+        XCTAssertEqual(delegate.preferencesOpenCount, 0)
+
+        activate(delegate)
+        await waitForActivation()
+        XCTAssertEqual(delegate.preferencesOpenCount, 1)
+    }
+
     func testFirstLaunchStillOpensPreferencesEvenIfSilentRestartFlagIsSet() {
         let delegate = RecordingAppDelegate()
 
@@ -82,6 +104,20 @@ final class AppLaunchBehaviorTests: XCTestCase {
             currentBuildVersion: 707,
             isSilentUpdateRestart: true
         )
+
+        XCTAssertEqual(delegate.preferencesOpenCount, 1)
+    }
+
+    func testSameBuildLaunchDoesNotSuppressActivationWithAStaleRestartMarker() async {
+        let delegate = RecordingAppDelegate()
+
+        delegate.openPreferencesAtFirstLaunch(
+            previousBuildVersion: 707,
+            currentBuildVersion: 707,
+            isSilentUpdateRestart: true
+        )
+        activate(delegate)
+        await waitForActivation()
 
         XCTAssertEqual(delegate.preferencesOpenCount, 1)
     }
@@ -135,9 +171,22 @@ final class AppLaunchBehaviorTests: XCTestCase {
         XCTAssertEqual(delegate.preferencesOpenCount, 1)
     }
 
-    func testRejectedManualCheckPreservesBackgroundSessionActivation() async {
+    private func makeUpdatePreferences() -> (PreferencesVM, UserDefaults) {
+        let name = "AppLaunchBehaviorTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        addTeardownBlock { UserDefaults(suiteName: name)?.removePersistentDomain(forName: name) }
         let container = NSPersistentContainer(name: "Main", managedObjectModel: PreferencesVM.managedObjectModel)
-        let preferences = PreferencesVM(permissionsVM: PermissionsVM(), container: container)
+        return (PreferencesVM(permissionsVM: PermissionsVM(), container: container, updateDefaults: defaults), defaults)
+    }
+
+    func testOpeningPreferencesWithoutAnUpdaterDoesNotChooseAnUpdateChannel() {
+        let (preferences, defaults) = makeUpdatePreferences()
+        XCTAssertFalse(preferences.isUpdateUIInProgress)
+        XCTAssertNil(defaults.object(forKey: UpdateChannelSettings.preferenceKey))
+    }
+
+    func testRejectedManualCheckPreservesBackgroundSessionActivation() async {
+        let (preferences, _) = makeUpdatePreferences()
         let controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil)
         let updater = controller.updater
         // Simulate Sparkle's background session without starting a network request.
@@ -148,7 +197,7 @@ final class AppLaunchBehaviorTests: XCTestCase {
             updater.setValue(false, forKey: "sessionInProgress")
             updater.setValue(false, forKey: "startedUpdater")
         }
-        preferences.updaterController = controller
+        preferences.setupAutoUpdate { _, _ in updater }
         preferences.canChecksForUpdates = true // The debounced UI value can lag behind Sparkle.
 
         let delegate = PreferencesRecordingAppDelegate()
@@ -168,8 +217,7 @@ final class AppLaunchBehaviorTests: XCTestCase {
     }
 
     func testScheduledUpdateDialogActivationDoesNotOpenPreferences() async {
-        let container = NSPersistentContainer(name: "Main", managedObjectModel: PreferencesVM.managedObjectModel)
-        let preferences = PreferencesVM(permissionsVM: PermissionsVM(), container: container)
+        let (preferences, _) = makeUpdatePreferences()
         let delegate = PreferencesRecordingAppDelegate()
         delegate.preferencesVM = preferences
 
@@ -204,8 +252,7 @@ final class AppLaunchBehaviorTests: XCTestCase {
     }
 
     func testScheduledUpdateDialogShownAndDismissedDuringActivationDelayDoesNotOpenPreferences() async {
-        let container = NSPersistentContainer(name: "Main", managedObjectModel: PreferencesVM.managedObjectModel)
-        let preferences = PreferencesVM(permissionsVM: PermissionsVM(), container: container)
+        let (preferences, _) = makeUpdatePreferences()
         let delegate = PreferencesRecordingAppDelegate()
         delegate.preferencesVM = preferences
 
@@ -218,8 +265,7 @@ final class AppLaunchBehaviorTests: XCTestCase {
     }
 
     func testUpdateModalAlertSuppressesPreferencesUntilDismissed() async {
-        let container = NSPersistentContainer(name: "Main", managedObjectModel: PreferencesVM.managedObjectModel)
-        let preferences = PreferencesVM(permissionsVM: PermissionsVM(), container: container)
+        let (preferences, _) = makeUpdatePreferences()
         let delegate = PreferencesRecordingAppDelegate()
         delegate.preferencesVM = preferences
 
@@ -240,8 +286,7 @@ final class AppLaunchBehaviorTests: XCTestCase {
     }
 
     func testUnhandledScheduledUpdateDoesNotSuppressPreferences() async {
-        let container = NSPersistentContainer(name: "Main", managedObjectModel: PreferencesVM.managedObjectModel)
-        let preferences = PreferencesVM(permissionsVM: PermissionsVM(), container: container)
+        let (preferences, _) = makeUpdatePreferences()
         let delegate = PreferencesRecordingAppDelegate()
         delegate.preferencesVM = preferences
 
@@ -466,6 +511,9 @@ final class AppLaunchBehaviorTests: XCTestCase {
 @MainActor
 private class PreferencesRecordingAppDelegate: AppDelegate {
     private(set) var preferencesOpenCount = 0
+    var simulatedTime = Date(timeIntervalSinceReferenceDate: 1_000_000)
+
+    override var activationTime: Date { simulatedTime }
 
     override func openPreferences() {
         preferencesOpenCount += 1

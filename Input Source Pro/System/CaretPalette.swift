@@ -10,6 +10,7 @@ final class CaretPalette {
     private let updates = PassthroughSubject<Void, Never>()
     private(set) var isEnabled = false
     private(set) var isConnected = false
+    var isSuspended: Bool { suspension.isSuspended }
     var resumeSource: (() -> Void)?
 
     var changes: AnyPublisher<Void, Never> { updates.eraseToAnyPublisher() }

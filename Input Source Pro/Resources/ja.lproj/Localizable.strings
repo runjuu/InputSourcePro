@@ -313,6 +313,7 @@
 "Automatically restart after installing" = "インストール後に自動で再起動";
 "When an automatic update is ready, restart silently in the background once idle without opening Settings." = "自動アップデートの準備ができてアイドル状態になると、設定ウィンドウを開かずにバックグラウンドで静かに再起動します。";
 "Receive beta updates" = "ベータ版のアップデートを受け取る";
+"A downloaded beta may install on quit." = "ダウンロード済みのベータ版が終了時にインストールされる場合があります。";
 "Stable updates resume when a newer stable build is available." = "より新しい安定版のビルドが公開されると、安定版の更新が再開されます。";
 
 "About %@" = "%@ について";
