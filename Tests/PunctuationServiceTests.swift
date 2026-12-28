@@ -103,7 +103,7 @@ final class PunctuationServiceTests: XCTestCase {
                 browserChanges: { _, _ in tabs.eraseToAnyPublisher() }
             ))
             let fake = makeTapSystem()
-            let service = PunctuationService(preferencesVM: preferences, tapSystem: fake.system, readIsCJKVR: { true })
+            let service = PunctuationService(preferencesVM: preferences, tapSystem: fake.system, readCJKVRSource: { "CJKV" })
             let subscription = IndicatorVM.englishPunctuationPublisher(
                 app: vm.punctuationContexts,
                 hasRule: { service.shouldEnable(for: $0) }
@@ -283,7 +283,7 @@ final class PunctuationServiceTests: XCTestCase {
         }
         let app = ApplicationVMTerminalTests.FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_220)
         let fake = makeTapSystem()
-        let service = PunctuationService(preferencesVM: preferences, tapSystem: fake.system, readIsCJKVR: { true })
+        let service = PunctuationService(preferencesVM: preferences, tapSystem: fake.system, readCJKVRSource: { "CJKV" })
         let comma = try makeEvent()
         var firstProbe = true
         var conversions: [String?] = []
@@ -471,6 +471,50 @@ final class PunctuationServiceTests: XCTestCase {
         XCTAssertEqual(fake.converted.map { $0.map(text) }, [",", nil, ","])
     }
 
+    func testKeyFromAnotherLayoutPassesThroughBeforeTheNotificationEvenWithAFreshSample() throws {
+        let fake = makeTapSystem()
+        var system = fake.system
+        let code = UInt16(kVK_ANSI_Semicolon)
+        var layout = "Russian"
+        var snapshots = 0
+        system.readKeys = {
+            snapshots += 1
+            return [code: layout == "Russian" ? ("ж", "Ж") : ("；", "：")]
+        }
+        let service = PunctuationService(
+            preferencesVM: try ApplicationVMTerminalTests.inMemoryPreferencesVM(),
+            tapSystem: system,
+            readCJKVRSource: { layout }
+        )
+        service.enable(for: 42)
+        defer { service.disable() }
+
+        func type(_ text: String, _ flags: CGEventFlags = []) throws {
+            let key = try makeEvent(kVK_ANSI_Semicolon, flags: flags)
+            let units = Array(text.utf16)
+            key.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+            XCTAssertTrue(fake.send(.keyDown, key))
+        }
+
+        service.refreshInputSource()
+        XCTAssertEqual(snapshots, 1, "The heartbeat should reuse the same layout")
+        fake.advanceTime(by: 0.1)
+        try type("ж")
+        try type("Ж", .maskShift)
+        try type("Ж", .maskAlphaShift)
+        // Switching manually to German changes the event before the TIS notification arrives.
+        try type("ö")
+        try type("Ö", .maskShift)
+        XCTAssertEqual(fake.converted.map { $0.map(text) }, [";", ":", ";", nil, nil])
+        layout = "Chinese"
+        service.refreshInputSource()
+        XCTAssertEqual(snapshots, 2)
+        try type("；")
+        try type("：", .maskShift)
+        try type("ö")
+        XCTAssertEqual(fake.converted.suffix(3).map { $0.map(text) }, [";", ":", nil])
+    }
+
     func testManualLayoutSwitchDuringAStallCannotUseAnOldPunctuationSample() throws {
         let fake = makeTapSystem()
         var actualIsCJKVR = true
@@ -528,10 +572,10 @@ final class PunctuationServiceTests: XCTestCase {
             preferencesVM: try ApplicationVMTerminalTests.inMemoryPreferencesVM(),
             tapSystem: fake.system,
             directActivationInProgress: { busy },
-            readIsCJKVR: {
+            readCJKVRSource: {
                 reads += 1
                 if busy { fake.advanceTime(by: 0.35) }
-                return true
+                return "CJKV"
             }
         )
         let source = InputSource.getCurrentInputSource().tisInputSource
@@ -565,9 +609,9 @@ final class PunctuationServiceTests: XCTestCase {
             preferencesVM: try ApplicationVMTerminalTests.inMemoryPreferencesVM(),
             tapSystem: fake.system,
             directActivationInProgress: { busy },
-            readIsCJKVR: {
+            readCJKVRSource: {
                 reads += 1
-                return true
+                return "CJKV"
             }
         )
         let source = InputSource.getCurrentInputSource().tisInputSource
@@ -808,7 +852,7 @@ final class PunctuationServiceTests: XCTestCase {
         PunctuationService(
             preferencesVM: try ApplicationVMTerminalTests.inMemoryPreferencesVM(),
             tapSystem: fake.system,
-            readIsCJKVR: isCJKVR
+            readCJKVRSource: { isCJKVR() ? "CJKV" : nil }
         )
     }
 
@@ -892,7 +936,7 @@ private final class FakeTapSystem: @unchecked Sendable {
                 }
             }
             lock.withLock { state.enabled.append(enabled) }
-        }, now: { [self] in lock.withLock { time } })
+        }, now: { [self] in lock.withLock { time } }, readKeys: { [:] })
     }
 
     /// Blocks the calling thread. False when the event was not handled in time.

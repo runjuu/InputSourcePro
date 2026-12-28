@@ -15,18 +15,22 @@ class PunctuationService: ObservableObject {
     private weak var preferencesVM: PreferencesVM?
     private let tapSystem: PunctuationTap.System
     private let directActivationInProgress: @MainActor () -> Bool
-    private let readIsCJKVR: @MainActor () -> Bool
+    private let readCJKVRSource: @MainActor () -> String?
+    private var layout: (source: String, keys: PunctuationTap.Keys)?
     
     init(
         preferencesVM: PreferencesVM,
         tapSystem: PunctuationTap.System = .live,
         directActivationInProgress: @escaping @MainActor () -> Bool = { InputSourceSwitcher.isDirectActivationInProgress },
-        readIsCJKVR: @escaping @MainActor () -> Bool = { InputSource.getCurrentInputSource().isCJKVR }
+        readCJKVRSource: @escaping @MainActor () -> String? = {
+            let source = InputSource.getCurrentInputSource()
+            return source.isCJKVR ? source.persistentIdentifier : nil
+        }
     ) {
         self.preferencesVM = preferencesVM
         self.tapSystem = tapSystem
         self.directActivationInProgress = directActivationInProgress
-        self.readIsCJKVR = readIsCJKVR
+        self.readCJKVRSource = readCJKVRSource
     }
 
     deinit {
@@ -39,22 +43,24 @@ class PunctuationService: ObservableObject {
         guard let tap else { return }
         layoutRevision &+= 1
         let revision = layoutRevision
-        let deadline = readCJKVRExpiration()
-        // A notification delivered during a TIS read supersedes that read.
+        // A synchronous read can spend the remaining activation deadline. While
+        // waiting for a direct selection, let keys through without asking TIS.
+        let started = tapSystem.now()
+        let source = directActivationInProgress() ? nil : readCJKVRSource()
         guard revision == layoutRevision else { return }
-        tap.setCJKVRValidUntil(deadline)
+        guard let source else {
+            layout = nil
+            tap.setLayout(nil)
+            return
+        }
+        // Only translate the mapped keys on a layout change. Neither TIS nor
+        // AppKit may be consulted by the event tap while the main thread is busy.
+        let keys = layout.flatMap { $0.source == source ? $0.keys : nil } ?? tapSystem.readKeys()
+        guard revision == layoutRevision else { return }
+        layout = (source, keys)
+        tap.setLayout(keys, validUntil: started + PunctuationTap.sourceLifetime)
     }
 
-    private func readCJKVRExpiration() -> TimeInterval {
-        // A new tap, heartbeat or prior completion can run while the next
-        // activation awaits a reply. Pass keys through until it finishes
-        // instead of spending its deadline on a second synchronous TIS read.
-        guard !directActivationInProgress() else { return 0 }
-        // Include the time spent reading the layout in the sample's age.
-        let started = tapSystem.now()
-        return readIsCJKVR() ? started + PunctuationTap.sourceLifetime : 0
-    }
-    
     struct Decision {
         let app: NSRunningApplication
         let isOn: Bool
@@ -142,7 +148,8 @@ class PunctuationService: ObservableObject {
                         switch update {
                         case .invalidate:
                             self.layoutRevision &+= 1
-                            self.tap?.setCJKVRValidUntil(0)
+                            self.layout = nil
+                            self.tap?.setLayout(nil)
                         case .refresh:
                             self.refreshInputSource()
                         }
@@ -170,6 +177,8 @@ class PunctuationService: ObservableObject {
     private func stopMonitoring() {
         guard let tap = tap else { return }
         selectionSubscription = nil
+        layoutRevision &+= 1
+        layout = nil
         tap.stop()
         self.tap = nil
         logger.debug { "Requested punctuation tap shutdown" }
@@ -221,6 +230,7 @@ final class PunctuationTap: @unchecked Sendable {
         var create: (pid_t, CGEventTapPlacement, @escaping CGEventTapCallBack, UnsafeMutableRawPointer) -> CFMachPort?
         var setEnabled: (CFMachPort, Bool) -> Void
         var now: () -> TimeInterval = { CACurrentMediaTime() }
+        var readKeys: @MainActor () -> Keys = { PunctuationTap.currentKeys() }
 
         static let live = System(
             create: { pid, place, callback, refcon in
@@ -253,12 +263,28 @@ final class PunctuationTap: @unchecked Sendable {
         UInt16(kVK_ANSI_RightBracket): ("]", "}")
     ]
 
+    typealias Keys = [UInt16: (normal: String?, shifted: String?)]
+
+    @MainActor
+    private static func currentKeys() -> Keys {
+        var keys = Keys()
+        for code in cjkvToEnglishPunctuationMap.keys {
+            guard let key = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+                isARepeat: false, keyCode: code
+            ) else { continue }
+            keys[code] = (key.characters(byApplyingModifiers: []), key.characters(byApplyingModifiers: .shift))
+        }
+        return keys
+    }
+
     let pid: pid_t
     private let system: System
     private let lock = NSLock()
     private var isStopped = false
     private var awaitingPage = false
-    private var cjkvrValidUntil: TimeInterval = 0
+    private var sample: (keys: Keys, validUntil: TimeInterval)?
     // Written only during `init`, before the first callback can run.
     private var port: CFMachPort!
     private var runLoop: CFRunLoop!
@@ -302,8 +328,27 @@ final class PunctuationTap: @unchecked Sendable {
 
     static let sourceLifetime: TimeInterval = 0.5
 
-    func setCJKVRValidUntil(_ deadline: TimeInterval) {
-        lock.withLock { cjkvrValidUntil = deadline }
+    func setLayout(_ keys: Keys?, validUntil: TimeInterval = 0) {
+        lock.withLock { sample = keys.map { ($0, validUntil) } }
+    }
+
+    // A switch outside ISP can precede the main run loop's TIS notification.
+    // Preserve a conflicting character even when the previous sample is recent.
+    private func matchesLayout(_ event: CGEvent, keyCode: UInt16) -> Bool {
+        let now = system.now()
+        guard let keys = lock.withLock({
+            !isStopped && !awaitingPage && now < (sample?.validUntil ?? 0) ? sample?.keys : nil
+        }) else { return false }
+        guard let key = keys[keyCode],
+              let expected = event.flags.contains(.maskShift) ? key.shifted : key.normal
+        else { return true }
+
+        var units = [UniChar](repeating: 0, count: 4)
+        var count = 0
+        event.keyboardGetUnicodeString(maxStringLength: units.count, actualStringLength: &count, unicodeString: &units)
+        guard count > 0 else { return true }
+        let actual = String(decoding: units.prefix(count), as: UTF16.self)
+        return actual == expected || (event.flags.contains(.maskAlphaShift) && actual.lowercased() == expected.lowercased())
     }
 
     /// Keys pass through unchanged from here on; the thread then invalidates the port and exits.
@@ -345,8 +390,7 @@ final class PunctuationTap: @unchecked Sendable {
             return Unmanaged.passUnretained(event)
         }
         
-        let now = system.now()
-        guard lock.withLock({ !isStopped && !awaitingPage && now < cjkvrValidUntil }) else {
+        guard matchesLayout(event, keyCode: keyCode) else {
             return Unmanaged.passUnretained(event)
         }
 
