@@ -174,13 +174,15 @@ final class CaretProbeController: IMKInputController {
             // Codex can briefly return wrong geometry even within one character's width.
             confirmEveryChange: bundleIdentifier == "com.openai.codex", activityAt: lastActivityAt
         ) {
-            publish(rect: position, pid: app.processIdentifier)
+            publish(rect: position, pid: app.processIdentifier, sampledAt: startedAt)
         } else {
-            publish(rect: nil, pid: app.processIdentifier, pending: true)
+            publish(rect: nil, pid: app.processIdentifier, sampledAt: startedAt, pending: true)
         }
     }
 
-    private func publish(rect: NSRect?, pid: pid_t, pending: Bool = false, paused: Bool = false) {
+    private func publish(
+        rect: NSRect?, pid: pid_t, sampledAt: TimeInterval? = nil, pending: Bool = false, paused: Bool = false
+    ) {
         guard helperConnection.connected else { return }
         let rect = IsSecureEventInputEnabled() ? nil : rect
         let pending = IsSecureEventInputEnabled() ? false : pending
@@ -194,7 +196,8 @@ final class CaretProbeController: IMKInputController {
         lastPublishedAt = now
         lastPublishedPending = pending
         lastPublishedPaused = paused
-        helperConnection.publish(CaretPosition(session: session, pid: pid, uptime: now,
+        // A terminal pane can change while the client is resolving the previous caret.
+        helperConnection.publish(CaretPosition(session: session, pid: pid, uptime: sampledAt ?? now,
                                                 rect: rect.map(NSStringFromRect) ?? "",
                                                 pending: pending, focusID: focusID, paused: paused))
     }

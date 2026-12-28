@@ -2846,6 +2846,24 @@ final class CaretPaletteTests: XCTestCase {
         }
     }
 
+    func testPaneChangeAllowsFallbackAfterGraceWithoutRestoringThePreviousPane() {
+        let change = CaretPalette.PaneChange(pid: 42, uptime: 10)
+        func point(_ sampled: TimeInterval, at now: TimeInterval, pid: pid_t = 42) -> CGPoint? {
+            let rect = CGRect(x: -500, y: 100, width: 1, height: 24)
+            let sample = CaretPalette.Sample(rect: rect, pid: pid, uptime: sampled)
+            return sample.point(for: pid, now: now, focusedAt: 9, screens: [screen], paneChange: change)
+        }
+        XCTAssertTrue(change.isWaiting(for: 42, now: 10.05))
+        XCTAssertNil(point(9.98, at: 10.05))
+        // The idle helper can take 250 ms to get the new pane. AX may try first.
+        XCTAssertFalse(change.isWaiting(for: 42, now: 10.15))
+        XCTAssertNil(point(9.98, at: 10.15))
+        XCTAssertTrue(change.rejects(42, at: 9.99), "A late reply must not clear the pane change")
+        XCTAssertNotNil(point(10.25, at: 10.26))
+        XCTAssertFalse(change.isWaiting(for: 43, now: 10.05))
+        XCTAssertNotNil(point(9.98, at: 10.05, pid: 43))
+    }
+
     func testRejectsStaleFutureAndPreviousFocusSamples() {
         let sample = CaretPalette.Sample(rect: CGRect(x: -500, y: 100, width: 1, height: 24), pid: 42, uptime: 10)
         XCTAssertNil(sample.point(for: 42, now: 11, focusedAt: 9, screens: [screen]))

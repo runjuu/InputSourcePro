@@ -16,10 +16,7 @@ final class CaretPalette {
 
     private let sourceID = "com.runjuu.Input-Source-Pro.inputmethod.PaletteControl"
     private var sample: Sample?
-    /// When the focused pane changed after `sample` was taken: the helper resamples within
-    /// `staleGrace`, so until then a stale sample is waited on rather than shown.
-    private var staleSince: TimeInterval?
-    static let staleGrace: TimeInterval = 0.1
+    private var paneChange: PaneChange?
     private var pendingConfirmation: Confirmation?
     private var focus = FocusReadiness()
     private var focusID: String?
@@ -142,6 +139,21 @@ final class CaretPalette {
         }
     }
 
+    struct PaneChange {
+        // After the grace period AX can try, but a point from the previous pane is still stale.
+        static let grace: TimeInterval = 0.1
+        let pid: pid_t
+        let uptime: TimeInterval
+
+        func rejects(_ pid: pid_t, at time: TimeInterval) -> Bool {
+            self.pid == pid && time < uptime
+        }
+
+        func isWaiting(for pid: pid_t, now: TimeInterval) -> Bool {
+            self.pid == pid && now - uptime < Self.grace
+        }
+    }
+
     struct Sample {
         let rect: CGRect
         let pid: pid_t
@@ -152,10 +164,12 @@ final class CaretPalette {
             now: TimeInterval,
             focusedAt: TimeInterval,
             screens: [CGRect],
+            paneChange: PaneChange? = nil,
             caretPosition: IndicatorPosition.CaretPosition = .above,
             indicatorHeight: CGFloat = 0
         ) -> CGPoint? {
             guard self.pid == pid, uptime >= focusedAt, now >= uptime, now - uptime < 0.75,
+                  paneChange?.rejects(pid, at: uptime) != true,
                   [rect.origin.x, rect.origin.y, rect.width, rect.height].allSatisfy(\.isFinite),
                   rect.width >= 0, rect.width <= 10, rect.height > 0, rect.height <= 200,
                   screens.contains(where: { $0.intersects(rect.insetBy(dx: -1, dy: 0)) })
@@ -302,6 +316,7 @@ final class CaretPalette {
         focusedAt = ProcessInfo.processInfo.systemUptime
         CaretLookups.shared.focusChanged(confirmedAt: focusedAt)
         focusApplication = NSWorkspace.shared.frontmostApplication
+        paneChange = nil
         focus.begin(pid: focusApplication?.processIdentifier, at: focusedAt)
         guard !suspension.isSuspended,
               focusApplication?.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
@@ -412,10 +427,13 @@ final class CaretPalette {
             }
             return
         }
+        // A previous pane's reply can arrive after the terminal probe.
+        guard paneChange?.rejects(position.pid, at: uptime) != true else { return }
         if position.paused == true {
             if focus.receivePause(from: position.pid, at: uptime, focusedAt: focusedAt,
                                   pid: focusApplication?.processIdentifier) {
                 sample = nil
+                paneChange = nil
                 pendingConfirmation = nil
             }
         } else if rectString.isEmpty && !pending {
@@ -440,7 +458,7 @@ final class CaretPalette {
             } else {
                 pendingConfirmation = nil
                 sample = Sample(rect: NSRectFromString(rectString), pid: owner, uptime: uptime)
-                staleSince = nil
+                paneChange = nil
                 if sample?.point(for: owner, now: now, focusedAt: focusedAt,
                                  screens: NSScreen.screens.map(\.frame)) != nil {
                     focus.confirmation = nil
@@ -472,37 +490,29 @@ final class CaretPalette {
             return nil
         }
         let now = ProcessInfo.processInfo.systemUptime
-        if isWaitingOnStaleSample(for: app.processIdentifier, now: now) {
-            IndicatorDiagnostics.record("helper.lookup pid=\(app.processIdentifier) point=nil reason=stale-pane-sample")
-            return nil
-        }
         let point = sample?.point(
             for: app.processIdentifier, now: now,
             focusedAt: focusedAt, screens: NSScreen.screens.map(\.frame),
-            caretPosition: layout.position,
+            paneChange: paneChange, caretPosition: layout.position,
             indicatorHeight: layout.height
         )
         IndicatorDiagnostics.record("helper.lookup pid=\(app.processIdentifier) point=\(String(describing: point)) samplePID=\(sample?.pid ?? 0) ageMs=\(sample.map { (now - $0.uptime) * 1000 } ?? -1) sampleRect=\(String(describing: sample?.rect)) focusedAt=\(focusedAt)")
         return point
     }
 
-    /// The terminal's focused pane changed: the last sample shows the previous pane's caret.
+    /// Watcher signals can be speculative. A probe with a PID confirms the pane changed.
     func markSampleStale(in pid: pid_t? = nil) {
         let now = ProcessInfo.processInfo.systemUptime
-        CaretLookups.shared.focusChanged(in: pid)
-        // A grace that ran out without a new sample is over: the next pane change starts another.
-        if let staleSince, now - staleSince < Self.staleGrace { return }
-        guard let sample, pid == nil || sample.pid == pid else { return }
-        staleSince = now
-        // Re-query once the grace ends so a pane switch the helper never resamples (no key event) still shows.
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.staleGrace) { [weak self] in self?.updates.send(()) }
-    }
-
-    private func isWaitingOnStaleSample(for pid: pid_t, now: TimeInterval) -> Bool {
-        guard let staleSince, let sample, sample.pid == pid, sample.uptime < staleSince else { return false }
-        if now - staleSince < Self.staleGrace { return true }
-        guard let pending = pendingConfirmation, pending.uptime > sample.uptime else { return false }
-        return pending.isCurrent(for: pid, now: now, focusedAt: focusedAt)
+        CaretLookups.shared.focusChanged(in: pid, confirmedAt: pid == nil ? nil : now)
+        guard isConnected, let owner = pid ?? sample?.pid,
+              focusApplication?.processIdentifier == owner else { return }
+        if pid == nil, paneChange?.isWaiting(for: owner, now: now) == true { return }
+        paneChange = PaneChange(pid: owner, uptime: now)
+        pendingConfirmation = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + PaneChange.grace) { [weak self] in
+            guard self?.paneChange?.uptime == now else { return }
+            self?.updates.send(())
+        }
     }
 
     enum Fallback { case available, waiting, suppressed }
@@ -525,7 +535,7 @@ final class CaretPalette {
             guard focusApplication?.processIdentifier == pid else { return .waiting }
             let now = ProcessInfo.processInfo.systemUptime
             if focus.isAwaitingConfirmation(for: pid, now: now, focusedAt: focusedAt)
-                || isWaitingOnStaleSample(for: pid, now: now) { return .waiting }
+                || paneChange?.isWaiting(for: pid, now: now) == true { return .waiting }
             guard textFocus.permitsCaret else { return .suppressed }
             return pendingConfirmation?.isCurrent(for: pid, now: now, focusedAt: focusedAt) == true
                 ? .waiting : .available
