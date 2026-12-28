@@ -1675,8 +1675,12 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
         backgroundCheckStartedWithDownloads = false
         restartCoordinator.reset()
         if let error {
-            // Rejecting a background check in mayPerform leaves the installer running.
-            if (error as? CocoaError)?.code != .userCancelled {
+            // Rejecting a check or failing to read the running installer's metadata
+            // leaves its install-on-quit request intact.
+            let failure = error as NSError
+            let failedToResume = failure.domain == SUSparkleErrorDomain
+                && failure.code == Int(SUError.resumeAppcastError.rawValue)
+            if !failedToResume, (error as? CocoaError)?.code != .userCancelled {
                 clearStagedUpdate()
             }
             clearSilentUpdateRestart()

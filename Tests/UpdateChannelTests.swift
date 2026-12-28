@@ -407,6 +407,36 @@ final class UpdateChannelTests: XCTestCase {
         XCTAssertEqual(preferences.updateStatus, .unchecked)
     }
 
+    func testFailedInstallerProbeKeepsTheStagedUpdateWarningThroughRetryAndDismissal() throws {
+        let (preferences, updater, _) = try makeStoppedUpdater()
+        let settings = try XCTUnwrap(preferences.updateUserDriverDelegate.updateChannel)
+        let stable = try makeStableItem()
+        preferences.setUpdateCheckFrequency(.weekly)
+        preferences.automaticallyDownloadsUpdates = true
+
+        try settings.updater(updater, mayPerform: .updatesInBackground)
+        settings.updater(updater, didFindValidUpdate: stable)
+        XCTAssertFalse(settings.updater(updater, willInstallUpdateOnQuit: stable) { XCTFail("Restart is off") })
+        settings.updater(updater, didFinishUpdateCycleFor: .updatesInBackground, error: nil)
+        preferences.automaticallyDownloadsUpdates = false
+        XCTAssertEqual(preferences.updateStatus, .pendingInstall)
+
+        try settings.updater(updater, mayPerform: .updates)
+        let error = NSError(domain: SUSparkleErrorDomain, code: Int(SUError.resumeAppcastError.rawValue))
+        settings.updater(updater, didAbortWithError: error)
+        settings.updater(updater, didFinishUpdateCycleFor: .updates, error: error)
+        XCTAssertEqual(preferences.updateStatus, .pendingInstall)
+
+        let state = try XCTUnwrap(SPUUserUpdateState(coder: UpdateStageCoder(.installing)))
+        try settings.updater(updater, mayPerform: .updates)
+        settings.updater(updater, didFindValidUpdate: stable)
+        preferences.updateUserDriverDelegate.standardUserDriverWillHandleShowingUpdate(true, forUpdate: stable, state: state)
+        settings.updater(updater, userDidMake: .dismiss, forUpdate: stable, state: state)
+        preferences.updateUserDriverDelegate.standardUserDriverWillFinishUpdateSession()
+        settings.updater(updater, didFinishUpdateCycleFor: .updates, error: nil)
+        XCTAssertEqual(preferences.updateStatus, .pendingInstall)
+    }
+
     func testDisablingAutomaticDownloadsVetoesRestartButKeepsInstallOnQuitWarning() throws {
         let (preferences, updater, _) = try makeStoppedUpdater()
         let settings = try XCTUnwrap(preferences.updateUserDriverDelegate.updateChannel)
