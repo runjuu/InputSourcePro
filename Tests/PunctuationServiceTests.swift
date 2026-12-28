@@ -62,6 +62,7 @@ final class PunctuationServiceTests: XCTestCase {
     func testStoppingWhileTheTapIsBeingReenabledLeavesItDisabled() throws {
         for type in [CGEventType.tapDisabledByTimeout, .tapDisabledByUserInput] {
             let fake = FakeTapSystem()
+            waitForThreadsAfterTest(fake)
             let tap = try XCTUnwrap(PunctuationTap(place: .headInsertEventTap, isCJKVR: true, system: fake.system))
             fake.beforeEnabling = { tap.stop() }
             XCTAssertTrue(fake.send(type, try makeEvent()))
@@ -103,17 +104,23 @@ final class PunctuationServiceTests: XCTestCase {
     }
 
     private func makeService(_ fake: FakeTapSystem, isCJKVR: @escaping @MainActor () -> Bool) throws -> PunctuationService {
-        // A tap thread that outlives its test would be counted by the next one.
-        addTeardownBlock { @MainActor in
-            for _ in 0 ..< 500 where fake.ports.contains(where: CFMachPortIsValid) {
-                try await Task.sleep(nanoseconds: 10_000_000)
-            }
-        }
+        waitForThreadsAfterTest(fake)
         return PunctuationService(
             preferencesVM: try ApplicationVMTerminalTests.inMemoryPreferencesVM(),
             tapSystem: fake.system,
             readIsCJKVR: isCJKVR
         )
+    }
+
+    /// A tap thread that outlives its test would be counted by the next one.
+    private func waitForThreadsAfterTest(_ fake: FakeTapSystem) {
+        addTeardownBlock { @MainActor in
+            for _ in 0 ..< 500 where fake.ports.contains(where: CFMachPortIsValid) {
+                try await Task.sleep(nanoseconds: 10_000_000)
+            }
+            // Invalidating the port is the last thing the thread does before it exits.
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
     }
 
     private func expectTapThreadExits(_ count: Int) -> XCTestExpectation {
