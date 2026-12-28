@@ -308,6 +308,10 @@
 "Display the input source when Caps Lock changes, with a symbol while it is on." = "Display the input source when Caps Lock changes, with a symbol while it is on.";
 "Caps Lock On" = "Caps Lock On";
 
+"Automatically download and install updates" = "Automatically Download and Install Updates";
+"Download updates in the background and install them when the app quits." = "Download updates in the background and install them when the app quits.";
+"Automatically restart after installing" = "Automatically Restart After Installing";
+"When an automatic update is ready, restart silently in the background once idle without opening Settings." = "When an automatic update is ready, restart silently in the background once idle without opening Settings.";
 "Receive beta updates" = "Receive Beta Updates";
 "Stable updates resume when a newer stable build is available." = "Stable updates resume when a newer stable build is available.";
 

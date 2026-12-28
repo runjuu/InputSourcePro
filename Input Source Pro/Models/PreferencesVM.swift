@@ -61,6 +61,17 @@ final class PreferencesVM: ObservableObject {
         }
     }
 
+    var automaticallyRestartsAfterUpdate: Bool {
+        get { updateChannel.automaticallyRestartsAfterUpdate }
+        set {
+            let previous = updateChannel.automaticallyRestartsAfterUpdate
+            guard previous != newValue else { return }
+            objectWillChange.send()
+            updateChannel.automaticallyRestartsAfterUpdate = newValue
+            undoManager.registerUndo(withTarget: self) { $0.automaticallyRestartsAfterUpdate = previous }
+        }
+    }
+
     var updaterController: SPUStandardUpdaterController?
 
     private(set) var isUserInitiatedUpdateSessionInProgress = false
@@ -127,6 +138,13 @@ final class PreferencesVM: ObservableObject {
 
     @Published
     private(set) var updateCheckFrequency: UpdateCheckFrequency = .manual
+
+    @Published
+    private(set) var automaticallyDownloadsUpdates = false
+
+    var canAutomaticallyRestartAfterUpdate: Bool {
+        updateCheckFrequency != .manual && automaticallyDownloadsUpdates
+    }
 
     init(
         permissionsVM: PermissionsVM,
@@ -425,6 +443,10 @@ extension PreferencesVM {
 extension PreferencesVM {
     func setupAutoUpdate(startingUpdater: Bool) {
         updateChannel.$status.assign(to: &$updateStatus)
+        updateChannel.isAutomaticRestartEnabled = { [weak self] in
+            guard let self else { return false }
+            return self.automaticallyRestartsAfterUpdate && self.canAutomaticallyRestartAfterUpdate
+        }
         let controller = SPUStandardUpdaterController(
             startingUpdater: startingUpdater,
             updaterDelegate: updateChannel,
@@ -447,9 +469,17 @@ extension PreferencesVM {
             .removeDuplicates()
             .assign(to: &$updateCheckFrequency)
 
+        updater.publisher(for: \.automaticallyDownloadsUpdates)
+            .removeDuplicates()
+            .assign(to: &$automaticallyDownloadsUpdates)
+
         updater.publisher(for: \.canCheckForUpdates)
             .debounce(for: 0.5, scheduler: DispatchQueue.main)
             .assign(to: &$canChecksForUpdates)
+    }
+
+    func consumeSilentUpdateRestart(now: Date = Date()) -> Bool {
+        updateChannel.consumeSilentUpdateRestart(now: now)
     }
 
     func checkUpdates() {
@@ -480,8 +510,25 @@ extension PreferencesVM {
         if automatic != updater.automaticallyChecksForUpdates {
             updater.automaticallyChecksForUpdates = automatic
         }
+        if !automatic {
+            updateChannel.cancelPendingAutomaticRestart()
+        }
         undoManager.registerUndo(withTarget: self) { vm in
             vm.setUpdateSchedule(automatic: previousAutomatic, interval: previousInterval)
+        }
+    }
+
+    func setAutomaticallyDownloadsUpdates(_ enabled: Bool) {
+        guard let updater = updaterController?.updater, updater.automaticallyChecksForUpdates else { return }
+        let previous = updater.automaticallyDownloadsUpdates
+        guard enabled != previous else { return }
+
+        updater.automaticallyDownloadsUpdates = enabled
+        if !enabled {
+            updateChannel.cancelPendingAutomaticRestart()
+        }
+        undoManager.registerUndo(withTarget: self) { vm in
+            vm.setAutomaticallyDownloadsUpdates(previous)
         }
     }
 }
@@ -1204,10 +1251,131 @@ enum UpdateStatus: Equatable {
 }
 
 @MainActor
+final class AutomaticUpdateRestartCoordinator {
+    nonisolated static let defaultMinimumIdleDuration: TimeInterval = 5
+    nonisolated static let defaultPollInterval: TimeInterval = 2
+    private nonisolated static let anyInputEventType = CGEventType(rawValue: ~0)!
+
+    private let minimumIdleDuration: TimeInterval
+    private let pollInterval: TimeInterval
+    private let now: () -> Date
+    private let secondsSinceLastInput: () -> TimeInterval
+    private let canRestartNow: @MainActor () -> Bool
+    private let isAutoRestartEnabled: @MainActor () -> Bool
+    private let onWillTriggerSilentRestart: @MainActor (Date) -> Void
+
+    private var pendingInstallHandler: (() -> Void)?
+    private var pollTimer: Timer?
+
+    var hasPendingInstall: Bool {
+        pendingInstallHandler != nil
+    }
+
+    init(
+        minimumIdleDuration: TimeInterval = AutomaticUpdateRestartCoordinator.defaultMinimumIdleDuration,
+        pollInterval: TimeInterval = AutomaticUpdateRestartCoordinator.defaultPollInterval,
+        now: @escaping () -> Date = Date.init,
+        secondsSinceLastInput: @escaping () -> TimeInterval = {
+            CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: AutomaticUpdateRestartCoordinator.anyInputEventType)
+        },
+        canRestartNow: @escaping @MainActor () -> Bool = {
+            AutomaticUpdateRestartCoordinator.defaultCanRestartNow()
+        },
+        isAutoRestartEnabled: @escaping @MainActor () -> Bool,
+        onWillTriggerSilentRestart: @escaping @MainActor (Date) -> Void
+    ) {
+        self.minimumIdleDuration = minimumIdleDuration
+        self.pollInterval = pollInterval
+        self.now = now
+        self.secondsSinceLastInput = secondsSinceLastInput
+        self.canRestartNow = canRestartNow
+        self.isAutoRestartEnabled = isAutoRestartEnabled
+        self.onWillTriggerSilentRestart = onWillTriggerSilentRestart
+    }
+
+    deinit {
+        pollTimer?.invalidate()
+    }
+
+    static func defaultCanRestartNow() -> Bool {
+        let isPreferencesVisible = NSApp.windows.contains {
+            $0.isVisible && $0.windowController is PreferencesWindowController
+        }
+        return !isPreferencesVisible
+            && NSApp.modalWindow == nil
+            && !CaretHelperManager.shared.isBusy
+            && !InputSourceSwitcher.isHandlingTemporaryInputWindowActivation
+    }
+
+    func scheduleInstall(_ immediateInstallHandler: @escaping () -> Void) -> Bool {
+        guard isAutoRestartEnabled() else {
+            cancel()
+            return false
+        }
+
+        pendingInstallHandler = immediateInstallHandler
+        attemptInstallIfReady()
+
+        if pendingInstallHandler != nil && pollTimer == nil {
+            let timer = Timer(timeInterval: pollInterval, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.attemptInstallIfReady()
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            pollTimer = timer
+        }
+
+        return true
+    }
+
+    func attemptInstallIfReady() {
+        guard let handler = pendingInstallHandler else {
+            cancel()
+            return
+        }
+
+        guard isAutoRestartEnabled() else {
+            cancel()
+            return
+        }
+
+        guard canRestartNow(), secondsSinceLastInput() >= minimumIdleDuration else {
+            return
+        }
+
+        cancel()
+        onWillTriggerSilentRestart(now())
+        handler()
+    }
+
+    func cancel() {
+        pollTimer?.invalidate()
+        pollTimer = nil
+        pendingInstallHandler = nil
+    }
+}
+
+@MainActor
 final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
     static let preferenceKey = "receivesBetaUpdates"
+    static let autoRestartPreferenceKey = "automaticallyRestartsAfterUpdate"
+    static let silentRestartTimestampKey = "silentUpdateRestartTimestamp"
+    static let silentRestartValidityWindow: TimeInterval = 10 * 60
+    static let silentRestartFutureClockSkewTolerance: TimeInterval = 60
+
     private let defaults: UserDefaults
     @Published private(set) var status: UpdateStatus = .unchecked
+    var isAutomaticRestartEnabled: (() -> Bool)?
+    private(set) lazy var restartCoordinator = AutomaticUpdateRestartCoordinator(
+        isAutoRestartEnabled: { [weak self] in
+            guard let self else { return false }
+            return self.isAutomaticRestartEnabled?() ?? self.automaticallyRestartsAfterUpdate
+        },
+        onWillTriggerSilentRestart: { [weak self] now in
+            self?.markSilentUpdateRestart(now: now)
+        }
+    )
 
     init(defaults: UserDefaults = .standard, isBetaBuild: Bool = Bundle.main.isBetaBuild) {
         self.defaults = defaults
@@ -1226,8 +1394,42 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
         }
     }
 
+    var automaticallyRestartsAfterUpdate: Bool {
+        get { defaults.bool(forKey: Self.autoRestartPreferenceKey) }
+        set {
+            guard newValue != automaticallyRestartsAfterUpdate else { return }
+            defaults.set(newValue, forKey: Self.autoRestartPreferenceKey)
+            if !newValue {
+                restartCoordinator.cancel()
+            }
+        }
+    }
+
     var feedURL: String {
         "https://inputsource.pro/\(receivesBetaUpdates ? "beta" : "stable")/appcast.xml"
+    }
+
+    func markSilentUpdateRestart(now: Date = Date()) {
+        defaults.set(now.timeIntervalSinceReferenceDate, forKey: Self.silentRestartTimestampKey)
+    }
+
+    func clearSilentUpdateRestart() {
+        defaults.removeObject(forKey: Self.silentRestartTimestampKey)
+    }
+
+    @discardableResult
+    func consumeSilentUpdateRestart(now: Date = Date()) -> Bool {
+        guard defaults.object(forKey: Self.silentRestartTimestampKey) != nil else {
+            return false
+        }
+        let timestamp = defaults.double(forKey: Self.silentRestartTimestampKey)
+        defaults.removeObject(forKey: Self.silentRestartTimestampKey)
+        let age = now.timeIntervalSince(Date(timeIntervalSinceReferenceDate: timestamp))
+        return age >= -Self.silentRestartFutureClockSkewTolerance && age <= Self.silentRestartValidityWindow
+    }
+
+    func cancelPendingAutomaticRestart() {
+        restartCoordinator.cancel()
     }
 
     func feedURLString(for updater: SPUUpdater) -> String? {
@@ -1260,6 +1462,32 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
     func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
         if status == .checking {
             status = .unchecked
+        }
+    }
+
+    func updater(
+        _ updater: SPUUpdater,
+        willInstallUpdateOnQuit _: SUAppcastItem,
+        immediateInstallationBlock immediateInstallHandler: @escaping () -> Void
+    ) -> Bool {
+        guard automaticallyRestartsAfterUpdate,
+              updater.automaticallyChecksForUpdates,
+              updater.automaticallyDownloadsUpdates
+        else {
+            return false
+        }
+
+        return restartCoordinator.scheduleInstall(immediateInstallHandler)
+    }
+
+    func updater(
+        _: SPUUpdater,
+        didFinishUpdateCycleFor _: SPUUpdateCheck,
+        error: Error?
+    ) {
+        restartCoordinator.cancel()
+        if error != nil {
+            clearSilentUpdateRestart()
         }
     }
 }
