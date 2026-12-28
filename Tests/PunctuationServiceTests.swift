@@ -515,6 +515,37 @@ final class PunctuationServiceTests: XCTestCase {
         XCTAssertEqual(fake.converted.suffix(3).map { $0.map(text) }, [";", ":", nil])
     }
 
+    func testLayoutChangeWhileTranslatingKeysDiscardsTheInconsistentMap() throws {
+        let fake = makeTapSystem()
+        var system = fake.system
+        var source: String? = "Russian"
+        var builds = 0
+        system.readKeys = {
+            builds += 1
+            if builds == 1 {
+                source = nil // The German layout took effect before its notification.
+                return [UInt16(kVK_ANSI_Semicolon): ("ö", "Ö")]
+            }
+            return [UInt16(kVK_ANSI_Semicolon): ("ж", "Ж")]
+        }
+        let service = PunctuationService(
+            preferencesVM: try ApplicationVMTerminalTests.inMemoryPreferencesVM(),
+            tapSystem: system, readCJKVRSource: { source }
+        )
+        service.enable(for: 42)
+        defer { service.disable() }
+
+        let key = try makeEvent(kVK_ANSI_Semicolon)
+        key.keyboardSetUnicodeString(stringLength: 1, unicodeString: Array("ö".utf16))
+        XCTAssertTrue(fake.send(.keyDown, key))
+        source = "Russian"
+        service.refreshInputSource()
+        key.keyboardSetUnicodeString(stringLength: 1, unicodeString: Array("ж".utf16))
+        XCTAssertTrue(fake.send(.keyDown, key))
+        XCTAssertEqual(builds, 2)
+        XCTAssertEqual(fake.converted.map { $0.map(text) }, [nil, ";"])
+    }
+
     func testManualLayoutSwitchDuringAStallCannotUseAnOldPunctuationSample() throws {
         let fake = makeTapSystem()
         var actualIsCJKVR = true
@@ -532,7 +563,7 @@ final class PunctuationServiceTests: XCTestCase {
         fake.advanceTime(by: 0.7)
         let key = try makeEvent(kVK_ANSI_Semicolon)
         XCTAssertTrue(fake.send(.keyDown, key))
-        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(reads, 2)
         XCTAssertEqual(fake.converted.map { $0.map(text) }, [nil])
         service.refreshInputSource()
         XCTAssertTrue(fake.send(.keyDown, key))
@@ -581,7 +612,7 @@ final class PunctuationServiceTests: XCTestCase {
         let source = InputSource.getCurrentInputSource().tisInputSource
         service.enable(for: 42)
         defer { service.disable() }
-        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(reads, 2)
 
         // The next activation starts before the previous completion is sent.
         let deadline = fake.system.now() + 0.3
@@ -590,15 +621,58 @@ final class PunctuationServiceTests: XCTestCase {
             return noErr
         }
         XCTAssertLessThan(fake.system.now(), deadline)
-        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(reads, 2)
 
         // The 1 s heartbeat and a delayed system notification take this path.
         service.refreshInputSource()
         XCTAssertLessThan(fake.system.now(), deadline)
-        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(reads, 2)
         busy = false
         InputSourceSwitcher.selectInputSource(source, reason: "finished") { _ in noErr }
-        XCTAssertEqual(reads, 2)
+        XCTAssertEqual(reads, 4)
+    }
+
+    func testLateDeliveryRefreshesPunctuationAfterTheLastQueuedSelection() throws {
+        for hasReplacement in [false, true] {
+            let fake = makeTapSystem()
+            var queue = InputSourceSwitcher.PrivateSelectionQueue<String>()
+            let request = PrivateInputSourceSelector.Request(pid: 42, data: Data(), deadline: 1)
+            queue.begin(request, target: "Chinese", current: "US", origin: .shortcut)
+            var source = "US"
+            var reads = [String]()
+            let service = PunctuationService(
+                preferencesVM: try ApplicationVMTerminalTests.inMemoryPreferencesVM(),
+                tapSystem: fake.system, directActivationInProgress: { queue.isBusy },
+                readCJKVRSource: {
+                    reads.append(source)
+                    return source == "Chinese" ? source : nil
+                }
+            )
+            service.enable(for: 42)
+            defer { service.disable() }
+
+            let wait = queue.finish(
+                request, current: source, result: .failure(.transport(kCFMessagePortReceiveTimeout)),
+                waitForDelivery: {}, fallback: { _ in XCTFail("Late delivery is still possible") }
+            )
+            InputSourceSwitcher.performSelectionAndRefreshLayout(wait)
+            source = "Chinese"
+            // A notification observes the selection before the queue's deadline.
+            XCTAssertFalse(queue.isUnexpectedSource(source))
+            service.refreshInputSource()
+            XCTAssertTrue(reads.isEmpty)
+            if hasReplacement {
+                queue.enqueue(target: "German", current: source) { source = "German" }
+            }
+
+            let next = queue.release(request, current: source)
+            if !hasReplacement { XCTAssertNil(next) }
+            InputSourceSwitcher.performSelectionAndRefreshLayout(next)
+            XCTAssertFalse(queue.isBusy)
+            XCTAssertEqual(reads.first, hasReplacement ? "German" : "Chinese")
+            XCTAssertTrue(fake.send(.keyDown, try makeEvent()))
+            XCTAssertEqual(fake.converted.map { $0.map(text) }, [hasReplacement ? nil : ","])
+        }
     }
 
     func testTapStartingDuringDirectActivationWaitsForTheCompletedLayout() throws {
@@ -625,7 +699,7 @@ final class PunctuationServiceTests: XCTestCase {
         busy = false
         InputSourceSwitcher.selectInputSource(source, reason: "finished") { _ in noErr }
         XCTAssertTrue(fake.send(.keyDown, try makeEvent()))
-        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(reads, 2)
         XCTAssertEqual(fake.converted.map { $0.map(text) }, [nil, nil, ","])
     }
 

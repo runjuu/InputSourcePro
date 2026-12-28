@@ -516,9 +516,6 @@ enum InputSourceSwitcher {
                 }
             }
             PrivateInputSourceSelector.select(request) { result in
-                // A synchronous layout refresh must not use the remaining
-                // request deadline before we decide whether to fall back.
-                defer { layoutUpdate.send(.refresh) }
                 IndicatorDiagnostics.record("switch.directActivation pid=\(request.pid) result=\(result)")
                 let actual = InputSource.getCurrentInputSource()
                 let isValid = pendingPrivateSelection === request && request.validationFailure(
@@ -535,16 +532,23 @@ enum InputSourceSwitcher {
                         DispatchQueue.main.asyncAfter(deadline: .now() + remaining) {
                             let current = InputSource.getCurrentInputSource()
                             let next = privateSelectionQueue.release(request, current: current)
-                            next?()
+                            performSelectionAndRefreshLayout(next)
                         }
                     }
                 ) { reason in
                     selectInputSource(source, reason: reason)
                 }
                 if pendingPrivateSelection === request { clearPrivateSelectionRequest() }
-                nextSelection?()
+                performSelectionAndRefreshLayout(nextSelection)
             }
         }
+    }
+
+    // Reconciliation may already have observed a late delivery while layout
+    // reads were suspended. Refresh even if release returns no further work.
+    static func performSelectionAndRefreshLayout(_ selection: (() -> Void)?) {
+        selection?()
+        layoutUpdate.send(.refresh)
     }
 
     private static func cancelPrivateSelection(current: InputSource? = nil) {

@@ -55,10 +55,17 @@ class PunctuationService: ObservableObject {
         }
         // Only translate the mapped keys on a layout change. Neither TIS nor
         // AppKit may be consulted by the event tap while the main thread is busy.
-        let keys = layout.flatMap { $0.source == source ? $0.keys : nil } ?? tapSystem.readKeys()
-        guard revision == layoutRevision else { return }
-        layout = (source, keys)
-        tap.setLayout(keys, validUntil: started + PunctuationTap.sourceLifetime)
+        if layout?.source != source {
+            layout = nil
+            tap.setLayout(nil)
+            let keys = tapSystem.readKeys()
+            // AppKit may have translated keys for a newly selected source
+            // before its notification reaches the main run loop.
+            guard revision == layoutRevision, !directActivationInProgress(),
+                  readCJKVRSource() == source, revision == layoutRevision else { return }
+            layout = (source, keys)
+        }
+        tap.setLayout(layout?.keys, validUntil: started + PunctuationTap.sourceLifetime)
     }
 
     struct Decision {
