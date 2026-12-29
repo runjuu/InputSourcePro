@@ -1,3 +1,4 @@
+import AXSwift
 import Combine
 import CoreData
 import KeyboardShortcuts
@@ -247,8 +248,11 @@ final class ApplicationVMTerminalTests: XCTestCase {
     }
 
     func testEarlyShortcutWaitsForPaneIdentityAfterGracePeriod() throws {
-        enum Timing { case beforeGrace, afterGrace, afterMove }
-        for (newPane, timing) in [("first", Timing.beforeGrace), ("second", .beforeGrace), ("second", .afterGrace), ("second", .afterMove)] {
+        enum Timing { case beforeGrace, afterGrace, afterMove, afterTitle }
+        for (newPane, timing) in [
+            ("first", Timing.beforeGrace), ("second", .beforeGrace), ("second", .afterGrace),
+            ("second", .afterMove), ("second", .afterTitle)
+        ] {
             let editor = FakeApp(bundleIdentifier: "test.editor", pid: 999_207)
             let terminal = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_208)
             let preferences = try Self.inMemoryPreferencesVM()
@@ -256,6 +260,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
             let probing = DispatchSemaphore(value: 0)
             let release = DispatchSemaphore(value: 0)
             defer { release.signal() }
+            let changes = PassthroughSubject<NSRunningApplication.WatchAXOutput, Never>()
             var initial = true
             let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
                 frontmostApplication: { front }, focusedApplication: { nil },
@@ -274,7 +279,8 @@ final class ApplicationVMTerminalTests: XCTestCase {
                     }
                     return TerminalReading(program: nil, pane: newPane)
                 },
-                terminalPanelFocus: Self.standardTerminalWindow
+                terminalPanelFocus: Self.standardTerminalWindow,
+                terminalChanges: { _, _ in changes.eraseToAnyPublisher() }
             ))
             var updates = 0
             let subscription = vm.$appKind.dropFirst().sink { _ in updates += 1 }
@@ -290,6 +296,12 @@ final class ApplicationVMTerminalTests: XCTestCase {
             Self.waitUntil("the grace timer publishes the terminal") { updates == 1 }
             XCTAssertTrue(vm.isResolvingTerminal(terminal))
             if timing == .afterGrace { vm.noteEarlyShortcut(in: terminal) }
+            if timing == .afterTitle {
+                // The old read is still running. Only the title has told us
+                // to check the new pane before the user presses a shortcut.
+                changes.send((terminal, .titleChanged))
+                vm.noteEarlyShortcut(in: terminal)
+            }
             release.signal()
             if timing == .afterMove {
                 Self.waitUntil("the replacement probe has started") { probing.wait(timeout: .now()) == .success }
@@ -298,7 +310,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
             }
             Self.waitUntil("the definitive pane is published") { updates >= 2 }
             XCTAssertFalse(vm.isResolvingTerminal(terminal))
-            XCTAssertEqual(vm.shortcutContextRevision == before, timing == .afterMove || newPane == "first")
+            XCTAssertEqual(vm.shortcutContextRevision == before, timing == .afterTitle || timing == .afterMove || newPane == "first")
         }
     }
 

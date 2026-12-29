@@ -553,6 +553,7 @@ final class CJKVSourceReconciliationTests: XCTestCase {
         for delivered in [false, true] {
             var state = Core.Snapshot<Int, InputSource, String>(appKind: 1, inputSource: original, inputSourceChangeReason: "system")
             var actual = original
+            var bounce: UUID?
             var saved: [InputSource] = []
             var reasons: [Core.CacheReason] = []
             let deps = Core.Dependencies<Int, InputSource, String>(
@@ -560,7 +561,7 @@ final class CJKVSourceReconciliationTests: XCTestCase {
                 rule: { _ in (original, "rule") },
                 select: { target, _, origin in
                     if origin == .shortcut {
-                        _ = InputSourceSwitcher.temporarySelection.begin(target: target, temporary: original)
+                        bounce = InputSourceSwitcher.temporarySelection.begin(target: target, temporary: original)
                     }
                     return true
                 },
@@ -576,12 +577,108 @@ final class CJKVSourceReconciliationTests: XCTestCase {
             state = Core.reduce(state, .switchInputSourceByShortcut(requested), deps: deps)
             state = Core.reduce(state, .appChanged(2), deps: deps)
             XCTAssertTrue(saved.isEmpty)
-            InputSourceSwitcher.temporarySelection.cancel()
             if delivered { actual = requested }
-            state = Core.reduce(state, .inputSourceChanged(actual), deps: deps)
+            let observation = InputSourceSwitcher.reconciliationRequested.sink {
+                state = Core.reduce(state, .inputSourceChanged(actual), deps: deps)
+            }
+            defer { observation.cancel() }
+            InputSourceSwitcher.cancelShortcutBounce(try XCTUnwrap(bounce))
             XCTAssertEqual(state.inputSource, actual)
             XCTAssertEqual(saved, [actual])
             XCTAssertEqual(reasons, [delivered ? .shortcut : .selection])
+        }
+    }
+
+    func testBounceChecksFocusBeforeTheFirstSelection() {
+        let source = InputSource.getCurrentInputSource().tisInputSource
+        var selections = 0
+        let result = InputSourceSwitcher.beginShortcutBounce(
+            target: source, temporary: source,
+            select: { _, _ in
+                selections += 1
+                return noErr
+            },
+            isStillFocused: { false }
+        )
+        XCTAssertEqual(result, .rejected)
+        XCTAssertEqual(selections, 0)
+    }
+
+    func testFirstPaneRespectsAManualReturnFromTheTemporaryKeyboard() {
+        typealias Core = SourceReconciliationCore
+        for paneFirst in [true, false] {
+            for posted in [true, false] {
+                var bounce = InputSourceSwitcher.TemporarySelection<String>()
+                var id: UUID?
+                var actual = "D"
+                var picked: [String] = []
+                var saved: [String] = []
+                let deps = Core.Dependencies<Int, String, String>(
+                    readActual: { bounce.sourceForReconciliation(actual) },
+                    rule: { _ in ("C", "pane") },
+                    select: { target, _, origin in
+                        picked.append(target)
+                        if origin == .shortcut {
+                            id = bounce.begin(target: target, temporary: "A", baseline: actual)
+                        }
+                        return true
+                    },
+                    cache: { _, source, _ in saved.append(source) },
+                    noChanges: "none", system: "system", shortcut: "shortcut",
+                    keyboardOwner: { $0 == 1 ? .otherApp(2) : .current },
+                    sameApplication: ==, pendingShortcut: { bounce.pendingShortcut }
+                )
+                var state = Core.Snapshot<Int, String, String>(appKind: 1, inputSource: actual, inputSourceChangeReason: "system")
+                state = Core.reduce(state, .switchInputSourceByShortcut("B"), deps: deps)
+                guard let id else { return XCTFail("No bounce") }
+                if !paneFirst { actual = "A" }
+                state = Core.reduce(state, .appChanged(2), deps: deps)
+                XCTAssertTrue(saved.isEmpty)
+                if paneFirst {
+                    actual = "A"
+                    state = Core.reduce(state, .inputSourceChanged(bounce.sourceForReconciliation(actual)), deps: deps)
+                }
+                if posted { bounce.beginReturn(id) }
+                actual = "D"
+                state = Core.reduce(state, .inputSourceChanged(bounce.sourceForReconciliation(actual)), deps: deps)
+                XCTAssertEqual(state.inputSource, "D")
+                XCTAssertEqual(picked, ["B"])
+                XCTAssertEqual(saved, ["D"])
+            }
+        }
+    }
+
+    func testLeavingASilentTerminalKeepsOnlyAConfirmedShortcut() {
+        typealias Core = SourceReconciliationCore
+        for beforeGrace in [true, false] {
+            for delayed in [true, false] {
+                for confirmed in [true, false] where delayed || confirmed {
+                    var focused = 2
+                    var pending = delayed ? Core.ShortcutAttempt(target: "B", baseline: "A") : nil
+                    var saved: [Int: String] = [:]
+                    let deps = Core.Dependencies<Int, String, String>(
+                        readActual: { "A" }, rule: { _ in nil }, select: { _, _, _ in true },
+                        cache: { app, source, _ in saved[app] = source },
+                        noChanges: "none", system: "system", shortcut: "shortcut",
+                        keyboardOwner: { $0 == focused ? .current : .otherApp(focused) },
+                        sameApplication: ==, isResolvingContext: { $0 == 2 && focused == 2 },
+                        pendingShortcut: { pending }
+                    )
+                    var state = Core.Snapshot<Int, String, String>(
+                        appKind: beforeGrace ? 1 : 2, inputSource: "A", inputSourceChangeReason: "system"
+                    )
+                    state = Core.reduce(state, .switchInputSourceByShortcut("B"), deps: deps)
+                    if beforeGrace { state = Core.reduce(state, .appChanged(2), deps: deps) }
+                    if delayed, confirmed {
+                        pending = nil
+                        state = Core.reduce(state, .inputSourceChanged("B"), deps: deps)
+                    }
+                    XCTAssertTrue(saved.isEmpty)
+                    focused = 3
+                    _ = Core.reduce(state, .appChanged(3), deps: deps)
+                    XCTAssertEqual(saved[2], confirmed ? "B" : nil)
+                }
+            }
         }
     }
 

@@ -48,6 +48,7 @@ final class ApplicationVM: ObservableObject {
         private var pane: String?
         private var probe = 0
         private var shortcutProbe = 0
+        private var firstProbeAfterTitleChange = 0
 
         var firstPane: String? { lock.withLock { pane } }
         var hasStarted: Bool { lock.withLock { probe > 0 } }
@@ -60,9 +61,15 @@ final class ApplicationVM: ObservableObject {
             }
         }
 
+        func titleChanged() {
+            // A title can be the only signal of a pane change. An older
+            // read cannot identify the pane for a press after that signal.
+            lock.withLock { firstProbeAfterTitleChange = probe + 1 }
+        }
+
         func noteShortcut() {
             lock.withLock {
-                shortcutProbe = probe
+                shortcutProbe = max(probe, firstProbeAfterTitleChange)
                 pane = nil
             }
         }
@@ -165,6 +172,14 @@ final class ApplicationVM: ObservableObject {
         /// Asks a terminal for its focused pane; runs off the main thread.
         var probedProgram: (Terminal, pid_t) -> TerminalReading
         var terminalPanelFocus: TerminalPanelFocus.Environment
+        var terminalChanges: @MainActor (NSRunningApplication, Terminal) -> AnyPublisher<NSRunningApplication.WatchAXOutput, Never> = { app, terminal in
+            app.watchAX([
+                .focusedUIElementChanged,
+                .focusedWindowChanged,
+                .titleChanged,
+                .windowCreated,
+            ], [.application, .window], attachImmediately: terminal == .rex)
+        }
         var terminalWatcher: TerminalWatcher.Environment = .live()
         var readContext: @MainActor (NSRunningApplication, PreferencesVM) -> AppKind = {
             .from($0, preferencesVM: $1)
@@ -1116,18 +1131,14 @@ extension ApplicationVM {
         // Re-ask which pane has focus on activation and on AX changes: a tab
         // or split switch may announce itself only as a title change, and
         // Alacritty's only per-window signal is a window switch.
-        let axChanges = app.watchAX([
-            .focusedUIElementChanged,
-            .focusedWindowChanged,
-            .titleChanged,
-            .windowCreated,
-        ], [.application, .window], attachImmediately: terminal == .rex)
+        let axChanges = environment.terminalChanges(app, terminal)
             .filter { $0.notification != .windowCreated }
             .share()
         // A program that animates the window title (an agent's spinner) changes it several
         // times a second for as long as it works, so titles ask less often than focus does.
         let titleChanges = axChanges
             .filter { $0.notification == .titleChanged }
+            .handleEvents(receiveOutput: { [weak self] _ in self?.pendingTerminalLookup?.titleChanged() })
             .mapToVoid()
             .throttle(for: .seconds(Self.terminalTitleProbeInterval), scheduler: DispatchQueue.main, latest: true)
             .handleEvents(receiveOutput: { [weak self] _ in self?.terminalFocusDidChange() })

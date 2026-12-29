@@ -23,6 +23,8 @@ enum InputSourceSwitcher {
         private var unconfirmed: (baseline: Source, target: Source, origin: InputSourceSelectionOrigin)?
         private let observations = PassthroughSubject<Void, Never>()
 
+        func reconcile() { observations.send() }
+
         var reconciliationRequested: AnyPublisher<Void, Never> { observations.eraseToAnyPublisher() }
 
         var isBusy: Bool { active != nil }
@@ -187,11 +189,13 @@ enum InputSourceSwitcher {
     }
 
     struct TemporarySelection<Source: Equatable> {
-        private var pending: (id: UUID, target: Source, temporary: Source, baseline: Source?, pid: pid_t?)?
+        private var pending: (
+            id: UUID, target: Source, temporary: Source, pid: pid_t?,
+            attempt: SourceReconciliationCore.ShortcutAttempt<Source>
+        )?
         private var postedReturn = false
         var pendingShortcut: SourceReconciliationCore.ShortcutAttempt<Source>? {
-            guard isPending, let pending else { return nil }
-            return .init(target: pending.target, baseline: pending.baseline ?? pending.temporary, temporary: pending.temporary)
+            isPending ? pending?.attempt : nil
         }
 
         var isPending: Bool { pending != nil }
@@ -200,19 +204,25 @@ enum InputSourceSwitcher {
 
         mutating func begin(target: Source, temporary: Source, baseline: Source? = nil, pid: pid_t? = nil) -> UUID {
             let id = UUID()
-            pending = (id, target, temporary, baseline, pid)
+            let attempt = SourceReconciliationCore.ShortcutAttempt(
+                target: target, baseline: baseline ?? temporary, temporary: temporary
+            )
+            pending = (id, target, temporary, pid, attempt)
             postedReturn = false
             return id
         }
 
         mutating func beginReturn(_ id: UUID) {
             guard owns(id) else { return }
+            if let pending { pending.attempt.baseline = pending.temporary }
             postedReturn = true
         }
 
-        mutating func finish(_ id: UUID) {
-            guard pending?.id == id else { return }
+        @discardableResult
+        mutating func finish(_ id: UUID) -> Bool {
+            guard pending?.id == id else { return false }
             pending = nil
+            return true
         }
 
         mutating func cancel() {
@@ -226,11 +236,14 @@ enum InputSourceSwitcher {
                 cancel()
                 return actual
             }
-            if !postedReturn, actual == pending.baseline { return pending.target }
+            if !postedReturn, actual == pending.attempt.baseline { return pending.target }
             if actual != pending.temporary, actual != pending.target {
                 cancel()
                 return actual
             }
+            // The pane can still be holding this attempt. After seeing
+            // either switch, a return to the original keyboard is manual.
+            pending.attempt.baseline = pending.temporary
             // Only a target observed after posting confirms the return.
             if postedReturn, actual == pending.target { finish(pending.id) }
             return actual == pending.temporary ? pending.target : actual
@@ -747,7 +760,7 @@ enum InputSourceSwitcher {
             temporary: InputSource(tisInputSource: temporary),
             baseline: InputSource.getCurrentInputSource(), pid: pid
         )
-        guard select(target, "CJKV target") == noErr else {
+        guard isStillFocused(), select(target, "CJKV target") == noErr else {
             temporarySelection.finish(id)
             return .rejected
         }
@@ -759,7 +772,7 @@ enum InputSourceSwitcher {
     }
 
     static func cancelShortcutBounce(_ id: UUID) {
-        temporarySelection.finish(id)
+        if temporarySelection.finish(id) { privateSelectionQueue.reconcile() }
         layoutUpdate.send(.refresh)
     }
 
@@ -801,7 +814,9 @@ enum InputSourceSwitcher {
             }
             temporarySelection.beginReturn(selectionID)
             triggerShortcut(previousShortcut, pid: pid, selectionID: selectionID, onFinish: { currentInputSource in
-                defer { temporarySelection.finish(selectionID) }
+                defer {
+                    if temporarySelection.finish(selectionID) { privateSelectionQueue.reconcile() }
+                }
                 if temporarySelection.owns(selectionID), canUseFocusWorkarounds(for: pid),
                    currentInputSource == InputSource(tisInputSource: nonCJKVSource), !target.matches(currentInputSource) {
                     selectInputSource(tisTarget, reason: "CJKV target mismatch fallback")

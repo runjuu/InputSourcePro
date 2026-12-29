@@ -45,7 +45,9 @@ enum SourceReconciliationCore {
         let inputSource: Source
         let inputSourceChangeReason: Reason
         var awaitingFocus = false
-        var shortcutOwner: (context: Context, revision: UInt64, attempt: ShortcutAttempt<Source>?)?
+        var shortcutOwner: (
+            context: Context, revision: UInt64, attempt: ShortcutAttempt<Source>?, published: Bool
+        )?
         var awaitingShortcut: ShortcutAttempt<Source>?
     }
 
@@ -244,11 +246,12 @@ enum SourceReconciliationCore {
             // A terminal probe can publish after the shortcut has already
             // been dispatched. A newer pane or terminal command can share
             // the same process, but must resolve its own keyboard.
-            if let owner = state.shortcutOwner, deps.sameApplication(owner.context, app),
+            if var owner = state.shortcutOwner, deps.sameApplication(owner.context, app),
                owner.revision == deps.shortcutContextRevision(), deps.keyboardOwner(app).isCurrent {
                 // The grace timer may publish the generic terminal before
                 // the pane probe returns. Only the final context can cache it.
                 if deps.isResolvingContext(app) {
+                    owner.published = true
                     return Snapshot(
                         appKind: app, inputSource: state.inputSource,
                         inputSourceChangeReason: state.inputSourceChangeReason, shortcutOwner: owner
@@ -261,6 +264,13 @@ enum SourceReconciliationCore {
                 // out request may have arrived since the last observation.
                 if let settled = resolveShortcut(attempt, for: app, actual: deps.readActual()) { return settled }
                 // Only the old keyboard is visible. Resolve the pane's rule.
+            }
+            // A terminal can leave before its first report. Only the
+            // published app may remember a confirmed shortcut on departure.
+            if let owner = state.shortcutOwner, owner.published, owner.attempt == nil,
+               let previous = state.appKind, deps.sameApplication(owner.context, previous),
+               !deps.sameApplication(previous, app) {
+                deps.cache(previous, state.inputSource, .shortcut)
             }
             let (hasPendingSelection, confirmedShortcut) = deps.prepareForContextChange()
             if state.shortcutOwner == nil, let previous = state.appKind,
@@ -357,7 +367,8 @@ enum SourceReconciliationCore {
             // A terminal probe may delay publication of the actual owner.
             // A global shortcut still belongs to the app with keyboard focus.
             let unpublishedOwner: Context?
-            switch deps.keyboardOwner(state.appKind) {
+            let focus = deps.keyboardOwner(state.appKind)
+            switch focus {
             case .current:
                 unpublishedOwner = state.appKind.flatMap { deps.isResolvingContext($0) ? $0 : nil }
             case let .panel(context), let .otherApp(context):
@@ -369,9 +380,10 @@ enum SourceReconciliationCore {
             guard deps.select(source, unpublishedOwner ?? state.appKind, .shortcut) else { return state }
             if let unpublishedOwner {
                 deps.noteEarlyShortcut(unpublishedOwner)
+                let published = focus.isCurrent && deps.isResolvingContext(unpublishedOwner)
                 return Snapshot(
                     appKind: state.appKind, inputSource: source, inputSourceChangeReason: deps.shortcut,
-                    awaitingFocus: state.awaitingFocus, shortcutOwner: (unpublishedOwner, revision, deps.pendingShortcut())
+                    awaitingFocus: state.awaitingFocus, shortcutOwner: (unpublishedOwner, revision, deps.pendingShortcut(), published)
                 )
             }
             return update(state.appKind, source, deps.shortcut, cacheAs: .shortcut)
