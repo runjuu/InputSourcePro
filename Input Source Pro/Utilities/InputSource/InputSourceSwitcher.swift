@@ -629,7 +629,6 @@ enum InputSourceSwitcher {
 
         scheduleWorkItem(after: 0.1, execute: {
             triggerShortcut(previousShortcut, onFinish: { currentInputSource in
-                layoutUpdate.send(.refresh)
                 defer { temporarySelection.finish(selectionID) }
                 if !target.matches(currentInputSource) {
                     selectInputSource(tisTarget, reason: "CJKV target mismatch fallback")
@@ -899,6 +898,13 @@ extension InputSourceSwitcher {
         return flags
     }
 
+    // Reading punctuation's layout can block on TIS. Use the sample to
+    // finish the shortcut before that read can make the sample stale.
+    static func finishSyntheticShortcut(_ current: InputSource, onFinish: (InputSource) -> Void) {
+        onFinish(current)
+        layoutUpdate.send(.refresh)
+    }
+
     /// Triggers the specified keyboard shortcut programmatically.
     static func triggerShortcut(_ hotKey: HotKeyInfo, onFinish: @escaping ((InputSource) -> Void)) {
         let source = CGEventSource(stateID: .hidSystemState)
@@ -907,7 +913,7 @@ extension InputSourceSwitcher {
               let keyUp = CGEvent(keyboardEventSource: source, virtualKey: hotKey.keyCode, keyDown: false)
         else {
             logger.debug { "Failed to create key press event." }
-            onFinish(InputSource.getCurrentInputSource())
+            finishSyntheticShortcut(InputSource.getCurrentInputSource(), onFinish: onFinish)
             return
         }
         
@@ -936,7 +942,7 @@ extension InputSourceSwitcher {
             }
             
             scheduleWorkItem(after: 0.1, execute: {
-                onFinish(InputSource.getCurrentInputSource())
+                finishSyntheticShortcut(InputSource.getCurrentInputSource(), onFinish: onFinish)
             })
         })
     }

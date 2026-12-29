@@ -632,6 +632,36 @@ final class PunctuationServiceTests: XCTestCase {
         XCTAssertEqual(reads, 4)
     }
 
+    func testSyntheticShortcutFinishesBeforeThePunctuationLayoutRead() throws {
+        let fake = makeTapSystem()
+        let sample = InputSource.getCurrentInputSource()
+        let manual = ApplicationVMTerminalTests.OtherInputSource(tisInputSource: sample.tisInputSource)
+        var actual = sample
+        var finishing = false
+        let service = PunctuationService(
+            preferencesVM: try ApplicationVMTerminalTests.inMemoryPreferencesVM(),
+            tapSystem: fake.system, directActivationInProgress: { false },
+            readCJKVRSource: {
+                if finishing {
+                    // TIS can block while the user selects another keyboard.
+                    fake.advanceTime(by: 0.35)
+                    actual = manual
+                }
+                return nil
+            }
+        )
+        service.enable(for: 42)
+        defer { service.disable() }
+        finishing = true
+        var finished = false
+        InputSourceSwitcher.finishSyntheticShortcut(actual) { current in
+            XCTAssertEqual(current, actual, "Decide whether to retry before refreshing punctuation")
+            finished = true
+        }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(actual, manual, "Refresh after finishing, even when no retry was needed")
+    }
+
     func testLateDeliveryRefreshesPunctuationAfterTheLastQueuedSelection() throws {
         for hasReplacement in [false, true] {
             let fake = makeTapSystem()
