@@ -301,6 +301,11 @@ extension ApplicationVM {
         // The program is already known. Switch the tap before reading AX focus
         // so typing in a new pane cannot use the previous program's rule.
         let context = AppKind.terminalOrNormal(app, preferencesVM: preferencesVM)
+        // The grace timer can confirm an unchanged shell. A shortcut
+        // pressed during the lookup still needs that first publication.
+        if earlyShortcut?.pid == app.processIdentifier, isResolvingTerminal(app), pickedApplication.value?.context == nil {
+            appKindNeedsRuleRefresh = true
+        }
         pickedApplication.send((app, context))
         return environment.readContext(app, preferencesVM)
     }

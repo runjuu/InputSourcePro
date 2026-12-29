@@ -329,11 +329,15 @@ final class ApplicationVMTerminalTests: XCTestCase {
         try checkHerdrDiscovery(watching: true, reports: false)
     }
 
-    private func checkHerdrDiscovery(watching: Bool, reports: Bool = false) throws {
+    func testInitialHerdrContextStillPublishesItsPendingShortcut() throws {
+        try checkHerdrDiscovery(watching: true, alreadyFrontmost: true)
+    }
+
+    private func checkHerdrDiscovery(watching: Bool, reports: Bool = false, alreadyFrontmost: Bool = false) throws {
         let terminal = FakeApp(bundleIdentifier: Terminal.herdr.rawValue, pid: 999_209)
         let preferences = try Self.inMemoryPreferencesVM()
         let editor = FakeApp(bundleIdentifier: "test.editor", pid: 999_210)
-        var front = editor
+        var front = alreadyFrontmost ? terminal : editor
         var watcher = TerminalWatcher.Environment.live()
         var started = false
         var report: ((HerdrDesktop.Focus?) -> Void)?
@@ -365,7 +369,11 @@ final class ApplicationVMTerminalTests: XCTestCase {
         XCTAssertTrue(started)
         XCTAssertTrue(vm.isResolvingTerminal(terminal))
         vm.noteEarlyShortcut(in: terminal)
-        Self.waitUntil("Herdr is published without a pane") { vm.appKind?.getApp() == terminal }
+        Self.waitUntil("Herdr is published without a pane") {
+            vm.appKind?.getApp() == terminal && vm.isPublishedContext(.normal(app: terminal, info: (nil, true)))
+        }
+        XCTAssertEqual(updates, 1)
+        if alreadyFrontmost { return }
         if watching {
             guard vm.isResolvingTerminal(terminal) else { return XCTFail("A live reporter can still answer") }
             if reports {
@@ -376,6 +384,49 @@ final class ApplicationVMTerminalTests: XCTestCase {
             Self.waitUntil("the first report or its deadline settles the shortcut") { updates >= 2 }
         }
         XCTAssertFalse(vm.isResolvingTerminal(terminal))
+    }
+
+    func testPanelShortcutRepublishesAnEqualShellAtTheGracePeriod() throws {
+        restoreDefaultsAfterTest(["enabledTerminals"])
+        let terminal = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_228)
+        let preferences = try Self.inMemoryPreferencesVM()
+        preferences.update { $0.enabledTerminals = [Terminal.ghostty.rawValue] }
+        let panel = TerminalPanelFocus.Attributes(isFrontmost: true, focusedWindowSubrole: "AXFloatingWindow")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        var show: ((TerminalPanelFocus.Attributes?) -> Void)?
+        let lock = NSLock()
+        var blocked = false
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { terminal }, focusedApplication: { nil },
+            runningApplications: Just([terminal]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+            probedProgram: { _, _ in
+                if lock.withLock({ blocked }) { _ = release.wait(timeout: .now() + 5) }
+                return TerminalReading(program: nil, pane: nil)
+            },
+            terminalPanelFocus: .init(
+                read: { _, reply in
+                    show = reply
+                    return AnyCancellable {}
+                },
+                controlAttributes: { _ in panel }
+            )
+        ))
+        Self.waitUntil("The window has a shell") { !vm.isResolvingTerminal(terminal) && show != nil }
+        let previous = try XCTUnwrap(vm.appKind)
+        XCTAssertTrue(vm.isPublishedContext(previous))
+        var updates = 0
+        let subscription = vm.$appKind.dropFirst().sink { _ in updates += 1 }
+        defer { subscription.cancel() }
+        lock.withLock { blocked = true }
+        let openPanel = try XCTUnwrap(show)
+        openPanel(panel)
+        XCTAssertFalse(vm.isPublishedContext(previous))
+        vm.noteEarlyShortcut(in: terminal)
+        Self.waitUntil("The grace timer confirms the same generic shell") { vm.isPublishedContext(previous) }
+        XCTAssertTrue(vm.isResolvingTerminal(terminal))
+        XCTAssertEqual(updates, 1, "The shortcut must know it may now remember the generic terminal")
+        lock.withLock { blocked = false }
     }
 
     func testPanelChangesUseAppPunctuationUntilTheSameTerminalIsProbed() throws {
