@@ -632,6 +632,43 @@ final class PunctuationServiceTests: XCTestCase {
         XCTAssertEqual(reads, 4)
     }
 
+    func testShortcutChecksFocusAndFinishesBothSelectionsBeforeReadingTheLayout() throws {
+        let source = InputSource.getCurrentInputSource().tisInputSource
+        for lostFocus in [false, true] {
+            let fake = makeTapSystem()
+            var focused = true
+            var selections = 0
+            var reads: [Int] = []
+            let service = PunctuationService(
+                preferencesVM: try ApplicationVMTerminalTests.inMemoryPreferencesVM(),
+                tapSystem: fake.system, directActivationInProgress: { false },
+                readCJKVRSource: {
+                    if selections > 0 {
+                        reads.append(selections)
+                        fake.advanceTime(by: 0.35)
+                        focused = false
+                    }
+                    return nil
+                }
+            )
+            service.enable(for: 42)
+            defer { service.disable() }
+            let result = InputSourceSwitcher.beginShortcutBounce(
+                target: source, temporary: source,
+                select: { _, _ in
+                    selections += 1
+                    if lostFocus { focused = false }
+                    // Refuse the temporary keyboard so no return is scheduled.
+                    return selections == 1 ? noErr : -1
+                },
+                isStillFocused: { focused }
+            )
+            XCTAssertEqual(result, .selected)
+            XCTAssertEqual(selections, lostFocus ? 1 : 2)
+            XCTAssertEqual(reads, [selections])
+        }
+    }
+
     func testSyntheticShortcutFinishesBeforeThePunctuationLayoutRead() throws {
         let fake = makeTapSystem()
         let sample = InputSource.getCurrentInputSource()

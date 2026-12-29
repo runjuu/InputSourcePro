@@ -380,8 +380,9 @@ extension IndicatorVM {
 
         inputSourceVM.inputSourceChangesPublisher
             .sink(receiveValue: { [weak self] in
-                self?.punctuationService.refreshInputSource()
+                // Attribute the change before a blocking layout read can outlive panel focus.
                 self?.send(.inputSourceChanged($0))
+                self?.punctuationService.refreshInputSource()
             })
             .store(in: cancelBag)
 

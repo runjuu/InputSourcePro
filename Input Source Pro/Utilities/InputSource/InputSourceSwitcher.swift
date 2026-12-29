@@ -601,6 +601,34 @@ enum InputSourceSwitcher {
         }
     }
 
+    enum BounceResult: Equatable {
+        case rejected, selected, pending(UUID)
+    }
+
+    static func beginShortcutBounce(
+        target: TISInputSource, temporary: TISInputSource,
+        select: @MainActor (TISInputSource, String) -> OSStatus = { performTISSelection($0, reason: $1) },
+        isStillFocused: @MainActor () -> Bool
+    ) -> BounceResult {
+        // Punctuation reads the layout synchronously. Keep it invalid
+        // until the temporary keyboard is selected or the bounce is abandoned.
+        invalidateLayout()
+        defer { layoutUpdate.send(.refresh) }
+        let id = temporarySelection.begin(
+            target: InputSource(tisInputSource: target),
+            temporary: InputSource(tisInputSource: temporary)
+        )
+        guard select(target, "CJKV target") == noErr else {
+            temporarySelection.finish(id)
+            return .rejected
+        }
+        guard isStillFocused(), select(temporary, "CJKV bounce") == noErr else {
+            temporarySelection.finish(id)
+            return .selected
+        }
+        return .pending(id)
+    }
+
     private static func switchToCJKVTargetWithPreviousInputSourceShortcut(
         _ target: SwitchTarget,
         tisTarget: TISInputSource
@@ -620,17 +648,26 @@ enum InputSourceSwitcher {
         logger.debug { "Applying CJKV fix using previous input source shortcut" }
         // The non-CJKV bounce is an implementation detail, not the user's choice
         // to remember for the active app while the shortcut finishes.
-        let selectionID = temporarySelection.begin(
-            target: InputSource(tisInputSource: tisTarget),
-            temporary: InputSource(tisInputSource: nonCJKVSource)
+        func focusedPID() -> pid_t? {
+            PrivateInputSourceSelector.keyFocusPID() ?? NSWorkspace.shared.frontmostApplication?.processIdentifier
+        }
+        let pid = focusedPID()
+        let result = beginShortcutBounce(
+            target: tisTarget, temporary: nonCJKVSource, isStillFocused: { focusedPID() == pid }
         )
-        selectInputSource(tisTarget, reason: "CJKV target")
-        selectInputSource(nonCJKVSource, reason: "CJKV bounce")
+        guard case let .pending(selectionID) = result else {
+            syntheticEventEndTime = 0
+            return
+        }
 
         scheduleWorkItem(after: 0.1, execute: {
+            guard focusedPID() == pid else {
+                temporarySelection.finish(selectionID)
+                return
+            }
             triggerShortcut(previousShortcut, onFinish: { currentInputSource in
                 defer { temporarySelection.finish(selectionID) }
-                if !target.matches(currentInputSource) {
+                if focusedPID() == pid, !target.matches(currentInputSource) {
                     selectInputSource(tisTarget, reason: "CJKV target mismatch fallback")
                 }
             })
@@ -645,8 +682,16 @@ enum InputSourceSwitcher {
     ) -> OSStatus {
         // TIS may change the layout before the selection call returns.
         invalidateLayout()
+        defer { layoutUpdate.send(.refresh) }
+        return performTISSelection(source, reason: reason, select: select)
+    }
+
+    private static func performTISSelection(
+        _ source: TISInputSource,
+        reason: String,
+        select: (TISInputSource) -> OSStatus = { TISSelectInputSource($0) }
+    ) -> OSStatus {
         let status = select(source)
-        layoutUpdate.send(.refresh)
         IndicatorDiagnostics.record("switch.TISSelect source=\(source.id) reason=\(reason) status=\(status)")
         if status != noErr {
             logger.debug { "TISSelectInputSource failed (\(reason)) with status \(status)" }
