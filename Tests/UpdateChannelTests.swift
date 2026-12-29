@@ -294,9 +294,9 @@ final class UpdateChannelTests: XCTestCase {
         ]))
     }
 
-    private func makeStableItem() throws -> SUAppcastItem {
+    private func makeStableItem(buildOffset: Int = 1) throws -> SUAppcastItem {
         try XCTUnwrap(SUAppcastItem(dictionary: [
-            "sparkle:version": String(Bundle.main.buildVersion + 1),
+            "sparkle:version": String(Bundle.main.buildVersion + buildOffset),
             "sparkle:shortVersionString": "2.13.0",
             "enclosure": ["url": "https://example.invalid/stable.dmg", "length": "10"]
         ]))
@@ -427,6 +427,18 @@ final class UpdateChannelTests: XCTestCase {
         settings.updater(updater, didFinishUpdateCycleFor: .updates, error: error)
         XCTAssertEqual(preferences.updateStatus, .pendingInstall)
 
+        // A connectivity probe failure can also lead to a fresh feed offer.
+        let other = try makeStableItem(buildOffset: 2)
+        let offer = try XCTUnwrap(SPUUserUpdateState(coder: UpdateStageCoder(.notDownloaded)))
+        try settings.updater(updater, mayPerform: .updates)
+        settings.updater(updater, didFindValidUpdate: other)
+        preferences.updateUserDriverDelegate.standardUserDriverWillHandleShowingUpdate(true, forUpdate: other, state: offer)
+        XCTAssertEqual(preferences.updateStatus, .pendingInstall)
+        settings.updater(updater, userDidMake: .dismiss, forUpdate: other, state: offer)
+        preferences.updateUserDriverDelegate.standardUserDriverWillFinishUpdateSession()
+        settings.updater(updater, didFinishUpdateCycleFor: .updates, error: nil)
+        XCTAssertEqual(preferences.updateStatus, .pendingInstall)
+
         let state = try XCTUnwrap(SPUUserUpdateState(coder: UpdateStageCoder(.installing)))
         try settings.updater(updater, mayPerform: .updates)
         settings.updater(updater, didFindValidUpdate: stable)
@@ -494,7 +506,7 @@ final class UpdateChannelTests: XCTestCase {
         }
     }
 
-    func testOptOutWarnsAboutInstallOnQuitUntilTheBetaIsSkipped() throws {
+    private func stageBetaAndOptOut() throws -> (UpdateChannelSettings, InMemoryUpdater, SUAppcastItem) {
         let (settings, updater, beta) = try makeBetaOffer()
         try settings.updater(updater, mayPerform: .updatesInBackground)
         settings.updater(updater, didFindValidUpdate: beta)
@@ -502,6 +514,69 @@ final class UpdateChannelTests: XCTestCase {
         settings.updater(updater, didFinishUpdateCycleFor: .updatesInBackground, error: nil)
         settings.receivesBetaUpdates = false
         XCTAssertEqual(settings.status, .pendingBeta)
+        return (settings, updater, beta)
+    }
+
+    func testStagedBetaSurvivesNoUpdateAndFeedErrorsAfterFailedInstallerProbe() throws {
+        let (settings, updater, _) = try stageBetaAndOptOut()
+        let latest = NSError(domain: SUSparkleErrorDomain, code: Int(SUError.noUpdateError.rawValue), userInfo: [
+            SPUNoUpdateFoundReasonKey: SPUNoUpdateFoundReason.onLatestVersion.rawValue,
+        ])
+        try settings.updater(updater, mayPerform: .updates)
+        settings.updaterDidNotFindUpdate(updater, error: latest)
+        XCTAssertEqual(settings.status, .pendingBeta)
+        settings.updater(updater, didAbortWithError: latest)
+        settings.updater(updater, didFinishUpdateCycleFor: .updates, error: latest)
+        XCTAssertEqual(settings.status, .pendingBeta)
+
+        try settings.updater(updater, mayPerform: .updates)
+        let offline = URLError(.notConnectedToInternet)
+        settings.updater(updater, didAbortWithError: offline)
+        settings.updater(updater, didFinishUpdateCycleFor: .updates, error: offline)
+        XCTAssertEqual(settings.status, .pendingBeta)
+    }
+
+    func testStableOffersKeepStagedBetaUntilTheInstallerIsReplaced() throws {
+        let (settings, updater, _) = try stageBetaAndOptOut()
+        let stable = try makeStableItem(buildOffset: 2)
+        let offer = try XCTUnwrap(SPUUserUpdateState(coder: UpdateStageCoder(.notDownloaded)))
+        for choice in [SPUUserUpdateChoice.dismiss, .skip, .install] {
+            try settings.updater(updater, mayPerform: .updates)
+            settings.updater(updater, didFindValidUpdate: stable)
+            XCTAssertEqual(settings.status, .pendingBeta)
+            settings.updater(updater, userDidMake: choice, forUpdate: stable, state: offer)
+            let error = choice == .install ? URLError(.networkConnectionLost) : nil
+            if let error { settings.updater(updater, didAbortWithError: error) }
+            settings.updater(updater, didFinishUpdateCycleFor: .updates, error: error)
+            XCTAssertEqual(settings.status, .pendingBeta)
+        }
+
+        let downloaded = try XCTUnwrap(SPUUserUpdateState(coder: UpdateStageCoder(.downloaded)))
+        try settings.updater(updater, mayPerform: .updates)
+        settings.updater(updater, didFindValidUpdate: stable)
+        settings.updater(updater, userDidMake: .install, forUpdate: stable, state: downloaded)
+        XCTAssertEqual(settings.status, .pendingBeta)
+        let delegate: any SPUUpdaterDelegate = settings
+        delegate.updater?(updater, didExtractUpdate: stable)
+        XCTAssertEqual(settings.status, .available("2.13.0"))
+    }
+
+    func testResumedInstallerFailureClearsStagedBetaWarning() throws {
+        let (settings, updater, beta) = try stageBetaAndOptOut()
+        let state = try XCTUnwrap(SPUUserUpdateState(coder: UpdateStageCoder(.installing)))
+        try settings.updater(updater, mayPerform: .updates)
+        settings.updater(updater, didFindValidUpdate: beta)
+        settings.updater(updater, userDidMake: .install, forUpdate: beta, state: state)
+        XCTAssertEqual(settings.status, .pendingBeta)
+        settings.updater(updater, willInstallUpdate: beta)
+        let error = CocoaError(.fileWriteNoPermission)
+        settings.updater(updater, didAbortWithError: error)
+        settings.updater(updater, didFinishUpdateCycleFor: .updates, error: error)
+        XCTAssertEqual(settings.status, .unchecked)
+    }
+
+    func testOptOutWarnsAboutInstallOnQuitUntilTheBetaIsSkipped() throws {
+        let (settings, updater, beta) = try stageBetaAndOptOut()
 
         // A feed change may trigger a background check even with automatic checks off.
         updater.automaticallyChecksForUpdates = false

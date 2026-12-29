@@ -1449,6 +1449,13 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
     static let silentRestartValidityWindow: TimeInterval = 10 * 60
     static let silentRestartFutureClockSkewTolerance: TimeInterval = 60
 
+    private struct StagedUpdate {
+        let version: String
+        let isBeta: Bool
+        let automatic: Bool
+        var inCurrentCycle = true
+    }
+
     private let defaults: UserDefaults
     @Published private(set) var status: UpdateStatus = .unchecked
     private var checkStatus: UpdateStatus = .unchecked {
@@ -1456,7 +1463,7 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
     }
     private var backgroundCheckStartedWithDownloads = false
     private var automaticInstallationEnabled = false
-    private var stagedUpdate: (item: SUAppcastItem, automatic: Bool)?
+    private var stagedUpdate: StagedUpdate?
     var isAutomaticRestartEnabled: (() -> Bool)?
     private(set) lazy var restartCoordinator = AutomaticUpdateRestartCoordinator(
         isAutoRestartEnabled: { [weak self] update in
@@ -1528,7 +1535,7 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
     }
 
     private func refreshStatus() {
-        if let stagedUpdate, isBetaUpdate(stagedUpdate.item) && !receivesBetaUpdates {
+        if stagedUpdate?.isBeta == true && !receivesBetaUpdates {
             status = .pendingBeta
         } else if stagedUpdate?.automatic == true && !automaticInstallationEnabled {
             status = .pendingInstall
@@ -1542,6 +1549,9 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
     }
 
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
+        // A failed installer probe sends Sparkle back to the feed. Only a cycle
+        // that stages or resumes the installer can report its failure.
+        stagedUpdate?.inCurrentCycle = false
         backgroundCheckStartedWithDownloads = updateCheck == .updatesInBackground && updater.automaticallyDownloadsUpdates
         // Sparkle 2.10 can schedule an immediate check when the feed URL changes,
         // even if the user just turned off automatic checks.
@@ -1553,15 +1563,11 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
         guard checkStatus == .checking else { return }
-        if stagedUpdate?.item.versionString != item.versionString {
-            stagedUpdate = nil
-        }
         checkStatus = isBetaUpdate(item) && !receivesBetaUpdates ? .unchecked : .available(item.displayVersionString)
     }
 
     func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) {
         guard checkStatus == .checking else { return }
-        stagedUpdate = nil
         let code = (error as NSError).userInfo[SPUNoUpdateFoundReasonKey] as? Int32
         switch code.flatMap(SPUNoUpdateFoundReason.init(rawValue:)) {
         case .onLatestVersion, .onNewerThanLatestVersion:
@@ -1607,14 +1613,18 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
         for item: SUAppcastItem,
         choice: SPUUserUpdateChoice? = nil
     ) {
-        guard stage == .installing, choice == nil || choice == .dismiss else {
+        guard stage == .installing else { return }
+        if choice == .skip {
             clearStagedUpdate()
             return
         }
         // A resumed installer can also come from a manual install. Only the
         // automatic driver's willInstallUpdateOnQuit confirms its origin.
-        if stagedUpdate?.item.versionString != item.versionString {
-            stagedUpdate = (item, false)
+        let isBeta = isBetaUpdate(item)
+        if stagedUpdate?.version == item.versionString, stagedUpdate?.isBeta == isBeta {
+            stagedUpdate?.inCurrentCycle = true
+        } else {
+            stagedUpdate = StagedUpdate(version: item.versionString, isBeta: isBeta, automatic: false)
             refreshStatus()
         }
     }
@@ -1633,13 +1643,20 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
         return .init(build: build, isBeta: isBetaUpdate(item))
     }
 
+    func updater(_: SPUUpdater, didExtractUpdate _: SUAppcastItem) {
+        // Sparkle has launched a new installer, replacing the previous one.
+        guard stagedUpdate != nil else { return }
+        stagedUpdate = nil
+        refreshStatus()
+    }
+
     func updater(
         _ updater: SPUUpdater,
         willInstallUpdateOnQuit item: SUAppcastItem,
         immediateInstallationBlock immediateInstallHandler: @escaping () -> Void
     ) -> Bool {
         // Sparkle installs on quit even when we decline an immediate restart.
-        stagedUpdate = (item, true)
+        stagedUpdate = StagedUpdate(version: item.versionString, isBeta: isBetaUpdate(item), automatic: true)
         automaticInstallationChanged(updater.automaticallyChecksForUpdates && updater.automaticallyDownloadsUpdates)
         guard automaticallyRestartsAfterUpdate,
               automaticInstallationEnabled,
@@ -1674,17 +1691,13 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
     ) {
         backgroundCheckStartedWithDownloads = false
         restartCoordinator.reset()
-        if let error {
-            // Rejecting a check or failing to read the running installer's metadata
-            // leaves its install-on-quit request intact.
-            let failure = error as NSError
-            let failedToResume = failure.domain == SUSparkleErrorDomain
-                && failure.code == Int(SUError.resumeAppcastError.rawValue)
-            if !failedToResume, (error as? CocoaError)?.code != .userCancelled {
+        if error != nil {
+            if stagedUpdate?.inCurrentCycle == true {
                 clearStagedUpdate()
             }
             clearSilentUpdateRestart()
         }
+        stagedUpdate?.inCurrentCycle = false
     }
 }
 
