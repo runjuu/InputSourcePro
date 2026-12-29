@@ -315,6 +315,101 @@ final class CJKVSourceReconciliationTests: XCTestCase {
         }
     }
 
+    func testShortcutWaitsForFirstDefinitivePaneEvenAfterGracePeriod() {
+        typealias Core = SourceReconciliationCore
+        for sameProcess in [false, true] {
+            for moved in [false, true] {
+                var state = Core.Snapshot<Int, String, String>(appKind: sameProcess ? 20 : 10, inputSource: "EN", inputSourceChangeReason: "system")
+                var waiting = true
+                var revision: UInt64 = 0
+                var actual = "EN"
+                var cached: [Int: String] = [:]
+                let deps = Core.Dependencies<Int, String, String>(
+                    readActual: { actual }, rule: { _ in ("FR", "rule") },
+                    select: { target, _, _ in
+                        actual = target
+                        return true
+                    },
+                    cache: { app, source, _ in cached[app] = source },
+                    noChanges: "none", system: "system", shortcut: "shortcut",
+                    keyboardOwner: { $0 == 10 ? .otherApp(20) : .current },
+                    sameApplication: { $0 / 10 == $1 / 10 },
+                    shortcutContextRevision: { revision },
+                    isResolvingContext: { waiting && $0 / 10 == 2 }
+                )
+                state = Core.reduce(state, .switchInputSourceByShortcut("CH"), deps: deps)
+                state = Core.reduce(state, .inputSourceChanged(actual), deps: deps)
+                XCTAssertTrue(cached.isEmpty)
+                state = Core.reduce(state, .appChanged(21), deps: deps)
+                state = Core.reduce(state, .inputSourceChanged(actual), deps: deps)
+                XCTAssertTrue(cached.isEmpty, "Do not cache the provisional keyboard in a generic app rule")
+                if moved { revision += 1 }
+                waiting = false
+                state = Core.reduce(state, .appChanged(22), deps: deps)
+                XCTAssertEqual(state.inputSource, moved ? "FR" : "CH")
+                XCTAssertEqual(cached, [22: moved ? "FR" : "CH"])
+            }
+        }
+    }
+
+    func testPanelCancellationStillAllowsADeferredAppRule() {
+        typealias Core = SourceReconciliationCore
+        var state = Core.Snapshot<Int, String, String>(appKind: nil, inputSource: "EN", inputSourceChangeReason: "system")
+        var focused = 2
+        var queue = InputSourceSwitcher.PrivateSelectionQueue<String>()
+        let request = PrivateInputSourceSelector.Request(pid: 2, data: Data(), deadline: ProcessInfo.processInfo.systemUptime + 10)
+        var cached: [String] = []
+        let deps = Core.Dependencies<Int, String, String>(
+            readActual: { "EN" }, rule: { _ in ("FR", "rule") },
+            select: { target, _, origin in
+                if origin == .shortcut { queue.begin(request, target: target, current: "EN", origin: .shortcut) }
+                return true
+            },
+            cache: { _, key, _ in cached.append(key) },
+            noChanges: "none", system: "system", shortcut: "shortcut",
+            keyboardOwner: { $0 == focused ? .current : .panel(focused) },
+            sameApplication: ==, pendingShortcutBaseline: { queue.pendingShortcutBaseline }
+        )
+        state = Core.reduce(state, .appChanged(1), deps: deps)
+        state = Core.reduce(state, .switchInputSourceByShortcut("CH"), deps: deps)
+        state = Core.reduce(state, .inputSourceChanged(queue.sourceForReconciliation("EN")), deps: deps)
+        focused = 1
+        request.cancel()
+        queue.discardPending()
+        queue.release(request, current: "EN")?()
+        state = Core.reduce(state, .inputSourceChanged("EN"), deps: deps)
+        XCTAssertEqual(state.inputSource, "FR")
+        XCTAssertEqual(cached, ["FR"])
+    }
+
+    func testFailedEarlyShortcutCannotReplaceTheIncomingRule() {
+        typealias Core = SourceReconciliationCore
+        var queue = InputSourceSwitcher.PrivateSelectionQueue<String>()
+        let request = PrivateInputSourceSelector.Request(pid: 2, data: Data(), deadline: ProcessInfo.processInfo.systemUptime + 10)
+        var state = Core.Snapshot<Int, String, String>(appKind: 1, inputSource: "EN", inputSourceChangeReason: "system")
+        var cached: [Int: String] = [:]
+        let deps = Core.Dependencies<Int, String, String>(
+            readActual: { "EN" }, rule: { _ in ("FR", "rule") },
+            select: { target, _, origin in
+                if origin == .shortcut { queue.begin(request, target: target, current: "EN", origin: .shortcut) }
+                return true
+            },
+            cache: { app, key, _ in cached[app] = key },
+            noChanges: "none", system: "system", shortcut: "shortcut",
+            keyboardOwner: { $0 == 2 ? .current : .otherApp(2) }, sameApplication: ==,
+            pendingShortcutBaseline: { queue.pendingShortcutBaseline }
+        )
+        state = Core.reduce(state, .switchInputSourceByShortcut("CH"), deps: deps)
+        queue.finish(
+            request, current: "EN", result: .failure(.rejected(-1)),
+            waitForDelivery: { XCTFail() }, fallback: { _ in }
+        )?()
+        state = Core.reduce(state, .inputSourceChanged("EN"), deps: deps)
+        state = Core.reduce(state, .appChanged(2), deps: deps)
+        XCTAssertEqual(state.inputSource, "FR")
+        XCTAssertEqual(cached, [2: "FR"])
+    }
+
     func testAnotherPaneOrCommandCanSupersedeAnEarlyShortcut() {
         typealias Core = SourceReconciliationCore
         for duringDispatch in [true, false] {

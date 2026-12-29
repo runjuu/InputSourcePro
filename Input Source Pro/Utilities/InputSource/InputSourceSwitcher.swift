@@ -24,6 +24,12 @@ enum InputSourceSwitcher {
 
         var isBusy: Bool { active != nil }
 
+        var pendingShortcutBaseline: Source? {
+            if let pending, pending.origin == .shortcut { return pending.previous }
+            guard let active, active.origin == .shortcut, active.observed != active.target else { return nil }
+            return active.baseline
+        }
+
         /// A cancelled activation may still land after the source was read.
         var hasSupersededSelection: Bool { active?.isCurrent == false && pending == nil }
 
@@ -265,6 +271,7 @@ enum InputSourceSwitcher {
     private static var pendingPrivateSelection: PrivateInputSourceSelector.Request?
     private static var privateSelectionQueue = PrivateSelectionQueue<InputSource>()
     static var privateSelectionStatus: PrivateSelectionQueue<InputSource>.Status { privateSelectionQueue.status }
+    static var pendingShortcutBaseline: InputSource? { privateSelectionQueue.pendingShortcutBaseline }
     static var reconciliationRequested: AnyPublisher<Void, Never> { privateSelectionQueue.reconciliationRequested }
     static var isLayoutChangeInProgress: Bool { privateSelectionQueue.isBusy || temporarySelection.isPending }
     private static var privateSelectionActivationObserver: NSObjectProtocol?

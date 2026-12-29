@@ -246,6 +246,51 @@ final class ApplicationVMTerminalTests: XCTestCase {
         XCTAssertEqual(targets, [editor.processIdentifier, terminal.processIdentifier, nil, terminal.processIdentifier])
     }
 
+    func testEarlyShortcutWaitsForPaneIdentityAfterGracePeriod() throws {
+        for newPane in ["first", "second"] {
+            let editor = FakeApp(bundleIdentifier: "test.editor", pid: 999_207)
+            let terminal = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_208)
+            let preferences = try Self.inMemoryPreferencesVM()
+            var front = editor
+            let probing = DispatchSemaphore(value: 0)
+            let release = DispatchSemaphore(value: 0)
+            defer { release.signal() }
+            var initial = true
+            let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+                frontmostApplication: { front }, focusedApplication: { nil },
+                runningApplications: Just([editor, terminal]).eraseToAnyPublisher(),
+                isTerminalEnabled: { $0 == .iterm },
+                probedProgram: { _, _ in
+                    if initial {
+                        initial = false
+                        probing.signal()
+                        _ = release.wait(timeout: .now() + 5)
+                        return TerminalReading(program: nil, pane: "first")
+                    }
+                    return TerminalReading(program: nil, pane: newPane)
+                },
+                terminalPanelFocus: Self.standardTerminalWindow
+            ))
+            var updates = 0
+            let subscription = vm.$appKind.dropFirst().sink { _ in updates += 1 }
+            defer { subscription.cancel() }
+            front = terminal
+            NSWorkspace.shared.notificationCenter.post(
+                name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared,
+                userInfo: [NSWorkspace.applicationUserInfoKey: terminal]
+            )
+            XCTAssertEqual(probing.wait(timeout: .now() + 2), .success)
+            let before = vm.shortcutContextRevision
+            vm.noteEarlyShortcut(in: terminal)
+            Self.waitUntil("the grace timer publishes the terminal") { updates == 1 }
+            XCTAssertTrue(vm.isResolvingTerminal(terminal))
+            release.signal()
+            Self.waitUntil("the definitive pane is published") { updates >= 2 }
+            XCTAssertFalse(vm.isResolvingTerminal(terminal))
+            XCTAssertEqual(vm.shortcutContextRevision == before, newPane == "first")
+        }
+    }
+
     func testPanelChangesUseAppPunctuationUntilTheSameTerminalIsProbed() throws {
         restoreDefaultsAfterTest(["enabledTerminals", "terminalRules"])
         let ghostty = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_221)
@@ -286,6 +331,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
         let showPanel = try XCTUnwrap(answer)
         answer = nil
         showPanel(panel)
+        XCTAssertTrue(vm.isResolvingTerminal(ghostty))
         XCTAssertNil(preferences.terminalPrograms[.ghostty])
         XCTAssertEqual(vm.appKind?.getTerminalInfo()?.program.key, "vim")
         XCTAssertEqual(enabled, [false, true, false])
@@ -305,6 +351,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
         preferences.setForceEnglishPunctuation(appRule, true)
         XCTAssertEqual(enabled.last, true)
         Self.waitUntil("The window now has a shell") { vm.appKind?.getTerminalInfo() == nil }
+        XCTAssertFalse(vm.isResolvingTerminal(ghostty))
         XCTAssertEqual(keyboardUpdates, 1)
         XCTAssertEqual(enabled.last, true)
     }

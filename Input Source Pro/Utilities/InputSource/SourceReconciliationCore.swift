@@ -27,7 +27,7 @@ enum SourceReconciliationCore {
         let inputSource: Source
         let inputSourceChangeReason: Reason
         var awaitingFocus = false
-        var shortcutOwner: (context: Context, revision: UInt64)?
+        var shortcutOwner: (context: Context, revision: UInt64, baseline: Source?)?
     }
 
     enum Action<Context, Source> {
@@ -163,6 +163,9 @@ enum SourceReconciliationCore {
         var keyboardOwner: (Context?) -> KeyboardOwner<Context> = { _ in .current }
         var sameApplication: (Context, Context) -> Bool = { _, _ in false }
         var shortcutContextRevision: () -> UInt64 = { 0 }
+        var isResolvingContext: (Context) -> Bool = { _ in false }
+        var noteEarlyShortcut: (Context) -> Void = { _ in }
+        var pendingShortcutBaseline: () -> Source? = { nil }
     }
 
     /// Precisely mirrors R3 equality: source identity always matters, even at nil context.
@@ -202,6 +205,14 @@ enum SourceReconciliationCore {
             // the same process, but must resolve its own keyboard.
             if let owner = state.shortcutOwner, deps.sameApplication(owner.context, app),
                owner.revision == deps.shortcutContextRevision(), deps.keyboardOwner(app).isCurrent {
+                // The grace timer may publish the generic terminal before
+                // the pane probe returns. Only the final context can cache it.
+                if deps.isResolvingContext(app) {
+                    return Snapshot(
+                        appKind: app, inputSource: state.inputSource,
+                        inputSourceChangeReason: state.inputSourceChangeReason, shortcutOwner: owner
+                    )
+                }
                 return update(app, state.inputSource, state.inputSourceChangeReason, cacheAs: .shortcut)
             }
             let (hasPendingSelection, confirmedShortcut) = deps.prepareForContextChange()
@@ -229,6 +240,31 @@ enum SourceReconciliationCore {
             let reason = rule.map { actual == target ? deps.noChanges : $0.reason } ?? observedReason
             return update(app, target, reason)
         case let .inputSourceChanged(source):
+            var state = state
+            if let owner = state.shortcutOwner {
+                // A timeout or cancellation can expose the old keyboard
+                // before the app is published. That is not a new shortcut.
+                if owner.baseline == source, source != state.inputSource {
+                    state.shortcutOwner = nil
+                    if let app = state.appKind, deps.keyboardOwner(app).isCurrent,
+                       state.awaitingFocus || deps.sameApplication(owner.context, app) {
+                        return reduce(state, .appChanged(app), deps: deps)
+                    }
+                    return Snapshot(
+                        appKind: state.appKind, inputSource: source, inputSourceChangeReason: deps.system,
+                        awaitingFocus: state.awaitingFocus
+                    )
+                }
+                if deps.pendingShortcutBaseline() == nil { state.shortcutOwner?.baseline = nil }
+                if let app = state.appKind, deps.sameApplication(owner.context, app),
+                   deps.isResolvingContext(app), deps.keyboardOwner(app).isCurrent {
+                    return Snapshot(
+                        appKind: app, inputSource: source,
+                        inputSourceChangeReason: source == state.inputSource ? state.inputSourceChangeReason : deps.system,
+                        shortcutOwner: state.shortcutOwner
+                    )
+                }
+            }
             guard source != state.inputSource || state.shortcutOwner != nil || state.awaitingFocus else { return state }
             let focus = deps.keyboardOwner(state.appKind)
             switch focus {
@@ -272,7 +308,7 @@ enum SourceReconciliationCore {
             let unpublishedOwner: Context?
             switch deps.keyboardOwner(state.appKind) {
             case .current:
-                unpublishedOwner = nil
+                unpublishedOwner = state.appKind.flatMap { deps.isResolvingContext($0) ? $0 : nil }
             case let .panel(context), let .otherApp(context):
                 unpublishedOwner = context
             case .unavailable:
@@ -281,9 +317,10 @@ enum SourceReconciliationCore {
             let revision = deps.shortcutContextRevision()
             guard deps.select(source, unpublishedOwner ?? state.appKind, .shortcut) else { return state }
             if let unpublishedOwner {
+                deps.noteEarlyShortcut(unpublishedOwner)
                 return Snapshot(
                     appKind: state.appKind, inputSource: source, inputSourceChangeReason: deps.shortcut,
-                    awaitingFocus: state.awaitingFocus, shortcutOwner: (unpublishedOwner, revision)
+                    awaitingFocus: state.awaitingFocus, shortcutOwner: (unpublishedOwner, revision, deps.pendingShortcutBaseline())
                 )
             }
             return update(state.appKind, source, deps.shortcut, cacheAs: .shortcut)
