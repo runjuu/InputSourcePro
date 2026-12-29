@@ -248,10 +248,11 @@ final class ApplicationVMTerminalTests: XCTestCase {
     }
 
     func testEarlyShortcutWaitsForPaneIdentityAfterGracePeriod() throws {
-        enum Timing { case beforeGrace, afterGrace, afterMove, afterTitle }
+        enum Timing { case beforeGrace, afterGrace, afterMove, afterTitle, betweenTitles }
         for (newPane, timing) in [
             ("first", Timing.beforeGrace), ("second", .beforeGrace), ("second", .afterGrace),
-            ("second", .afterMove), ("second", .afterTitle)
+            ("second", .afterMove), ("second", .afterTitle),
+            ("first", .betweenTitles), ("second", .betweenTitles)
         ] {
             let editor = FakeApp(bundleIdentifier: "test.editor", pid: 999_207)
             let terminal = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_208)
@@ -295,12 +296,17 @@ final class ApplicationVMTerminalTests: XCTestCase {
             if timing == .beforeGrace { vm.noteEarlyShortcut(in: terminal) }
             Self.waitUntil("the grace timer publishes the terminal") { updates == 1 }
             XCTAssertTrue(vm.isResolvingTerminal(terminal))
+            XCTAssertTrue(vm.isPublishedContext(try XCTUnwrap(vm.appKind)))
             if timing == .afterGrace { vm.noteEarlyShortcut(in: terminal) }
-            if timing == .afterTitle {
-                // The old read is still running. Only the title has told us
-                // to check the new pane before the user presses a shortcut.
+            if timing == .afterTitle || timing == .betweenTitles {
+                // A title change may be the only signal of a pane switch.
                 changes.send((terminal, .titleChanged))
                 vm.noteEarlyShortcut(in: terminal)
+                if timing == .betweenTitles {
+                    // The first title was animated. A second signal can
+                    // move focus after the press while the old read runs.
+                    changes.send((terminal, .titleChanged))
+                }
             }
             release.signal()
             if timing == .afterMove {
@@ -411,8 +417,11 @@ final class ApplicationVMTerminalTests: XCTestCase {
         defer { keyboard.cancel() }
         let showPanel = try XCTUnwrap(answer)
         answer = nil
+        let window = try XCTUnwrap(vm.appKind)
+        XCTAssertTrue(vm.isPublishedContext(window))
         showPanel(panel)
         XCTAssertTrue(vm.isResolvingTerminal(ghostty))
+        XCTAssertFalse(vm.isPublishedContext(window))
         XCTAssertNil(preferences.terminalPrograms[.ghostty])
         XCTAssertEqual(vm.appKind?.getTerminalInfo()?.program.key, "vim")
         XCTAssertEqual(enabled, [false, true, false])

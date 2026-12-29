@@ -49,6 +49,7 @@ final class ApplicationVM: ObservableObject {
         private var probe = 0
         private var shortcutProbe = 0
         private var firstProbeAfterTitleChange = 0
+        private var skippedPane: String?
 
         var firstPane: String? { lock.withLock { pane } }
         var hasStarted: Bool { lock.withLock { probe > 0 } }
@@ -64,25 +65,43 @@ final class ApplicationVM: ObservableObject {
         func titleChanged() {
             // A title can be the only signal of a pane change. An older
             // read cannot identify the pane for a press after that signal.
-            lock.withLock { firstProbeAfterTitleChange = probe + 1 }
+            lock.withLock {
+                // If a second title arrives after the press but before a
+                // new read starts, the pane may have changed on either
+                // signal. Keep the old identity to detect a different pane.
+                if shortcutProbe > probe {
+                    shortcutProbe = probe
+                    pane = skippedPane
+                }
+                firstProbeAfterTitleChange = probe + 1
+            }
         }
 
         func noteShortcut() {
             lock.withLock {
                 shortcutProbe = max(probe, firstProbeAfterTitleChange)
+                skippedPane = nil
                 pane = nil
             }
         }
 
         func record(_ value: String, from probe: Int) {
             lock.withLock {
-                if probe >= shortcutProbe, pane == nil { pane = value }
+                if probe < shortcutProbe {
+                    skippedPane = value
+                } else if pane == nil {
+                    pane = value
+                }
             }
         }
     }
 
     private var pendingTerminalLookup: PendingTerminalLookup?
     private var earlyShortcut: (pid: pid_t, commands: Set<String>)?
+
+    func isPublishedContext(_ context: AppKind) -> Bool {
+        pickedApplication.value?.context?.isSameAppOrWebsite(with: context, detectAddressBar: true) == true
+    }
 
     func isResolvingTerminal(_ app: NSRunningApplication) -> Bool {
         pendingTerminalLookup != nil && watchedTerminalApp?.processIdentifier == app.processIdentifier

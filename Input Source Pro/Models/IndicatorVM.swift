@@ -367,6 +367,7 @@ extension IndicatorVM {
                 sameApplication: { $0.getApp().processIdentifier == $1.getApp().processIdentifier },
                 shortcutContextRevision: { self.applicationVM.shortcutContextRevision },
                 isResolvingContext: { self.applicationVM.isResolvingTerminal($0.getApp()) },
+                isPublishedContext: { self.applicationVM.isPublishedContext($0) },
                 noteEarlyShortcut: { self.applicationVM.noteEarlyShortcut(in: $0.getApp()) },
                 pendingShortcut: { InputSourceSwitcher.pendingShortcut }
             )

@@ -648,6 +648,39 @@ final class CJKVSourceReconciliationTests: XCTestCase {
         }
     }
 
+    func testLeavingAnUnpublishedPanelPreservesThePreviousProgram() {
+        typealias Core = SourceReconciliationCore
+        // A regular window (21) and its panel (20) have the same PID.
+        // The old program remains visible until the first panel publication.
+        for atPress in [true, false] {
+            for onDeparture in [true, false] where !atPress || onDeparture {
+                var saved: [Int: String] = [:]
+                var published: Int? = atPress ? 20 : nil
+                var focused = 2
+                let deps = Core.Dependencies<Int, String, String>(
+                    readActual: { "B" }, rule: { _ in nil }, select: { _, _, _ in true },
+                    cache: { app, source, _ in saved[app] = source },
+                    noChanges: "none", system: "system", shortcut: "shortcut",
+                    sameApplication: { $0 / 10 == $1 / 10 },
+                    isResolvingContext: { $0 / 10 == focused },
+                    isPublishedContext: { $0 == published }
+                )
+                var state = Core.Snapshot<Int, String, String>(
+                    appKind: published ?? 21, inputSource: "A", inputSourceChangeReason: "system"
+                )
+                state = Core.reduce(state, .switchInputSourceByShortcut("B"), deps: deps)
+                if !atPress && onDeparture {
+                    published = 20
+                    state = Core.reduce(state, .appChanged(20), deps: deps)
+                }
+                focused = 3
+                _ = Core.reduce(state, .appChanged(30), deps: deps)
+                XCTAssertEqual(saved[21], nil)
+                XCTAssertEqual(saved[20], onDeparture ? "B" : nil)
+            }
+        }
+    }
+
     func testLeavingASilentTerminalKeepsOnlyAConfirmedShortcut() {
         typealias Core = SourceReconciliationCore
         for beforeGrace in [true, false] {

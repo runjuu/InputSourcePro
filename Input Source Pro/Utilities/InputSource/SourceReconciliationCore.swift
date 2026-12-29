@@ -185,6 +185,7 @@ enum SourceReconciliationCore {
         var sameApplication: (Context, Context) -> Bool = { _, _ in false }
         var shortcutContextRevision: () -> UInt64 = { 0 }
         var isResolvingContext: (Context) -> Bool = { _ in false }
+        var isPublishedContext: (Context) -> Bool = { _ in true }
         var noteEarlyShortcut: (Context) -> Void = { _ in }
         var pendingShortcut: () -> ShortcutAttempt<Source>? = { nil }
     }
@@ -251,7 +252,7 @@ enum SourceReconciliationCore {
                 // The grace timer may publish the generic terminal before
                 // the pane probe returns. Only the final context can cache it.
                 if deps.isResolvingContext(app) {
-                    owner.published = true
+                    owner.published = deps.isPublishedContext(app)
                     return Snapshot(
                         appKind: app, inputSource: state.inputSource,
                         inputSourceChangeReason: state.inputSourceChangeReason, shortcutOwner: owner
@@ -380,7 +381,10 @@ enum SourceReconciliationCore {
             guard deps.select(source, unpublishedOwner ?? state.appKind, .shortcut) else { return state }
             if let unpublishedOwner {
                 deps.noteEarlyShortcut(unpublishedOwner)
-                let published = focus.isCurrent && deps.isResolvingContext(unpublishedOwner)
+                // A panel handoff can leave the previous program published
+                // under the same PID while the terminal probe is running.
+                let published = focus.isCurrent
+                    && deps.isResolvingContext(unpublishedOwner) && deps.isPublishedContext(unpublishedOwner)
                 return Snapshot(
                     appKind: state.appKind, inputSource: source, inputSourceChangeReason: deps.shortcut,
                     awaitingFocus: state.awaitingFocus, shortcutOwner: (unpublishedOwner, revision, deps.pendingShortcut(), published)
