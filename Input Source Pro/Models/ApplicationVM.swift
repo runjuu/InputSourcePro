@@ -35,6 +35,9 @@ final class ApplicationVM: ObservableObject {
     private var terminalPanes: [Terminal: String] = [:]
     private weak var watchedTerminalApp: NSRunningApplication?
     private var terminalFocusRevision: UInt64 = 0
+    // A delayed terminal publication may adopt an early shortcut only
+    // until focus moves or a newer foreground command chooses a keyboard.
+    private(set) var shortcutContextRevision: UInt64 = 0
     private var terminalFocusSettleUntil: TimeInterval = 0
     private var lastTerminalHandback: TimeInterval?
     private struct PaneKeyboardObservation {
@@ -401,7 +404,7 @@ extension ApplicationVM {
         IndicatorDiagnostics.record("terminal.panel bundle=\((panel ?? preferencesVM.terminalPanel)?.bundleIdentifier ?? "-") focused=\(panel != nil)")
         // The program last read belongs to the other side of the panel: forget it, and
         // probe this side next (in order with the reads on the queue).
-        terminalFocusDidChange()
+        terminalFocusDidChange(paneMayHaveChanged: true)
         for (app, isFocused) in [(preferencesVM.terminalPanel, false), (panel, true)] {
             guard let app, let terminal = Terminal(app) else { continue }
             TerminalProcess.queue.async { terminal.setPanelFocused(isFocused) }
@@ -605,7 +608,8 @@ extension ApplicationVM {
         terminalControlRechecks.send(watched)
     }
 
-    private func terminalFocusDidChange() {
+    private func terminalFocusDidChange(paneMayHaveChanged: Bool = false) {
+        if paneMayHaveChanged { shortcutContextRevision &+= 1 }
         terminalFocusRevision &+= 1
         terminalFocusSettleUntil = ProcessInfo.processInfo.systemUptime + Double(Self.terminalFocusSettleMilliseconds) / 1000
     }
@@ -863,6 +867,7 @@ extension ApplicationVM {
         IndicatorDiagnostics.record("terminal.isp pid=\(message.pid) owner=\(owner.pid) tty=\(tty) cmd=\(message.command.name) focused=\(focusedApp != nil) source=\(target?.persistentIdentifier ?? "-")")
         let controllerChanged = previousWriter != preferencesVM.terminalControl.activeWriter(on: tty, in: focusedTerminal)
         guard let focusedApp else { return controllerChanged || target != nil ? tty : nil }
+        if target != nil || controllerChanged { shortcutContextRevision &+= 1 }
         // The first push must see the keyboard in use before a newly discovered
         // program's rule can select another one. Publish after recording its command.
         let previousContext = appKind
@@ -910,7 +915,7 @@ extension ApplicationVM {
         // After a pane switch the last caret sample is the other pane's; the helper's resample
         // usually lands before the lookup resolves. A job starting or ending leaves the pane as it is.
         if paneMayHaveChanged {
-            terminalFocusDidChange()
+            terminalFocusDidChange(paneMayHaveChanged: true)
             CaretPalette.shared.markSampleStale()
         }
         terminalRefreshes.send(())
@@ -1018,7 +1023,7 @@ extension ApplicationVM {
             .handleEvents(receiveOutput: { [weak self] _ in self?.terminalFocusDidChange() })
         let focusChanges = axChanges
             .filter { $0.notification != .titleChanged }
-            .handleEvents(receiveOutput: { [weak self] _ in self?.terminalFocusDidChange() })
+            .handleEvents(receiveOutput: { [weak self] _ in self?.terminalFocusDidChange(paneMayHaveChanged: true) })
             .mapToVoid()
             .share()
         // Asked once more a moment later: for some 20ms after focus moves to another split,
@@ -1063,7 +1068,7 @@ extension ApplicationVM {
             let changes = herdrFocusChanges.handleEvents(receiveOutput: { [weak self] focus in
                 focused = focus
                 self?.terminalProgramGate.cancel(for: terminal)
-                self?.terminalFocusDidChange()
+                self?.terminalFocusDidChange(paneMayHaveChanged: true)
                 CaretPalette.shared.markSampleStale()
             })
             lookups = changes.merge(with: refreshes.compactMap { focused })

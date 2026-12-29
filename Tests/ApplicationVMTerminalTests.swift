@@ -632,9 +632,11 @@ final class ApplicationVMTerminalTests: XCTestCase {
         }
         XCTAssertNil(program(), "Without a rule, htop is the terminal's App Rule context")
 
+        let beforeCommand = applicationVM.shortcutContextRevision
         let source = InputSource.getCurrentInputSource().persistentIdentifier
         await applicationVM.receiveTerminalControl(lines: "isp:\(pid):select:\(source)\n")
         try await Self.waitFor("htop's pane becomes its own context") { program() == htop }
+        XCTAssertNotEqual(applicationVM.shortcutContextRevision, beforeCommand)
 
         await applicationVM.receiveTerminalControl(lines: "isp:\(pid):release\n")
         try await Self.waitFor("htop's pane goes back to the terminal's context") { program() == nil }

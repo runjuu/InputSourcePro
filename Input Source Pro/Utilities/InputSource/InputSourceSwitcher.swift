@@ -385,7 +385,11 @@ enum InputSourceSwitcher {
     static func prepareForContextChange() -> (pending: Bool, confirmedShortcut: InputSource?) {
         let change = privateSelectionQueue.prepareForContextChange(current: InputSource.getCurrentInputSource())
         clearPrivateSelectionRequest()
-        return change
+        // A pending window retry belongs to the old pane even when the
+        // next one has the same PID and already shows its desired source.
+        let windowPending = pendingWindowBaseline != nil
+        pendingWindowBaseline = nil
+        return (change.pending || windowPending, change.confirmedShortcut)
     }
 
     static func switchToInputSource(

@@ -315,10 +315,42 @@ final class CJKVSourceReconciliationTests: XCTestCase {
         }
     }
 
+    func testAnotherPaneOrCommandCanSupersedeAnEarlyShortcut() {
+        typealias Core = SourceReconciliationCore
+        for duringDispatch in [true, false] {
+            var state = Core.Snapshot<Int, String, String>(appKind: 1, inputSource: "EN", inputSourceChangeReason: "system")
+            var revision: UInt64 = 0
+            var actual = "EN"
+            var selected: [String] = []
+            var cached: [Int: String] = [:]
+            let deps = Core.Dependencies<Int, String, String>(
+                readActual: { actual }, rule: { _ in ("FR", "rule") },
+                select: { target, _, _ in
+                    selected.append(target)
+                    if duringDispatch { revision += 1 }
+                    actual = target
+                    return true
+                },
+                cache: { app, source, _ in cached[app] = source },
+                noChanges: "none", system: "system", shortcut: "shortcut",
+                keyboardOwner: { $0 == 2 ? .current : .otherApp(2) },
+                sameApplication: ==, shortcutContextRevision: { revision }
+            )
+            state = Core.reduce(state, .switchInputSourceByShortcut("CH"), deps: deps)
+            if !duringDispatch { revision += 1 }
+            state = Core.reduce(state, .appChanged(2), deps: deps)
+            XCTAssertEqual(state.inputSource, "FR")
+            XCTAssertEqual(selected, ["CH", "FR"])
+            XCTAssertEqual(cached, [2: "FR"])
+        }
+    }
+
     func testADeferredRuleSurvivesPanelShortcutsAndManualHandback() {
         typealias Core = SourceReconciliationCore
         for useShortcut in [false, true] {
-            for manual in [false, true] {
+            var choices: [(manual: String?, observed: Bool)] = [(nil, true), ("DE", true)]
+            if useShortcut { choices += [("EN", true), ("EN", false)] }
+            for (manual, observed) in choices {
                 var panel = true
                 var actual = "EN"
                 var selected: [String] = []
@@ -337,14 +369,14 @@ final class CJKVSourceReconciliationTests: XCTestCase {
                 )
                 state = Core.reduce(state, .appChanged(1), deps: deps)
                 if useShortcut { state = Core.reduce(state, .switchInputSourceByShortcut("CH"), deps: deps) }
-                state = Core.reduce(state, .inputSourceChanged(actual), deps: deps)
+                if observed { state = Core.reduce(state, .inputSourceChanged(actual), deps: deps) }
                 XCTAssertTrue(cached.isEmpty)
                 panel = false
-                if manual { actual = "DE" }
+                if let manual { actual = manual }
                 state = Core.reduce(state, .inputSourceChanged(actual), deps: deps)
-                XCTAssertEqual(state.inputSource, manual ? "DE" : "FR")
-                XCTAssertEqual(selected, (useShortcut ? ["CH"] : []) + (manual ? [] : ["FR"]))
-                XCTAssertEqual(cached, [manual ? "DE" : "FR"])
+                XCTAssertEqual(state.inputSource, manual ?? "FR")
+                XCTAssertEqual(selected, (useShortcut ? ["CH"] : []) + (manual == nil ? ["FR"] : []))
+                XCTAssertEqual(cached, [manual ?? "FR"])
             }
         }
     }

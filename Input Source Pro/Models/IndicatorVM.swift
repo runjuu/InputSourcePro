@@ -364,7 +364,8 @@ extension IndicatorVM {
                 shortcut: .shortcut,
                 prepareForContextChange: InputSourceSwitcher.prepareForContextChange,
                 keyboardOwner: Self.keyboardOwner,
-                sameApplication: { $0.getApp().processIdentifier == $1.getApp().processIdentifier }
+                sameApplication: { $0.getApp().processIdentifier == $1.getApp().processIdentifier },
+                shortcutContextRevision: { self.applicationVM.shortcutContextRevision }
             )
         }
         SourceReconciliationCore.states(
