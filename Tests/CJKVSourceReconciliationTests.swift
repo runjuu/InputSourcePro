@@ -100,10 +100,11 @@ final class CJKVSourceReconciliationTests: XCTestCase {
                 XCTAssertEqual(app, 2)
                 selected.append(target)
                 actual = target
+                return true
             },
             cache: { _, source, _ in cached.append(source) },
             noChanges: "none", system: "system", shortcut: "shortcut",
-            ownsKeyboard: { $0 == 2 }
+            keyboardOwner: { $0 == 2 ? .current : .otherApp(2) }
         )
         var state = Core.Snapshot<pid_t, String, String>(appKind: 1, inputSource: "CH", inputSourceChangeReason: "shortcut")
         // TIS can announce the temporary source before the app observer catches up.
@@ -152,6 +153,127 @@ final class CJKVSourceReconciliationTests: XCTestCase {
         XCTAssertFalse(allowed(1, 2), "The frontmost app changed")
         XCTAssertFalse(allowed(2, 2))
         XCTAssertFalse(allowed(nil, nil))
+    }
+
+    func testShortcutDuringAnAppChangeTargetsTheKeyboardOwner() {
+        typealias Core = SourceReconciliationCore
+        var state = Core.Snapshot<Int, String, String>(appKind: 1, inputSource: "EN", inputSourceChangeReason: "system")
+        var actual = "EN"
+        var cache: [Int: String] = [:]
+        let deps = Core.Dependencies<Int, String, String>(
+            readActual: { actual }, rule: { _ in nil },
+            select: { target, app, origin in
+                XCTAssertEqual(app, 2)
+                XCTAssertEqual(origin, .shortcut)
+                actual = target
+                return true
+            },
+            cache: { app, source, _ in cache[app] = source },
+            noChanges: "none", system: "system", shortcut: "shortcut",
+            keyboardOwner: { $0 == 2 ? .current : .otherApp(2) }
+        )
+        // A terminal has focus before its first pane probe publishes the app.
+        state = Core.reduce(state, .switchInputSourceByShortcut("CH"), deps: deps)
+        XCTAssertEqual(state.inputSource, "CH")
+        XCTAssertTrue(cache.isEmpty)
+        state = Core.reduce(state, .appChanged(2), deps: deps)
+        XCTAssertEqual(cache, [2: "CH"])
+    }
+
+    func testPanelObservationsDoNotReplaceTheUnderlyingAppChoice() {
+        typealias Core = SourceReconciliationCore
+        var state = Core.Snapshot<Int, String, String>(appKind: 1, inputSource: "EN", inputSourceChangeReason: "system")
+        var inPanel = true
+        var cached: [String] = []
+        let deps = Core.Dependencies<Int, String, String>(
+            readActual: { "CH" }, rule: { _ in nil },
+            select: { _, _, _ in
+                XCTFail()
+                return false
+            },
+            cache: { _, source, _ in cached.append(source) },
+            noChanges: "none", system: "system", shortcut: "shortcut",
+            keyboardOwner: { _ in inPanel ? .panel(2) : .current }
+        )
+        // The macOS menu can change a panel's keyboard without a group press.
+        state = Core.reduce(state, .inputSourceChanged("CH"), deps: deps)
+        XCTAssertEqual(state.inputSource, "CH")
+        inPanel = false
+        state = Core.reduce(state, .inputSourceChanged("CH"), deps: deps)
+        XCTAssertTrue(cached.isEmpty)
+        state = Core.reduce(state, .inputSourceChanged("FR"), deps: deps)
+        XCTAssertEqual(cached, ["FR"])
+    }
+
+    func testRuleWaitsForKeyboardFocusAndRetriesOnlyAfterHandback() {
+        typealias Core = SourceReconciliationCore
+        for losesFocusDuringSelection in [false, true] {
+            var state = Core.Snapshot<Int, String, String>(appKind: 1, inputSource: "EN", inputSourceChangeReason: "system")
+            var focused = losesFocusDuringSelection
+            var rejectOnce = losesFocusDuringSelection
+            var cached: [String] = []
+            var selected: [String] = []
+            let deps = Core.Dependencies<Int, String, String>(
+                readActual: { "EN" }, rule: { _ in ("CH", "rule") },
+                select: { target, app, _ in
+                    XCTAssertTrue(focused)
+                    XCTAssertEqual(app, 2)
+                    if rejectOnce {
+                        rejectOnce = false
+                        focused = false
+                        return false
+                    }
+                    selected.append(target)
+                    return true
+                },
+                cache: { _, source, _ in cached.append(source) },
+                noChanges: "none", system: "system", shortcut: "shortcut",
+                keyboardOwner: { _ in focused ? .current : .otherApp(1) }
+            )
+            state = Core.reduce(state, .appChanged(2), deps: deps)
+            state = Core.reduce(state, .inputSourceChanged("EN"), deps: deps)
+            XCTAssertEqual(state.inputSource, "EN")
+            XCTAssertTrue(cached.isEmpty)
+            XCTAssertTrue(selected.isEmpty)
+            focused = true
+            state = Core.reduce(state, .inputSourceChanged("EN"), deps: deps)
+            state = Core.reduce(state, .inputSourceChanged("CH"), deps: deps)
+            XCTAssertEqual(state.inputSource, "CH")
+            XCTAssertEqual(cached, ["CH"])
+            XCTAssertEqual(selected, ["CH"])
+        }
+    }
+
+    func testRejectedAutomaticSelectionsDoNotChangeTheDisplayOrCache() {
+        typealias Core = SourceReconciliationCore
+        var state = Core.Snapshot<Int, String, String>(appKind: 1, inputSource: "EN", inputSourceChangeReason: "system")
+        var rejected: [String] = []
+        let deps = Core.Dependencies<Int, String, String>(
+            readActual: { "EN" }, rule: { _ in ("CH", "rule") },
+            select: { target, _, _ in
+                rejected.append(target)
+                return false
+            },
+            cache: { _, _, _ in XCTFail("No selection succeeded") },
+            noChanges: "none", system: "system", shortcut: "shortcut"
+        )
+        state = Core.reduce(state, .appChanged(2), deps: deps)
+        XCTAssertEqual(state.appKind, 2)
+        XCTAssertEqual(state.inputSource, "EN")
+        state = Core.reduce(state, .terminalSelection("FR"), deps: deps)
+        XCTAssertEqual(state.inputSource, "EN")
+        state = Core.reduce(state, .inputSourceChanged("EN"), deps: deps)
+        XCTAssertEqual(rejected, ["CH", "FR"])
+    }
+
+    func testManualSourcePreventsAPendingSyntheticReturn() {
+        var selection = InputSourceSwitcher.TemporarySelection<String>()
+        let id = selection.begin(target: "CH", temporary: "EN")
+        XCTAssertEqual(selection.sourceForReconciliation("EN"), "CH")
+        XCTAssertEqual(selection.sourceForReconciliation("FR"), "FR")
+        XCTAssertFalse(selection.isPending)
+        selection.finish(id)
+        XCTAssertEqual(selection.sourceForReconciliation("EN"), "EN")
     }
 
     func testOldCompletionDoesNotClearNewTemporarySelection() {
@@ -221,7 +343,10 @@ final class CJKVSourceReconciliationTests: XCTestCase {
                     return SourceReconciliationCore.Dependencies(
                         readActual: { self.sourceForReconciliation() },
                         rule: { context in self.cache[context].map { ($0, "cached") } },
-                        select: { source, _, _ in self.select(source) },
+                        select: { source, _, _ in
+                            self.select(source)
+                            return true
+                        },
                         cache: { context, source, _ in self.cache[context] = source },
                         noChanges: "noChanges",
                         system: "system",

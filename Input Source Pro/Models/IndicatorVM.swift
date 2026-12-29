@@ -325,6 +325,16 @@ extension IndicatorVM {
         }
     }
 
+    private static func keyboardOwner(_ context: AppKind?) -> SourceReconciliationCore.KeyboardOwner<AppKind> {
+        let expected = context?.getApp().processIdentifier
+        let focus = InputSourceSwitcher.switchFocus(expectedPID: expected)
+        guard let pid = focus.pid else { return .unavailable }
+        guard pid != expected else { return .current }
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return .unavailable }
+        let owner = AppKind.normal(app: app, info: (nil, true))
+        return focus.panelPID == nil ? .otherApp(owner) : .panel(owner)
+    }
+
     private func watchState() {
         let initial = SourceReconciliationCore.Snapshot(
             appKind: state.appKind,
@@ -353,7 +363,7 @@ extension IndicatorVM {
                 system: .system,
                 shortcut: .shortcut,
                 prepareForContextChange: InputSourceSwitcher.prepareForContextChange,
-                ownsKeyboard: { InputSourceSwitcher.ownsKeyboard($0.getApp().processIdentifier) }
+                keyboardOwner: Self.keyboardOwner
             )
         }
         SourceReconciliationCore.states(

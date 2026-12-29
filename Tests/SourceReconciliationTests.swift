@@ -103,6 +103,39 @@ final class SourceReconciliationTests: XCTestCase {
         XCTAssertEqual(harness.cached, ["RU", "UA"])
     }
 
+    func testRejectedShortcutDoesNotPublishOrCacheAnUnsentChoice() {
+        final class UnavailableKeyboard: InputSource {
+            var mode: String?
+            override var inputModeID: String? { mode }
+            override var isCJKVR: Bool { true }
+            override var persistentIdentifier: String { "test.unavailable" }
+        }
+
+        let current = InputSource.getCurrentInputSource()
+        let target = UnavailableKeyboard(tisInputSource: current.tisInputSource)
+        // No focused process or frontmost fallback can have this PID.
+        let app = ApplicationVMTerminalTests.FakeApp(bundleIdentifier: Browser.Safari.rawValue, pid: -2)
+        let initial = SourceReconciliationCore.Snapshot<AppKind, InputSource, Reason>(
+            appKind: browserContext(path: "before"), inputSource: current, inputSourceChangeReason: .system
+        )
+        for mode in [nil, "test.missing-input-mode"] {
+            target.mode = mode
+            let result = SourceReconciliationCore.reduce(
+                initial, .switchInputSourceByShortcut(target),
+                deps: .init(
+                    readActual: { current }, rule: { _ in nil },
+                    select: { source, _, origin in
+                        source.select(cJKVFixStrategy: .directActivation, for: app, origin: origin)
+                    },
+                    cache: { _, _, _ in XCTFail("Preparation failed before selection") },
+                    noChanges: .noChanges, system: .system, shortcut: .shortcut
+                )
+            )
+            XCTAssertEqual(result.inputSource, current)
+            XCTAssertEqual(result.inputSourceChangeReason, initial.inputSourceChangeReason)
+        }
+    }
+
     private func browserContext(path: String) -> AppKind {
         .browser(
             app: NSRunningApplication.current,
@@ -138,7 +171,10 @@ final class SourceReconciliationTests: XCTestCase {
                     return SourceReconciliationCore.Dependencies(
                         readActual: { self.actual },
                         rule: { _ in self.rule },
-                        select: { source, _, origin in self.selected.append((source, origin)) },
+                        select: { source, _, origin in
+                            self.selected.append((source, origin))
+                            return true
+                        },
                         cache: { _, source, _ in self.cached.append(source) },
                         noChanges: .noChanges,
                         system: .system,

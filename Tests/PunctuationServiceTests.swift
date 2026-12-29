@@ -659,6 +659,23 @@ final class PunctuationServiceTests: XCTestCase {
         XCTAssertEqual(reads, 1)
     }
 
+    func testFollowUpCommandChecksFocusBeforePosting() {
+        var posts = 0
+        var completions = 0
+        for focused in [false, true] {
+            InputSourceSwitcher.finishShortcutEvents(
+                isStillFocused: { focused },
+                postCommand: { posts += 1 },
+                finish: { stillFocused in
+                    XCTAssertEqual(stillFocused, focused)
+                    completions += 1
+                }
+            )
+            XCTAssertEqual(posts, focused ? 1 : 0)
+        }
+        XCTAssertEqual(completions, 2)
+    }
+
     func testPostedReturnRefreshesPunctuationBeforeTheFallbackTimer() throws {
         let fake = makeTapSystem()
         let temporary = InputSource.getCurrentInputSource()

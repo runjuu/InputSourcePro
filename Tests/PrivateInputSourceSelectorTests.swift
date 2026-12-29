@@ -758,7 +758,10 @@ final class PrivateSelectionReconciliationTests: XCTestCase {
                     return SourceReconciliationCore.Dependencies(
                         readActual: { self.readActual() },
                         rule: { context in self.cache[context].map { ($0, "cached") } },
-                        select: { source, _, origin in self.select(source, origin: origin) },
+                        select: { source, _, origin in
+                            self.select(source, origin: origin)
+                            return true
+                        },
                         cache: { context, source, _ in
                             guard source != self.queue.status.unconfirmedBaseline else { return }
                             self.cache[context] = source
