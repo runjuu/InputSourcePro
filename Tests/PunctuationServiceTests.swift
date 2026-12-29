@@ -602,7 +602,7 @@ final class PunctuationServiceTests: XCTestCase {
         let service = PunctuationService(
             preferencesVM: try ApplicationVMTerminalTests.inMemoryPreferencesVM(),
             tapSystem: fake.system,
-            directActivationInProgress: { busy },
+            layoutChangeInProgress: { busy },
             readCJKVRSource: {
                 reads += 1
                 if busy { fake.advanceTime(by: 0.35) }
@@ -632,6 +632,33 @@ final class PunctuationServiceTests: XCTestCase {
         XCTAssertEqual(reads, 4)
     }
 
+    func testPunctuationDoesNotReadTheTemporaryKeyboardWhileAControlShortcutIsPending() throws {
+        let fake = makeTapSystem()
+        let source = InputSource.getCurrentInputSource().tisInputSource
+        var reads = 0
+        let service = PunctuationService(
+            preferencesVM: try ApplicationVMTerminalTests.inMemoryPreferencesVM(),
+            tapSystem: fake.system,
+            readCJKVRSource: {
+                reads += 1
+                fake.advanceTime(by: 0.35)
+                return nil
+            }
+        )
+        service.enable(for: 42)
+        defer { service.disable() }
+        reads = 0
+        let result = InputSourceSwitcher.beginShortcutBounce(
+            target: source, temporary: source, select: { _, _ in noErr }, isStillFocused: { true }
+        )
+        guard case let .pending(id) = result else { return XCTFail("Expected a pending return") }
+        // The layout timer and system notifications both call this method.
+        service.refreshInputSource()
+        XCTAssertEqual(reads, 0)
+        InputSourceSwitcher.cancelShortcutBounce(id)
+        XCTAssertEqual(reads, 1)
+    }
+
     func testShortcutChecksFocusAndFinishesBothSelectionsBeforeReadingTheLayout() throws {
         let source = InputSource.getCurrentInputSource().tisInputSource
         for lostFocus in [false, true] {
@@ -641,7 +668,7 @@ final class PunctuationServiceTests: XCTestCase {
             var reads: [Int] = []
             let service = PunctuationService(
                 preferencesVM: try ApplicationVMTerminalTests.inMemoryPreferencesVM(),
-                tapSystem: fake.system, directActivationInProgress: { false },
+                tapSystem: fake.system, layoutChangeInProgress: { false },
                 readCJKVRSource: {
                     if selections > 0 {
                         reads.append(selections)
@@ -677,7 +704,7 @@ final class PunctuationServiceTests: XCTestCase {
         var finishing = false
         let service = PunctuationService(
             preferencesVM: try ApplicationVMTerminalTests.inMemoryPreferencesVM(),
-            tapSystem: fake.system, directActivationInProgress: { false },
+            tapSystem: fake.system, layoutChangeInProgress: { false },
             readCJKVRSource: {
                 if finishing {
                     // TIS can block while the user selects another keyboard.
@@ -709,7 +736,7 @@ final class PunctuationServiceTests: XCTestCase {
             var reads = [String]()
             let service = PunctuationService(
                 preferencesVM: try ApplicationVMTerminalTests.inMemoryPreferencesVM(),
-                tapSystem: fake.system, directActivationInProgress: { queue.isBusy },
+                tapSystem: fake.system, layoutChangeInProgress: { queue.isBusy },
                 readCJKVRSource: {
                     reads.append(source)
                     return source == "Chinese" ? source : nil
@@ -749,7 +776,7 @@ final class PunctuationServiceTests: XCTestCase {
         let service = PunctuationService(
             preferencesVM: try ApplicationVMTerminalTests.inMemoryPreferencesVM(),
             tapSystem: fake.system,
-            directActivationInProgress: { busy },
+            layoutChangeInProgress: { busy },
             readCJKVRSource: {
                 reads += 1
                 return "CJKV"

@@ -167,11 +167,14 @@ enum InputSourceSwitcher {
     }
 
     struct TemporarySelection<Source: Equatable> {
-        private var pending: (id: UUID, target: Source, temporary: Source)?
+        private var pending: (id: UUID, target: Source, temporary: Source, pid: pid_t?)?
+        var isPending: Bool { pending != nil }
 
-        mutating func begin(target: Source, temporary: Source) -> UUID {
+        func owns(_ id: UUID) -> Bool { pending?.id == id }
+
+        mutating func begin(target: Source, temporary: Source, pid: pid_t? = nil) -> UUID {
             let id = UUID()
-            pending = (id, target, temporary)
+            pending = (id, target, temporary, pid)
             return id
         }
 
@@ -184,9 +187,14 @@ enum InputSourceSwitcher {
             pending = nil
         }
 
-        func sourceForReconciliation(_ actual: Source) -> Source {
-            guard let pending, actual == pending.temporary else { return actual }
-            return pending.target
+        mutating func sourceForReconciliation(_ actual: Source, focusedPID: pid_t? = nil) -> Source {
+            guard let pending else { return actual }
+            // A new app must see the actual keyboard to apply its own rule.
+            if let owner = pending.pid, owner != focusedPID {
+                cancel()
+                return actual
+            }
+            return actual == pending.temporary ? pending.target : actual
         }
     }
 
@@ -244,7 +252,7 @@ enum InputSourceSwitcher {
     private static var privateSelectionQueue = PrivateSelectionQueue<InputSource>()
     static var privateSelectionStatus: PrivateSelectionQueue<InputSource>.Status { privateSelectionQueue.status }
     static var reconciliationRequested: AnyPublisher<Void, Never> { privateSelectionQueue.reconciliationRequested }
-    static var isDirectActivationInProgress: Bool { privateSelectionQueue.isBusy }
+    static var isLayoutChangeInProgress: Bool { privateSelectionQueue.isBusy || temporarySelection.isPending }
     private static var privateSelectionActivationObserver: NSObjectProtocol?
     private static var temporaryInputWindow: NSWindow?
     private static var temporaryInputWindowPreviousApplication: NSRunningApplication?
@@ -354,7 +362,9 @@ enum InputSourceSwitcher {
                 }
             }
         }
-        return temporarySelection.sourceForReconciliation(privateSelectionQueue.sourceForReconciliation(actual))
+        let source = privateSelectionQueue.sourceForReconciliation(actual)
+        let focus = temporarySelection.isPending ? keyboardFocusPID() : nil
+        return temporarySelection.sourceForReconciliation(source, focusedPID: focus)
     }
 
     static func prepareForContextChange() -> (pending: Bool, confirmedShortcut: InputSource?) {
@@ -567,12 +577,33 @@ enum InputSourceSwitcher {
         }
     }
 
+    static func canShowTemporaryWindow(for pid: pid_t?, keyFocus: pid_t?, frontmost: pid_t?) -> Bool {
+        guard let pid, (keyFocus ?? frontmost) == pid else { return false }
+        return frontmost == nil || frontmost == pid
+    }
+
+    private static func canShowTemporaryWindow(for pid: pid_t?) -> Bool {
+        let keyFocus = PrivateInputSourceSelector.keyFocusPID()
+        let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let selfPID = ProcessInfo.processInfo.processIdentifier
+        if (keyFocus ?? frontmost) == selfPID, pid != selfPID,
+           restoration != nil || ProcessInfo.processInfo.systemUptime < temporaryInputWindowActivationSuppressionEndTime {
+            // A preceding temporary window may still be handing focus back.
+            return pid != nil && temporaryInputWindowPreviousPID == pid &&
+                (frontmost == nil || frontmost == selfPID || frontmost == pid)
+        }
+        return canShowTemporaryWindow(for: pid, keyFocus: keyFocus, frontmost: frontmost)
+    }
+
     private static func switchToCJKVTargetWithTemporaryInputWindow(
         _ target: SwitchTarget,
         tisTarget: TISInputSource
     ) {
         logger.debug { "Applying CJKV fix using temporary input window" }
-        selectInputSource(tisTarget, reason: "CJKV target")
+        let pid = keyboardFocusPID()
+        guard selectInputSource(tisTarget, reason: "CJKV target") == noErr else { return }
+        // Selection and the subsequent layout read can outlive focus.
+        guard canShowTemporaryWindow(for: pid) else { return }
         // A window requested while the previous one is still handing focus back takes over that wait.
         let frontmostApplication = NSWorkspace.shared.frontmostApplication
         temporaryInputWindowPreviousApplication = applicationToRestore(
@@ -586,16 +617,16 @@ enum InputSourceSwitcher {
         if let app = temporaryInputWindowPreviousApplication, CaretPalette.shared.point(for: app) != nil {
             // The indicator's queued activation can place itself from that sample; let it run first, as activating
             // the window blocks the main thread on the input method's session activation.
-            scheduleWorkItem(after: 0.001) { showTemporaryInputWindow() }
+            scheduleWorkItem(after: 0.001) { showTemporaryInputWindow(for: pid) }
         } else {
             // Without a sample the activation is deferred anyway, and the deferral would only queue the window
             // behind the activation pipeline.
-            showTemporaryInputWindow()
+            showTemporaryInputWindow(for: pid)
         }
 
         scheduleWorkItem(after: temporaryInputWindowDuration + 0.05) {
             let currentInputSource = InputSource.getCurrentInputSource()
-            if !target.matches(currentInputSource) {
+            if !target.matches(currentInputSource), canShowTemporaryWindow(for: pid) {
                 selectInputSource(tisTarget, reason: "CJKV target mismatch fallback")
             }
         }
@@ -605,18 +636,24 @@ enum InputSourceSwitcher {
         case rejected, selected, pending(UUID)
     }
 
+    private static func keyboardFocusPID() -> pid_t? {
+        PrivateInputSourceSelector.keyFocusPID() ?? NSWorkspace.shared.frontmostApplication?.processIdentifier
+    }
+
     static func beginShortcutBounce(
-        target: TISInputSource, temporary: TISInputSource,
+        target: TISInputSource, temporary: TISInputSource, pid: pid_t? = nil,
         select: @MainActor (TISInputSource, String) -> OSStatus = { performTISSelection($0, reason: $1) },
         isStillFocused: @MainActor () -> Bool
     ) -> BounceResult {
-        // Punctuation reads the layout synchronously. Keep it invalid
-        // until the temporary keyboard is selected or the bounce is abandoned.
+        // A layout read can block the scheduled return. Keep conversion
+        // disabled until the real source is selected or the bounce ends.
         invalidateLayout()
-        defer { layoutUpdate.send(.refresh) }
+        defer {
+            if !temporarySelection.isPending { layoutUpdate.send(.refresh) }
+        }
         let id = temporarySelection.begin(
             target: InputSource(tisInputSource: target),
-            temporary: InputSource(tisInputSource: temporary)
+            temporary: InputSource(tisInputSource: temporary), pid: pid
         )
         guard select(target, "CJKV target") == noErr else {
             temporarySelection.finish(id)
@@ -629,11 +666,17 @@ enum InputSourceSwitcher {
         return .pending(id)
     }
 
+    static func cancelShortcutBounce(_ id: UUID) {
+        temporarySelection.finish(id)
+        layoutUpdate.send(.refresh)
+    }
+
     private static func switchToCJKVTargetWithPreviousInputSourceShortcut(
         _ target: SwitchTarget,
         tisTarget: TISInputSource
     ) {
-        guard let previousShortcut = getPreviousInputSourceShortcut(),
+        guard let pid = keyboardFocusPID(),
+              let previousShortcut = getPreviousInputSourceShortcut(),
               let nonCJKVSource = resolveNonCJKVSource(),
               canPostShortcuts()
         else {
@@ -648,12 +691,8 @@ enum InputSourceSwitcher {
         logger.debug { "Applying CJKV fix using previous input source shortcut" }
         // The non-CJKV bounce is an implementation detail, not the user's choice
         // to remember for the active app while the shortcut finishes.
-        func focusedPID() -> pid_t? {
-            PrivateInputSourceSelector.keyFocusPID() ?? NSWorkspace.shared.frontmostApplication?.processIdentifier
-        }
-        let pid = focusedPID()
         let result = beginShortcutBounce(
-            target: tisTarget, temporary: nonCJKVSource, isStillFocused: { focusedPID() == pid }
+            target: tisTarget, temporary: nonCJKVSource, pid: pid, isStillFocused: { keyboardFocusPID() == pid }
         )
         guard case let .pending(selectionID) = result else {
             syntheticEventEndTime = 0
@@ -661,13 +700,13 @@ enum InputSourceSwitcher {
         }
 
         scheduleWorkItem(after: 0.1, execute: {
-            guard focusedPID() == pid else {
-                temporarySelection.finish(selectionID)
+            guard temporarySelection.owns(selectionID), keyboardFocusPID() == pid else {
+                cancelShortcutBounce(selectionID)
                 return
             }
             triggerShortcut(previousShortcut, onFinish: { currentInputSource in
                 defer { temporarySelection.finish(selectionID) }
-                if focusedPID() == pid, !target.matches(currentInputSource) {
+                if temporarySelection.owns(selectionID), keyboardFocusPID() == pid, !target.matches(currentInputSource) {
                     selectInputSource(tisTarget, reason: "CJKV target mismatch fallback")
                 }
             })
@@ -775,7 +814,7 @@ enum InputSourceSwitcher {
 
     /// Adapted from macism's showTemporaryInputWindow approach.
     /// macism is MIT licensed, copyright (c) 2023 https://github.com/laishulu.
-    private static func showTemporaryInputWindow() {
+    private static func showTemporaryInputWindow(for pid: pid_t?) {
         guard let screen = NSScreen.main ?? NSScreen.screens.first else {
             closeTemporaryInputWindow()
             return
@@ -808,6 +847,13 @@ enum InputSourceSwitcher {
         window.level = .screenSaver
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
 
+        // Recheck after the deferred display and AppKit window construction.
+        guard canShowTemporaryWindow(for: pid) else {
+            window.close()
+            isShowingTemporaryInputWindow = false
+            finishRestoration()
+            return
+        }
         temporaryInputWindow = window
         suppressTemporaryInputWindowActivation()
         IndicatorDiagnostics.record("switch.temporaryWindow show previousPID=\(temporaryInputWindowPreviousApplication?.processIdentifier ?? 0) frame=\(window.frame)")

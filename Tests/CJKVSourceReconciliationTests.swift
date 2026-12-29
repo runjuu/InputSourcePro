@@ -85,6 +85,46 @@ final class CJKVSourceReconciliationTests: XCTestCase {
         XCTAssertEqual(harness.cache["A"], "EN")
     }
 
+    func testNextAppReappliesItsRuleWhilePreviousKeyboardIsTemporary() {
+        typealias Core = SourceReconciliationCore
+        var temporary = InputSourceSwitcher.TemporarySelection<String>()
+        let id = temporary.begin(target: "CH", temporary: "EN", pid: 1)
+        var actual = "EN"
+        XCTAssertEqual(temporary.sourceForReconciliation(actual, focusedPID: 1), "CH")
+        var cached: [String] = []
+        var selected: [String] = []
+        let deps = Core.Dependencies<pid_t, String, String>(
+            readActual: { temporary.sourceForReconciliation(actual, focusedPID: 2) },
+            rule: { _ in ("CH", "rule") },
+            select: { target, app, _ in
+                XCTAssertEqual(app, 2)
+                selected.append(target)
+                actual = target
+            },
+            cache: { _, source, _ in cached.append(source) },
+            noChanges: "none", system: "system", shortcut: "shortcut"
+        )
+        var state = Core.Snapshot<pid_t, String, String>(appKind: 1, inputSource: "CH", inputSourceChangeReason: "shortcut")
+        state = Core.reduce(state, .appChanged(2), deps: deps)
+        temporary.finish(id)
+        state = Core.reduce(state, .inputSourceChanged(actual), deps: deps)
+        XCTAssertEqual(selected, ["CH"])
+        XCTAssertEqual(state.inputSource, "CH")
+        XCTAssertEqual(cached, ["CH"])
+    }
+
+    func testTemporaryWindowRequiresTheOriginalAppToStillOwnKeyboardFocus() {
+        func allowed(_ key: pid_t?, _ front: pid_t?) -> Bool {
+            InputSourceSwitcher.canShowTemporaryWindow(for: 1, keyFocus: key, frontmost: front)
+        }
+        XCTAssertTrue(allowed(1, 1))
+        XCTAssertTrue(allowed(nil, 1))
+        XCTAssertFalse(allowed(2, 1), "A nonactivating panel took focus")
+        XCTAssertFalse(allowed(1, 2), "The frontmost app changed")
+        XCTAssertFalse(allowed(2, 2))
+        XCTAssertFalse(allowed(nil, nil))
+    }
+
     func testOldCompletionDoesNotClearNewTemporarySelection() {
         var selection = InputSourceSwitcher.TemporarySelection<String>()
         let oldID = selection.begin(target: "CH", temporary: "EN")

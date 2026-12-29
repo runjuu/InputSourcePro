@@ -14,14 +14,14 @@ class PunctuationService: ObservableObject {
     private var isEnabled: Bool { tap != nil }
     private weak var preferencesVM: PreferencesVM?
     private let tapSystem: PunctuationTap.System
-    private let directActivationInProgress: @MainActor () -> Bool
+    private let layoutChangeInProgress: @MainActor () -> Bool
     private let readCJKVRSource: @MainActor () -> String?
     private var layout: (source: String, keys: PunctuationTap.Keys)?
     
     init(
         preferencesVM: PreferencesVM,
         tapSystem: PunctuationTap.System = .live,
-        directActivationInProgress: @escaping @MainActor () -> Bool = { InputSourceSwitcher.isDirectActivationInProgress },
+        layoutChangeInProgress: @escaping @MainActor () -> Bool = { InputSourceSwitcher.isLayoutChangeInProgress },
         readCJKVRSource: @escaping @MainActor () -> String? = {
             let source = InputSource.getCurrentInputSource()
             return source.isCJKVR ? source.persistentIdentifier : nil
@@ -29,7 +29,7 @@ class PunctuationService: ObservableObject {
     ) {
         self.preferencesVM = preferencesVM
         self.tapSystem = tapSystem
-        self.directActivationInProgress = directActivationInProgress
+        self.layoutChangeInProgress = layoutChangeInProgress
         self.readCJKVRSource = readCJKVRSource
     }
 
@@ -43,10 +43,10 @@ class PunctuationService: ObservableObject {
         guard let tap else { return }
         layoutRevision &+= 1
         let revision = layoutRevision
-        // A synchronous read can spend the remaining activation deadline. While
-        // waiting for a direct selection, let keys through without asking TIS.
+        // A synchronous read can spend the activation deadline or delay a
+        // shortcut's return. Let keys through while the switch is pending.
         let started = tapSystem.now()
-        let source = directActivationInProgress() ? nil : readCJKVRSource()
+        let source = layoutChangeInProgress() ? nil : readCJKVRSource()
         guard revision == layoutRevision else { return }
         guard let source else {
             layout = nil
@@ -61,7 +61,7 @@ class PunctuationService: ObservableObject {
             let keys = tapSystem.readKeys()
             // AppKit may have translated keys for a newly selected source
             // before its notification reaches the main run loop.
-            guard revision == layoutRevision, !directActivationInProgress(),
+            guard revision == layoutRevision, !layoutChangeInProgress(),
                   readCJKVRSource() == source, revision == layoutRevision else { return }
             layout = (source, keys)
         }
@@ -210,7 +210,7 @@ class PunctuationService: ObservableObject {
 
     /// Check current service status and log detailed information for debugging
     func checkServiceStatus() {
-        guard !directActivationInProgress() else { return }
+        guard !layoutChangeInProgress() else { return }
         let permissionViaIOHID = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted
         let permissionViaCGEvent = PermissionsVM.checkInputMonitoring(prompt: false)
         let accessibilityEnabled = PermissionsVM.checkAccessibility(prompt: false)
