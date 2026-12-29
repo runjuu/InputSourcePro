@@ -247,7 +247,8 @@ final class ApplicationVMTerminalTests: XCTestCase {
     }
 
     func testEarlyShortcutWaitsForPaneIdentityAfterGracePeriod() throws {
-        for (newPane, afterMove) in [("first", false), ("second", false), ("second", true)] {
+        enum Timing { case beforeGrace, afterGrace, afterMove }
+        for (newPane, timing) in [("first", Timing.beforeGrace), ("second", .beforeGrace), ("second", .afterGrace), ("second", .afterMove)] {
             let editor = FakeApp(bundleIdentifier: "test.editor", pid: 999_207)
             let terminal = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_208)
             let preferences = try Self.inMemoryPreferencesVM()
@@ -267,7 +268,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
                         _ = release.wait(timeout: .now() + 5)
                         return TerminalReading(program: nil, pane: "first")
                     }
-                    if afterMove {
+                    if timing == .afterMove {
                         probing.signal()
                         _ = release.wait(timeout: .now() + 5)
                     }
@@ -285,31 +286,45 @@ final class ApplicationVMTerminalTests: XCTestCase {
             )
             XCTAssertEqual(probing.wait(timeout: .now() + 2), .success)
             let before = vm.shortcutContextRevision
-            if !afterMove { vm.noteEarlyShortcut(in: terminal) }
+            if timing == .beforeGrace { vm.noteEarlyShortcut(in: terminal) }
             Self.waitUntil("the grace timer publishes the terminal") { updates == 1 }
             XCTAssertTrue(vm.isResolvingTerminal(terminal))
+            if timing == .afterGrace { vm.noteEarlyShortcut(in: terminal) }
             release.signal()
-            if afterMove {
+            if timing == .afterMove {
                 Self.waitUntil("the replacement probe has started") { probing.wait(timeout: .now()) == .success }
                 vm.noteEarlyShortcut(in: terminal)
                 release.signal()
             }
             Self.waitUntil("the definitive pane is published") { updates >= 2 }
             XCTAssertFalse(vm.isResolvingTerminal(terminal))
-            XCTAssertEqual(vm.shortcutContextRevision == before, afterMove || newPane == "first")
+            XCTAssertEqual(vm.shortcutContextRevision == before, timing == .afterMove || newPane == "first")
         }
     }
 
     func testHerdrWithoutAFocusReportFinishesDiscoveryAtTheGracePeriod() throws {
+        try checkHerdrDiscovery(watching: false)
+    }
+
+    func testHerdrWaitsForALiveFocusReporterButCanFinishIfItStaysSilent() throws {
+        try checkHerdrDiscovery(watching: true, reports: true)
+        try checkHerdrDiscovery(watching: true, reports: false)
+    }
+
+    private func checkHerdrDiscovery(watching: Bool, reports: Bool = false) throws {
         let terminal = FakeApp(bundleIdentifier: Terminal.herdr.rawValue, pid: 999_209)
         let preferences = try Self.inMemoryPreferencesVM()
         let editor = FakeApp(bundleIdentifier: "test.editor", pid: 999_210)
         var front = editor
         var watcher = TerminalWatcher.Environment.live()
         var started = false
-        watcher.herdrView = { _, _ in
+        var report: ((HerdrDesktop.Focus?) -> Void)?
+        let deadline = PassthroughSubject<Date, Never>()
+        watcher.delay = { _ in deadline.eraseToAnyPublisher() }
+        watcher.herdrView = { _, send in
             started = true
-            return nil
+            report = send
+            return watching ? AnyCancellable {} : nil
         }
         let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
             frontmostApplication: { front }, focusedApplication: { nil },
@@ -321,6 +336,9 @@ final class ApplicationVMTerminalTests: XCTestCase {
             },
             terminalPanelFocus: Self.standardTerminalWindow, terminalWatcher: watcher
         ))
+        var updates = 0
+        let changes = vm.$appKind.dropFirst().sink { _ in updates += 1 }
+        defer { changes.cancel() }
         front = terminal
         NSWorkspace.shared.notificationCenter.post(
             name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared,
@@ -330,6 +348,15 @@ final class ApplicationVMTerminalTests: XCTestCase {
         XCTAssertTrue(vm.isResolvingTerminal(terminal))
         vm.noteEarlyShortcut(in: terminal)
         Self.waitUntil("Herdr is published without a pane") { vm.appKind?.getApp() == terminal }
+        if watching {
+            guard vm.isResolvingTerminal(terminal) else { return XCTFail("A live reporter can still answer") }
+            if reports {
+                report?(.init(pane: "first", terminal: nil))
+            } else {
+                deadline.send(Date())
+            }
+            Self.waitUntil("the first report or its deadline settles the shortcut") { updates >= 2 }
+        }
         XCTAssertFalse(vm.isResolvingTerminal(terminal))
     }
 

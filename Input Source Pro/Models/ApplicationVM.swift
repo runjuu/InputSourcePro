@@ -41,27 +41,36 @@ final class ApplicationVM: ObservableObject {
 
     // A replacement probe can cancel publication of an already running
     // read. Keep its pane identity only for this activation.
-    @MainActor
-    private final class PendingTerminalLookup {
-        private(set) var firstPane: String?
-        private(set) var probe = 0
+    private final class PendingTerminalLookup: @unchecked Sendable {
+        // The serial terminal queue can be several reads behind the main
+        // thread. Compare the shortcut with reads that actually started.
+        private let lock = NSLock()
+        private var pane: String?
+        private var probe = 0
         private var shortcutProbe = 0
+
+        var firstPane: String? { lock.withLock { pane } }
+        var hasStarted: Bool { lock.withLock { probe > 0 } }
 
         @discardableResult
         func startProbe() -> Int {
-            probe += 1
-            return probe
+            lock.withLock {
+                probe += 1
+                return probe
+            }
         }
 
         func noteShortcut() {
-            // A canceled read can still return the pane that was in front
-            // before the user moved and pressed the shortcut.
-            shortcutProbe = probe
-            firstPane = nil
+            lock.withLock {
+                shortcutProbe = probe
+                pane = nil
+            }
         }
 
-        func record(_ pane: String, from probe: Int) {
-            if probe >= shortcutProbe, firstPane == nil { firstPane = pane }
+        func record(_ value: String, from probe: Int) {
+            lock.withLock {
+                if probe >= shortcutProbe, pane == nil { pane = value }
+            }
         }
     }
 
@@ -999,10 +1008,21 @@ extension ApplicationVM {
         preferencesVM.terminalTTYs[terminal] = nil
         terminalRepublishes[terminal] = Timer.delay(seconds: Self.terminalProbeGrace).sink { [weak self] _ in
             guard let self, self.terminalRepublishes.removeValue(forKey: terminal) != nil else { return }
-            // Herdr has no initial read without a focus report. In that
-            // case the generic app is the only context we can resolve.
-            if terminal == .herdr, self.pendingTerminalLookup?.probe == 0 {
-                _ = self.resolveEarlyShortcut(TerminalReading(program: nil, pane: nil), for: terminal)
+            if terminal == .herdr, self.pendingTerminalLookup?.hasStarted == false {
+                if self.terminalWatcher.isWatchingHerdr {
+                    // Publish the generic app now, but give a live watcher
+                    // one two-second startup retry and two half-second polls.
+                    self.terminalRepublishes[terminal] = self.environment.terminalWatcher.delay(3).first()
+                        .sink { [weak self] _ in
+                            guard let self, self.pendingTerminalLookup?.hasStarted == false else { return }
+                            self.terminalRepublishes[terminal] = nil
+                            if self.resolveEarlyShortcut(TerminalReading(program: nil, pane: nil), for: terminal) {
+                                self.terminalProgramChanges.send(terminal)
+                            }
+                        }
+                } else {
+                    _ = self.resolveEarlyShortcut(TerminalReading(program: nil, pane: nil), for: terminal)
+                }
             }
             self.terminalProgramChanges.send(terminal)
         }
@@ -1013,7 +1033,8 @@ extension ApplicationVM {
         pendingTerminalLookup = nil
         guard let shortcut = earlyShortcut, shortcut.pid == app.processIdentifier else { return false }
         earlyShortcut = nil
-        let paneChanged = lookup.firstPane != nil && reading.pane != nil && lookup.firstPane != reading.pane
+        let first = lookup.firstPane
+        let paneChanged = first != nil && reading.pane != nil && first != reading.pane
         if paneChanged || reading.tty.map(shortcut.commands.contains) == true {
             shortcutContextRevision &+= 1
         }
@@ -1137,13 +1158,13 @@ extension ApplicationVM {
             .prepend(())
             .map { [weak self] () -> TerminalLookup in
                 let pending = self?.pendingTerminalLookup
-                let probe = pending?.startProbe()
                 TerminalProcess.queue.async { terminal.forgetFocusedTTY() }
                 return {
                     TerminalProcess.onQueue {
+                        let probe = pending?.startProbe()
                         let reading = probedProgram(terminal, pid)
                         if let pending, let probe, let pane = reading.pane {
-                            DispatchQueue.main.async { pending.record(pane, from: probe) }
+                            pending.record(pane, from: probe)
                         }
                         return reading
                     }

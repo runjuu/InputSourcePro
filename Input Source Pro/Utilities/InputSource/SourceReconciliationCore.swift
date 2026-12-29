@@ -27,10 +27,16 @@ enum SourceReconciliationCore {
     final class ShortcutAttempt<Source> {
         let target: Source
         var baseline: Source
+        let temporary: Source?
 
-        init(target: Source, baseline: Source) {
+        init(target: Source, baseline: Source, temporary: Source? = nil) {
             self.target = target
             self.baseline = baseline
+            self.temporary = temporary
+        }
+
+        func isRollback(_ actual: Source) -> Bool where Source: Equatable {
+            baseline == actual || temporary == actual
         }
     }
 
@@ -212,19 +218,20 @@ enum SourceReconciliationCore {
         func resolveShortcut(
             _ attempt: ShortcutAttempt<Source>, for app: Context, actual: Source
         ) -> Snapshot<Context, Source, Reason>? {
-            let pending = deps.pendingShortcut()
+            // A receive timeout can expose the old keyboard while the
+            // request still has time to arrive. Its release reads TIS again.
+            if let pending = deps.pendingShortcut(), pending.target == attempt.target,
+               actual == attempt.target || pending.isRollback(actual) {
+                return Snapshot(
+                    appKind: app, inputSource: actual,
+                    inputSourceChangeReason: actual == attempt.target ? deps.shortcut : deps.system,
+                    awaitingShortcut: pending
+                )
+            }
             if actual == attempt.target {
-                // The queue displays a request optimistically. A pane can
-                // resolve before the reply, so wait to remember the choice.
-                if let pending {
-                    return Snapshot(
-                        appKind: app, inputSource: actual, inputSourceChangeReason: deps.shortcut,
-                        awaitingShortcut: pending
-                    )
-                }
                 return update(app, actual, deps.shortcut, cacheAs: .shortcut)
             }
-            if actual != (pending ?? attempt).baseline {
+            if !attempt.isRollback(actual) {
                 return update(app, actual, deps.system, cacheAs: .observation)
             }
             return nil
@@ -287,8 +294,7 @@ enum SourceReconciliationCore {
             if let owner = state.shortcutOwner {
                 if let attempt = owner.attempt {
                     let pending = deps.pendingShortcut()
-                    let baseline = (pending ?? attempt).baseline
-                    if source == baseline, source != attempt.target {
+                    if (pending ?? attempt).isRollback(source), source != attempt.target {
                         // Keep the attempt until the pane resolves. Returning
                         // to the underlying app instead ends the panel choice.
                         if let app = state.appKind, deps.keyboardOwner(app).isCurrent,

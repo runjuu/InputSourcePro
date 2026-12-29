@@ -29,7 +29,7 @@ enum InputSourceSwitcher {
 
         var pendingShortcut: SourceReconciliationCore.ShortcutAttempt<Source>? {
             if let pending { return pending.attempt }
-            guard let active, active.origin == .shortcut, active.observed != active.target else { return nil }
+            guard let active, active.isCurrent, active.origin == .shortcut, active.observed != active.target else { return nil }
             return .init(target: active.target, baseline: active.baseline)
         }
 
@@ -124,6 +124,11 @@ enum InputSourceSwitcher {
                         action = { fallback("direct activation failed fallback") }
                     }
                 }
+                if action == nil, active.origin == .shortcut, current == active.target {
+                    // A timeout can already have switched the keyboard.
+                    // Confirm it before another context replaces this pane.
+                    action = { [observations] in observations.send() }
+                }
             }
             return release(request, current: current, fallback: action)
         }
@@ -140,13 +145,13 @@ enum InputSourceSwitcher {
             }
             // Notifications may lag behind the reply. A newer actual source
             // supersedes both the queued selection and the original fallback.
-            let confirmed = unconfirmed?.target == current
+            let settled = unconfirmed?.target == current || unconfirmed?.origin == .shortcut
             guard !isUnexpectedSource(current) else { return nil }
             if let pending {
                 pending.attempt?.baseline = current
                 return pending.select
             }
-            if confirmed { return { [observations] in observations.send() } }
+            if settled { return { [observations] in observations.send() } }
             return active?.isCurrent == true ? fallback : nil
         }
 
@@ -182,15 +187,20 @@ enum InputSourceSwitcher {
     }
 
     struct TemporarySelection<Source: Equatable> {
-        private var pending: (id: UUID, target: Source, temporary: Source, pid: pid_t?)?
+        private var pending: (id: UUID, target: Source, temporary: Source, baseline: Source?, pid: pid_t?)?
         private var postedReturn = false
+        var pendingShortcut: SourceReconciliationCore.ShortcutAttempt<Source>? {
+            guard isPending, let pending else { return nil }
+            return .init(target: pending.target, baseline: pending.baseline ?? pending.temporary, temporary: pending.temporary)
+        }
+
         var isPending: Bool { pending != nil }
 
         func owns(_ id: UUID) -> Bool { pending?.id == id }
 
-        mutating func begin(target: Source, temporary: Source, pid: pid_t? = nil) -> UUID {
+        mutating func begin(target: Source, temporary: Source, baseline: Source? = nil, pid: pid_t? = nil) -> UUID {
             let id = UUID()
-            pending = (id, target, temporary, pid)
+            pending = (id, target, temporary, baseline, pid)
             postedReturn = false
             return id
         }
@@ -216,6 +226,7 @@ enum InputSourceSwitcher {
                 cancel()
                 return actual
             }
+            if !postedReturn, actual == pending.baseline { return pending.target }
             if actual != pending.temporary, actual != pending.target {
                 cancel()
                 return actual
@@ -281,7 +292,7 @@ enum InputSourceSwitcher {
     private static var privateSelectionQueue = PrivateSelectionQueue<InputSource>()
     static var privateSelectionStatus: PrivateSelectionQueue<InputSource>.Status { privateSelectionQueue.status }
     static var pendingShortcut: SourceReconciliationCore.ShortcutAttempt<InputSource>? {
-        privateSelectionQueue.pendingShortcut
+        temporarySelection.pendingShortcut ?? privateSelectionQueue.pendingShortcut
     }
     static var reconciliationRequested: AnyPublisher<Void, Never> { privateSelectionQueue.reconciliationRequested }
     static var isLayoutChangeInProgress: Bool { privateSelectionQueue.isBusy || temporarySelection.isPending }
@@ -733,7 +744,8 @@ enum InputSourceSwitcher {
         }
         let id = temporarySelection.begin(
             target: InputSource(tisInputSource: target),
-            temporary: InputSource(tisInputSource: temporary), pid: pid
+            temporary: InputSource(tisInputSource: temporary),
+            baseline: InputSource.getCurrentInputSource(), pid: pid
         )
         guard select(target, "CJKV target") == noErr else {
             temporarySelection.finish(id)

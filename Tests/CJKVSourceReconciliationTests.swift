@@ -438,7 +438,18 @@ final class CJKVSourceReconciliationTests: XCTestCase {
         }
     }
 
-    private func checkFirstPane(queued: Bool, timeout: Bool, notified: Bool, delivered: Bool, earlyPane: Bool = false) {
+    func testFirstPaneAllowsDeliveryUntilTheReceiveDeadline() {
+        for queued in [false, true] {
+            for delivered in [false, true] {
+                checkFirstPane(queued: queued, timeout: true, notified: true, delivered: delivered, earlyPane: true)
+            }
+            checkFirstPane(queued: queued, timeout: true, notified: false, delivered: true, earlyPane: true, atReply: true)
+        }
+    }
+
+    private func checkFirstPane(
+        queued: Bool, timeout: Bool, notified: Bool, delivered: Bool, earlyPane: Bool = false, atReply: Bool = false
+    ) {
         typealias Core = SourceReconciliationCore
         var queue = InputSourceSwitcher.PrivateSelectionQueue<String>()
         let deadline = ProcessInfo.processInfo.systemUptime + 10
@@ -497,26 +508,81 @@ final class CJKVSourceReconciliationTests: XCTestCase {
         let result = request.perform(
             focusPID: { 2 }, now: { 0 }, connect: { _ in .success(1) },
             send: { _, _, _ in
-                if earlyPane, delivered {
+                if earlyPane, delivered, !timeout || atReply {
                     actual = "JP"
-                    return .success(())
+                    if !timeout { return .success(()) }
                 }
                 return .failure(timeout ? .transport(kCFMessagePortReceiveTimeout) : .rejected(-1))
             }
         )
+        var refreshes = 0
+        let refresh = queue.reconciliationRequested.sink { refreshes += 1 }
+        defer { refresh.cancel() }
         queue.finish(request, current: actual, result: result, waitForDelivery: {}, fallback: { _ in })?()
+        if earlyPane, delivered, !timeout || atReply {
+            // The next app can arrive before the notification or heartbeat.
+            XCTAssertTrue(refreshes > 0)
+        }
         if notified { state = Core.reduce(state, .inputSourceChanged(queue.sourceForReconciliation(actual)), deps: deps) }
         XCTAssertTrue(cached.isEmpty)
-        if delivered { actual = "JP" }
         resolving = false
-        if earlyPane {
+        if timeout, !atReply, earlyPane || !delivered {
+            if !earlyPane { state = Core.reduce(state, .appChanged(3), deps: deps) }
+            XCTAssertTrue(cached.isEmpty)
+            XCTAssertEqual(picked, ["JP"])
+            let beforeRelease = refreshes
+            if delivered { actual = "JP" }
+            queue.release(request, current: actual)?()
+            XCTAssertTrue(refreshes > beforeRelease)
+            state = Core.reduce(state, .inputSourceChanged(queue.sourceForReconciliation(actual)), deps: deps)
+        } else if earlyPane {
             state = Core.reduce(state, .inputSourceChanged(queue.sourceForReconciliation(actual)), deps: deps)
         } else {
+            if delivered { actual = "JP" }
             state = Core.reduce(state, .appChanged(3), deps: deps)
         }
         XCTAssertEqual(state.inputSource, delivered ? "JP" : "FR")
         XCTAssertEqual(picked, delivered ? ["JP"] : ["JP", "FR"])
         XCTAssertEqual(cached, [3: delivered ? "JP" : "FR"])
+    }
+
+    func testEarlyBounceIsOnlyRememberedAfterTheKeyboardReturns() throws {
+        typealias Core = SourceReconciliationCore
+        let original = try XCTUnwrap(InputSource.sources.first)
+        guard let requested = InputSource.sources.first(where: { $0 != original }) else { throw XCTSkip("Requires two input sources") }
+        for delivered in [false, true] {
+            var state = Core.Snapshot<Int, InputSource, String>(appKind: 1, inputSource: original, inputSourceChangeReason: "system")
+            var actual = original
+            var saved: [InputSource] = []
+            var reasons: [Core.CacheReason] = []
+            let deps = Core.Dependencies<Int, InputSource, String>(
+                readActual: { InputSourceSwitcher.temporarySelection.sourceForReconciliation(actual) },
+                rule: { _ in (original, "rule") },
+                select: { target, _, origin in
+                    if origin == .shortcut {
+                        _ = InputSourceSwitcher.temporarySelection.begin(target: target, temporary: original)
+                    }
+                    return true
+                },
+                cache: { _, keyboard, reason in
+                    saved.append(keyboard)
+                    reasons.append(reason)
+                },
+                noChanges: "none", system: "system", shortcut: "shortcut",
+                keyboardOwner: { $0 == 1 ? .otherApp(2) : .current }, sameApplication: ==,
+                pendingShortcut: { InputSourceSwitcher.pendingShortcut }
+            )
+            defer { InputSourceSwitcher.temporarySelection.cancel() }
+            state = Core.reduce(state, .switchInputSourceByShortcut(requested), deps: deps)
+            state = Core.reduce(state, .appChanged(2), deps: deps)
+            XCTAssertTrue(saved.isEmpty)
+            InputSourceSwitcher.temporarySelection.cancel()
+            if delivered { actual = requested }
+            state = Core.reduce(state, .inputSourceChanged(actual), deps: deps)
+            XCTAssertEqual(state.inputSource, actual)
+            XCTAssertEqual(saved, [actual])
+            XCTAssertEqual(reasons, [delivered ? .shortcut : .selection])
+        }
     }
 
     func testAnotherPaneOrCommandCanSupersedeAnEarlyShortcut() {
