@@ -43,7 +43,26 @@ final class ApplicationVM: ObservableObject {
     // read. Keep its pane identity only for this activation.
     @MainActor
     private final class PendingTerminalLookup {
-        var firstPane: String?
+        private(set) var firstPane: String?
+        private(set) var probe = 0
+        private var shortcutProbe = 0
+
+        @discardableResult
+        func startProbe() -> Int {
+            probe += 1
+            return probe
+        }
+
+        func noteShortcut() {
+            // A canceled read can still return the pane that was in front
+            // before the user moved and pressed the shortcut.
+            shortcutProbe = probe
+            firstPane = nil
+        }
+
+        func record(_ pane: String, from probe: Int) {
+            if probe >= shortcutProbe, firstPane == nil { firstPane = pane }
+        }
     }
 
     private var pendingTerminalLookup: PendingTerminalLookup?
@@ -58,6 +77,7 @@ final class ApplicationVM: ObservableObject {
             earlyShortcut = nil
             return
         }
+        if isResolvingTerminal(app) { pendingTerminalLookup?.noteShortcut() }
         earlyShortcut = (app.processIdentifier, [])
     }
 
@@ -109,6 +129,7 @@ final class ApplicationVM: ObservableObject {
         Timer.delay(seconds: ApplicationVM.terminalShellConfirmationDelay).mapToVoid().eraseToAnyPublisher()
     }
     private lazy var terminalWatcher = TerminalWatcher(
+        environment: environment.terminalWatcher,
         refresh: { [weak self] in self?.requestTerminalRefresh(paneMayHaveChanged: $0) },
         focusHerdr: { [weak self] in self?.herdrFocusChanges.send($0) }
     )
@@ -135,6 +156,7 @@ final class ApplicationVM: ObservableObject {
         /// Asks a terminal for its focused pane; runs off the main thread.
         var probedProgram: (Terminal, pid_t) -> TerminalReading
         var terminalPanelFocus: TerminalPanelFocus.Environment
+        var terminalWatcher: TerminalWatcher.Environment = .live()
         var readContext: @MainActor (NSRunningApplication, PreferencesVM) -> AppKind = {
             .from($0, preferencesVM: $1)
         }
@@ -977,6 +999,11 @@ extension ApplicationVM {
         preferencesVM.terminalTTYs[terminal] = nil
         terminalRepublishes[terminal] = Timer.delay(seconds: Self.terminalProbeGrace).sink { [weak self] _ in
             guard let self, self.terminalRepublishes.removeValue(forKey: terminal) != nil else { return }
+            // Herdr has no initial read without a focus report. In that
+            // case the generic app is the only context we can resolve.
+            if terminal == .herdr, self.pendingTerminalLookup?.probe == 0 {
+                _ = self.resolveEarlyShortcut(TerminalReading(program: nil, pane: nil), for: terminal)
+            }
             self.terminalProgramChanges.send(terminal)
         }
     }
@@ -1110,14 +1137,13 @@ extension ApplicationVM {
             .prepend(())
             .map { [weak self] () -> TerminalLookup in
                 let pending = self?.pendingTerminalLookup
+                let probe = pending?.startProbe()
                 TerminalProcess.queue.async { terminal.forgetFocusedTTY() }
                 return {
                     TerminalProcess.onQueue {
                         let reading = probedProgram(terminal, pid)
-                        if let pending, let pane = reading.pane {
-                            DispatchQueue.main.async {
-                                if pending.firstPane == nil { pending.firstPane = pane }
-                            }
+                        if let pending, let probe, let pane = reading.pane {
+                            DispatchQueue.main.async { pending.record(pane, from: probe) }
                         }
                         return reading
                     }
@@ -1145,6 +1171,7 @@ extension ApplicationVM {
                 focused = focus
                 self?.terminalProgramGate.cancel(for: terminal)
                 self?.terminalFocusDidChange(paneMayHaveChanged: moved)
+                self?.pendingTerminalLookup?.startProbe()
                 CaretPalette.shared.markSampleStale()
             })
             lookups = changes.merge(with: refreshes.compactMap { focused })

@@ -247,7 +247,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
     }
 
     func testEarlyShortcutWaitsForPaneIdentityAfterGracePeriod() throws {
-        for newPane in ["first", "second"] {
+        for (newPane, afterMove) in [("first", false), ("second", false), ("second", true)] {
             let editor = FakeApp(bundleIdentifier: "test.editor", pid: 999_207)
             let terminal = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_208)
             let preferences = try Self.inMemoryPreferencesVM()
@@ -267,6 +267,10 @@ final class ApplicationVMTerminalTests: XCTestCase {
                         _ = release.wait(timeout: .now() + 5)
                         return TerminalReading(program: nil, pane: "first")
                     }
+                    if afterMove {
+                        probing.signal()
+                        _ = release.wait(timeout: .now() + 5)
+                    }
                     return TerminalReading(program: nil, pane: newPane)
                 },
                 terminalPanelFocus: Self.standardTerminalWindow
@@ -281,14 +285,52 @@ final class ApplicationVMTerminalTests: XCTestCase {
             )
             XCTAssertEqual(probing.wait(timeout: .now() + 2), .success)
             let before = vm.shortcutContextRevision
-            vm.noteEarlyShortcut(in: terminal)
+            if !afterMove { vm.noteEarlyShortcut(in: terminal) }
             Self.waitUntil("the grace timer publishes the terminal") { updates == 1 }
             XCTAssertTrue(vm.isResolvingTerminal(terminal))
             release.signal()
+            if afterMove {
+                Self.waitUntil("the replacement probe has started") { probing.wait(timeout: .now()) == .success }
+                vm.noteEarlyShortcut(in: terminal)
+                release.signal()
+            }
             Self.waitUntil("the definitive pane is published") { updates >= 2 }
             XCTAssertFalse(vm.isResolvingTerminal(terminal))
-            XCTAssertEqual(vm.shortcutContextRevision == before, newPane == "first")
+            XCTAssertEqual(vm.shortcutContextRevision == before, afterMove || newPane == "first")
         }
+    }
+
+    func testHerdrWithoutAFocusReportFinishesDiscoveryAtTheGracePeriod() throws {
+        let terminal = FakeApp(bundleIdentifier: Terminal.herdr.rawValue, pid: 999_209)
+        let preferences = try Self.inMemoryPreferencesVM()
+        let editor = FakeApp(bundleIdentifier: "test.editor", pid: 999_210)
+        var front = editor
+        var watcher = TerminalWatcher.Environment.live()
+        var started = false
+        watcher.herdrView = { _, _ in
+            started = true
+            return nil
+        }
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { front }, focusedApplication: { nil },
+            runningApplications: Just([editor, terminal]).eraseToAnyPublisher(),
+            isTerminalEnabled: { $0 == .herdr },
+            probedProgram: { _, _ in
+                XCTFail("Herdr needs a focus report before probing")
+                return TerminalReading(program: nil, pane: nil)
+            },
+            terminalPanelFocus: Self.standardTerminalWindow, terminalWatcher: watcher
+        ))
+        front = terminal
+        NSWorkspace.shared.notificationCenter.post(
+            name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared,
+            userInfo: [NSWorkspace.applicationUserInfoKey: terminal]
+        )
+        XCTAssertTrue(started)
+        XCTAssertTrue(vm.isResolvingTerminal(terminal))
+        vm.noteEarlyShortcut(in: terminal)
+        Self.waitUntil("Herdr is published without a pane") { vm.appKind?.getApp() == terminal }
+        XCTAssertFalse(vm.isResolvingTerminal(terminal))
     }
 
     func testPanelChangesUseAppPunctuationUntilTheSameTerminalIsProbed() throws {

@@ -368,7 +368,7 @@ extension IndicatorVM {
                 shortcutContextRevision: { self.applicationVM.shortcutContextRevision },
                 isResolvingContext: { self.applicationVM.isResolvingTerminal($0.getApp()) },
                 noteEarlyShortcut: { self.applicationVM.noteEarlyShortcut(in: $0.getApp()) },
-                pendingShortcutBaseline: { InputSourceSwitcher.pendingShortcutBaseline }
+                pendingShortcut: { InputSourceSwitcher.pendingShortcut }
             )
         }
         SourceReconciliationCore.states(

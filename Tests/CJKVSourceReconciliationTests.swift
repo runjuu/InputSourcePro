@@ -368,7 +368,7 @@ final class CJKVSourceReconciliationTests: XCTestCase {
             cache: { _, key, _ in cached.append(key) },
             noChanges: "none", system: "system", shortcut: "shortcut",
             keyboardOwner: { $0 == focused ? .current : .panel(focused) },
-            sameApplication: ==, pendingShortcutBaseline: { queue.pendingShortcutBaseline }
+            sameApplication: ==, pendingShortcut: { queue.pendingShortcut }
         )
         state = Core.reduce(state, .appChanged(1), deps: deps)
         state = Core.reduce(state, .switchInputSourceByShortcut("CH"), deps: deps)
@@ -397,7 +397,7 @@ final class CJKVSourceReconciliationTests: XCTestCase {
             cache: { app, key, _ in cached[app] = key },
             noChanges: "none", system: "system", shortcut: "shortcut",
             keyboardOwner: { $0 == 2 ? .current : .otherApp(2) }, sameApplication: ==,
-            pendingShortcutBaseline: { queue.pendingShortcutBaseline }
+            pendingShortcut: { queue.pendingShortcut }
         )
         state = Core.reduce(state, .switchInputSourceByShortcut("CH"), deps: deps)
         queue.finish(
@@ -408,6 +408,115 @@ final class CJKVSourceReconciliationTests: XCTestCase {
         state = Core.reduce(state, .appChanged(2), deps: deps)
         XCTAssertEqual(state.inputSource, "FR")
         XCTAssertEqual(cached, [2: "FR"])
+    }
+
+    func testFirstPaneChecksTheEarlyShortcutEvenBeforeANotification() {
+        checkFirstPane(queued: false, timeout: false, notified: false, delivered: false)
+    }
+
+    func testFirstPaneAllowsDelayedShortcutsAfterTimeout() {
+        for queued in [false, true] {
+            for notified in [false, true] {
+                checkFirstPane(queued: queued, timeout: true, notified: notified, delivered: true)
+            }
+        }
+    }
+
+    func testFailedQueuedShortcutUsesItsDispatchKeyboard() {
+        for timeout in [false, true] {
+            for notified in [false, true] {
+                checkFirstPane(queued: true, timeout: timeout, notified: notified, delivered: false)
+            }
+        }
+    }
+
+    func testResolvingBeforeTheReplyDoesNotCacheAnUnconfirmedShortcut() {
+        for queued in [false, true] {
+            for delivered in [false, true] {
+                checkFirstPane(queued: queued, timeout: false, notified: false, delivered: delivered, earlyPane: true)
+            }
+        }
+    }
+
+    private func checkFirstPane(queued: Bool, timeout: Bool, notified: Bool, delivered: Bool, earlyPane: Bool = false) {
+        typealias Core = SourceReconciliationCore
+        var queue = InputSourceSwitcher.PrivateSelectionQueue<String>()
+        let deadline = ProcessInfo.processInfo.systemUptime + 10
+        let earlier = PrivateInputSourceSelector.Request(pid: 2, data: Data(), deadline: deadline)
+        let request = PrivateInputSourceSelector.Request(pid: 2, data: Data(), deadline: deadline)
+        var state = Core.Snapshot<Int, String, String>(appKind: queued ? 2 : 1, inputSource: "EN", inputSourceChangeReason: "system")
+        var actual = "EN"
+        var resolving = true
+        var cached: [Int: String] = [:]
+        var picked: [String] = []
+        if queued {
+            queue.begin(earlier, target: "CH", current: actual, origin: .automatic)
+            _ = earlier.perform(
+                focusPID: { 2 }, now: { 0 }, connect: { _ in .success(1) }, send: { _, _, _ in .success(()) }
+            )
+            queue.discardPending(current: actual)
+        }
+        let deps = Core.Dependencies<Int, String, String>(
+            readActual: {
+                _ = queue.isUnexpectedSource(actual)
+                return queue.sourceForReconciliation(actual)
+            },
+            rule: { _ in ("FR", "rule") },
+            select: { target, _, origin in
+                picked.append(target)
+                if origin == .automatic {
+                    actual = target
+                } else if queued {
+                    queue.enqueue(target: target, current: actual, origin: .shortcut) {
+                        queue.begin(request, target: target, current: actual, origin: origin)
+                    }
+                } else {
+                    queue.begin(request, target: target, current: actual, origin: origin)
+                }
+                return true
+            },
+            cache: { app, key, _ in cached[app] = key },
+            noChanges: "none", system: "system", shortcut: "shortcut",
+            keyboardOwner: { $0 == 1 ? .otherApp(2) : .current }, sameApplication: { $0 >= 2 && $1 >= 2 },
+            isResolvingContext: { _ in resolving }, pendingShortcut: { queue.pendingShortcut }
+        )
+        state = Core.reduce(state, .switchInputSourceByShortcut("JP"), deps: deps)
+        if queued {
+            actual = "CH"
+            queue.finish(
+                earlier, current: actual, result: nil, waitForDelivery: { XCTFail() }, fallback: { _ in XCTFail() }
+            )?()
+        }
+        if earlyPane {
+            resolving = false
+            state = Core.reduce(state, .appChanged(3), deps: deps)
+            state = Core.reduce(state, .inputSourceChanged(queue.sourceForReconciliation(actual)), deps: deps)
+            XCTAssertTrue(cached.isEmpty)
+            XCTAssertEqual(state.inputSource, "JP")
+        }
+        let result = request.perform(
+            focusPID: { 2 }, now: { 0 }, connect: { _ in .success(1) },
+            send: { _, _, _ in
+                if earlyPane, delivered {
+                    actual = "JP"
+                    return .success(())
+                }
+                return .failure(timeout ? .transport(kCFMessagePortReceiveTimeout) : .rejected(-1))
+            }
+        )
+        queue.finish(request, current: actual, result: result, waitForDelivery: {}, fallback: { _ in })?()
+        if notified { state = Core.reduce(state, .inputSourceChanged(queue.sourceForReconciliation(actual)), deps: deps) }
+        XCTAssertTrue(cached.isEmpty)
+        if delivered { actual = "JP" }
+        resolving = false
+        if earlyPane {
+            state = Core.reduce(state, .inputSourceChanged(queue.sourceForReconciliation(actual)), deps: deps)
+        } else {
+            state = Core.reduce(state, .appChanged(3), deps: deps)
+        }
+        XCTAssertEqual(state.inputSource, delivered ? "JP" : "FR")
+        XCTAssertEqual(picked, delivered ? ["JP"] : ["JP", "FR"])
+        XCTAssertEqual(cached, [3: delivered ? "JP" : "FR"])
     }
 
     func testAnotherPaneOrCommandCanSupersedeAnEarlyShortcut() {
