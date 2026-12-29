@@ -146,6 +146,7 @@ enum SourceReconciliationCore {
         // An in-flight selection requires reapplying the new context's choice,
         // even when TIS still reports that choice before the old request lands.
         var prepareForContextChange: () -> (pending: Bool, confirmedShortcut: Source?) = { (false, nil) }
+        var ownsKeyboard: (Context) -> Bool = { _ in true }
     }
 
     /// Precisely mirrors R3 equality: source identity always matters, even at nil context.
@@ -199,6 +200,9 @@ enum SourceReconciliationCore {
             return update(app, actual, reason)
         case let .inputSourceChanged(source):
             guard source != state.inputSource else { return state }
+            // A notification can arrive after keyboard focus moves but before
+            // the app observer publishes the new context. It will read TIS again.
+            if let app = state.appKind, !deps.ownsKeyboard(app) { return state }
             return update(state.appKind, source, deps.system, cacheAs: .observation)
         case let .terminalSelection(source):
             deps.select(source, state.appKind, .automatic)

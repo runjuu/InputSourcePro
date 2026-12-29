@@ -102,20 +102,49 @@ final class CJKVSourceReconciliationTests: XCTestCase {
                 actual = target
             },
             cache: { _, source, _ in cached.append(source) },
-            noChanges: "none", system: "system", shortcut: "shortcut"
+            noChanges: "none", system: "system", shortcut: "shortcut",
+            ownsKeyboard: { $0 == 2 }
         )
         var state = Core.Snapshot<pid_t, String, String>(appKind: 1, inputSource: "CH", inputSourceChangeReason: "shortcut")
+        // TIS can announce the temporary source before the app observer catches up.
+        for _ in 0..<2 {
+            let source = temporary.sourceForReconciliation(actual, focusedPID: 2)
+            state = Core.reduce(state, .inputSourceChanged(source), deps: deps)
+            XCTAssertEqual(state.inputSource, "CH")
+            XCTAssertTrue(cached.isEmpty)
+        }
         state = Core.reduce(state, .appChanged(2), deps: deps)
         temporary.finish(id)
         state = Core.reduce(state, .inputSourceChanged(actual), deps: deps)
         XCTAssertEqual(selected, ["CH"])
         XCTAssertEqual(state.inputSource, "CH")
         XCTAssertEqual(cached, ["CH"])
+        state = Core.reduce(state, .inputSourceChanged("FR"), deps: deps)
+        XCTAssertEqual(cached, ["CH", "FR"])
+    }
+
+    func testFocusDuringWindowHandbackStillBelongsToTheRequestingApp() {
+        typealias Focus = InputSourceSwitcher.SwitchFocus
+        let own = ProcessInfo.processInfo.processIdentifier
+        for previous in [pid_t(1), nil] {
+            let restoring = Focus(expectedPID: 1, keyFocus: own, frontmost: own, restoring: true, previousPID: previous)
+            XCTAssertEqual(restoring.pid, 1)
+            XCTAssertTrue(restoring.canUseFocusWorkarounds)
+            let moved = Focus(expectedPID: 1, keyFocus: own, frontmost: 2, restoring: true, previousPID: previous)
+            XCTAssertFalse(moved.matchesRequest)
+            XCTAssertFalse(moved.canUseFocusWorkarounds)
+        }
+        let changed = Focus(expectedPID: 1, keyFocus: 2, frontmost: 2)
+        XCTAssertFalse(changed.matchesRequest)
+        XCTAssertFalse(changed.canUseFocusWorkarounds)
+        XCTAssertFalse(Focus(expectedPID: 1, keyFocus: 2, frontmost: 1).canUseFocusWorkarounds)
+        XCTAssertTrue(Focus(expectedPID: 1, keyFocus: nil, frontmost: 1).canUseFocusWorkarounds)
+        XCTAssertFalse(Focus(expectedPID: 1, keyFocus: nil, frontmost: nil).canUseFocusWorkarounds)
     }
 
     func testTemporaryWindowRequiresTheOriginalAppToStillOwnKeyboardFocus() {
         func allowed(_ key: pid_t?, _ front: pid_t?) -> Bool {
-            InputSourceSwitcher.canShowTemporaryWindow(for: 1, keyFocus: key, frontmost: front)
+            InputSourceSwitcher.SwitchFocus(expectedPID: 1, keyFocus: key, frontmost: front).canUseFocusWorkarounds
         }
         XCTAssertTrue(allowed(1, 1))
         XCTAssertTrue(allowed(nil, 1))

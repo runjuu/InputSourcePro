@@ -352,7 +352,8 @@ extension IndicatorVM {
                 noChanges: .noChanges,
                 system: .system,
                 shortcut: .shortcut,
-                prepareForContextChange: InputSourceSwitcher.prepareForContextChange
+                prepareForContextChange: InputSourceSwitcher.prepareForContextChange,
+                ownsKeyboard: { InputSourceSwitcher.ownsKeyboard($0.getApp().processIdentifier) }
             )
         }
         SourceReconciliationCore.states(

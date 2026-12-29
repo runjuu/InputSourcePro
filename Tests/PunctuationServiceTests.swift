@@ -659,6 +659,36 @@ final class PunctuationServiceTests: XCTestCase {
         XCTAssertEqual(reads, 1)
     }
 
+    func testPostedReturnRefreshesPunctuationBeforeTheFallbackTimer() throws {
+        let fake = makeTapSystem()
+        let temporary = InputSource.getCurrentInputSource()
+        let target = ApplicationVMTerminalTests.OtherInputSource(tisInputSource: temporary.tisInputSource)
+        var reads = 0
+        let service = PunctuationService(
+            preferencesVM: try ApplicationVMTerminalTests.inMemoryPreferencesVM(),
+            tapSystem: fake.system,
+            readCJKVRSource: {
+                reads += 1
+                return nil
+            }
+        )
+        service.enable(for: 42)
+        defer { service.disable() }
+        let id = InputSourceSwitcher.temporarySelection.begin(target: target, temporary: temporary)
+        defer { InputSourceSwitcher.temporarySelection.finish(id) }
+        reads = 0
+        _ = InputSourceSwitcher.temporarySelection.sourceForReconciliation(target)
+        service.refreshInputSource()
+        XCTAssertEqual(reads, 0, "The first selection is still part of the bounce")
+        InputSourceSwitcher.temporarySelection.beginReturn(id)
+        _ = InputSourceSwitcher.temporarySelection.sourceForReconciliation(temporary)
+        service.refreshInputSource()
+        XCTAssertEqual(reads, 0)
+        _ = InputSourceSwitcher.temporarySelection.sourceForReconciliation(target)
+        service.refreshInputSource()
+        XCTAssertEqual(reads, 1)
+    }
+
     func testShortcutChecksFocusAndFinishesBothSelectionsBeforeReadingTheLayout() throws {
         let source = InputSource.getCurrentInputSource().tisInputSource
         for lostFocus in [false, true] {
