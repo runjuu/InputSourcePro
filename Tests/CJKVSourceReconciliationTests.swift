@@ -276,6 +276,106 @@ final class CJKVSourceReconciliationTests: XCTestCase {
         XCTAssertEqual(selection.sourceForReconciliation("EN"), "EN")
     }
 
+    func testPublishingTheShortcutOwnerKeepsItsSelection() {
+        typealias Core = SourceReconciliationCore
+        for delayed in [true, false] {
+            for hasRule in [true, false] {
+                var state = Core.Snapshot<Int, String, String>(appKind: 1, inputSource: "EN", inputSourceChangeReason: "system")
+                var actual = "EN"
+                var dispatched: [String] = []
+                var saved: [Int: String] = [:]
+                var cancellations = 0
+                let deps = Core.Dependencies<Int, String, String>(
+                    readActual: { actual },
+                    rule: { _ in hasRule ? ("EN", "rule") : nil },
+                    select: { target, app, _ in
+                        XCTAssertEqual(app, 2)
+                        dispatched.append(target)
+                        if !delayed { actual = target }
+                        return true
+                    },
+                    cache: { app, keyboard, _ in saved[app] = keyboard },
+                    noChanges: "none", system: "system", shortcut: "shortcut",
+                    prepareForContextChange: {
+                        cancellations += 1
+                        return (delayed, nil)
+                    },
+                    keyboardOwner: { $0 == 2 ? .current : .otherApp(2) }, sameApplication: ==
+                )
+                state = Core.reduce(state, .switchInputSourceByShortcut("CH"), deps: deps)
+                state = Core.reduce(state, .appChanged(2), deps: deps)
+                XCTAssertEqual(cancellations, 0)
+                XCTAssertEqual(state.appKind, 2)
+                XCTAssertEqual(state.inputSource, "CH")
+                XCTAssertEqual(dispatched, ["CH"])
+                actual = "CH"
+                state = Core.reduce(state, .inputSourceChanged(actual), deps: deps)
+                XCTAssertEqual(saved, [2: "CH"])
+            }
+        }
+    }
+
+    func testADeferredRuleSurvivesPanelShortcutsAndManualHandback() {
+        typealias Core = SourceReconciliationCore
+        for useShortcut in [false, true] {
+            for manual in [false, true] {
+                var panel = true
+                var actual = "EN"
+                var selected: [String] = []
+                var cached: [String] = []
+                var state = Core.Snapshot<Int, String, String>(appKind: nil, inputSource: actual, inputSourceChangeReason: "system")
+                let deps = Core.Dependencies<Int, String, String>(
+                    readActual: { actual }, rule: { _ in ("FR", "rule") },
+                    select: { target, _, _ in
+                        actual = target
+                        selected.append(target)
+                        return true
+                    },
+                    cache: { _, keyboard, _ in cached.append(keyboard) },
+                    noChanges: "none", system: "system", shortcut: "shortcut",
+                    keyboardOwner: { context in panel && context != 2 ? .panel(2) : .current }
+                )
+                state = Core.reduce(state, .appChanged(1), deps: deps)
+                if useShortcut { state = Core.reduce(state, .switchInputSourceByShortcut("CH"), deps: deps) }
+                state = Core.reduce(state, .inputSourceChanged(actual), deps: deps)
+                XCTAssertTrue(cached.isEmpty)
+                panel = false
+                if manual { actual = "DE" }
+                state = Core.reduce(state, .inputSourceChanged(actual), deps: deps)
+                XCTAssertEqual(state.inputSource, manual ? "DE" : "FR")
+                XCTAssertEqual(selected, (useShortcut ? ["CH"] : []) + (manual ? [] : ["FR"]))
+                XCTAssertEqual(cached, [manual ? "DE" : "FR"])
+            }
+        }
+    }
+
+    func testMovingBetweenPanelsDoesNotCacheTheirKeyboards() {
+        typealias Core = SourceReconciliationCore
+        var focused = 2
+        var actual = "EN"
+        var cached: [String] = []
+        var state = Core.Snapshot<Int, String, String>(appKind: 1, inputSource: actual, inputSourceChangeReason: "system")
+        let deps = Core.Dependencies<Int, String, String>(
+            readActual: { actual }, rule: { _ in nil },
+            select: { target, _, _ in
+                actual = target
+                return true
+            },
+            cache: { _, keyboard, _ in cached.append(keyboard) },
+            noChanges: "none", system: "system", shortcut: "shortcut",
+            keyboardOwner: { $0 == focused ? .current : .panel(focused) }
+        )
+        state = Core.reduce(state, .switchInputSourceByShortcut("CH"), deps: deps)
+        state = Core.reduce(state, .inputSourceChanged(actual), deps: deps)
+        focused = 3
+        actual = "FR"
+        state = Core.reduce(state, .inputSourceChanged(actual), deps: deps)
+        XCTAssertEqual(state.inputSource, "FR")
+        focused = 1
+        state = Core.reduce(state, .inputSourceChanged(actual), deps: deps)
+        XCTAssertTrue(cached.isEmpty)
+    }
+
     func testOldCompletionDoesNotClearNewTemporarySelection() {
         var selection = InputSourceSwitcher.TemporarySelection<String>()
         let oldID = selection.begin(target: "CH", temporary: "EN")

@@ -260,6 +260,7 @@ enum InputSourceSwitcher {
 
     private static let logger = ISPLogger(category: String(describing: InputSourceSwitcher.self))
     static var temporarySelection = TemporarySelection<InputSource>()
+    private static var pendingWindowBaseline: InputSource?
     private static var pendingWorkItems: [DispatchWorkItem] = []
     private static var pendingPrivateSelection: PrivateInputSourceSelector.Request?
     private static var privateSelectionQueue = PrivateSelectionQueue<InputSource>()
@@ -364,6 +365,7 @@ enum InputSourceSwitcher {
             cancelPrivateSelection()
         }
         let actual = InputSource.getCurrentInputSource()
+        if actual != pendingWindowBaseline { pendingWindowBaseline = nil }
         if privateSelectionQueue.isUnexpectedSource(actual) {
             // Preserve a newer external choice after an already-sent activation finishes.
             cancelPrivateSelection()
@@ -609,7 +611,14 @@ enum InputSourceSwitcher {
         pid: pid_t
     ) -> Bool {
         logger.debug { "Applying CJKV fix using temporary input window" }
-        guard selectInputSource(tisTarget, reason: "CJKV target") == noErr else { return false }
+        let baseline = InputSource.getCurrentInputSource()
+        guard canUseFocusWorkarounds(for: pid) else { return false }
+        pendingWindowBaseline = baseline
+        guard selectInputSource(tisTarget, reason: "CJKV target") == noErr else {
+            pendingWindowBaseline = nil
+            return false
+        }
+        if InputSource.getCurrentInputSource() != baseline { pendingWindowBaseline = nil }
         // Selection and the subsequent layout read can outlive focus.
         guard canUseFocusWorkarounds(for: pid) else { return true }
         // A window requested while the previous one is still handing focus back takes over that wait.
@@ -634,6 +643,10 @@ enum InputSourceSwitcher {
 
         scheduleWorkItem(after: temporaryInputWindowDuration + 0.05) {
             let currentInputSource = InputSource.getCurrentInputSource()
+            // Once the system has switched away, even a return to the
+            // original source can be a new manual choice.
+            guard pendingWindowBaseline == currentInputSource else { return }
+            pendingWindowBaseline = nil
             if !target.matches(currentInputSource), canUseFocusWorkarounds(for: pid) {
                 selectInputSource(tisTarget, reason: "CJKV target mismatch fallback")
             }
@@ -834,6 +847,7 @@ enum InputSourceSwitcher {
     }
 
     private static func cancelPendingWorkItems() {
+        pendingWindowBaseline = nil
         cancelPrivateSelection(current: privateSelectionQueue.isBusy ? InputSource.getCurrentInputSource() : nil)
         temporarySelection.cancel()
         syntheticEventEndTime = 0
