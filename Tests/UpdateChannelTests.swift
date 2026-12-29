@@ -357,6 +357,8 @@ final class UpdateChannelTests: XCTestCase {
         settings.updater(updater, didFindValidUpdate: stable)
         preferences.setUpdateCheckFrequency(.manual)
         XCTAssertEqual(preferences.updateStatus, .available("2.13.0"))
+        settings.updater(updater, didExtractUpdate: stable)
+        XCTAssertEqual(preferences.updateStatus, .pendingInstall)
         XCTAssertFalse(settings.updater(updater, willInstallUpdateOnQuit: stable) { XCTFail("Checks are manual") })
         XCTAssertEqual(preferences.updateStatus, .pendingInstall)
 
@@ -561,6 +563,27 @@ final class UpdateChannelTests: XCTestCase {
         XCTAssertEqual(settings.status, .available("2.13.0"))
     }
 
+    func testBackgroundDownloadAwaitingAuthorizationOnlyReplacesBetaWhenInstallerLaunches() throws {
+        let (settings, updater, _) = try stageBetaAndOptOut()
+        let stable = try makeStableItem()
+        let downloaded = try XCTUnwrap(SPUUserUpdateState(coder: UpdateStageCoder(.downloaded)))
+
+        try settings.updater(updater, mayPerform: .updatesInBackground)
+        settings.updater(updater, didFindValidUpdate: stable)
+        settings.updater(updater, userDidMake: .install, forUpdate: stable, state: downloaded)
+        let error = NSError(domain: SUSparkleErrorDomain, code: Int(SUError.installationCanceledError.rawValue))
+        settings.updater(updater, didAbortWithError: error)
+        settings.updater(updater, didFinishUpdateCycleFor: .updatesInBackground, error: error)
+        XCTAssertEqual(settings.status, .pendingBeta)
+
+        try settings.updater(updater, mayPerform: .updatesInBackground)
+        settings.updater(updater, didFindValidUpdate: stable)
+        settings.updater(updater, userDidMake: .install, forUpdate: stable, state: downloaded)
+        updater.automaticallyDownloadsUpdates = false
+        settings.updater(updater, didExtractUpdate: stable)
+        XCTAssertEqual(settings.status, .available("2.13.0"), "The user authorized this install manually")
+    }
+
     func testResumedInstallerFailureClearsStagedBetaWarning() throws {
         let (settings, updater, beta) = try stageBetaAndOptOut()
         let state = try XCTUnwrap(SPUUserUpdateState(coder: UpdateStageCoder(.installing)))
@@ -607,8 +630,28 @@ final class UpdateChannelTests: XCTestCase {
         settings.updater(updater, didFindValidUpdate: beta)
         settings.receivesBetaUpdates = false
         XCTAssertEqual(settings.status, .unchecked)
+        let delegate: any SPUUpdaterDelegate = settings
+        delegate.updater?(updater, didExtractUpdate: beta)
+        XCTAssertEqual(settings.status, .pendingBeta)
         XCTAssertFalse(settings.updater(updater, willInstallUpdateOnQuit: beta) { XCTFail("Beta updates are off") })
         XCTAssertEqual(settings.status, .pendingBeta)
+        let error = CocoaError(.fileWriteNoPermission)
+        settings.updater(updater, didAbortWithError: error)
+        settings.updater(updater, didFinishUpdateCycleFor: .updatesInBackground, error: error)
+        XCTAssertEqual(settings.status, .unchecked)
+    }
+
+    func testOptOutDuringBetaPreparationWarnsUntilInstallerFailure() throws {
+        let (settings, updater, beta) = try makeBetaOffer()
+        try settings.updater(updater, mayPerform: .updatesInBackground)
+        try settings.updater(updater, shouldProceedWithUpdate: beta, updateCheck: .updatesInBackground)
+        settings.updater(updater, didFindValidUpdate: beta)
+        settings.updater(updater, didExtractUpdate: beta)
+        XCTAssertEqual(settings.status, .available("Beta"))
+        settings.receivesBetaUpdates = false
+        XCTAssertEqual(settings.status, .pendingBeta)
+
+        // Preparation can fail before Sparkle calls willInstallUpdateOnQuit.
         let error = CocoaError(.fileWriteNoPermission)
         settings.updater(updater, didAbortWithError: error)
         settings.updater(updater, didFinishUpdateCycleFor: .updatesInBackground, error: error)
