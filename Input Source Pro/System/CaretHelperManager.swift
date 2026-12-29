@@ -62,6 +62,7 @@ final class CaretHelperManager: ObservableObject {
     private let installedURL: URL
     private let startTracking: @MainActor () async -> Bool
     private let isTrackingConnected: @MainActor () -> Bool
+    private let confirmConnection: @MainActor () -> Void
     private let isTrackingSuspended: @MainActor () -> Bool
     private let stopTrackingAction: @MainActor () -> Void
     private let retrySleep: (TimeInterval) async throws -> Void
@@ -96,6 +97,7 @@ final class CaretHelperManager: ObservableObject {
          helperURL: URL? = nil, installedURL: URL? = nil,
          startTracking: @escaping @MainActor () async -> Bool = { await CaretPalette.shared.startAndWaitForConnection() },
          isTrackingConnected: @escaping @MainActor () -> Bool = { CaretPalette.shared.isConnected },
+         confirmConnection: @escaping @MainActor () -> Void = { CaretPalette.shared.confirmConnection() },
          isTrackingSuspended: @escaping @MainActor () -> Bool = { CaretPalette.shared.isSuspended },
          stopTracking: @escaping @MainActor () -> Void = { CaretPalette.shared.stop() },
          retrySleep: @escaping (TimeInterval) async throws -> Void = { try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) },
@@ -106,6 +108,7 @@ final class CaretHelperManager: ObservableObject {
             .appendingPathComponent("Library/Input Methods/Cursor Helper.app")
         self.startTracking = startTracking
         self.isTrackingConnected = isTrackingConnected
+        self.confirmConnection = confirmConnection
         self.isTrackingSuspended = isTrackingSuspended
         self.stopTrackingAction = stopTracking
         self.retrySleep = retrySleep
@@ -153,7 +156,7 @@ final class CaretHelperManager: ObservableObject {
         NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
             .sink { [weak self] _ in self?.stopSourceOnExit() }
             .store(in: &subscriptions)
-        CaretPalette.shared.changes
+        CaretPalette.shared.connectionChecks
             .sink { [weak self] in self?.checkConnection() }
             .store(in: &subscriptions)
     }
@@ -166,7 +169,7 @@ final class CaretHelperManager: ObservableObject {
             // A new socket needs fresh selection status, even during a wake check or activation.
             if connected || isBusy { revision += 1 }
         } else {
-            // Once retries run out, regular palette samples can confirm a stable socket.
+            // Once retries run out, the listener's timer can confirm a stable socket.
             guard reconnectCheck == .waitingForStability, failedAttempts > Self.maxRetries,
                   connectionIsStable else { return }
         }
@@ -199,7 +202,7 @@ final class CaretHelperManager: ObservableObject {
         return uptime() - connectedSince >= 60
     }
 
-    /// Palette updates include regular samples. Only a socket transition changes the clock.
+    /// Regular connection checks must not restart the stability clock.
     @discardableResult
     private func recordConnection(_ connected: Bool) -> Bool {
         guard connected != (connectedSince != nil) else { return false }
@@ -274,14 +277,9 @@ final class CaretHelperManager: ObservableObject {
             if !status.isReady || !status.selected {
                 if !status.selected { selection = .idle }
                 stopTracking()
-            } else if !isActive, canRecover, isTrackingConnected(),
-                      let helper = try? bundledHelper(), Self.sameVersion(helper, installedURL) {
+            } else if !isActive, canRecover, verifyConnection() {
                 retryTask?.cancel()
                 retryTask = nil
-                recordConnection(true)
-                selection = .selected
-                isActive = true
-                issue = nil
             }
             if status.isReady, canStartAutomatically {
                 await activate(allowPermission: false)
@@ -303,6 +301,18 @@ final class CaretHelperManager: ObservableObject {
         resetRetries()
         guard !isBusy else { return }
         if isActive { await resume() } else { await refresh() }
+    }
+
+    /// Called immediately after a fresh status check for the current socket.
+    private func verifyConnection() -> Bool {
+        guard status.isReady, status.selected, isTrackingConnected(),
+              let helper = try? bundledHelper(), Self.sameVersion(helper, installedURL) else { return false }
+        recordConnection(true)
+        selection = .selected
+        isActive = true
+        issue = nil
+        confirmConnection()
+        return true
     }
 
     private func resetRetries() {
@@ -394,10 +404,9 @@ final class CaretHelperManager: ObservableObject {
                 throw Failure("Cursor Helper did not connect. Choose Try again to restart cursor support.")
             }
             try await checkActivationStatus()
-            guard status.isReady, status.selected, isTrackingConnected() else {
+            guard verifyConnection() else {
                 throw Failure("The cursor helper could not start. Try again.")
             }
-            isActive = true
         } catch {
             await abortActivation(error, explicitSetup: allowPermission)
         }
@@ -418,9 +427,7 @@ final class CaretHelperManager: ObservableObject {
             guard status.isReady, status.selected else { throw reconnectFailure }
             let connected = await startTracking()
             try await checkActivationStatus()
-            guard status.isReady, status.selected, connected, isTrackingConnected() else { throw reconnectFailure }
-            isActive = true
-            issue = nil
+            guard connected, verifyConnection() else { throw reconnectFailure }
         } catch {
             await abortActivation(error)
         }

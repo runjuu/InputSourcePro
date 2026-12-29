@@ -11,20 +11,48 @@ final class CaretPaletteTests: XCTestCase {
 
     func testWaitingForAHelperConnectionLeavesAccessibilityAvailable() {
         var checks = 0
-        func fallback(connected: Bool, secure: Bool = false) -> CaretPalette.Fallback {
-            CaretPalette.fallback(enabled: true, connected: connected, secureInput: secure) {
+        func fallback(_ connection: CaretPalette.Connection, secure: Bool = false) -> CaretPalette.Fallback {
+            connection.fallback(enabled: true, secureInput: secure) {
                 checks += 1
                 return .waiting
             }
         }
 
-        XCTAssertEqual(fallback(connected: false), .available)
-        XCTAssertEqual(fallback(connected: false, secure: true), .suppressed)
-        XCTAssertEqual(checks, 0, "A listener without a ready helper cannot supply a focus answer")
-        XCTAssertEqual(fallback(connected: true), .waiting)
-        XCTAssertEqual(fallback(connected: true, secure: true), .suppressed)
-        XCTAssertEqual(fallback(connected: false), .available)
+        XCTAssertEqual(fallback(.disconnected), .available)
+        XCTAssertEqual(fallback(.disconnected, secure: true), .suppressed)
+        XCTAssertEqual(fallback(.ready), .available)
+        XCTAssertEqual(fallback(.ready, secure: true), .suppressed)
+        XCTAssertEqual(checks, 0, "A listener without a verified helper cannot supply a focus answer")
+        XCTAssertEqual(fallback(.verified), .waiting)
+        XCTAssertEqual(fallback(.verified, secure: true), .suppressed)
+        XCTAssertEqual(fallback(.disconnected), .available)
+        XCTAssertEqual(fallback(.ready), .available)
         XCTAssertEqual(checks, 1)
+    }
+
+    func testUnverifiedSocketsDoNotPublishCaretChanges() {
+        let palette = CaretPalette()
+        var connections: [CaretPalette.Connection] = []
+        let checks = palette.connectionChecks.sink { connections.append(palette.connection) }
+        let changes = palette.changes.sink { XCTFail("An unverified socket cannot change caret tracking") }
+        defer {
+            checks.cancel()
+            changes.cancel()
+        }
+
+        for _ in 0..<2 {
+            palette.receive(.ready)
+            palette.receive(.ready)
+            palette.heartbeat()
+            palette.receive(.position(CaretPosition(session: "session", pid: 42,
+                                                    uptime: ProcessInfo.processInfo.systemUptime,
+                                                    rect: "", pending: true, focusID: "")))
+            XCTAssertEqual(palette.connection.fallback(enabled: true, secureInput: false) { .waiting }, .available)
+            palette.disconnect()
+            palette.confirmConnection()
+            XCTAssertFalse(palette.isConnected)
+        }
+        XCTAssertEqual(connections, [.ready, .ready, .disconnected, .ready, .ready, .disconnected])
     }
 
     func testAccessibilityFallbackExcludesSecureFieldsBeforeMeasuringTheirBounds() {

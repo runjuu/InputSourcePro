@@ -8,11 +8,14 @@ import AXSwift
 final class CaretPalette {
     static let shared = CaretPalette()
     private let updates = PassthroughSubject<Void, Never>()
+    private let connectionUpdates = PassthroughSubject<Void, Never>()
     private(set) var isEnabled = false
-    private(set) var isConnected = false
+    private(set) var connection = Connection.disconnected
+    var isConnected: Bool { connection != .disconnected }
     var isSuspended: Bool { suspension.isSuspended }
 
     var changes: AnyPublisher<Void, Never> { updates.eraseToAnyPublisher() }
+    var connectionChecks: AnyPublisher<Void, Never> { connectionUpdates.eraseToAnyPublisher() }
 
     private let sourceID = "com.runjuu.Input-Source-Pro.inputmethod.PaletteControl"
     private var sample: Sample?
@@ -35,6 +38,17 @@ final class CaretPalette {
     private var channel: CaretChannel?
     private var channelGeneration = UUID()
     private var suspension = Suspension()
+
+    enum Connection {
+        case disconnected, ready, verified
+
+        func fallback(enabled: Bool, secureInput: @autoclosure () -> Bool, focus: () -> Fallback) -> Fallback {
+            guard enabled else { return .available }
+            if secureInput() { return .suppressed }
+            guard self == .verified else { return .available }
+            return focus()
+        }
+    }
 
     enum TextFocus {
         case input, nonInput, unknown, pending, unavailable
@@ -174,29 +188,12 @@ final class CaretPalette {
             let channel = try CaretChannel(role: .application, onMessage: { [weak self] message in
                 MainActor.assumeIsolated {
                     guard let self = self, self.channelGeneration == generation else { return }
-                    switch message {
-                    case .ready:
-                        guard !self.isConnected else { return }
-                        self.isConnected = true
-                        // A listener alone cannot supply a caret. Start the
-                        // confirmation window only when the helper is ready.
-                        self.watchTextFocus()
-                    case let .position(position):
-                        self.receive(position)
-                    case .activity: break
-                    }
+                    self.receive(message)
                 }
             }, onConnectionChange: { [weak self] connected in
                 MainActor.assumeIsolated {
-                    guard let self, self.channelGeneration == generation, !connected, self.isConnected else { return }
-                    self.isConnected = false
-                    self.sample = nil
-                    self.pendingConfirmation = nil
-                    self.focusID = nil
-                    self.focusApplication = nil
-                    self.focusGeneration += 1
-                    self.focusObserver?.watch(pid: nil, generation: self.focusGeneration)
-                    self.updates.send(())
+                    guard let self, self.channelGeneration == generation, !connected else { return }
+                    self.disconnect()
                 }
             })
             try channel.start()
@@ -237,12 +234,7 @@ final class CaretPalette {
         ) { [weak self] _ in MainActor.assumeIsolated { self?.stop() } })
         isEnabled = true
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            // Expire a stale sample even if the helper stops sending.
-            MainActor.assumeIsolated {
-                guard let self, self.isConnected, !self.suspension.isSuspended else { return }
-                self.sendActivity(isInputEvent: false)
-                self.updates.send(())
-            }
+            MainActor.assumeIsolated { self?.heartbeat() }
         }
         if suspension.isSuspended {
             timer?.fireDate = .distantFuture
@@ -272,8 +264,53 @@ final class CaretPalette {
         return false
     }
 
-    private func sendActivity(isInputEvent: Bool = true) {
+    func receive(_ message: CaretMessage) {
+        switch message {
+        case .ready:
+            guard !isConnected else { return }
+            // A running helper can connect even when its input source is deselected.
+            connection = .ready
+            connectionUpdates.send(())
+        case let .position(position):
+            receive(position)
+        case .activity: break
+        }
+    }
+
+    func disconnect() {
         guard isConnected else { return }
+        let wasTracking = connection == .verified
+        connection = .disconnected
+        sample = nil
+        staleSince = nil
+        pendingConfirmation = nil
+        focusID = nil
+        focusApplication = nil
+        focusGeneration += 1
+        focusObserver?.watch(pid: nil, generation: focusGeneration)
+        connectionUpdates.send(())
+        if wasTracking { updates.send(()) }
+    }
+
+    func heartbeat() {
+        guard isConnected, !suspension.isSuspended else { return }
+        // An unverified socket can earn a stability check without disturbing AX lookups.
+        guard connection == .verified else {
+            connectionUpdates.send(())
+            return
+        }
+        sendActivity(isInputEvent: false)
+        updates.send(()) // Expire a stale sample even if the helper stops sending.
+    }
+
+    func confirmConnection() {
+        guard connection == .ready, !suspension.isSuspended else { return }
+        connection = .verified
+        watchTextFocus()
+    }
+
+    private func sendActivity(isInputEvent: Bool = true) {
+        guard connection == .verified else { return }
         let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
         let permitsTracking = !suspension.isSuspended && !IsSecureEventInputEnabled()
             && pid != ProcessInfo.processInfo.processIdentifier && pid == focusApplication?.processIdentifier
@@ -284,7 +321,7 @@ final class CaretPalette {
     }
 
     private func watchTextFocus() {
-        guard isConnected else { return }
+        guard connection == .verified else { return }
         focusGeneration += 1
         sample = nil
         pendingConfirmation = nil
@@ -311,7 +348,7 @@ final class CaretPalette {
     }
 
     private func receiveFocus(_ update: CaretFocusObserver.Update) {
-        guard isConnected, !suspension.isSuspended,
+        guard connection == .verified, !suspension.isSuspended,
               focus.receive(update, generation: focusGeneration, pid: focusApplication?.processIdentifier,
                             since: focusedAt, frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier)
         else { return }
@@ -328,27 +365,27 @@ final class CaretPalette {
     func handleLifecycleEvent(reason: Suspension.Reason, suspended: Bool) {
         suspension.set(reason, suspended: suspended)
         guard isEnabled else { return }
+        timer?.fireDate = suspension.isSuspended ? .distantFuture : Date(timeIntervalSinceNow: 0.25)
+        guard suspension.isSuspended, connection == .verified else { return }
         sample = nil
+        staleSince = nil
         pendingConfirmation = nil
         focus.confirmation = nil
         focusID = nil
         focusedAt = ProcessInfo.processInfo.systemUptime
-        updates.send(())
-        if suspension.isSuspended {
-            timer?.fireDate = .distantFuture
-            focusGeneration += 1
-            focusObserver?.watch(pid: nil, generation: focusGeneration)
-        } else {
-            timer?.fireDate = Date(timeIntervalSinceNow: 0.25)
-            watchTextFocus()
-        }
+        focusGeneration += 1
+        focusObserver?.watch(pid: nil, generation: focusGeneration)
         sendActivity(isInputEvent: false)
+        // The manager rechecks selection on wake, even when the same socket survived sleep.
+        connection = .ready
+        updates.send(())
     }
 
     func stop() {
         guard isEnabled else { return }
+        let wasTracking = connection == .verified
         isEnabled = false
-        isConnected = false
+        connection = .disconnected
         channelGeneration = UUID()
         channel?.stop()
         channel = nil
@@ -358,6 +395,7 @@ final class CaretPalette {
         timer?.invalidate()
         timer = nil
         sample = nil
+        staleSince = nil
         pendingConfirmation = nil
         focusID = nil
         focusGeneration += 1
@@ -370,11 +408,12 @@ final class CaretPalette {
             NotificationCenter.default.removeObserver(observer)
         }
         observers.removeAll()
-        updates.send(())
+        connectionUpdates.send(())
+        if wasTracking { updates.send(()) }
     }
 
     private func receive(_ position: CaretPosition) {
-        guard isConnected, !suspension.isSuspended, !IsSecureEventInputEnabled() else { return }
+        guard connection == .verified, !suspension.isSuspended, !IsSecureEventInputEnabled() else { return }
         let rectString = position.rect
         let pid = Int(position.pid)
         let uptime = position.uptime
@@ -434,7 +473,7 @@ final class CaretPalette {
         for app: NSRunningApplication,
         layout: IndicatorPosition.CaretLayout = .init(position: .above, height: 0)
     ) -> CGPoint? {
-        guard isConnected, !suspension.isSuspended, !IsSecureEventInputEnabled(), textFocus.permitsCaret,
+        guard connection == .verified, !suspension.isSuspended, !IsSecureEventInputEnabled(), textFocus.permitsCaret,
               focusApplication?.processIdentifier == app.processIdentifier,
               Self.holdsFocus(app.processIdentifier)
         else {
@@ -476,19 +515,10 @@ final class CaretPalette {
 
     enum Fallback { case available, waiting, suppressed }
 
-    static func fallback(
-        enabled: Bool, connected: Bool, secureInput: @autoclosure () -> Bool, focus: () -> Fallback
-    ) -> Fallback {
-        guard enabled else { return .available }
-        if secureInput() { return .suppressed }
-        guard connected else { return .available }
-        return focus()
-    }
-
     private func fallback(for app: NSRunningApplication) -> Fallback {
         let pid = app.processIdentifier
         guard pid != ProcessInfo.processInfo.processIdentifier else { return .suppressed }
-        return Self.fallback(enabled: isEnabled, connected: isConnected, secureInput: IsSecureEventInputEnabled()) {
+        return connection.fallback(enabled: isEnabled, secureInput: IsSecureEventInputEnabled()) {
             guard !suspension.isSuspended, Self.holdsFocus(pid) else { return .available }
             // The indicator may receive an activation before our workspace observer.
             guard focusApplication?.processIdentifier == pid else { return .waiting }

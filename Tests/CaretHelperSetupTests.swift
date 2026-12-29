@@ -168,6 +168,7 @@ final class CaretHelperSetupTests: XCTestCase {
     private func makeManager(command: @escaping ([String]) async throws -> String,
                              start: @escaping () async -> Bool = { true },
                              connected: @escaping () -> Bool = { true },
+                             confirm: @escaping () -> Void = {},
                              suspended: @escaping () -> Bool = { false },
                              stop: @escaping () -> Void = {},
                              retries: RetryGate? = nil) throws -> CaretHelperManager {
@@ -176,6 +177,7 @@ final class CaretHelperSetupTests: XCTestCase {
         let manager = CaretHelperManager(command: command,
                                          helperURL: destination, installedURL: destination,
                                          startTracking: start, isTrackingConnected: connected,
+                                         confirmConnection: confirm,
                                          isTrackingSuspended: suspended, stopTracking: stop,
                                          retrySleep: { await retries.wait($0) }, uptime: { retries.uptime })
         manager.updateAvailability(enhanced: true, allowed: true)
@@ -417,6 +419,47 @@ final class CaretHelperSetupTests: XCTestCase {
     }
 
     @MainActor
+    func testSelectionLostDuringRepeatedReconnectKeepsAccessibilityAvailable() async throws {
+        let helper = FakeHelper(), retries = RetryGate(), palette = CaretPalette()
+        var confirmations = 0
+        let manager = try makeManager(
+            command: { try helper.run($0) }, start: {
+                XCTAssertFalse(palette.isConnected)
+                XCTAssertTrue(helper.selected)
+                helper.starts += 1
+                palette.receive(.ready)
+                return true
+            }, connected: { palette.isConnected }, confirm: {
+                XCTAssertTrue(helper.selected)
+                confirmations += 1
+            }, stop: { palette.disconnect() }, retries: retries
+        )
+        let observation = palette.connectionChecks.sink { manager.checkConnection() }
+        defer { observation.cancel() }
+        await manager.restore()
+        XCTAssertEqual(confirmations, 1)
+        palette.disconnect()
+        await waitUntil("The disconnect schedules a retry") { retries.delays == [5] }
+        palette.receive(.ready)
+        await waitUntil("The first reconnect is checked immediately") { manager.isActive }
+        XCTAssertEqual(confirmations, 2)
+        helper.commands = []
+
+        palette.disconnect()
+        await waitUntil("The next connection must wait") { retries.delays == [5, 10] }
+        helper.selected = false
+        palette.receive(.ready)
+        palette.heartbeat()
+        XCTAssertEqual(palette.connection.fallback(enabled: true, secureInput: false) { .waiting }, .available)
+        XCTAssertEqual(confirmations, 2)
+        XCTAssertTrue(helper.commands.isEmpty)
+        retries.fire()
+        await waitUntil("The retry selects and verifies a fresh connection") { manager.isActive }
+        XCTAssertEqual(helper.starts, 2)
+        XCTAssertEqual(confirmations, 3)
+    }
+
+    @MainActor
     func testSocketLossDuringRecoveryCheckKeepsTheRetry() async throws {
         let helper = FakeHelper(), retries = RetryGate()
         var disconnectDuringStatus = false
@@ -491,6 +534,7 @@ final class CaretHelperSetupTests: XCTestCase {
         helper.selected = true
         var holdStatus = false
         var releaseStatus: CheckedContinuation<Void, Never>?
+        var confirmations = 0
         let manager = try makeManager(command: { arguments in
             let result = try helper.run(arguments)
             if holdStatus {
@@ -498,8 +542,9 @@ final class CaretHelperSetupTests: XCTestCase {
                 await withCheckedContinuation { releaseStatus = $0 }
             }
             return result
-        }, connected: { helper.connected }, retries: retries)
+        }, connected: { helper.connected }, confirm: { confirmations += 1 }, retries: retries)
         await manager.restore()
+        XCTAssertEqual(confirmations, 1)
         helper.commands = []
         for attempt in 1...2 {
             helper.connected = false
@@ -517,6 +562,7 @@ final class CaretHelperSetupTests: XCTestCase {
         await fulfillment(of: [early], timeout: 0.1)
         observation.cancel()
         XCTAssertEqual(helper.commands, ["status"])
+        XCTAssertEqual(confirmations, 2, "Only the first reconnect can start tracking before its delay")
 
         holdStatus = true
         retries.fire()
@@ -528,8 +574,10 @@ final class CaretHelperSetupTests: XCTestCase {
         releaseStatus?.resume()
         await waitUntil("A replacement defers verification to the next retry") { retries.delays == [5, 10, 20] }
         XCTAssertFalse(manager.isActive)
+        XCTAssertEqual(confirmations, 2, "The previous socket's status cannot enable the replacement")
         retries.fire()
         await waitUntil("The replacement is verified") { manager.isActive }
+        XCTAssertEqual(confirmations, 3)
         XCTAssertEqual(helper.commands, ["status", "status", "status"])
     }
 
@@ -585,7 +633,11 @@ final class CaretHelperSetupTests: XCTestCase {
             let helper = FakeHelper(), retries = RetryGate()
             var suspended = false
             let manager = CaretHelperManager(
-                command: { try helper.run($0) }, helperURL: bundled, installedURL: destination,
+                command: { arguments in
+                    let result = try helper.run(arguments)
+                    if arguments.first == "install" { try self.bundle(at: self.destination, version: "new") }
+                    return result
+                }, helperURL: bundled, installedURL: destination,
                 startTracking: { helper.starts += 1; helper.connected = true; return true },
                 isTrackingConnected: { helper.connected }, isTrackingSuspended: { suspended },
                 stopTracking: { helper.connected = false }, retrySleep: { await retries.wait($0) })
@@ -1212,7 +1264,9 @@ final class CaretHelperSetupTests: XCTestCase {
                 if arguments.first == "install", revokeDuringInstall {
                     manager.updateAvailability(enhanced: true, allowed: false)
                 }
-                return try helper.run(arguments)
+                let result = try helper.run(arguments)
+                if arguments.first == "install" { try self.bundle(at: self.destination, version: "new") }
+                return result
             }, helperURL: update, installedURL: destination,
             startTracking: { helper.connected = true; return true },
             isTrackingConnected: { helper.connected }, stopTracking: { helper.connected = false },
@@ -1909,10 +1963,36 @@ final class CaretHelperSetupTests: XCTestCase {
         var connected = false
         let manager = try makeManager(command: { _ in
             "{\"installed\":true,\"registered\":true,\"enabled\":\(!connected),\"selected\":true}"
-        }, start: { connected = true; return true })
+        }, start: { connected = true; return true }, confirm: { XCTFail("Permission was revoked") })
         await manager.setup()
         XCTAssertFalse(manager.isActive)
         XCTAssertNotNil(manager.error)
+    }
+
+    @MainActor
+    func testHelperReplacedWhileConnectingCannotStartTracking() async throws {
+        let helper = FakeHelper(), retries = RetryGate()
+        let bundled = root.appendingPathComponent("Bundled.app")
+        try bundle(at: bundled, version: "current")
+        try bundle(at: destination, version: "current")
+        let manager = CaretHelperManager(
+            command: { arguments in
+                if arguments.first == "status", helper.connected {
+                    try self.bundle(at: self.destination, version: "different")
+                }
+                return try helper.run(arguments)
+            }, helperURL: bundled, installedURL: destination,
+            startTracking: { helper.connected = true; return true },
+            isTrackingConnected: { helper.connected },
+            confirmConnection: { XCTFail("The connected helper's version changed during startup") },
+            stopTracking: { helper.connected = false }, retrySleep: { await retries.wait($0) })
+        manager.updateAvailability(enhanced: true, allowed: true)
+        await manager.restore()
+        XCTAssertFalse(manager.isActive)
+        XCTAssertFalse(helper.connected)
+        XCTAssertFalse(helper.selected)
+        XCTAssertEqual(helper.commands.filter { $0 != "status" }, ["start", "stop"])
+        await waitUntil("A failed verification waits for the next retry") { retries.delays == [5] }
     }
 
     @MainActor
