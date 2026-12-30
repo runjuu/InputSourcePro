@@ -145,7 +145,6 @@ final class PunctuationServiceTests: XCTestCase {
 
         let preferences = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
         let programRule = TerminalRule(program: "vim", forceEnglishPunctuation: true)
-        preferences.permissionsVM.isAccessibilityEnabled = true
         preferences.update {
             $0.isEnhancedModeEnabled = true
             $0.isEnableURLSwitchForSafari = true
@@ -171,9 +170,14 @@ final class PunctuationServiceTests: XCTestCase {
                 controlAttributes: { _ in .init(isFrontmost: true, focusedWindowSubrole: "AXStandardWindow") }
             ),
             readContext: { app, preferences in
-                guard let otherPage else { return .from(app, preferencesVM: preferences) }
-                return .browser(app: app, info: (nil, false, otherPage, nil, false))
-            }
+                guard app === browser else { return .from(app, preferencesVM: preferences) }
+                // A real permission refresh can run while the terminal probe is
+                // pending. Supply the fake browser's page independently of AX.
+                guard preferences.isBrowserAndEnabled(app) else { return .normal(app: app, info: (nil, false)) }
+                let page = otherPage ?? URL.newtab
+                return .browser(app: app, info: (nil, false, page, preferences.getBrowserRule(url: page), false))
+            },
+            browserChanges: { _, _ in Empty().eraseToAnyPublisher() }
         ))
         let service = PunctuationService(preferencesVM: preferences)
         var targets: [pid_t?] = []
