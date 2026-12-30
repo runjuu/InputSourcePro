@@ -88,6 +88,10 @@ final class PreferencesVM: ObservableObject {
         updater?.automaticallyChecksForUpdates == true && automaticallyDownloadsUpdates
     }
 
+    var isInstallingSilently: Bool {
+        updater != nil && updateChannel.isInstallingSilently
+    }
+
     private var updaterController: SPUStandardUpdaterController?
     private(set) var updater: SPUUpdater?
 
@@ -114,6 +118,7 @@ final class PreferencesVM: ObservableObject {
 
     /// Panes whose program controls the input source (`isp:` commands); runtime only.
     var terminalControl = TerminalControlTracker<InputSource>()
+    var hasDeferredTerminalReturn: () -> Bool = { false }
 
     let runtimeRuleChangeNotifier = RuntimeRuleChangeNotifier()
     let undoManager = UndoManager()
@@ -468,7 +473,8 @@ extension PreferencesVM {
         }
 
         updateChannel.restartCoordinator.hasPendingTerminalReturn = { [weak self] in
-            self?.terminalControl.hasPendingReturn() == true
+            guard let self else { return false }
+            return self.terminalControl.hasPendingReturn() || self.hasDeferredTerminalReturn()
         }
 
         let updater = makeUpdater(updateChannel, updateUserDriverDelegate)
@@ -1206,7 +1212,7 @@ extension PreferencesVM {
     func activeCJKVFixStrategy(for app: NSRunningApplication? = nil) -> CJKVFixStrategy? {
         // Sparkle requests termination asynchronously. A terminal command
         // in that interval must select its target without a delayed return.
-        if updater != nil, updateChannel.isInstallingSilently { return nil }
+        if isInstallingSilently { return nil }
         guard preferences.isEnhancedModeEnabled,
               preferences.isCJKVFixEnabled
         else { return nil }
