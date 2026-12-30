@@ -1661,15 +1661,15 @@ final class CaretPaletteTests: XCTestCase {
             harness.now = deadline
             harness.lastInputAt = deadline
             tracking.gate.receive(.text)
-            tracking.gate.receive(.poll)
             guard harness.started == [100, deadline] else {
                 XCTFail("Expected a tracking lookup at \(deadline), got \(harness.started)")
                 continue
             }
             harness.finish(x: 2, after: 0.005)
+            XCTAssertEqual(harness.started, [100, deadline])
             harness.type()
             tracking.gate.receive(.text)
-            XCTAssertEqual(harness.started.count, 3, "A quick reply should resume tracking")
+            XCTAssertEqual(harness.started, [100, deadline, harness.now], "The next keystroke should start a fresh lookup")
             tracking.gate.cancel()
         }
     }
