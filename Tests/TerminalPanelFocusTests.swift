@@ -162,6 +162,77 @@ final class TerminalPanelFocusTests: XCTestCase {
         XCTAssertEqual(harness.changes, [Self.ghostty])
     }
 
+    func testSilentRestartChecksTheQuickTerminalBeforeApplyingTheWindowRule() async throws {
+        let other = ApplicationVMTerminalTests.FakeApp(bundleIdentifier: "com.apple.TextEdit", pid: 999_143)
+        let ghostty = ApplicationVMTerminalTests.FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_144)
+        let keyboard = InputSource.getCurrentInputSource()
+        let panel = TerminalProgram(key: "vim", pane: "/dev/ttys144", tty: "/dev/ttys144")
+        let window = TerminalProgram(key: "vim", pane: "/dev/ttys145", tty: "/dev/ttys145")
+        let cases = [
+            (other, Self.panel, Self.panel), (other, Self.window, Self.window),
+            (ghostty, Self.panel, Self.panel), (ghostty, Self.frontWindow, Self.frontWindow),
+            (other, Self.panel, Self.window), // Closes before its pane answers.
+        ]
+        for (front, reported, actual) in cases {
+            let preferences = try ApplicationVMTerminalTests.inMemoryPreferencesVM()
+            let restore = ApplicationVMTerminalTests.setTerminalPreferences(preferences, enabled: .ghostty, rules: ["vim"])
+            defer {
+                restore()
+                TerminalProcess.queue.sync { Terminal.ghostty.setPanelFocused(false) }
+            }
+            let appRule = preferences.addAppCustomization(URL(fileURLWithPath: "/Applications/TextEdit.app"), bundleId: "com.apple.TextEdit")
+            preferences.setForceKeyboard(appRule, keyboard.persistentIdentifier)
+            var answer: ((TerminalPanelFocus.Attributes?) -> Void)?
+            let timeout = PassthroughSubject<Void, Never>()
+            let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+                frontmostApplication: { front }, focusedApplication: { nil },
+                runningApplications: Just([other, ghostty]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+                probedProgram: { terminal, _ in
+                    let program = terminal.isPanelFocused ? panel : window
+                    return TerminalReading(program: program, pane: program.pane, tty: program.tty)
+                },
+                terminalPanelFocus: .init(
+                    read: { _, reply in
+                        answer = reply
+                        return AnyCancellable {}
+                    },
+                    controlAttributes: { _ in actual }
+                ),
+                restartFocusTimeout: { timeout.eraseToAnyPublisher() }
+            ))
+            let rule = try XCTUnwrap(preferences.getTerminalRule(program: panel))
+            let saved = vm.updateFocus(for: .terminal(app: ghostty, info: (nil, true, panel, rule)))
+            vm.preserveKeyboardAfterUpdate(saved)
+            var rules: [InputSource] = []
+            let observation = vm.$appKind.compactMap { $0 }.sink { kind in
+                if let status = vm.keyboardRule(for: kind) { rules.append(status.inputSource) }
+            }
+            defer { observation.cancel() }
+
+            try await ApplicationVMTerminalTests.waitFor("the initial panel check") { answer != nil }
+            if front == ghostty {
+                try await ApplicationVMTerminalTests.waitFor("the window answers before AX") {
+                    vm.appKind?.getTerminalInfo()?.program == window
+                }
+            }
+            XCTAssertTrue(rules.isEmpty, "The window under a possible panel cannot switch keyboards")
+            answer?(reported)
+            if actual.focus == .panel {
+                try await ApplicationVMTerminalTests.waitFor("the panel is verified") {
+                    vm.appKind?.getTerminalInfo()?.program == panel
+                }
+            } else {
+                try await ApplicationVMTerminalTests.waitFor("the window gets its rule") { !rules.isEmpty }
+            }
+            let expected = actual.focus == .panel ? [] : [keyboard]
+            XCTAssertEqual(rules, expected)
+            timeout.send(())
+            XCTAssertEqual(rules, expected)
+            let current = try XCTUnwrap(vm.appKind)
+            XCTAssertEqual(vm.keyboardRule(for: current)?.inputSource, keyboard, "The next activation applies its rule")
+        }
+    }
+
     /// The quick terminal end to end through `ApplicationVM`, with only the
     /// system faked: running and frontmost apps, the panel's AX attributes and
     /// Ghostty's probe. The panel takes focus while TextEdit stays frontmost,

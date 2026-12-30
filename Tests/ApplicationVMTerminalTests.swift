@@ -762,6 +762,80 @@ final class ApplicationVMTerminalTests: XCTestCase {
         }
     }
 
+    func testSilentRestartComparesUnruledWebsitesByHost() throws {
+        let preferences = try Self.inMemoryPreferencesVM()
+        let app = FakeApp(bundleIdentifier: "example.browser", pid: 999_141)
+        let keyboard = InputSource.getCurrentInputSource()
+        let rule = preferences.addAppCustomization(URL(fileURLWithPath: "/Applications/Browser.app"), bundleId: "example.browser")
+        preferences.setForceKeyboard(rule, keyboard.persistentIdentifier)
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { app }, focusedApplication: { app },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: { _ in false },
+            probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) }, terminalPanelFocus: Self.standardTerminalWindow
+        ))
+        func page(_ url: String, addressBar: Bool = false) -> AppKind {
+            .browser(app: app, info: (nil, true, URL(string: url), nil, addressBar))
+        }
+        let first = "https://first.example/private?query=hidden"
+        let second = "https://second.example/private"
+        let focus = vm.updateFocus(for: page(first))
+        XCTAssertFalse(focus.context.contains("first.example"))
+        XCTAssertFalse(focus.context.contains("private"))
+        XCTAssertEqual(vm.updateFocus(for: page(first, addressBar: true)), vm.updateFocus(for: page(second, addressBar: true)))
+        vm.preserveKeyboardAfterUpdate(focus)
+        XCTAssertNil(vm.keyboardRule(for: page("https://first.example/other")))
+        vm.preserveKeyboardAfterUpdate(focus)
+        XCTAssertEqual(vm.keyboardRule(for: page(second))?.inputSource, keyboard)
+    }
+
+    func testSilentRestartDistinguishesAnUnsupportedPaneFromAnUnansweredProbe() async throws {
+        let app = FakeApp(bundleIdentifier: Terminal.rex.rawValue, pid: 999_142)
+        let keyboard = InputSource.getCurrentInputSource()
+        let tty = "/dev/ttys142"
+        let unanswered = TerminalReading(program: nil, pane: nil)
+        let unsupported = TerminalReading(program: nil, pane: nil, paneControlUnavailable: true)
+        let samePane = TerminalReading(program: nil, pane: tty, tty: tty)
+        for answer in [unsupported, unanswered, samePane] {
+            let preferences = try Self.inMemoryPreferencesVM()
+            let rule = preferences.addAppCustomization(URL(fileURLWithPath: "/Applications/Rex.app"), bundleId: Terminal.rex.rawValue)
+            preferences.setForceKeyboard(rule, keyboard.persistentIdentifier)
+            let timeout = PassthroughSubject<Void, Never>()
+            let lock = NSLock()
+            var probes = 0
+            let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+                frontmostApplication: { app }, focusedApplication: { app },
+                runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: { $0 == .rex },
+                probedProgram: { _, _ in
+                    lock.withLock {
+                        probes += 1
+                        return probes == 1 ? unanswered : answer
+                    }
+                },
+                terminalPanelFocus: Self.standardTerminalWindow, restartFocusTimeout: { timeout.eraseToAnyPublisher() }
+            ))
+            let previous = TerminalProgram(key: "vim", pane: tty, tty: tty)
+            vm.preserveKeyboardAfterUpdate(vm.updateFocus(for: .terminal(app: app, info: (nil, true, previous, nil))))
+            var rules: [InputSource] = []
+            let observation = vm.$appKind.compactMap { $0 }.sink { kind in
+                if let status = vm.keyboardRule(for: kind) { rules.append(status.inputSource) }
+            }
+            defer { observation.cancel() }
+
+            if answer.paneControlUnavailable {
+                try await Self.waitFor("the unsupported pane applies its app rule immediately") { !rules.isEmpty }
+                XCTAssertEqual(lock.withLock { probes }, 2)
+            } else if answer.pane != nil {
+                try await Self.waitFor("the retry finds the original pane") { preferences.terminalTTYs[.rex] == tty }
+                XCTAssertTrue(rules.isEmpty)
+            } else {
+                try await Self.waitFor("the unanswered probe retries") { lock.withLock { probes >= 2 } }
+                XCTAssertTrue(rules.isEmpty)
+            }
+            timeout.send(())
+            XCTAssertEqual(rules, answer.pane == nil ? [keyboard] : [], "The timeout only applies an unresolved rule")
+        }
+    }
+
     func testSilentRestartKeepsTheKeyboardThroughOnlyTheSameTerminalLookup() async throws {
         let restore = Self.setTerminalPreferences(try Self.inMemoryPreferencesVM(), enabled: .iterm, rules: ["nvim", "vim"])
         defer { restore() }

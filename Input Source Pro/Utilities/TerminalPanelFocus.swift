@@ -68,21 +68,29 @@ final class TerminalPanelFocus {
     /// The terminal with the focused panel whose last read went unanswered.
     private var unanswered: pid_t?
     private let environment: Environment
+    private let evaluated: (pid_t) -> Void
     private let changed: (_ focusedPID: pid_t?) -> Void
 
-    init(environment: Environment = .live, changed: @escaping (_ focusedPID: pid_t?) -> Void) {
+    init(
+        environment: Environment = .live,
+        evaluated: @escaping (pid_t) -> Void = { _ in },
+        changed: @escaping (_ focusedPID: pid_t?) -> Void
+    ) {
         self.environment = environment
+        self.evaluated = evaluated
         self.changed = changed
     }
 
     /// The terminals to track; one that leaves (quit, rules turned off) loses its panel.
     func watch(_ pids: Set<pid_t>) {
+        let removed = watchedPIDs.subtracting(pids)
         watchedPIDs = pids
         // Work for a terminal that left is void: a queued read is skipped, an evaluation asked again dropped.
         reads = reads.filter { pids.contains($0.key) }
         rereads.formIntersection(pids)
         if let unanswered, !pids.contains(unanswered) { self.unanswered = nil }
         if let focusedPID, !pids.contains(focusedPID) { set(nil) }
+        removed.forEach(evaluated)
     }
 
     func evaluate(_ pid: pid_t) {
@@ -105,6 +113,9 @@ final class TerminalPanelFocus {
                 self.unanswered = nil
                 self.apply(pid, isFocused: focus == .panel)
             }
+            // A negative answer can already be stale when a new notification
+            // arrived during the read. Startup waits for the queued reread.
+            if focus == .panel || !self.rereads.contains(pid) { self.evaluated(pid) }
             if self.rereads.remove(pid) != nil { self.evaluate(pid) }
         }
     }
@@ -117,6 +128,7 @@ final class TerminalPanelFocus {
         rereads.remove(pid)
         if unanswered == pid { unanswered = nil }
         apply(pid, isFocused: isFocused)
+        evaluated(pid)
     }
 
     private func apply(_ pid: pid_t, isFocused: Bool) {
