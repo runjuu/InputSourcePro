@@ -178,6 +178,8 @@ enum SourceReconciliationCore {
         let noChanges: Reason
         let system: Reason
         let shortcut: Reason
+        // The first context after an update can still own a pending shortcut.
+        var continuesSelection: (Context) -> Bool = { _ in false }
         // An in-flight selection requires reapplying the new context's choice,
         // even when TIS still reports that choice before the old request lands.
         var prepareForContextChange: () -> (pending: Bool, confirmedShortcut: Source?) = { (false, nil) }
@@ -272,6 +274,9 @@ enum SourceReconciliationCore {
                let previous = state.appKind, deps.sameApplication(owner.context, previous),
                !deps.sameApplication(previous, app) {
                 deps.cache(previous, state.inputSource, .shortcut)
+            }
+            if deps.continuesSelection(app) {
+                return Snapshot(appKind: app, inputSource: state.inputSource, inputSourceChangeReason: state.inputSourceChangeReason)
             }
             let (hasPendingSelection, confirmedShortcut) = deps.prepareForContextChange()
             if state.shortcutOwner == nil, let previous = state.appKind,

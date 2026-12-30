@@ -49,6 +49,12 @@ final class ApplicationVM: ObservableObject {
         var isWaiting: Bool { checkingPanel || checkingPane || checkingWebsite }
     }
     private var focusBeforeUpdate: RestartFocus?
+    private let resolvedFunctionKeyFocus = PassthroughSubject<AppKind, Never>()
+
+    var functionKeyContexts: AnyPublisher<AppKind?, Never> {
+        $appKind.merge(with: resolvedFunctionKeyFocus.map(Optional.some)).eraseToAnyPublisher()
+    }
+
     // Focus notifications remember the last known pane. A restart needs
     // the current one, including a confirmed transition to a search field.
     private var publishedTerminalPane: String?
@@ -372,7 +378,11 @@ extension ApplicationVM {
         }
         // Use the rule's persistent record ID or, for unruled pages, the same
         // host as the keyboard cache. Only the comparison token leaves memory.
-        let website = browser.flatMap { $0.rule?.objectID.uriRepresentation().absoluteString ?? kind.getId() }
+        let website = browser.flatMap { page -> String? in
+            // Suggestions can change the reported URL without leaving the address bar.
+            guard !page.isFocusedOnAddressBar else { return nil }
+            return page.rule?.objectID.uriRepresentation().absoluteString ?? kind.getId()
+        }
         let context = [
             app.bundleIdentifier ?? "", terminal?.rule?.id.uuidString ?? "", pane ?? "",
             website ?? "",
@@ -410,8 +420,11 @@ extension ApplicationVM {
         // activation probes time, then apply the current rule once.
         environment.restartFocusTimeout().first().sink { [weak self] in
             guard let self, let pending = self.focusBeforeUpdate, pending.isWaiting else { return }
-            guard !pending.hasNewKeyboard, let current = self.appKind else {
-                self.focusBeforeUpdate = nil
+            self.focusBeforeUpdate = nil
+            guard let current = self.appKind else { return }
+            if pending.hasNewKeyboard {
+                // Resolve the function keys without restarting keyboard selection.
+                self.resolvedFunctionKeyFocus.send(current)
                 return
             }
             // An unreachable multiplexer may still have the same outer pane
@@ -435,6 +448,12 @@ extension ApplicationVM {
     func keyboardRule(for kind: AppKind) -> PreferencesVM.AppAutoSwitchKeyboardStatus? {
         guard !shouldPreserveKeyboardAfterUpdate(for: kind) else { return nil }
         return preferencesVM.getAppAutoSwitchKeyboard(kind)
+    }
+
+    func continuesKeyboardChoiceAfterUpdate(for kind: AppKind) -> Bool {
+        // Replaying the focus of a shortcut still in flight would cancel it
+        // and select the previous source even when there is no keyboard rule.
+        focusBeforeUpdate?.hasNewKeyboard == true && shouldPreserveKeyboardAfterUpdate(for: kind)
     }
 
     func isResolvingUpdateFocus(for kind: AppKind) -> Bool {
@@ -676,7 +695,11 @@ extension ApplicationVM {
             guard reason != .selection else { return }
             // Keep the identity until the page or pane answers. Only a real
             // context change should apply another rule over this choice.
-            focusBeforeUpdate?.hasNewKeyboard = true
+            if isResolvingUpdateFocus(for: context) {
+                focusBeforeUpdate?.hasNewKeyboard = true
+            } else {
+                focusBeforeUpdate = nil
+            }
         }
         let previous = paneKeyboard
         paneKeyboard = nil

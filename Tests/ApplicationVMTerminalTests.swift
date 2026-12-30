@@ -782,6 +782,12 @@ final class ApplicationVMTerminalTests: XCTestCase {
         XCTAssertFalse(focus.context.contains("first.example"))
         XCTAssertFalse(focus.context.contains("private"))
         XCTAssertEqual(vm.updateFocus(for: page(first, addressBar: true)), vm.updateFocus(for: page(second, addressBar: true)))
+        let site = preferences.addBrowserRule(
+            type: .domain, value: "first.example", sample: first, inputSourceId: keyboard.persistentIdentifier,
+            hideIndicator: false, keyboardRestoreStrategy: nil
+        )
+        let address = AppKind.browser(app: app, info: (nil, true, URL(string: first), site, true))
+        XCTAssertEqual(vm.updateFocus(for: address), vm.updateFocus(for: page(second, addressBar: true)))
         vm.preserveKeyboardAfterUpdate(focus)
         XCTAssertNil(vm.keyboardRule(for: page("https://first.example/other")))
         vm.preserveKeyboardAfterUpdate(focus)
@@ -879,13 +885,49 @@ final class ApplicationVMTerminalTests: XCTestCase {
             vm.preserveKeyboardAfterUpdate(vm.updateFocus(for: current))
             var reapplied = 0
             let observation = vm.$appKind.dropFirst().sink { _ in reapplied += 1 }
-            defer { observation.cancel() }
+            var resolutions = 0
+            let functionKeys = vm.functionKeyContexts.dropFirst().sink { _ in resolutions += 1 }
+            defer { observation.cancel(); functionKeys.cancel() }
             let manual = OtherInputSource(tisInputSource: keyboard.tisInputSource)
             vm.cacheKeyboardFor(current, keyboard: manual, reason: reason)
             timeout.send(())
             XCTAssertEqual(reapplied, 0)
+            XCTAssertEqual(resolutions, 1, "Function keys must still resolve when the input source was overridden")
             XCTAssertEqual(vm.keyboardRule(for: current)?.inputSource, keyboard, "A later activation should apply normally")
         }
+    }
+
+    func testSilentRestartKeepsAPendingShortcutWhenTheOriginalShellResolves() async throws {
+        let preferences = try Self.inMemoryPreferencesVM()
+        let app = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_154)
+        let tty = "/dev/ttys154"
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { app }, focusedApplication: { app },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: { $0 == .iterm },
+            probedProgram: { _, _ in TerminalReading(program: nil, pane: tty, tty: tty) },
+            terminalPanelFocus: Self.standardTerminalWindow
+        ))
+        let pane = TerminalProgram(key: "zsh", pane: tty, tty: tty)
+        vm.preserveKeyboardAfterUpdate(vm.updateFocus(for: .terminal(app: app, info: (nil, true, pane, nil))))
+        let actual = InputSource.getCurrentInputSource()
+        let requested = OtherInputSource(tisInputSource: actual.tisInputSource)
+        var selections: [InputSource] = []
+        var state = SourceReconciliationCore.Snapshot(appKind: vm.appKind, inputSource: actual, inputSourceChangeReason: ())
+        let deps = SourceReconciliationCore.Dependencies<AppKind, InputSource, Void>(
+            readActual: { actual }, rule: { vm.keyboardRule(for: $0).map { ($0.inputSource, ()) } },
+            select: { source, _, _ in selections.append(source); return true }, cache: vm.cacheKeyboardFor,
+            noChanges: (), system: (), shortcut: (),
+            continuesSelection: vm.continuesKeyboardChoiceAfterUpdate,
+            prepareForContextChange: { (!selections.isEmpty, nil) }
+        )
+        let observation = vm.$appKind.compactMap { $0 }.sink {
+            state = SourceReconciliationCore.reduce(state, .appChanged($0), deps: deps)
+        }
+        defer { observation.cancel() }
+        state = SourceReconciliationCore.reduce(state, .switchInputSourceByShortcut(requested), deps: deps)
+        try await Self.waitFor("the shell resolves during the shortcut") { preferences.terminalTTYs[.iterm] == tty }
+        XCTAssertEqual(selections, [requested], "Do not queue the old input source while the shortcut is in flight")
+        XCTAssertEqual(state.inputSource, requested)
     }
 
     func testSilentRestartWaitsForTheInnerMultiplexerPane() async throws {
