@@ -2000,6 +2000,25 @@ final class CJKVSourceReconciliationTests: XCTestCase {
         XCTAssertFalse(selection.finishReturn(fourth, current: "A"), "The user has returned to A")
     }
 
+    func testTemporaryWindowRetryRecognizesOnlyLiveSelectionsFromTheSameRequest() {
+        enum Arrival: CaseIterable { case duringSelection, notification, retry }
+        let deadline = ProcessInfo.processInfo.systemUptime + 10
+        for arrival in Arrival.allCases {
+            var queue = InputSourceSwitcher.PrivateSelectionQueue<String>()
+            _ = queue.waitForFallback(target: "FR", baseline: "US", pid: 1, deadline: deadline)
+            let observed = arrival == .duringSelection ? "FR" : "US"
+            XCTAssertTrue(queue.shouldWaitForTIS(target: "JP", baseline: "US", current: observed, pid: 1))
+            let id = queue.waitForFallback(target: "JP", baseline: "US", current: observed, pid: 1, deadline: deadline)
+            if arrival == .notification { XCTAssertFalse(queue.isUnexpectedSource("FR")) }
+            XCTAssertTrue(queue.canRetryWindowSelection(id, original: "US", current: "FR"))
+            XCTAssertFalse(queue.canRetryWindowSelection(id, original: "US", current: "DE"))
+            XCTAssertFalse(queue.canRetryWindowSelection(id, original: "US", current: "JP"))
+            XCTAssertFalse(queue.canRetryWindowSelection(id, original: "US", current: "FR", now: deadline))
+            _ = queue.waitForFallback(target: "DE", baseline: "FR", pid: 1, deadline: deadline)
+            XCTAssertFalse(queue.canRetryWindowSelection(id, original: "US", current: "FR"))
+        }
+    }
+
     func testRepeatedGroupPressKeepsTheNewCallWhenAnEarlierMatchLandsInsideTIS() {
         let deadline = ProcessInfo.processInfo.systemUptime + 10
         for observedInCall in [false, true] {

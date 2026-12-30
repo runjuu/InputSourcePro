@@ -209,6 +209,16 @@ enum InputSourceSwitcher {
             return earlierSelections.contains { $0.target != target && $0.affects(pid) && now < $0.deadline }
         }
 
+        func canRetryWindowSelection(
+            _ id: UUID?, original: Source, current: Source, now: TimeInterval = ProcessInfo.processInfo.systemUptime
+        ) -> Bool {
+            guard let id else { return current == original }
+            guard let fallback, fallback.id == id, now < fallback.deadline, current != fallback.target else { return false }
+            // An earlier call can land inside TIS, during the focus change,
+            // or just before this read. Leave unrelated manual choices alone.
+            return current == fallback.baseline || isEarlierSelection(current, pid: fallback.pid, now: now)
+        }
+
         func needsReturn(_ id: UUID, current: Source, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
             guard returningToCurrent, let fallback, fallback.id == id, current != fallback.target else { return false }
             // Only an earlier switch seen within its own lifetime can become the
@@ -1604,8 +1614,10 @@ enum InputSourceSwitcher {
         guard let waiting = privateSelectionQueue.fallbackID else { return }
         scheduleWorkItem(after: temporaryInputWindowDuration + 0.05) {
             let currentInputSource = InputSource.getCurrentInputSource()
-            guard privateSelectionQueue.fallbackID == waiting, currentInputSource == baseline,
-                  canUseFocusWorkarounds(for: pid) else { return }
+            guard privateSelectionQueue.canRetryWindowSelection(
+                waiting, original: baseline, current: currentInputSource
+            ),
+                canUseFocusWorkarounds(for: pid) else { return }
             retrySelection(target, tisTarget: tisTarget, current: currentInputSource, pid: pid)
         }
     }
