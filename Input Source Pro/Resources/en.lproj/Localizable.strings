@@ -167,6 +167,7 @@
 "(unknown)" = "(unknown)";
 
 "Permission Required" = "Permission Required";
+"Cursor Helper still needs permission. Retry setup to continue." = "Cursor Helper still needs permission. Retry setup to continue.";
 "Authorized" = "Authorized";
 "Browser Rules Accessibility Permission Description" = "In order to get notified when browser tabs are switched, Input Source Pro needs **Accessibility** permission.";
 
