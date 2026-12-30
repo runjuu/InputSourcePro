@@ -902,6 +902,20 @@ final class TerminalControlTrackerTests: XCTestCase {
         control.setEnabledTerminals([.ghostty])
     }
 
+    func testOnlyLiveWritersWithSavedKeyboardsDelayAnAutomaticRestart() {
+        let owner: TerminalProcess.TTYOwner = (first.pid, tty, first.startTime)
+        control.select("ABC", on: tty, writer: first)
+        XCTAssertFalse(control.hasPendingReturn { _ in owner })
+        control.push("French", on: tty, writer: first, live: (.ghostty, "ABC"))
+        control.check(tty) { _, _ in .background }
+        XCTAssertTrue(control.hasPendingReturn { _ in owner })
+        XCTAssertFalse(control.hasPendingReturn { _ in nil })
+        XCTAssertFalse(control.hasPendingReturn { _ in (self.first.pid, self.tty, self.first.startTime + 1) })
+        XCTAssertFalse(control.hasPendingReturn { _ in (self.first.pid, "/dev/ttys002", self.first.startTime) })
+        XCTAssertEqual(control.pop(on: tty, writer: first, in: .ghostty), "ABC")
+        XCTAssertFalse(control.hasPendingReturn { _ in owner })
+    }
+
     func testBatchKeepsItsArrivalEpochWhenTerminalSwitchesChange() {
         control.setEnabledTerminals([.ghostty, .iterm])
         let received = control.epoch

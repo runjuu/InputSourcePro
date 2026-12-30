@@ -738,6 +738,20 @@ struct TerminalControlTracker<Source: Equatable> {
         }
     }
 
+    // A stopped job can still pop its keyboard when it resumes. A writer
+    // that exited while its pane was hidden must not block updates.
+    func hasPendingReturn(
+        ttyOwner: (pid_t) -> TerminalProcess.TTYOwner? = { TerminalProcess.ttyOwner(ofPID: $0) }
+    ) -> Bool {
+        entries.contains { tty, writers in
+            writers.contains { entry in
+                guard entry.histories.values.contains(where: { !$0.stack.isEmpty }),
+                      let owner = ttyOwner(entry.writer.pid) else { return false }
+                return owner.tty == tty && owner.writerStartTime == entry.writer.startTime
+            }
+        }
+    }
+
     func acceptsCommands(from epoch: UInt64) -> Bool {
         enabledAt.values.contains { $0 <= epoch }
     }
