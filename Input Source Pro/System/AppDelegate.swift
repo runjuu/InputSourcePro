@@ -62,9 +62,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         preferencesVM = PreferencesVM(permissionsVM: permissionsVM)
         CaretHelperManager.shared.configure(preferences: preferencesVM, permissions: permissionsVM)
         applicationVM = ApplicationVM(preferencesVM: preferencesVM)
-        let isSilentUpdateRestart = preferencesVM.consumeSilentUpdateRestart(preserveKeyboard: applicationVM.preserveKeyboardAfterUpdate)
+        var focusBeforeUpdate: SilentUpdateFocus?
+        let isSilentUpdateRestart = preferencesVM.consumeSilentUpdateRestart { focus in
+            focusBeforeUpdate = focus
+            applicationVM.preserveKeyboardAfterUpdate(focus)
+        }
         inputSourceVM = InputSourceVM(preferencesVM: preferencesVM)
-        indicatorVM = IndicatorVM(permissionsVM: permissionsVM, preferencesVM: preferencesVM, applicationVM: applicationVM, inputSourceVM: inputSourceVM)
+        indicatorVM = IndicatorVM(
+            permissionsVM: permissionsVM, preferencesVM: preferencesVM, applicationVM: applicationVM,
+            inputSourceVM: inputSourceVM, focusBeforeUpdate: focusBeforeUpdate
+        )
 
         indicatorWindowController = IndicatorWindowController(
             permissionsVM: permissionsVM,
