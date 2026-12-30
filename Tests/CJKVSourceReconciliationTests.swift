@@ -1863,6 +1863,109 @@ final class CJKVSourceReconciliationTests: XCTestCase {
         XCTAssertNil(state.panelSelection)
     }
 
+    func testAppCanChooseThePreviousPanelKeyboardAfterADeferredTISSelection() {
+        typealias Core = SourceReconciliationCore
+        for queued in [false, true] {
+            var queue = InputSourceSwitcher.PrivateSelectionQueue<String>()
+            var state = Core.Snapshot<pid_t, String, String>(appKind: 1, inputSource: "A", inputSourceChangeReason: "system")
+            var actual = "A"
+            var focus: pid_t = 2
+            var cached: [String] = []
+            let request = PrivateInputSourceSelector.Request(
+                pid: 2, data: Data(), deadline: ProcessInfo.processInfo.systemUptime + 10
+            )
+            func selectTIS(_ target: String, origin: InputSourceSelectionOrigin) {
+                let baseline = actual
+                actual = target
+                XCTAssertFalse(queue.shouldWaitForTIS(target: target, baseline: baseline, current: actual, pid: focus))
+                queue.reconcileAfterDeferredSelection(accepted: true, origin: origin, temporarySelectionPending: false)
+            }
+            let deps = Core.Dependencies<pid_t, String, String>(
+                readActual: {
+                    XCTAssertFalse(queue.isUnexpectedSource(actual))
+                    return queue.sourceForReconciliation(actual)
+                },
+                rule: { _ in nil },
+                select: { target, owner, origin in
+                    XCTAssertEqual(owner, focus)
+                    if target == "B" {
+                        actual = target
+                    } else if queue.isBusy {
+                        queue.discardPending(current: actual, keepFallback: true, replacing: true)
+                        request.cancel()
+                        queue.enqueue(target: target, current: actual, origin: origin, isStillFocused: { focus == owner }) {
+                            selectTIS(target, origin: origin)
+                        }
+                    } else {
+                        queue.begin(request, target: target, current: actual, origin: origin)
+                    }
+                    return true
+                },
+                cache: { app, source, reason in
+                    XCTAssertEqual(app, 1)
+                    XCTAssertEqual(reason, .observation)
+                    cached.append(source)
+                },
+                noChanges: "none", system: "system", shortcut: "shortcut",
+                isPanelFocused: { $0 == focus }, panelSelectionSources: { queue.panelSelectionSources },
+                prepareForPanelHandback: { queue.prepareForPanelHandback() }
+            )
+            func observe() {
+                state = Core.reduce(state, .inputSourceChanged(deps.readActual()), deps: deps)
+            }
+            let updates = queue.reconciliationRequested.sink { observe() }
+            defer { updates.cancel() }
+            state = Core.reduce(state, .switchInputSourceByShortcut("B", panel: 2), deps: deps)
+            observe()
+            state = Core.reduce(state, .switchInputSourceByShortcut(queued ? "D" : "C", panel: 2), deps: deps)
+            let result = request.perform(
+                focusPID: { focus }, now: { 0 },
+                connect: { _ -> Result<Int, PrivateInputSourceSelector.Failure> in
+                    if queued { state = Core.reduce(state, .switchInputSourceByShortcut("C", panel: 2), deps: deps) }
+                    return .failure(.noPort)
+                },
+                send: { _, _, _ in XCTFail("No port"); return .success(()) }
+            )
+            queue.finish(
+                request, current: actual, result: queued ? nil : result, waitForDelivery: { XCTFail("No dispatch") }
+            ) { _ in
+                XCTAssertFalse(queued)
+                selectTIS("C", origin: .shortcut)
+            }?()
+            XCTAssertEqual(actual, "C")
+            XCTAssertTrue(cached.isEmpty)
+
+            // The first TIS notification after the reply samples the browser's own B.
+            focus = 1
+            actual = "B"
+            observe()
+            XCTAssertEqual(cached, ["B"], queued ? "Queued selection" : "Direct fallback")
+            XCTAssertNil(state.panelSelection)
+        }
+    }
+
+    func testDeferredSelectionWaitsForPendingWorkAndReconcilesFailureOnce() {
+        var queue = InputSourceSwitcher.PrivateSelectionQueue<String>()
+        var count = 0
+        let updates = queue.reconciliationRequested.sink { count += 1 }
+        defer { updates.cancel() }
+        let deadline = ProcessInfo.processInfo.systemUptime + 10
+        let request = PrivateInputSourceSelector.Request(pid: 2, data: Data(), deadline: deadline)
+        queue.reconcileAfterDeferredSelection(accepted: true, origin: .automatic, temporarySelectionPending: false)
+        queue.reconcileAfterDeferredSelection(accepted: true, origin: .shortcut, temporarySelectionPending: true)
+        _ = queue.waitForFallback(target: "B", baseline: "A", pid: 2, deadline: deadline)
+        queue.reconcileAfterDeferredSelection(accepted: true, origin: .shortcut, temporarySelectionPending: false)
+        queue.begin(request, target: "C", current: "A", origin: .shortcut)
+        queue.reconcileAfterDeferredSelection(accepted: true, origin: .shortcut, temporarySelectionPending: false)
+        XCTAssertEqual(count, 0)
+        queue.finish(
+            request, current: "A", result: .failure(.noPort), waitForDelivery: { XCTFail("No dispatch") }
+        ) { _ in
+            queue.reconcileAfterDeferredSelection(accepted: false, origin: .shortcut, temporarySelectionPending: false)
+        }?()
+        XCTAssertEqual(count, 1)
+    }
+
     func testReadingAnEarlierSourceBeforeSelectingRetiresIt() {
         var queue = InputSourceSwitcher.PrivateSelectionQueue<String>()
         let deadline = ProcessInfo.processInfo.systemUptime + 10
@@ -1895,6 +1998,30 @@ final class CJKVSourceReconciliationTests: XCTestCase {
         let fourth = start()
         XCTAssertEqual(selection.sourceForReconciliation("B"), "B")
         XCTAssertFalse(selection.finishReturn(fourth, current: "A"), "The user has returned to A")
+    }
+
+    func testRepeatedGroupPressKeepsTheNewCallWhenAnEarlierMatchLandsInsideTIS() {
+        let deadline = ProcessInfo.processInfo.systemUptime + 10
+        for observedInCall in [false, true] {
+            var queue = InputSourceSwitcher.PrivateSelectionQueue<String>()
+            _ = queue.waitForFallback(target: "B", baseline: "A", pid: 1, deadline: deadline)
+            _ = queue.waitForFallback(target: "A", baseline: "A", pid: 1, deadline: deadline)
+            // The first B is visible either during the third call or just after it.
+            let current = observedInCall ? "B" : "A"
+            XCTAssertTrue(queue.shouldWaitForTIS(target: "B", baseline: "A", current: current, pid: 1))
+            _ = queue.waitForFallback(target: "B", baseline: "A", current: current, pid: 1, deadline: deadline)
+            XCTAssertFalse(queue.isUnexpectedSource("B"))
+            XCTAssertFalse(queue.isUnexpectedSource("A"))
+            XCTAssertEqual(queue.sourceForNextPress("A", focusedPID: 1) { _ in false }, "B")
+
+            // The fourth press returns to A. The third request can still displace it.
+            XCTAssertTrue(queue.shouldWaitForTIS(target: "A", baseline: "A", current: "A", pid: 1))
+            let last = queue.waitForFallback(target: "A", baseline: "A", current: "A", pid: 1, deadline: deadline)
+            XCTAssertFalse(queue.isUnexpectedSource("B"))
+            XCTAssertTrue(queue.needsReturn(last, current: "B"))
+            XCTAssertEqual(queue.sourceForNextPress("B", focusedPID: 1) { _ in false }, "A")
+            XCTAssertFalse(queue.needsReturn(last, current: "C"))
+        }
     }
 
     func testGroupFollowsDelayedSelectionsAcrossRepeatedWraps() {

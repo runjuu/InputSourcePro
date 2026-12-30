@@ -234,7 +234,10 @@ enum InputSourceSwitcher {
             // A late, recognized selection must still trigger its return.
             returningToCurrent = (tracking == .manual || baseline == target || observed == target)
                 && !earlierSelections.isEmpty
-            fallbackDispatched = tracking == .dispatched && (observed != target || target == baseline)
+            // Count a transition against the oldest matching call, just as
+            // we do when the notification arrives after this selection.
+            let matchedEarlier = observed == target && isEarlierSelection(target, pid: pid)
+            fallbackDispatched = tracking == .dispatched && (observed != target || target == baseline || matchedEarlier)
             if tracking == .dispatched, baseline != target, let direct = pendingDirectIndex(target, pid: pid) {
                 // Keep the pair together until its first physical transition.
                 // Either call could have produced it, even inside TIS selection.
@@ -257,6 +260,17 @@ enum InputSourceSwitcher {
         }
 
         func reconcile() { observations.send() }
+
+        func reconcileAfterDeferredSelection(
+            accepted: Bool, origin: InputSourceSelectionOrigin, temporarySelectionPending: Bool
+        ) {
+            // The reducer already took its panel snapshot when the shortcut
+            // was pressed. Refresh it before TIS can coalesce this selection
+            // with the user's next choice. Pending requests report separately.
+            if !accepted || (origin == .shortcut && !isBusy && fallback == nil && !temporarySelectionPending) {
+                reconcile()
+            }
+        }
 
         var reconciliationRequested: AnyPublisher<Void, Never> { observations.eraseToAnyPublisher() }
 
@@ -1352,7 +1366,9 @@ enum InputSourceSwitcher {
                 let accepted = performSwitch(
                     target, tisTarget: tisTarget, cJKVFixStrategy: cJKVFixStrategy, expectedPID: pid
                 )
-                if !accepted { privateSelectionQueue.reconcile() }
+                privateSelectionQueue.reconcileAfterDeferredSelection(
+                    accepted: accepted, origin: target.origin, temporarySelectionPending: temporarySelection.isPending
+                )
             }
             return true
         }
@@ -1438,11 +1454,11 @@ enum InputSourceSwitcher {
                     logger.debug { "Direct activation failed: \(error)" }
                 }
                 @MainActor func selectFallback(baseline: InputSource, reason: String) {
-                    if selectInputSource(source, reason: reason) == noErr {
-                        trackTISSelection(source, baseline: baseline, pid: request.pid)
-                    } else {
-                        privateSelectionQueue.reconcile()
-                    }
+                    let accepted = selectInputSource(source, reason: reason) == noErr
+                    if accepted { trackTISSelection(source, baseline: baseline, pid: request.pid) }
+                    privateSelectionQueue.reconcileAfterDeferredSelection(
+                        accepted: accepted, origin: origin, temporarySelectionPending: temporarySelection.isPending
+                    )
                 }
                 let nextSelection = privateSelectionQueue.finish(
                     request, current: actual, result: isValid ? result : nil,
