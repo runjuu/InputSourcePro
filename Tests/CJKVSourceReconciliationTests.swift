@@ -815,9 +815,11 @@ final class CJKVSourceReconciliationTests: XCTestCase {
         let newID = selection.begin(target: "JP", temporary: "EN")
 
         selection.finish(oldID)
+        XCTAssertTrue(selection.isPending)
         XCTAssertEqual(selection.sourceForReconciliation("EN"), "JP")
 
         selection.finish(newID)
+        XCTAssertFalse(selection.isPending)
         XCTAssertEqual(selection.sourceForReconciliation("EN"), "EN")
     }
 

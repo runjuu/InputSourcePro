@@ -1345,6 +1345,8 @@ final class AutomaticUpdateRestartCoordinator {
             && NSApp.modalWindow == nil
             && !CaretHelperManager.shared.isBusy
             && !CaretPalette.shared.isSuspended
+            && !InputSourceSwitcher.isLayoutChangeInProgress
+            && !InputSourceSwitcher.isTemporaryInputWindowInProgress
             && !InputSourceSwitcher.isHandlingTemporaryInputWindowActivation
     }
 
