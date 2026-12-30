@@ -897,6 +897,164 @@ final class ApplicationVMTerminalTests: XCTestCase {
         }
     }
 
+    @MainActor
+    private final class RestartKeyboard {
+        typealias Core = SourceReconciliationCore
+        let vm: ApplicationVM
+        let request: PrivateInputSourceSelector.Request
+        var queue = InputSourceSwitcher.PrivateSelectionQueue<InputSource>()
+        var actual: InputSource
+        var selections: [InputSource] = []
+        var state: Core.Snapshot<AppKind, InputSource, Void>
+        var subscription: AnyCancellable?
+
+        init(_ vm: ApplicationVM, app: NSRunningApplication, initial: InputSource) {
+            self.vm = vm
+            request = .init(pid: app.processIdentifier, data: Data(), deadline: ProcessInfo.processInfo.systemUptime + 10)
+            actual = initial
+            state = .init(appKind: vm.appKind, inputSource: initial, inputSourceChangeReason: ())
+            subscription = vm.$appKind.compactMap { $0 }.sink { [weak self] in self?.send(.appChanged($0)) }
+        }
+
+        func send(_ action: Core.Action<AppKind, InputSource>) {
+            state = Core.reduce(state, action, deps: .init(
+                readActual: {
+                    _ = self.queue.isUnexpectedSource(self.actual)
+                    return self.queue.sourceForReconciliation(self.actual)
+                },
+                rule: { self.vm.keyboardRule(for: $0).map { ($0.inputSource, ()) } },
+                select: { source, _, origin in
+                    self.selections.append(source)
+                    if origin == .shortcut {
+                        self.queue.begin(self.request, target: source, current: self.actual, origin: origin)
+                    }
+                    return true
+                },
+                cache: vm.cacheKeyboardFor,
+                noChanges: (), system: (), shortcut: (),
+                continuesSelection: vm.continuesKeyboardChoiceAfterUpdate,
+                prepareForContextChange: { self.queue.prepareForContextChange(current: self.actual) },
+                sameApplication: { $0.getApp().processIdentifier == $1.getApp().processIdentifier },
+                shortcutContextRevision: { self.vm.shortcutContextRevision },
+                isResolvingContext: { self.vm.isResolvingTerminal($0.getApp()) },
+                isPublishedContext: vm.isPublishedContext,
+                noteEarlyShortcut: { self.vm.noteEarlyShortcut(in: $0.getApp()) },
+                pendingShortcut: { self.queue.pendingShortcut }
+            ))
+        }
+
+        func finish(at source: InputSource) {
+            actual = source
+            queue.release(request, current: source)?()
+            send(.inputSourceChanged(source))
+        }
+    }
+
+    func testSilentRestartKeepsEarlyShortcutThroughGhosttyWindowConfirmation() async throws {
+        restoreDefaultsAfterTest(["isRestorePreviouslyUsedInputSource", "systemWideDefaultKeyboardId"])
+        let requested = try XCTUnwrap(InputSource.sources.first)
+        let initial = OtherInputSource(tisInputSource: requested.tisInputSource)
+        let app = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_155)
+        let tty = "/dev/ttys155"
+        enum Result: CaseIterable { case delivered, failed, differentPane }
+        for result in Result.allCases {
+            let preferences = try Self.inMemoryPreferencesVM()
+            preferences.update {
+                $0.isRestorePreviouslyUsedInputSource = true
+                $0.systemWideDefaultKeyboardId = ""
+            }
+            var answer: ((TerminalPanelFocus.Attributes?) -> Void)?
+            let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+                frontmostApplication: { app }, focusedApplication: { app },
+                runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: { $0 == .ghostty },
+                probedProgram: { _, _ in TerminalReading(program: nil, pane: tty, tty: tty) },
+                terminalPanelFocus: .init(read: { _, reply in answer = reply; return AnyCancellable {} })
+            ))
+            let previous = TerminalProgram(key: "zsh", pane: result == .differentPane ? "/dev/ttys156" : tty)
+            vm.preserveKeyboardAfterUpdate(vm.updateFocus(for: .terminal(app: app, info: (nil, true, previous, nil))))
+            let keyboard = RestartKeyboard(vm, app: app, initial: initial)
+            XCTAssertTrue(vm.isResolvingTerminal(app))
+            keyboard.send(.switchInputSourceByShortcut(requested))
+            try await Self.waitFor("the pane resolves before the panel check") {
+                preferences.terminalTTYs[.ghostty] == tty && answer != nil
+            }
+            let context = try XCTUnwrap(vm.appKind)
+            XCTAssertTrue(vm.isResolvingUpdateFocus(for: context))
+            XCTAssertEqual(keyboard.selections, [requested])
+            answer?(.init(isFrontmost: true, focusedWindowSubrole: "AXStandardWindow"))
+            XCTAssertFalse(vm.isResolvingUpdateFocus(for: context))
+            XCTAssertNil(preferences.getAppCachedKeyboard(context))
+            if result == .differentPane {
+                XCTAssertEqual(keyboard.selections, [requested, initial])
+                XCTAssertNil(keyboard.queue.pendingShortcut)
+                continue
+            }
+            XCTAssertEqual(keyboard.selections, [requested])
+            XCTAssertEqual(keyboard.queue.pendingShortcut?.target, requested)
+            keyboard.finish(at: result == .delivered ? requested : initial)
+            XCTAssertEqual(keyboard.state.inputSource, result == .delivered ? requested : initial)
+            XCTAssertEqual(preferences.getAppCachedKeyboard(context), result == .delivered ? requested : nil)
+        }
+    }
+
+    func testSilentRestartCachesOnlyConfirmedChoicesForTheOriginalPage() throws {
+        restoreDefaultsAfterTest(["isRestorePreviouslyUsedInputSource", "systemWideDefaultKeyboardId"])
+        let requested = try XCTUnwrap(InputSource.sources.first)
+        let initial = OtherInputSource(tisInputSource: requested.tisInputSource)
+        let app = FakeApp(bundleIdentifier: Browser.Safari.rawValue, pid: 999_156)
+        let page = AppKind.browser(app: app, info: (nil, true, URL(string: "https://first.example/"), nil, false))
+        let other = AppKind.browser(app: app, info: (nil, true, URL(string: "https://other.example/"), nil, false))
+        enum Choice: CaseIterable { case manual, delivered, failed, differentPage, timeout }
+        for choice in Choice.allCases {
+            let preferences = try Self.inMemoryPreferencesVM()
+            preferences.update {
+                $0.isRestorePreviouslyUsedInputSource = true
+                $0.systemWideDefaultKeyboardId = ""
+            }
+            var current = AppKind.browser(app: app, info: (nil, false, Browser.Safari.fallbackTabURL, nil, false))
+            let pages = PassthroughSubject<NSRunningApplication, Never>()
+            let timeout = PassthroughSubject<Void, Never>()
+            weak var activeKeyboard: RestartKeyboard?
+            let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+                frontmostApplication: { app }, focusedApplication: { app },
+                runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: { _ in false },
+                probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) },
+                terminalPanelFocus: Self.standardTerminalWindow,
+                readContext: { _, _ in current }, browserChanges: { _, _ in pages.eraseToAnyPublisher() },
+                privateSelection: { activeKeyboard?.queue.status ?? .init() },
+                restartFocusTimeout: { timeout.eraseToAnyPublisher() }
+            ))
+            vm.preserveKeyboardAfterUpdate(vm.updateFocus(for: page))
+            let keyboard = RestartKeyboard(vm, app: app, initial: initial)
+            activeKeyboard = keyboard
+            if choice == .manual {
+                keyboard.actual = requested
+                keyboard.send(.inputSourceChanged(requested))
+            } else {
+                keyboard.send(.switchInputSourceByShortcut(requested))
+            }
+            if choice == .timeout {
+                timeout.send(())
+                XCTAssertEqual(keyboard.queue.pendingShortcut?.target, requested)
+                XCTAssertEqual(keyboard.selections, [requested])
+                continue
+            }
+            current = choice == .differentPage ? other : page
+            pages.send(app)
+            if choice == .differentPage {
+                XCTAssertEqual(keyboard.selections, [requested, initial])
+                XCTAssertNil(preferences.getAppCachedKeyboard(page))
+                continue
+            }
+            XCTAssertEqual(keyboard.selections, choice == .manual ? [] : [requested])
+            if choice != .manual {
+                XCTAssertNil(preferences.getAppCachedKeyboard(page), "Wait for the shortcut to be confirmed")
+                keyboard.finish(at: choice == .delivered ? requested : initial)
+            }
+            XCTAssertEqual(vm.keyboardRule(for: page)?.inputSource, choice == .failed ? nil : requested)
+        }
+    }
+
     func testSilentRestartKeepsAPendingShortcutWhenTheOriginalShellResolves() async throws {
         let preferences = try Self.inMemoryPreferencesVM()
         let app = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_154)
@@ -911,23 +1069,12 @@ final class ApplicationVMTerminalTests: XCTestCase {
         vm.preserveKeyboardAfterUpdate(vm.updateFocus(for: .terminal(app: app, info: (nil, true, pane, nil))))
         let actual = InputSource.getCurrentInputSource()
         let requested = OtherInputSource(tisInputSource: actual.tisInputSource)
-        var selections: [InputSource] = []
-        var state = SourceReconciliationCore.Snapshot(appKind: vm.appKind, inputSource: actual, inputSourceChangeReason: ())
-        let deps = SourceReconciliationCore.Dependencies<AppKind, InputSource, Void>(
-            readActual: { actual }, rule: { vm.keyboardRule(for: $0).map { ($0.inputSource, ()) } },
-            select: { source, _, _ in selections.append(source); return true }, cache: vm.cacheKeyboardFor,
-            noChanges: (), system: (), shortcut: (),
-            continuesSelection: vm.continuesKeyboardChoiceAfterUpdate,
-            prepareForContextChange: { (!selections.isEmpty, nil) }
-        )
-        let observation = vm.$appKind.compactMap { $0 }.sink {
-            state = SourceReconciliationCore.reduce(state, .appChanged($0), deps: deps)
-        }
-        defer { observation.cancel() }
-        state = SourceReconciliationCore.reduce(state, .switchInputSourceByShortcut(requested), deps: deps)
+        let keyboard = RestartKeyboard(vm, app: app, initial: actual)
+        keyboard.send(.switchInputSourceByShortcut(requested))
         try await Self.waitFor("the shell resolves during the shortcut") { preferences.terminalTTYs[.iterm] == tty }
-        XCTAssertEqual(selections, [requested], "Do not queue the old input source while the shortcut is in flight")
-        XCTAssertEqual(state.inputSource, requested)
+        XCTAssertEqual(keyboard.selections, [requested], "Do not queue the old input source while the shortcut is in flight")
+        XCTAssertEqual(keyboard.state.inputSource, requested)
+        XCTAssertEqual(keyboard.queue.pendingShortcut?.target, requested)
     }
 
     func testSilentRestartWaitsForTheInnerMultiplexerPane() async throws {

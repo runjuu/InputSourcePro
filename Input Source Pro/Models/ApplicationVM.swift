@@ -422,8 +422,8 @@ extension ApplicationVM {
             guard let self, let pending = self.focusBeforeUpdate, pending.isWaiting else { return }
             self.focusBeforeUpdate = nil
             guard let current = self.appKind else { return }
-            if pending.hasNewKeyboard {
-                // Resolve the function keys without restarting keyboard selection.
+            if pending.hasNewKeyboard || self.environment.privateSelection().inFlightShortcut != nil {
+                // A shortcut pressed just before the timeout may not have reached the cache yet.
                 self.resolvedFunctionKeyFocus.send(current)
                 return
             }
@@ -450,10 +450,10 @@ extension ApplicationVM {
         return preferencesVM.getAppAutoSwitchKeyboard(kind)
     }
 
-    func continuesKeyboardChoiceAfterUpdate(for kind: AppKind) -> Bool {
+    func continuesKeyboardChoiceAfterUpdate(for kind: AppKind, awaitingShortcut: Bool) -> Bool {
         // Replaying the focus of a shortcut still in flight would cancel it
         // and select the previous source even when there is no keyboard rule.
-        focusBeforeUpdate?.hasNewKeyboard == true && shouldPreserveKeyboardAfterUpdate(for: kind)
+        (awaitingShortcut || focusBeforeUpdate?.hasNewKeyboard == true) && shouldPreserveKeyboardAfterUpdate(for: kind)
     }
 
     func isResolvingUpdateFocus(for kind: AppKind) -> Bool {
