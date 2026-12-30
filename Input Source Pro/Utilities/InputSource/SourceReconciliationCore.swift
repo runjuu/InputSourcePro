@@ -10,10 +10,45 @@ enum InputSourceSelectionOrigin: Equatable {
 /// No AppKit, TIS, preference store or timer is ever created here.
 @MainActor
 enum SourceReconciliationCore {
+    enum KeyboardOwner<Context> {
+        case current
+        case panel(Context)
+        case otherApp(Context)
+        case unavailable
+
+        var isCurrent: Bool {
+            if case .current = self { return true }
+            return false
+        }
+    }
+
+    // A queued shortcut can start and finish between notifications. Share
+    // its dispatch baseline with the pending app even after the queue drains.
+    final class ShortcutAttempt<Source> {
+        let target: Source
+        var baseline: Source
+        let temporary: Source?
+
+        init(target: Source, baseline: Source, temporary: Source? = nil) {
+            self.target = target
+            self.baseline = baseline
+            self.temporary = temporary
+        }
+
+        func isRollback(_ actual: Source) -> Bool where Source: Equatable {
+            baseline == actual || temporary == actual
+        }
+    }
+
     struct Snapshot<Context, Source, Reason> {
         let appKind: Context?
         let inputSource: Source
         let inputSourceChangeReason: Reason
+        var awaitingFocus = false
+        var shortcutOwner: (
+            context: Context, revision: UInt64, attempt: ShortcutAttempt<Source>?, published: Bool
+        )?
+        var awaitingShortcut: ShortcutAttempt<Source>?
     }
 
     enum Action<Context, Source> {
@@ -138,7 +173,7 @@ enum SourceReconciliationCore {
     struct Dependencies<Context, Source, Reason> {
         let readActual: () -> Source
         let rule: (Context) -> (inputSource: Source, reason: Reason)?
-        let select: (Source, Context?, InputSourceSelectionOrigin) -> Void
+        let select: (Source, Context?, InputSourceSelectionOrigin) -> Bool
         let cache: (Context, Source, CacheReason) -> Void
         let noChanges: Reason
         let system: Reason
@@ -146,6 +181,13 @@ enum SourceReconciliationCore {
         // An in-flight selection requires reapplying the new context's choice,
         // even when TIS still reports that choice before the old request lands.
         var prepareForContextChange: () -> (pending: Bool, confirmedShortcut: Source?) = { (false, nil) }
+        var keyboardOwner: (Context?) -> KeyboardOwner<Context> = { _ in .current }
+        var sameApplication: (Context, Context) -> Bool = { _, _ in false }
+        var shortcutContextRevision: () -> UInt64 = { 0 }
+        var isResolvingContext: (Context) -> Bool = { _ in false }
+        var isPublishedContext: (Context) -> Bool = { _ in true }
+        var noteEarlyShortcut: (Context) -> Void = { _ in }
+        var pendingShortcut: () -> ShortcutAttempt<Source>? = { nil }
     }
 
     /// Precisely mirrors R3 equality: source identity always matters, even at nil context.
@@ -176,35 +218,178 @@ enum SourceReconciliationCore {
             return Snapshot(appKind: context, inputSource: source, inputSourceChangeReason: reason)
         }
 
+        func resolveShortcut(
+            _ attempt: ShortcutAttempt<Source>, for app: Context, actual: Source
+        ) -> Snapshot<Context, Source, Reason>? {
+            // A receive timeout can expose the old keyboard while the
+            // request still has time to arrive. Its release reads TIS again.
+            if let pending = deps.pendingShortcut(), pending.target == attempt.target,
+               actual == attempt.target || pending.isRollback(actual) {
+                return Snapshot(
+                    appKind: app, inputSource: actual,
+                    inputSourceChangeReason: actual == attempt.target ? deps.shortcut : deps.system,
+                    awaitingShortcut: pending
+                )
+            }
+            if actual == attempt.target {
+                return update(app, actual, deps.shortcut, cacheAs: .shortcut)
+            }
+            if !attempt.isRollback(actual) {
+                return update(app, actual, deps.system, cacheAs: .observation)
+            }
+            return nil
+        }
+
         switch action {
         case .start:
             return state
         case let .appChanged(app):
+            // A terminal probe can publish after the shortcut has already
+            // been dispatched. A newer pane or terminal command can share
+            // the same process, but must resolve its own keyboard.
+            if var owner = state.shortcutOwner, deps.sameApplication(owner.context, app),
+               owner.revision == deps.shortcutContextRevision(), deps.keyboardOwner(app).isCurrent {
+                // The grace timer may publish the generic terminal before
+                // the pane probe returns. Only the final context can cache it.
+                if deps.isResolvingContext(app) {
+                    owner.published = deps.isPublishedContext(app)
+                    return Snapshot(
+                        appKind: app, inputSource: state.inputSource,
+                        inputSourceChangeReason: state.inputSourceChangeReason, shortcutOwner: owner
+                    )
+                }
+                guard let attempt = owner.attempt else {
+                    return update(app, state.inputSource, state.inputSourceChangeReason, cacheAs: .shortcut)
+                }
+                // A reply may have failed without a notification, or a timed
+                // out request may have arrived since the last observation.
+                if let settled = resolveShortcut(attempt, for: app, actual: deps.readActual()) { return settled }
+                // Only the old keyboard is visible. Resolve the pane's rule.
+            }
+            // A terminal can leave before its first report. Only the
+            // published app may remember a confirmed shortcut on departure.
+            if let owner = state.shortcutOwner, owner.published, owner.attempt == nil,
+               let previous = state.appKind, deps.sameApplication(owner.context, previous),
+               !deps.sameApplication(previous, app) {
+                deps.cache(previous, state.inputSource, .shortcut)
+            }
             let (hasPendingSelection, confirmedShortcut) = deps.prepareForContextChange()
-            if let previous = state.appKind, let confirmedShortcut, confirmedShortcut != state.inputSource {
+            if state.shortcutOwner == nil, let previous = state.appKind,
+               let confirmedShortcut, confirmedShortcut != state.inputSource {
                 deps.cache(previous, confirmedShortcut, .observation)
             }
-            if let rule = deps.rule(app) {
-                let actual = deps.readActual()
-                if actual == rule.inputSource {
-                    if hasPendingSelection { deps.select(rule.inputSource, app, .automatic) }
-                    return update(app, actual, deps.noChanges)
-                }
-                deps.select(rule.inputSource, app, .automatic)
-                return update(app, rule.inputSource, rule.reason)
-            }
+            let rule = deps.rule(app)
             let actual = deps.readActual()
-            if hasPendingSelection { deps.select(actual, app, .automatic) }
-            let reason = actual == state.inputSource ? deps.noChanges : deps.system
-            return update(app, actual, reason)
+            let target = rule?.inputSource ?? actual
+            let observedReason = actual == state.inputSource ? deps.noChanges : deps.system
+            // The published app can change before keyboard focus catches up.
+            // Retry on the first observation with focus, even for the same source.
+            guard deps.keyboardOwner(app).isCurrent else {
+                return Snapshot(appKind: app, inputSource: actual, inputSourceChangeReason: observedReason, awaitingFocus: true)
+            }
+            if hasPendingSelection || actual != target {
+                guard deps.select(target, app, .automatic) else {
+                    return Snapshot(
+                        appKind: app, inputSource: actual, inputSourceChangeReason: observedReason,
+                        awaitingFocus: !deps.keyboardOwner(app).isCurrent
+                    )
+                }
+            }
+            let reason = rule.map { actual == target ? deps.noChanges : $0.reason } ?? observedReason
+            return update(app, target, reason)
         case let .inputSourceChanged(source):
-            guard source != state.inputSource else { return state }
-            return update(state.appKind, source, deps.system, cacheAs: .observation)
+            if let pending = state.awaitingShortcut, let app = state.appKind, deps.keyboardOwner(app).isCurrent {
+                return resolveShortcut(pending, for: app, actual: source) ?? reduce(state, .appChanged(app), deps: deps)
+            }
+            var state = state
+            if let owner = state.shortcutOwner {
+                if let attempt = owner.attempt {
+                    let pending = deps.pendingShortcut()
+                    if (pending ?? attempt).isRollback(source), source != attempt.target {
+                        // Keep the attempt until the pane resolves. Returning
+                        // to the underlying app instead ends the panel choice.
+                        if let app = state.appKind, deps.keyboardOwner(app).isCurrent,
+                           !deps.sameApplication(owner.context, app) {
+                            state.shortcutOwner = nil
+                            if state.awaitingFocus { return reduce(state, .appChanged(app), deps: deps) }
+                            return Snapshot(appKind: app, inputSource: source, inputSourceChangeReason: deps.system)
+                        }
+                    } else {
+                        state.shortcutOwner?.attempt = pending
+                    }
+                }
+                if let app = state.appKind, deps.sameApplication(owner.context, app),
+                   deps.isResolvingContext(app), deps.keyboardOwner(app).isCurrent {
+                    return Snapshot(
+                        appKind: app, inputSource: source,
+                        inputSourceChangeReason: source == state.inputSource ? state.inputSourceChangeReason : deps.system,
+                        shortcutOwner: state.shortcutOwner
+                    )
+                }
+            }
+            guard source != state.inputSource || state.shortcutOwner != nil || state.awaitingFocus else { return state }
+            let focus = deps.keyboardOwner(state.appKind)
+            switch focus {
+            case .current:
+                // A new manual choice wins even if the user returned to the
+                // source seen before the panel opened.
+                if state.awaitingFocus, let app = state.appKind, source == state.inputSource {
+                    return reduce(state, .appChanged(app), deps: deps)
+                }
+                guard source != state.inputSource else {
+                    var settled = state
+                    settled.shortcutOwner = nil
+                    return settled
+                }
+                return update(state.appKind, source, deps.system, cacheAs: .observation)
+            case let .panel(owner), let .otherApp(owner):
+                let retained = state.shortcutOwner.flatMap { deps.sameApplication($0.context, owner) ? $0 : nil }
+                // An untracked panel may switch keyboards through the system
+                // menu. Show the new keyboard without changing the app's cache.
+                if case .otherApp = focus, retained == nil, !state.awaitingFocus {
+                    if state.shortcutOwner == nil { return state }
+                    var settled = state
+                    settled.shortcutOwner = nil
+                    return settled
+                }
+                return Snapshot(
+                    appKind: state.appKind, inputSource: source,
+                    inputSourceChangeReason: source == state.inputSource ? state.inputSourceChangeReason : deps.system,
+                    awaitingFocus: state.awaitingFocus, shortcutOwner: retained
+                )
+            case .unavailable:
+                return state
+            }
         case let .terminalSelection(source):
-            deps.select(source, state.appKind, .automatic)
+            guard deps.keyboardOwner(state.appKind).isCurrent,
+                  deps.select(source, state.appKind, .automatic) else { return state }
             return update(state.appKind, source, deps.shortcut)
         case let .switchInputSourceByShortcut(source):
-            deps.select(source, state.appKind, .shortcut)
+            // A terminal probe may delay publication of the actual owner.
+            // A global shortcut still belongs to the app with keyboard focus.
+            let unpublishedOwner: Context?
+            let focus = deps.keyboardOwner(state.appKind)
+            switch focus {
+            case .current:
+                unpublishedOwner = state.appKind.flatMap { deps.isResolvingContext($0) ? $0 : nil }
+            case let .panel(context), let .otherApp(context):
+                unpublishedOwner = context
+            case .unavailable:
+                return state
+            }
+            let revision = deps.shortcutContextRevision()
+            guard deps.select(source, unpublishedOwner ?? state.appKind, .shortcut) else { return state }
+            if let unpublishedOwner {
+                deps.noteEarlyShortcut(unpublishedOwner)
+                // A panel handoff can leave the previous program published
+                // under the same PID while the terminal probe is running.
+                let published = focus.isCurrent
+                    && deps.isResolvingContext(unpublishedOwner) && deps.isPublishedContext(unpublishedOwner)
+                return Snapshot(
+                    appKind: state.appKind, inputSource: source, inputSourceChangeReason: deps.shortcut,
+                    awaitingFocus: state.awaitingFocus, shortcutOwner: (unpublishedOwner, revision, deps.pendingShortcut(), published)
+                )
+            }
             return update(state.appKind, source, deps.shortcut, cacheAs: .shortcut)
         }
     }

@@ -86,11 +86,13 @@ class InputSource {
         self.tisInputSource = tisInputSource
     }
 
+    /// Returns whether the system accepted the selection or it was queued.
+    @discardableResult
     func select(
         cJKVFixStrategy: CJKVFixStrategy?,
         for app: NSRunningApplication? = nil,
         origin: InputSourceSelectionOrigin = .automatic
-    ) {
+    ) -> Bool {
         InputSourceSwitcher.switchToInputSource(
             self,
             cJKVFixStrategy: cJKVFixStrategy,

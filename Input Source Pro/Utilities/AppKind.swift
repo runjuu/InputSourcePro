@@ -204,6 +204,12 @@ extension AppKind {
             }
         }
 
+        return terminalOrNormal(app, preferencesVM: preferencesVM, focus: (focusedElement, isFocusOnInputContainer))
+    }
+
+    static func terminalOrNormal(
+        _ app: NSRunningApplication, preferencesVM: PreferencesVM, focus: NormalInfo = (nil, false)
+    ) -> AppKind {
         // Programs with a rule and panes controlled through `isp:` have their own context.
         // Other programs and shell prompts share the terminal's App Rule.
         if let terminal = Terminal(app), preferencesVM.isTerminalEnabled(terminal) {
@@ -213,24 +219,18 @@ extension AppKind {
                     return .terminal(
                         app: app,
                         info: (
-                            focusedElement: focusedElement,
-                            isFocusOnInputContainer: isFocusOnInputContainer,
+                            focusedElement: focus.focusedElement,
+                            isFocusOnInputContainer: focus.isFocusOnInputContainer,
                             program: program,
                             rule: rule
                         )
                     )
                 }
             } else if let tty = preferencesVM.terminalTTYs[terminal], preferencesVM.terminalControl.isControlled(tty, in: terminal) {
-                return .controlledShell(app: app, tty: tty, info: (focusedElement, isFocusOnInputContainer))
+                return .controlledShell(app: app, tty: tty, info: focus)
             }
         }
 
-        return .normal(
-            app: app,
-            info: (
-                focusedElement,
-                isFocusOnInputContainer
-            )
-        )
+        return .normal(app: app, info: focus)
     }
 }

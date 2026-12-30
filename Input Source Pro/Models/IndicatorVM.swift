@@ -185,20 +185,28 @@ final class IndicatorVM: ObservableObject {
     }
 
     private func watchPunctuationRules() {
-        applicationVM.$appKind
-            .compactMap { $0 }
-            .sink { [weak self] appKind in
-                guard let self = self else { return }
-                
-                let app = appKind.getApp()
-                if self.punctuationService.shouldEnable(for: appKind) {
-                    self.logger.debug { "Enabling English punctuation for app: \(app.localizedName ?? app.bundleIdentifier ?? "Unknown")" }
-                    self.punctuationService.enable()
-                } else {
-                    self.punctuationService.disable()
-                }
-            }
-            .store(in: cancelBag)
+        Self.englishPunctuationPublisher(
+            app: applicationVM.punctuationContexts,
+            hasRule: { [weak self] target in self?.punctuationService.shouldEnable(for: target) == true }
+        )
+        .sink { [weak self] in self?.punctuationService.apply($0) }
+        .store(in: cancelBag)
+    }
+
+    typealias PunctuationTarget = (app: NSRunningApplication, context: AppKind?)
+
+    static func englishPunctuationPublisher(
+        app: AnyPublisher<PunctuationTarget, Never>,
+        hasRule: @escaping (PunctuationTarget) -> Bool
+    ) -> AnyPublisher<PunctuationService.Decision, Never> {
+        app.map { target in
+            PunctuationService.Decision(
+                app: target.app,
+                isOn: hasRule(target),
+                awaitingPage: target.context == nil && NSApplication.isBrowser(target.app)
+            )
+        }
+        .eraseToAnyPublisher()
     }
 
     private func watchFunctionKeyMode() {
@@ -317,6 +325,16 @@ extension IndicatorVM {
         }
     }
 
+    private static func keyboardOwner(_ context: AppKind?) -> SourceReconciliationCore.KeyboardOwner<AppKind> {
+        let expected = context?.getApp().processIdentifier
+        let focus = InputSourceSwitcher.switchFocus(expectedPID: expected)
+        guard let pid = focus.pid else { return .unavailable }
+        guard pid != expected else { return .current }
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return .unavailable }
+        let owner = AppKind.normal(app: app, info: (nil, true))
+        return focus.panelPID == nil ? .otherApp(owner) : .panel(owner)
+    }
+
     private func watchState() {
         let initial = SourceReconciliationCore.Snapshot(
             appKind: state.appKind,
@@ -344,7 +362,14 @@ extension IndicatorVM {
                 noChanges: .noChanges,
                 system: .system,
                 shortcut: .shortcut,
-                prepareForContextChange: InputSourceSwitcher.prepareForContextChange
+                prepareForContextChange: InputSourceSwitcher.prepareForContextChange,
+                keyboardOwner: Self.keyboardOwner,
+                sameApplication: { $0.getApp().processIdentifier == $1.getApp().processIdentifier },
+                shortcutContextRevision: { self.applicationVM.shortcutContextRevision },
+                isResolvingContext: { self.applicationVM.isResolvingTerminal($0.getApp()) },
+                isPublishedContext: { self.applicationVM.isPublishedContext($0) },
+                noteEarlyShortcut: { self.applicationVM.noteEarlyShortcut(in: $0.getApp()) },
+                pendingShortcut: { InputSourceSwitcher.pendingShortcut }
             )
         }
         SourceReconciliationCore.states(
@@ -371,7 +396,11 @@ extension IndicatorVM {
             .store(in: cancelBag)
 
         inputSourceVM.inputSourceChangesPublisher
-            .sink(receiveValue: { [weak self] in self?.send(.inputSourceChanged($0)) })
+            .sink(receiveValue: { [weak self] in
+                // Attribute the change before a blocking layout read can outlive panel focus.
+                self?.send(.inputSourceChanged($0))
+                self?.punctuationService.refreshInputSource()
+            })
             .store(in: cancelBag)
 
         applicationVM.terminalSwitches
