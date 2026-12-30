@@ -745,6 +745,48 @@ final class UpdateChannelTests: XCTestCase {
         )
     }
 
+    func testSilentInstallDoesNotStartAnotherTemporaryKeyboardSwitchBeforeQuit() throws {
+        let defaults = UserDefaults.standard
+        let domain = try XCTUnwrap(Bundle.main.bundleIdentifier)
+        let previous = defaults.persistentDomain(forName: domain)
+        defer {
+            for key in ["isDetectSpotlightLikeApp", "isCJKVFixEnabled", "cJKVFixStrategy"] {
+                defaults.set(previous?[key], forKey: key)
+            }
+        }
+        let (preferences, updater, _) = try makeStoppedUpdater()
+        let channel = try XCTUnwrap(preferences.updateUserDriverDelegate.updateChannel)
+        preferences.update {
+            $0.isEnhancedModeEnabled = true
+            $0.isCJKVFixEnabled = true
+            $0.cJKVFixStrategy = .previousInputSourceShortcut
+        }
+        XCTAssertEqual(preferences.activeCJKVFixStrategy(), .previousInputSourceShortcut)
+        channel.markSilentUpdateRestart(build: 707)
+        XCTAssertNil(preferences.activeCJKVFixStrategy())
+        channel.updater(updater, didFinishUpdateCycleFor: .updatesInBackground, error: CocoaError(.userCancelled))
+        XCTAssertEqual(preferences.activeCJKVFixStrategy(), .previousInputSourceShortcut)
+    }
+
+    func testIdleRestartWaitsForTheTerminalToPopItsKeyboard() {
+        var pending = true
+        var installs = 0
+        let coordinator = AutomaticUpdateRestartCoordinator(
+            minimumIdleDuration: 5, pollInterval: 60, secondsSinceLastInput: { 10 },
+            canRestartNow: { true }, isAutoRestartEnabled: { _ in true },
+            onWillTriggerSilentRestart: { _, _ in }
+        )
+        coordinator.hasPendingTerminalReturn = { pending }
+        let update = AutomaticUpdateRestartCoordinator.Update(build: 708, isBeta: false)
+        XCTAssertTrue(coordinator.scheduleInstall(update) {})
+        XCTAssertTrue(coordinator.shouldPostponeRelaunch(for: update) { installs += 1 })
+        coordinator.attemptInstallIfReady()
+        XCTAssertEqual(installs, 0)
+        pending = false
+        coordinator.attemptInstallIfReady()
+        XCTAssertEqual(installs, 1)
+    }
+
     func testHiddenSettingsBlocksSilentRestartUntilTheWindowCloses() {
         // Command-H leaves the app in regular mode even if the window is no longer visible.
         XCTAssertFalse(AutomaticUpdateRestartCoordinator.defaultCanRestartNow(activationPolicy: .regular))

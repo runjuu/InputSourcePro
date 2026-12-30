@@ -467,6 +467,10 @@ extension PreferencesVM {
             return self.automaticallyRestartsAfterUpdate && self.canAutomaticallyRestartAfterUpdate
         }
 
+        updateChannel.restartCoordinator.hasPendingTerminalReturn = { [weak self] in
+            self?.terminalControl.hasPendingReturn() == true
+        }
+
         let updater = makeUpdater(updateChannel, updateUserDriverDelegate)
         self.updater = updater
 
@@ -1200,6 +1204,9 @@ extension PreferencesVM {
 
 extension PreferencesVM {
     func activeCJKVFixStrategy(for app: NSRunningApplication? = nil) -> CJKVFixStrategy? {
+        // Sparkle requests termination asynchronously. A terminal command
+        // in that interval must select its target without a delayed return.
+        if updater != nil, updateChannel.isInstallingSilently { return nil }
         guard preferences.isEnhancedModeEnabled,
               preferences.isCJKVFixEnabled
         else { return nil }
@@ -1300,6 +1307,7 @@ final class AutomaticUpdateRestartCoordinator {
         .eraseToAnyPublisher()
     }
 
+    var hasPendingTerminalReturn: () -> Bool = { false }
     private var pendingInstallHandler: (() -> Void)?
     private var pendingManualCheck: AnyCancellable?
     private var pollTimer: Timer?
@@ -1358,7 +1366,7 @@ final class AutomaticUpdateRestartCoordinator {
     }
 
     private var isReady: Bool {
-        canRestartNow() && secondsSinceLastInput() >= minimumIdleDuration
+        canRestartNow() && secondsSinceLastInput() >= minimumIdleDuration && !hasPendingTerminalReturn()
     }
 
     // The initial Sparkle handler dispatches asynchronously. Wait for idle here,
@@ -1511,11 +1519,15 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
         "https://inputsource.pro/\(receivesBetaUpdates ? "beta" : "stable")/appcast.xml"
     }
 
+    private(set) var isInstallingSilently = false
+
     func markSilentUpdateRestart(build: Int, now: Date = Date()) {
+        isInstallingSilently = true
         defaults.set(["build": build, "date": now], forKey: Self.silentRestartKey)
     }
 
     func clearSilentUpdateRestart() {
+        isInstallingSilently = false
         defaults.removeObject(forKey: Self.silentRestartKey)
     }
 
