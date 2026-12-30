@@ -178,6 +178,7 @@ final class TerminalWatcher {
     private var execWatches: [pid_t: AnyCancellable] = [:]
     private var closing: [Connection: AnyCancellable] = [:]
     private var herdrView: AnyCancellable?
+    var isWatchingHerdr: Bool { herdrView != nil }
     /// The last pane and displayed terminal reported in the current watch.
     private var herdrPane: HerdrDesktop.Focus?
 
