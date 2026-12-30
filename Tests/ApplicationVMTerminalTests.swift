@@ -868,6 +868,108 @@ final class ApplicationVMTerminalTests: XCTestCase {
         XCTAssertEqual(vm.keyboardRule(for: page)?.inputSource, keyboard)
     }
 
+    func testSilentRestartKeepsFunctionKeyToggleOnlyOnTheSavedPageAcrossTimeout() throws {
+        let app = FakeApp(bundleIdentifier: Browser.Safari.rawValue, pid: 999_160)
+        let preferences = try Self.inMemoryPreferencesVM()
+        let appRule = preferences.addAppCustomization(URL(fileURLWithPath: "/Applications/Safari.app"), bundleId: Browser.Safari.rawValue)
+        preferences.setFunctionKeyMode(appRule, .functionKeys)
+        let rule = preferences.addBrowserRule(
+            type: .domain, value: "saved.example", sample: "", inputSourceId: "",
+            hideIndicator: false, keyboardRestoreStrategy: nil
+        )
+        preferences.setBrowserRuleFunctionKeyMode(rule, .functionKeys)
+        let page = AppKind.browser(app: app, info: (nil, true, URL(string: "https://saved.example/"), rule, false))
+        let other = AppKind.browser(app: app, info: (nil, true, URL(string: "https://other.example/"), nil, false))
+        enum Answer: CaseIterable { case samePage, differentPage, ruleEdit, defaultEdit }
+        for timeoutFirst in [false, true] {
+            for answer in Answer.allCases {
+                var current = AppKind.browser(app: app, info: (nil, false, Browser.Safari.fallbackTabURL, nil, false))
+                let pages = PassthroughSubject<NSRunningApplication, Never>()
+                let timeout = PassthroughSubject<Void, Never>()
+                let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+                    frontmostApplication: { app }, focusedApplication: { app },
+                    runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: { _ in false },
+                    probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) },
+                    terminalPanelFocus: Self.standardTerminalWindow, readContext: { _, _ in current },
+                    browserChanges: { _, _ in pages.eraseToAnyPublisher() },
+                    restartFocusTimeout: { timeout.eraseToAnyPublisher() }
+                ))
+                let saved = vm.updateFocus(for: page)
+                vm.preserveKeyboardAfterUpdate(saved)
+                let keyboard = vm.$appKind.compactMap { $0 }.sink { _ = vm.keyboardRule(for: $0) }
+                // After the timeout the toggle already matches the stored default.
+                let defaults = CurrentValueSubject<FKeyMode, Never>(timeoutFirst ? .mediaKeys : .functionKeys)
+                var live = FKeyMode.functionKeys
+                var applications = 0
+                let keys = IndicatorVM.watchFunctionKeyMode(
+                    apps: vm.functionKeyContexts, defaults: defaults.eraseToAnyPublisher(),
+                    focusBeforeUpdate: saved, resolvedFocus: { vm.isResolvingUpdateFocus(for: $0) ? nil : vm.updateFocus(for: $0) },
+                    continuesToggle: vm.continuesFunctionKeyToggle, preserve: {},
+                    apply: { context in
+                        applications += 1
+                        live = preferences.functionKeyMode(for: context)
+                    }
+                )
+                defer { keyboard.cancel(); keys.cancel() }
+
+                if timeoutFirst { timeout.send(()) }
+                defaults.send(.mediaKeys)
+                live = .mediaKeys
+                vm.noteFunctionKeyToggle(live)
+                if !timeoutFirst { timeout.send(()) }
+                XCTAssertEqual(applications, timeoutFirst ? 1 : 0, "Only a toggle made before the deadline supersedes the fallback")
+                XCTAssertEqual(live, .mediaKeys)
+
+                if answer == .defaultEdit { defaults.send(.functionKeys) }
+                current = answer == .differentPage ? other : page
+                if answer == .ruleEdit {
+                    preferences.notifyRuntimeRulesChanged(.browser)
+                } else {
+                    pages.send(app)
+                }
+                XCTAssertEqual(live, answer == .samePage ? .mediaKeys : .functionKeys)
+                preferences.notifyRuntimeRulesChanged(.browser)
+                XCTAssertEqual(live, .functionKeys, "A later rule edit must apply even on the saved page")
+            }
+        }
+    }
+
+    func testSilentRestartSettlesFunctionKeyToggleOnceForALateShellOrProgram() async throws {
+        let app = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_161)
+        let tty = "/dev/ttys161"
+        let editor = TerminalProgram(key: "vim", pane: tty, tty: tty)
+        for program in [nil, editor] {
+            let preferences = try Self.inMemoryPreferencesVM()
+            let restore = Self.setTerminalPreferences(preferences, enabled: .iterm, rules: ["vim"])
+            defer { restore() }
+            let rule = program == nil ? nil : preferences.getTerminalRule(program: editor)
+            let timeout = PassthroughSubject<Void, Never>()
+            let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+                frontmostApplication: { app }, focusedApplication: { app },
+                runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+                probedProgram: { _, _ in TerminalReading(program: program, pane: tty, tty: tty) },
+                terminalPanelFocus: Self.standardTerminalWindow, restartFocusTimeout: { timeout.eraseToAnyPublisher() }
+            ))
+            vm.preserveKeyboardAfterUpdate(vm.updateFocus(for: .terminal(app: app, info: (nil, true, editor, rule))))
+            var publications = 0
+            let keyboard = vm.$appKind.compactMap { $0 }.sink { context in
+                publications += 1
+                _ = vm.keyboardRule(for: context)
+            }
+            timeout.send(())
+            vm.noteFunctionKeyToggle(.mediaKeys)
+            var continued: [Bool] = []
+            let keys = vm.functionKeyContexts.dropFirst().compactMap { $0 }.sink {
+                continued.append(vm.continuesFunctionKeyToggle(for: $0, defaultMode: .mediaKeys))
+            }
+            defer { keyboard.cancel(); keys.cancel() }
+            try await Self.waitFor("the late pane") { preferences.terminalTTYs[.iterm] == tty }
+            XCTAssertEqual(continued, [true])
+            XCTAssertEqual(publications, program == nil ? 2 : 3, "An unchanged shell must not replay the keyboard rule")
+            XCTAssertFalse(vm.continuesFunctionKeyToggle(for: try XCTUnwrap(vm.appKind), defaultMode: .mediaKeys))
+        }
+    }
+
     func testSilentRestartDoesNotReapplyRulesAfterANewerKeyboardChoice() throws {
         for reason in [SourceReconciliationCore.CacheReason.shortcut, .observation] {
             let preferences = try Self.inMemoryPreferencesVM()

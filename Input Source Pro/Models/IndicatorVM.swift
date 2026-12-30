@@ -218,6 +218,7 @@ final class IndicatorVM: ObservableObject {
             resolvedFocus: { [applicationVM] kind in
                 applicationVM.isResolvingUpdateFocus(for: kind) ? nil : applicationVM.updateFocus(for: kind)
             },
+            continuesToggle: applicationVM.continuesFunctionKeyToggle,
             preserve: { [weak self] in
                 self?.currentFKeyMode = try? FKeyManager.getCurrentFKeyMode().get()
             },
@@ -231,6 +232,7 @@ final class IndicatorVM: ObservableObject {
         defaults: AnyPublisher<FKeyMode, Never>,
         focusBeforeUpdate: SilentUpdateFocus?,
         resolvedFocus: @escaping (App) -> SilentUpdateFocus?,
+        continuesToggle: @escaping (App, FKeyMode) -> Bool = { _, _ in false },
         preserve: @escaping () -> Void,
         apply: @escaping (App) -> Void
     ) -> AnyCancellable {
@@ -239,8 +241,12 @@ final class IndicatorVM: ObservableObject {
         var saved = focusBeforeUpdate
         // The toggle shortcut also writes the global default. A defaults
         // notification cannot establish that the user switched contexts.
-        return apps.combineLatest(defaults.removeDuplicates()).sink { app, _ in
+        return apps.combineLatest(defaults.removeDuplicates()).sink { app, mode in
             guard let app else { return }
+            if continuesToggle(app, mode) {
+                saved = nil
+                return
+            }
             if let previous = saved {
                 guard let focus = resolvedFocus(app) else { return preserve() }
                 saved = nil
@@ -523,6 +529,7 @@ extension IndicatorVM {
         do {
             try FKeyManager.setCurrentFKeyMode(toggled)
             currentFKeyMode = toggled
+            applicationVM.noteFunctionKeyToggle(toggled)
             functionKeyModeChangeSubject.send(toggled)
         } catch {
             logger.debug { "Failed to toggle function key mode: \(error.localizedDescription)" }

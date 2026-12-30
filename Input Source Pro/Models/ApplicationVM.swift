@@ -51,6 +51,7 @@ final class ApplicationVM: ObservableObject {
         var isWaiting: Bool { checkingPanel || checkingPane || checkingWebsite }
     }
     private var focusBeforeUpdate: RestartFocus?
+    private var pendingFunctionKeyToggle: (focus: SilentUpdateFocus, mode: FKeyMode)?
     private let resolvedFunctionKeyFocus = PassthroughSubject<AppKind, Never>()
 
     var functionKeyContexts: AnyPublisher<AppKind?, Never> {
@@ -428,7 +429,7 @@ extension ApplicationVM {
                 return
             }
             // A page or pane can still answer after the function-key deadline.
-            // Keep its identity only to continue a newer keyboard choice.
+            // Keep its identity to continue a newer keyboard or function-key choice.
             if self.hasNewKeyboardChoice(pending) {
                 self.focusBeforeUpdate?.phase = .timedOut
                 self.resolvedFunctionKeyFocus.send(current)
@@ -449,19 +450,22 @@ extension ApplicationVM {
         // window behind it. Otherwise the original app may already be ready.
         if preferencesVM.terminalPanel?.processIdentifier == pid { pending.checkingPane = true }
         focusBeforeUpdate = pending
-        if shouldRepublishRestartFocus(), let current = appKind { appKind = current }
+        if shouldRepublishRestartFocus(unchanged: appKind), let current = appKind { appKind = current }
     }
 
     private func hasNewKeyboardChoice(_ pending: RestartFocus) -> Bool {
         pending.hasNewKeyboard || environment.hasPendingShortcut() || environment.privateSelection().inFlightShortcut != nil
     }
 
-    private func shouldRepublishRestartFocus() -> Bool {
+    private func shouldRepublishRestartFocus(unchanged: AppKind?) -> Bool {
         guard let pending = focusBeforeUpdate, !pending.isWaiting else { return false }
         // A late shell can confirm the same generic app whose fallback ran
         // at the deadline. Only a newer choice still needs reconciliation.
         guard pending.phase == .timedOut, !hasNewKeyboardChoice(pending) else { return true }
         focusBeforeUpdate = nil
+        // A changed program will publish its own context. An unchanged shell
+        // can settle the toggle without replaying the keyboard rule.
+        if pendingFunctionKeyToggle != nil, let unchanged { resolvedFunctionKeyFocus.send(unchanged) }
         return false
     }
 
@@ -481,6 +485,19 @@ extension ApplicationVM {
 
     func isResolvingUpdateFocus(for kind: AppKind) -> Bool {
         focusBeforeUpdate?.phase == .resolving && isWaitingForKeyboardContext(for: kind)
+    }
+
+    func noteFunctionKeyToggle(_ mode: FKeyMode) {
+        guard let pending = focusBeforeUpdate, pending.isWaiting else { return }
+        // The keyboard observer can consume the restart focus before function keys see the answer.
+        pendingFunctionKeyToggle = (pending.saved, mode)
+    }
+
+    func continuesFunctionKeyToggle(for kind: AppKind, defaultMode: FKeyMode) -> Bool {
+        guard let toggle = pendingFunctionKeyToggle else { return false }
+        if toggle.mode == defaultMode, isWaitingForKeyboardContext(for: kind) { return true }
+        pendingFunctionKeyToggle = nil
+        return toggle.mode == defaultMode && toggle.focus == updateFocus(for: kind)
     }
 
     private func isWaitingForKeyboardContext(for kind: AppKind) -> Bool {
@@ -572,6 +589,9 @@ extension ApplicationVM {
                     self.shortcutContextRevision &+= 1
                 }
                 self.pendingTerminalLookup = nil
+                if app.processIdentifier != self.pendingFunctionKeyToggle?.focus.pid {
+                    self.pendingFunctionKeyToggle = nil
+                }
                 if let pending = self.focusBeforeUpdate, app.processIdentifier != pending.saved.pid {
                     // If the panel closed before its pane answered, the window
                     // underneath is still published but its rule never ran.
@@ -608,8 +628,8 @@ extension ApplicationVM {
         )
             .sink { [weak self] next in
                 guard let self else { return }
-                let changed = self.shouldRepublishRestartFocus() || self.appKindNeedsRuleRefresh ||
-                    !next.isSameAppOrWebsite(with: self.appKind, detectAddressBar: true)
+                let changedContext = self.appKindNeedsRuleRefresh || !next.isSameAppOrWebsite(with: self.appKind, detectAddressBar: true)
+                let changed = self.shouldRepublishRestartFocus(unchanged: changedContext ? nil : next) || changedContext
                 // The first result confirms this pick even when the program or page
                 // matches the last one the indicator saw before switching away.
                 if changed || self.pickedApplication.value?.context == nil {
@@ -1536,6 +1556,7 @@ extension ApplicationVM {
                     break
                 }
                 self.focusBeforeUpdate = nil
+                self.pendingFunctionKeyToggle = nil
                 guard pick.context != nil else {
                     self.appKindNeedsRuleRefresh = true
                     // Only app rules can apply before the lookup finishes.
