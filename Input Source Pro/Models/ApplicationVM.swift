@@ -150,9 +150,7 @@ final class ApplicationVM: ObservableObject {
         // A pop can empty the stack before a fresh pane read can apply its return.
         preferencesVM.hasDeferredTerminalReturn = { [weak self] in
             guard let self, let terminal = self.watchedTerminalApp.flatMap(Terminal.init) else { return false }
-            var pending = self.terminalControlPendingTTYs
-            if let tty = self.terminalProgramGate.heldControlTTY(for: terminal) { pending.insert(tty) }
-            return pending.contains { tty in
+            return self.terminalControlPendingTTYs.contains { tty in
                 guard let writer = self.preferencesVM.terminalControl.unverifiedPopWriter(on: tty, in: terminal) else { return false }
                 return self.terminalWriterState(writer, on: tty) != .gone
             }
@@ -640,6 +638,9 @@ extension ApplicationVM {
         return Timer.interval(seconds: 0.25)
             .prepend(Date())
             .delay(for: .milliseconds(Self.terminalFocusSettleMilliseconds), scheduler: DispatchQueue.main)
+            // A shell read can be held, then cancelled or left unanswered. Keep
+            // the same retry schedule until a verified result actually publishes.
+            .prefix(while: { [weak self] _ in self?.terminalControlPendingTTYs.isEmpty == false })
             .flatMapFirst { [weak self] _ -> AnyPublisher<TerminalReading, Never> in
                 let revision = requestRevision()
                 let now = ProcessInfo.processInfo.systemUptime
@@ -653,7 +654,6 @@ extension ApplicationVM {
                 retryAt = now + retryDelay
                 return lookup().filter { _ in revision == requestRevision() }.eraseToAnyPublisher()
             }
-            .first()
             .eraseToAnyPublisher()
     }
 
@@ -869,7 +869,8 @@ extension ApplicationVM {
     static let terminalShellConfirmationDelay: TimeInterval = 0.25
 
     private func receiveTerminalProgram(
-        _ reading: TerminalReading, for terminal: Terminal, reapplyControl: Bool = false, recheck: @escaping TerminalLookup
+        _ reading: TerminalReading, for terminal: Terminal, recheck: @escaping TerminalLookup,
+        settlesControl: @escaping () -> Bool = { false }
     ) {
         terminalWatcher.follow(reading.trail, for: terminal)
         // Before the gate: a held shell is always in the same pane, so this fires once, right away.
@@ -880,16 +881,17 @@ extension ApplicationVM {
                 terminalPaneFocusChanges.send(terminal)
             }
         }
-        terminalProgramGate.receive(
-            reading, current: preferencesVM.terminalPrograms[terminal], for: terminal, reapplyControl: reapplyControl, recheck: recheck
-        ) { [weak self] published in
+        terminalProgramGate.receive(reading, current: preferencesVM.terminalPrograms[terminal], for: terminal, recheck: recheck) { [weak self] published in
             guard let self else { return }
             // A held shell's recheck is a lookup of its own: what it went through, and the
             // program it found, are what to watch from here on.
             if published.trail != reading.trail { self.terminalWatcher.follow(published.trail, for: terminal) }
-            let changed = self.updateTerminalProgram(published, for: terminal, reapplyControl: reapplyControl && published.tty == reading.tty)
+            let settle = settlesControl()
+            let reapply = settle && published.tty.map(self.terminalControlPendingTTYs.contains) == true
+            let changed = self.updateTerminalProgram(published, for: terminal, reapplyControl: reapply)
             let owed = self.terminalRepublishes.removeValue(forKey: terminal) != nil
             if changed || owed { self.terminalProgramChanges.send(terminal) }
+            if settle { self.terminalControlPendingTTYs.removeAll() }
         }
     }
 
@@ -1042,9 +1044,11 @@ extension ApplicationVM {
             }
             .compactMap { [weak self] reading -> Void? in
                 guard let self, !self.terminalControlPendingTTYs.isEmpty else { return nil }
-                let reapply = reading.tty.map(self.terminalControlPendingTTYs.contains) == true
-                self.terminalControlPendingTTYs.removeAll()
-                self.receiveTerminalProgram(reading, for: terminal, reapplyControl: reapply, recheck: recheckControl)
+                // A different pane or an unsupported configuration settles the
+                // command even if the program change itself needs confirmation.
+                self.terminalControlPendingTTYs = self.terminalControlPendingTTYs.filter { $0 == reading.tty }
+                let revision = controlRequest
+                self.receiveTerminalProgram(reading, for: terminal, recheck: recheckControl) { revision == controlRequest }
                 return nil
             }
 
@@ -1113,7 +1117,7 @@ extension ApplicationVM {
     final class TerminalProgramGate {
         private let hold: () -> AnyPublisher<Void, Never>
         /// Per terminal, the pane whose shell is on hold, and the wait for its recheck.
-        private var holds: [Terminal: (pane: String, controlTTY: String?, recheck: AnyCancellable)] = [:]
+        private var holds: [Terminal: (pane: String, recheck: AnyCancellable)] = [:]
 
         init(hold: @escaping () -> AnyPublisher<Void, Never>) {
             self.hold = hold
@@ -1121,13 +1125,10 @@ extension ApplicationVM {
 
         func cancel(for terminal: Terminal) { holds[terminal] = nil }
 
-        func heldControlTTY(for terminal: Terminal) -> String? { holds[terminal]?.controlTTY }
-
         func receive(
             _ reading: TerminalReading,
             current: TerminalProgram?,
             for terminal: Terminal,
-            reapplyControl: Bool = false,
             recheck: @escaping TerminalLookup,
             publish: @escaping (TerminalReading) -> Void
         ) {
@@ -1137,13 +1138,10 @@ extension ApplicationVM {
                 return
             }
             // Another read of the held shell (a refresh reads twice) keeps the first deadline.
-            if holds[terminal]?.pane == pane {
-                if reapplyControl { holds[terminal]?.controlTTY = reading.tty }
-                return
-            }
+            guard holds[terminal]?.pane != pane else { return }
 
             IndicatorDiagnostics.record("terminal.hold program=\(current.id) pane=\(pane)")
-            holds[terminal] = (pane, reapplyControl ? reading.tty : nil, hold()
+            holds[terminal] = (pane, hold()
                 .first()
                 .flatMap { _ in recheck() }
                 .sink(

@@ -806,28 +806,64 @@ final class UpdateChannelTests: XCTestCase {
         }.sink { published.append($0) }
         defer { subscription.cancel() }
 
-        preferences.terminalControl.push(pushed, on: tty, writer: writer, live: nil)
-        lock.withLock { reading = TerminalReading(program: nil, pane: nil) }
-        await vm.receiveTerminalControl(lines: "isp:135:pop\n")
-        XCTAssertEqual(preferences.terminalControl.current(on: tty, in: .iterm), original)
-        XCTAssertTrue(published.isEmpty)
-        XCTAssertTrue(channel.restartCoordinator.hasPendingTerminalReturn())
+        func popWithoutPane() async {
+            published.removeAll()
+            preferences.terminalControl.push(pushed, on: tty, writer: writer, live: nil)
+            lock.withLock { reading = TerminalReading(program: nil, pane: nil) }
+            await vm.receiveTerminalControl(lines: "isp:135:pop\n")
+            XCTAssertEqual(preferences.terminalControl.current(on: tty, in: .iterm), original)
+            XCTAssertTrue(published.isEmpty)
+            XCTAssertTrue(channel.restartCoordinator.hasPendingTerminalReturn())
+        }
 
-        let beforeRetry = lock.withLock {
-            reading = TerminalReading(program: nil, pane: tty, tty: tty)
+        func popAwaitingShellConfirmation() async throws {
+            await popWithoutPane()
+            let beforeRetry = lock.withLock {
+                reading = TerminalReading(program: nil, pane: tty, tty: tty)
+                return probes
+            }
+            try await ApplicationVMTerminalTests.waitFor("the first read of the shell in the same pane") {
+                lock.withLock { probes > beforeRetry }
+            }
+            XCTAssertTrue(channel.restartCoordinator.hasPendingTerminalReturn(), "The shell is still awaiting confirmation")
+        }
+
+        try await popAwaitingShellConfirmation()
+        let beforeConfirmation = lock.withLock {
+            reading = TerminalReading(program: nil, pane: nil)
             return probes
         }
-        try await ApplicationVMTerminalTests.waitFor("the first read of the shell in the same pane") {
-            lock.withLock { probes > beforeRetry }
+        try await ApplicationVMTerminalTests.waitFor("an unanswered shell confirmation") {
+            lock.withLock { probes > beforeConfirmation }
         }
-        XCTAssertTrue(channel.restartCoordinator.hasPendingTerminalReturn(), "The shell is still awaiting confirmation")
+        XCTAssertTrue(published.isEmpty)
+        XCTAssertTrue(channel.restartCoordinator.hasPendingTerminalReturn())
+        lock.withLock { reading = TerminalReading(program: program, pane: tty, tty: tty) }
+        try await ApplicationVMTerminalTests.waitFor("the retry reapplies the unchanged editor's keyboard") { published == [original] }
+        XCTAssertFalse(channel.restartCoordinator.hasPendingTerminalReturn())
+
+        try await popAwaitingShellConfirmation()
+        lock.withLock { reading = TerminalReading(program: program, pane: tty, tty: tty) }
+        // An empty pop publishes the pane like an ordinary refresh, cancelling the held shell.
+        await vm.receiveTerminalControl(lines: "isp:135:pop\n")
+        if published.isEmpty { XCTAssertTrue(channel.restartCoordinator.hasPendingTerminalReturn()) }
+        try await ApplicationVMTerminalTests.waitFor("the cancelled confirmation still restores the keyboard") { published == [original] }
+        XCTAssertFalse(channel.restartCoordinator.hasPendingTerminalReturn())
+
+        try await popAwaitingShellConfirmation()
         try await ApplicationVMTerminalTests.waitFor("the verified pane reapplies the saved keyboard") { published == [original] }
         XCTAssertFalse(channel.restartCoordinator.hasPendingTerminalReturn())
 
-        lock.withLock { reading = TerminalReading(program: nil, pane: nil) }
-        preferences.terminalControl.push(pushed, on: tty, writer: writer, live: nil)
-        await vm.receiveTerminalControl(lines: "isp:135:pop\n")
-        XCTAssertTrue(channel.restartCoordinator.hasPendingTerminalReturn())
+        await popWithoutPane()
+        let otherTTY = "/dev/ttys137"
+        lock.withLock { reading = TerminalReading(program: nil, pane: otherTTY, tty: otherTTY) }
+        try await ApplicationVMTerminalTests.waitFor("the retry verifies a different pane") {
+            preferences.focusedTerminalTTY(.iterm) == otherTTY
+        }
+        XCTAssertFalse(channel.restartCoordinator.hasPendingTerminalReturn())
+        XCTAssertFalse(published.contains(original), "The other pane must not receive the saved keyboard")
+
+        await popWithoutPane()
         await vm.receiveTerminalControl(lines: "isp:135:select:\(pushed.persistentIdentifier)\n")
         XCTAssertFalse(channel.restartCoordinator.hasPendingTerminalReturn(), "The new selection supersedes the return")
 
