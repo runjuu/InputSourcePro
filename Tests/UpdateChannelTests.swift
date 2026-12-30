@@ -751,6 +751,17 @@ final class UpdateChannelTests: XCTestCase {
         XCTAssertTrue(AutomaticUpdateRestartCoordinator.defaultCanRestartNow(activationPolicy: .accessory))
     }
 
+    func testSilentRestartWaitsForTheTemporaryKeyboardToReturn() {
+        let source = InputSource.getCurrentInputSource().tisInputSource
+        let result = InputSourceSwitcher.beginShortcutBounce(
+            target: source, temporary: source, select: { _, _ in 0 }, isStillFocused: { true }
+        )
+        guard case let .pending(id) = result else { return XCTFail("Expected a pending keyboard return") }
+        XCTAssertFalse(AutomaticUpdateRestartCoordinator.defaultCanRestartNow(activationPolicy: .accessory))
+        InputSourceSwitcher.cancelShortcutBounce(id)
+        XCTAssertTrue(AutomaticUpdateRestartCoordinator.defaultCanRestartNow(activationPolicy: .accessory))
+    }
+
     func testAutomaticRestartCoordinatorReturnsFalseWhenDisabled() {
         var installCount = 0
         var markedDates: [Date] = []
