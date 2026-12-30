@@ -47,7 +47,8 @@ final class PreferencesVM: ObservableObject {
     private let appIconController: AppIconController?
     @Published private(set) var appIconIssue: AppIconController.Issue?
 
-    private let updateChannel = UpdateChannelSettings()
+    private let updateDefaults: UserDefaults
+    private lazy var updateChannel = UpdateChannelSettings(defaults: updateDefaults)
     let updateUserDriverDelegate = UpdateUserDriverDelegate()
 
     var receivesBetaUpdates: Bool {
@@ -132,8 +133,10 @@ final class PreferencesVM: ObservableObject {
         permissionsVM: PermissionsVM,
         container: NSPersistentContainer,
         appIconController: AppIconController? = nil,
-        inputSourceNotificationCenter: NotificationCenter = DistributedNotificationCenter.default()
+        inputSourceNotificationCenter: NotificationCenter = DistributedNotificationCenter.default(),
+        updateDefaults: UserDefaults = .standard
     ) {
+        self.updateDefaults = updateDefaults
         self.permissionsVM = permissionsVM
         self.container = container
         self.appIconController = appIconController

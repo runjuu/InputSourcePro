@@ -97,9 +97,22 @@ final class AppLaunchBehaviorTests: XCTestCase {
         XCTAssertEqual(delegate.preferencesOpenCount, 1)
     }
 
-    func testRejectedManualCheckPreservesBackgroundSessionActivation() async {
+    private func makeUpdatePreferences() -> (PreferencesVM, UserDefaults) {
+        let name = "AppLaunchBehaviorTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        addTeardownBlock { UserDefaults(suiteName: name)?.removePersistentDomain(forName: name) }
         let container = NSPersistentContainer(name: "Main", managedObjectModel: PreferencesVM.managedObjectModel)
-        let preferences = PreferencesVM(permissionsVM: PermissionsVM(), container: container)
+        return (PreferencesVM(permissionsVM: PermissionsVM(), container: container, updateDefaults: defaults), defaults)
+    }
+
+    func testOpeningPreferencesWithoutAnUpdaterDoesNotChooseAnUpdateChannel() {
+        let (preferences, defaults) = makeUpdatePreferences()
+        XCTAssertFalse(preferences.isUpdateUIInProgress)
+        XCTAssertNil(defaults.object(forKey: UpdateChannelSettings.preferenceKey))
+    }
+
+    func testRejectedManualCheckPreservesBackgroundSessionActivation() async {
+        let (preferences, _) = makeUpdatePreferences()
         let controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil)
         let updater = controller.updater
         // Simulate Sparkle's background session without starting a network request.
@@ -130,8 +143,7 @@ final class AppLaunchBehaviorTests: XCTestCase {
     }
 
     func testScheduledUpdateDialogActivationDoesNotOpenPreferences() async {
-        let container = NSPersistentContainer(name: "Main", managedObjectModel: PreferencesVM.managedObjectModel)
-        let preferences = PreferencesVM(permissionsVM: PermissionsVM(), container: container)
+        let (preferences, _) = makeUpdatePreferences()
         let delegate = PreferencesRecordingAppDelegate()
         delegate.preferencesVM = preferences
 
@@ -166,8 +178,7 @@ final class AppLaunchBehaviorTests: XCTestCase {
     }
 
     func testScheduledUpdateDialogShownAndDismissedDuringActivationDelayDoesNotOpenPreferences() async {
-        let container = NSPersistentContainer(name: "Main", managedObjectModel: PreferencesVM.managedObjectModel)
-        let preferences = PreferencesVM(permissionsVM: PermissionsVM(), container: container)
+        let (preferences, _) = makeUpdatePreferences()
         let delegate = PreferencesRecordingAppDelegate()
         delegate.preferencesVM = preferences
 
@@ -180,8 +191,7 @@ final class AppLaunchBehaviorTests: XCTestCase {
     }
 
     func testUpdateModalAlertSuppressesPreferencesUntilDismissed() async {
-        let container = NSPersistentContainer(name: "Main", managedObjectModel: PreferencesVM.managedObjectModel)
-        let preferences = PreferencesVM(permissionsVM: PermissionsVM(), container: container)
+        let (preferences, _) = makeUpdatePreferences()
         let delegate = PreferencesRecordingAppDelegate()
         delegate.preferencesVM = preferences
 
@@ -202,8 +212,7 @@ final class AppLaunchBehaviorTests: XCTestCase {
     }
 
     func testUnhandledScheduledUpdateDoesNotSuppressPreferences() async {
-        let container = NSPersistentContainer(name: "Main", managedObjectModel: PreferencesVM.managedObjectModel)
-        let preferences = PreferencesVM(permissionsVM: PermissionsVM(), container: container)
+        let (preferences, _) = makeUpdatePreferences()
         let delegate = PreferencesRecordingAppDelegate()
         delegate.preferencesVM = preferences
 
