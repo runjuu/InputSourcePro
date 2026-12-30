@@ -204,7 +204,7 @@ final class IndicatorVM: ObservableObject {
 
     private func watchFunctionKeyMode(focusBeforeUpdate: SilentUpdateFocus?) {
         Self.watchFunctionKeyMode(
-            apps: applicationVM.$appKind.eraseToAnyPublisher(),
+            apps: applicationVM.functionKeyContexts,
             defaults: preferencesVM.$preferences.map(\.functionKeyMode).eraseToAnyPublisher(),
             focusBeforeUpdate: focusBeforeUpdate,
             resolvedFocus: { [applicationVM] kind in
@@ -229,10 +229,9 @@ final class IndicatorVM: ObservableObject {
         // The keyboard subscription can consume its marker before this one runs.
         // A shortcut override lasts until the next switch, even across an update.
         var saved = focusBeforeUpdate
-        var lastDefault: FKeyMode?
-        return apps.combineLatest(defaults.removeDuplicates()).sink { app, mode in
-            if let lastDefault, lastDefault != mode { saved = nil }
-            lastDefault = mode
+        // The toggle shortcut also writes the global default. A defaults
+        // notification cannot establish that the user switched contexts.
+        return apps.combineLatest(defaults.removeDuplicates()).sink { app, _ in
             guard let app else { return }
             if let previous = saved {
                 guard let focus = resolvedFocus(app) else { return preserve() }
@@ -364,6 +363,7 @@ extension IndicatorVM {
                 noChanges: .noChanges,
                 system: .system,
                 shortcut: .shortcut,
+                continuesSelection: self.applicationVM.continuesKeyboardChoiceAfterUpdate,
                 prepareForContextChange: InputSourceSwitcher.prepareForContextChange
             )
         }

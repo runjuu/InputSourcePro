@@ -779,6 +779,26 @@ final class UpdateChannelTests: XCTestCase {
         }
     }
 
+    func testSilentRestartKeepsAFunctionKeyToggleMadeDuringThePaneLookup() {
+        let app = SilentUpdateFocus(pid: 123, context: "editor")
+        let provisional = SilentUpdateFocus(pid: app.pid, context: "unresolved")
+        let apps = CurrentValueSubject<SilentUpdateFocus?, Never>(provisional)
+        let defaults = CurrentValueSubject<FKeyMode, Never>(.functionKeys)
+        var live = FKeyMode.functionKeys
+        let observation = IndicatorVM.watchFunctionKeyMode(
+            apps: apps.eraseToAnyPublisher(), defaults: defaults.eraseToAnyPublisher(),
+            focusBeforeUpdate: app, resolvedFocus: { $0 == provisional ? nil : $0 },
+            preserve: {}, apply: { _ in live = .functionKeys }
+        )
+        defer { observation.cancel() }
+        defaults.send(.mediaKeys)
+        live = .mediaKeys
+        apps.send(app)
+        XCTAssertEqual(live, .mediaKeys)
+        apps.send(app)
+        XCTAssertEqual(live, .functionKeys)
+    }
+
     func testFunctionKeyRulesApplyOnColdLaunchChangedFocusAndPreferenceEdits() {
         let app = SilentUpdateFocus(pid: 123, context: "editor")
         let differentApp = SilentUpdateFocus(pid: 456, context: app.context)
