@@ -169,6 +169,8 @@ enum InputSourceSwitcher {
     struct TemporarySelection<Source: Equatable> {
         private var pending: (id: UUID, target: Source, temporary: Source)?
 
+        var isPending: Bool { pending != nil }
+
         mutating func begin(target: Source, temporary: Source) -> UUID {
             let id = UUID()
             pending = (id, target, temporary)
@@ -244,6 +246,7 @@ enum InputSourceSwitcher {
     private static var privateSelectionQueue = PrivateSelectionQueue<InputSource>()
     static var privateSelectionStatus: PrivateSelectionQueue<InputSource>.Status { privateSelectionQueue.status }
     static var reconciliationRequested: AnyPublisher<Void, Never> { privateSelectionQueue.reconciliationRequested }
+    static var isLayoutChangeInProgress: Bool { privateSelectionQueue.isBusy || temporarySelection.isPending }
     private static var privateSelectionActivationObserver: NSObjectProtocol?
     private static var temporaryInputWindow: NSWindow?
     private static var temporaryInputWindowPreviousApplication: NSRunningApplication?
