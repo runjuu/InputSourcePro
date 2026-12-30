@@ -4,6 +4,11 @@ import Combine
 import CombineExt
 import os
 
+struct SilentUpdateFocus: Equatable {
+    let pid: pid_t
+    let context: String
+}
+
 @MainActor
 final class ApplicationVM: ObservableObject {
     @Published private(set) var appKind: AppKind? = nil
@@ -23,6 +28,7 @@ final class ApplicationVM: ObservableObject {
     /// Per terminal, the last focused pane read.
     private var terminalPanes: [Terminal: String] = [:]
     private weak var watchedTerminalApp: NSRunningApplication?
+    private var focusBeforeUpdate: SilentUpdateFocus?
     private var terminalFocusRevision: UInt64 = 0
     private var terminalFocusSettleUntil: TimeInterval = 0
     private var lastTerminalHandback: TimeInterval?
@@ -147,6 +153,11 @@ final class ApplicationVM: ObservableObject {
         self.environment = environment ?? .live(preferencesVM)
         appKind = .from(self.environment.frontmostApplication(), preferencesVM: preferencesVM)
 
+        preferencesVM.focusForSilentRestart = { [weak self] in
+            guard let self, let app = self.appKind else { return nil }
+            return self.updateFocus(for: app)
+        }
+
         // A pop can empty the stack before a fresh pane read can apply its return.
         preferencesVM.hasDeferredTerminalReturn = { [weak self] in
             guard let self, let terminal = self.watchedTerminalApp.flatMap(Terminal.init) else { return false }
@@ -165,6 +176,51 @@ final class ApplicationVM: ObservableObject {
 }
 
 extension ApplicationVM {
+    private func updateFocus(for kind: AppKind) -> SilentUpdateFocus {
+        let app = kind.getApp()
+        let browser = kind.getBrowserInfo()
+        let terminal = kind.getTerminalInfo()
+        let pane = terminal?.program.pane ?? Terminal(app).flatMap {
+            watchedTerminalApp == app ? terminalPanes[$0] ?? preferencesVM.terminalTTYs[$0] : nil
+        }
+        // Context IDs can contain URLs or tty paths. Keep only an opaque comparison
+        // token, using the browser rule's persistent record ID instead of the URL.
+        let context = [
+            app.bundleIdentifier ?? "", terminal?.rule?.id.uuidString ?? "", pane ?? "",
+            browser?.rule?.objectID.uriRepresentation().absoluteString ?? "",
+            browser?.isFocusedOnAddressBar == true ? "address" : "",
+        ].joined(separator: "\0").sha256()
+        return SilentUpdateFocus(pid: app.processIdentifier, context: context)
+    }
+
+    func preserveKeyboardAfterUpdate(_ focus: SilentUpdateFocus) {
+        guard let app = appKind?.getApp(), app.processIdentifier == focus.pid else { return }
+        focusBeforeUpdate = focus
+        if watchedTerminalApp == app {
+            // An unavailable terminal might never identify its pane. Allow time
+            // for the existing activation probes, including a slow Apple event.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.focusBeforeUpdate = nil }
+        }
+    }
+
+    func keyboardRule(for kind: AppKind) -> PreferencesVM.AppAutoSwitchKeyboardStatus? {
+        guard !shouldPreserveKeyboardAfterUpdate(for: kind) else { return nil }
+        return preferencesVM.getAppAutoSwitchKeyboard(kind)
+    }
+
+    private func shouldPreserveKeyboardAfterUpdate(for kind: AppKind) -> Bool {
+        guard let focus = focusBeforeUpdate else { return false }
+        let app = kind.getApp()
+        // The initial app rule precedes the asynchronous focused-pane lookup.
+        if case .normal = kind, app.processIdentifier == focus.pid, watchedTerminalApp == app,
+           let terminal = Terminal(app), terminalPanes[terminal] == nil, preferencesVM.terminalTTYs[terminal] == nil,
+           preferencesVM.terminalPrograms[terminal] == nil {
+            return true
+        }
+        focusBeforeUpdate = nil
+        return preferencesVM.controlledTerminalPane(kind) == nil && focus == updateFocus(for: kind)
+    }
+
     private func watchApplicationChange() {
         let axNotification = windowAXNotificationPublisher
             .mapToVoid()
@@ -215,6 +271,7 @@ extension ApplicationVM {
             subscribe: { [weak self] app, terminal -> AnyPublisher<AppKind, Never> in
                 guard let self else { return Empty().eraseToAnyPublisher() }
 
+                if let focus = self.focusBeforeUpdate, app.processIdentifier != focus.pid { self.focusBeforeUpdate = nil }
                 self.watchedTerminalApp = terminal == nil ? nil : app
                 self.lastTerminalHandback = nil
                 self.terminalControlPendingTTYs.removeAll()
@@ -248,7 +305,9 @@ extension ApplicationVM {
             }
         )
             .sink { [weak self] next in
-                guard let self, !next.isSameAppOrWebsite(with: self.appKind, detectAddressBar: true) else { return }
+                // A new pane can also use the terminal's plain app rule.
+                guard let self, self.focusBeforeUpdate != nil ||
+                    !next.isSameAppOrWebsite(with: self.appKind, detectAddressBar: true) else { return }
                 self.appKind = next
             }
             .store(in: cancelBag)
@@ -357,6 +416,8 @@ extension ApplicationVM {
         keyboard: InputSource,
         reason: SourceReconciliationCore.CacheReason = .observation
     ) {
+        // The provisional terminal app context may still resolve to a program rule.
+        guard focusBeforeUpdate == nil || reason != .selection else { return }
         let previous = paneKeyboard
         paneKeyboard = nil
         let selection = environment.privateSelection()
@@ -881,7 +942,10 @@ extension ApplicationVM {
                 terminalPaneFocusChanges.send(terminal)
             }
         }
-        terminalProgramGate.receive(reading, current: preferencesVM.terminalPrograms[terminal], for: terminal, recheck: recheck) { [weak self] published in
+        terminalProgramGate.receive(
+            reading, current: preferencesVM.terminalPrograms[terminal], for: terminal,
+            confirmsControl: settlesControl(), recheck: recheck
+        ) { [weak self] published in
             guard let self else { return }
             // A held shell's recheck is a lookup of its own: what it went through, and the
             // program it found, are what to watch from here on.
@@ -890,7 +954,9 @@ extension ApplicationVM {
             let reapply = settle && published.tty.map(self.terminalControlPendingTTYs.contains) == true
             let changed = self.updateTerminalProgram(published, for: terminal, reapplyControl: reapply)
             let owed = self.terminalRepublishes.removeValue(forKey: terminal) != nil
-            if changed || owed { self.terminalProgramChanges.send(terminal) }
+            if changed || owed || (self.focusBeforeUpdate != nil && published.pane != nil) {
+                self.terminalProgramChanges.send(terminal)
+            }
             if settle { self.terminalControlPendingTTYs.removeAll() }
         }
     }
@@ -1086,7 +1152,10 @@ extension ApplicationVM {
             .filter { [environment] appKind in
                 !environment.isTemporaryInputWindowActivation(appKind.getApp())
             }
-            .sink { [weak self] in self?.appKind = $0 }
+            .sink { [weak self] in
+                self?.focusBeforeUpdate = nil
+                self?.appKind = $0
+            }
             .store(in: cancelBag)
     }
 
@@ -1117,7 +1186,7 @@ extension ApplicationVM {
     final class TerminalProgramGate {
         private let hold: () -> AnyPublisher<Void, Never>
         /// Per terminal, the pane whose shell is on hold, and the wait for its recheck.
-        private var holds: [Terminal: (pane: String, recheck: AnyCancellable)] = [:]
+        private var holds: [Terminal: (pane: String, recheck: AnyCancellable, publish: (TerminalReading) -> Void)] = [:]
 
         init(hold: @escaping () -> AnyPublisher<Void, Never>) {
             self.hold = hold
@@ -1129,6 +1198,7 @@ extension ApplicationVM {
             _ reading: TerminalReading,
             current: TerminalProgram?,
             for terminal: Terminal,
+            confirmsControl: Bool = false,
             recheck: @escaping TerminalLookup,
             publish: @escaping (TerminalReading) -> Void
         ) {
@@ -1138,7 +1208,13 @@ extension ApplicationVM {
                 return
             }
             // Another read of the held shell (a refresh reads twice) keeps the first deadline.
-            guard holds[terminal]?.pane != pane else { return }
+            if holds[terminal]?.pane == pane {
+                // A writer can exit after the ordinary watcher starts this hold.
+                // Let the same confirmation settle its command without reapplying
+                // the shell rule again after a later manual keyboard change.
+                if confirmsControl { holds[terminal]?.publish = publish }
+                return
+            }
 
             IndicatorDiagnostics.record("terminal.hold program=\(current.id) pane=\(pane)")
             holds[terminal] = (pane, hold()
@@ -1146,8 +1222,8 @@ extension ApplicationVM {
                 .flatMap { _ in recheck() }
                 .sink(
                     receiveCompletion: { [weak self] _ in self?.holds[terminal] = nil },
-                    receiveValue: publish
-                ))
+                    receiveValue: { [weak self] reading in self?.holds[terminal]?.publish(reading) }
+                ), publish)
         }
     }
 }

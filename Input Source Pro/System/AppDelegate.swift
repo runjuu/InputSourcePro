@@ -62,6 +62,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         preferencesVM = PreferencesVM(permissionsVM: permissionsVM)
         CaretHelperManager.shared.configure(preferences: preferencesVM, permissions: permissionsVM)
         applicationVM = ApplicationVM(preferencesVM: preferencesVM)
+        let isSilentUpdateRestart = preferencesVM.consumeSilentUpdateRestart(preserveKeyboard: applicationVM.preserveKeyboardAfterUpdate)
         inputSourceVM = InputSourceVM(preferencesVM: preferencesVM)
         indicatorVM = IndicatorVM(permissionsVM: permissionsVM, preferencesVM: preferencesVM, applicationVM: applicationVM, inputSourceVM: inputSourceVM)
 
@@ -88,7 +89,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         )
         
         LaunchAtLogin.migrateIfNeeded()
-        let isSilentUpdateRestart = preferencesVM.consumeSilentUpdateRestart()
         openPreferencesAtFirstLaunch(
             previousBuildVersion: preferencesVM.preferences.prevInstalledBuildVersion,
             currentBuildVersion: preferencesVM.preferences.buildVersion,

@@ -720,6 +720,26 @@ final class UpdateChannelTests: XCTestCase {
         )
     }
 
+    func testSilentRestartPreservesKeyboardOnlyOnceForAnActualUpgrade() throws {
+        let (preferences, _, defaults) = try makeStoppedUpdater()
+        let channel = try XCTUnwrap(preferences.updateUserDriverDelegate.updateChannel)
+        let build = 707
+        let focus = SilentUpdateFocus(pid: 123, context: "opaque")
+        preferences.focusForSilentRestart = { focus }
+        var preserved: [SilentUpdateFocus] = []
+        for priorBuild in [0, build, build + 1, build - 1] {
+            channel.markSilentUpdateRestart(build: build)
+            XCTAssertTrue(channel.consumeSilentUpdateRestart(currentBuild: build, previousBuild: priorBuild) {
+                preserved.append($0)
+            })
+            XCTAssertNil(defaults.dictionary(forKey: UpdateChannelSettings.silentRestartKey))
+            XCTAssertFalse(channel.consumeSilentUpdateRestart(currentBuild: build, previousBuild: priorBuild) {
+                preserved.append($0)
+            })
+            XCTAssertEqual(preserved, priorBuild == build - 1 ? [focus] : [])
+        }
+    }
+
     func testUpdateChannelSettingsRespondsToSparkleAutoInstallDelegateSelectors() {
         let name = "UpdateChannelTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!

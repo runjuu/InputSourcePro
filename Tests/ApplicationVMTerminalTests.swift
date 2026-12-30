@@ -248,6 +248,55 @@ final class ApplicationVMTerminalTests: XCTestCase {
         }
     }
 
+    func testSilentRestartKeepsTheKeyboardThroughOnlyTheSameTerminalLookup() async throws {
+        let restore = Self.setTerminalPreferences(try Self.inMemoryPreferencesVM(), enabled: .iterm, rules: ["nvim", "vim"])
+        defer { restore() }
+        let keyboard = InputSource.getCurrentInputSource()
+        func launch(_ pid: pid_t, _ key: String?, _ pane: String) throws -> ApplicationVM {
+            let preferences = try Self.inMemoryPreferencesVM()
+            let app = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: pid)
+            let rule = preferences.addAppCustomization(URL(fileURLWithPath: "/Applications/iTerm.app"), bundleId: Terminal.iterm.rawValue)
+            preferences.setForceKeyboard(rule, keyboard.persistentIdentifier)
+            let program = key.map { TerminalProgram(key: $0, pane: pane, tty: pane) }
+            return ApplicationVM(preferencesVM: preferences, environment: .init(
+                frontmostApplication: { app }, focusedApplication: { app },
+                runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+                probedProgram: { _, _ in TerminalReading(program: program, pane: pane, tty: pane) },
+                terminalPanelFocus: Self.standardTerminalWindow
+            ))
+        }
+
+        let pid: pid_t = 999_137
+        let pane = "/dev/ttys137"
+        let original = try launch(pid, "nvim", pane)
+        try await Self.waitFor("the original editor") { original.appKind?.getTerminalInfo() != nil }
+        let focus = try XCTUnwrap(original.preferencesVM.focusForSilentRestart())
+        XCTAssertFalse(focus.context.contains(pane))
+        XCTAssertFalse(focus.context.contains("nvim"))
+
+        let cases: [(String?, String, Bool)] = [
+            ("nvim", pane, true), ("nvim", "/dev/ttys138", false), ("vim", pane, false), (nil, pane, false),
+        ]
+        for (key, tty, keep) in cases {
+            let vm = try launch(pid, key, tty)
+            vm.preserveKeyboardAfterUpdate(focus)
+            var rules: [InputSource?] = []
+            let observation = vm.$appKind.compactMap { $0 }.sink { app in
+                rules.append(vm.keyboardRule(for: app)?.inputSource)
+            }
+            defer { observation.cancel() }
+            XCTAssertEqual(rules, [nil], "The provisional app rule must leave the actual layout alone")
+            try await Self.waitFor("the first pane lookup") { vm.preferencesVM.terminalTTYs[.iterm] == tty }
+            XCTAssertEqual(rules, [nil, keep ? nil : keyboard])
+            let current = try XCTUnwrap(vm.appKind)
+            XCTAssertEqual(vm.keyboardRule(for: current)?.inputSource, keyboard, "Later rules apply normally")
+        }
+        let relaunched = try launch(pid + 1, "nvim", pane)
+        relaunched.preserveKeyboardAfterUpdate(focus)
+        let app = try XCTUnwrap(relaunched.appKind)
+        XCTAssertEqual(relaunched.keyboardRule(for: app)?.inputSource, keyboard, "A new process must apply its app rule")
+    }
+
     /// Only a program a rule matches is a context of its own: one without a rule
     /// stays the terminal's App Rule context, so running it re-applies nothing.
     func testOnlyAProgramWithARuleIsItsOwnContext() throws {

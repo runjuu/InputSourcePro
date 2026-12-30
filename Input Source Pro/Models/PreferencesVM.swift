@@ -119,6 +119,7 @@ final class PreferencesVM: ObservableObject {
     /// Panes whose program controls the input source (`isp:` commands); runtime only.
     var terminalControl = TerminalControlTracker<InputSource>()
     var hasDeferredTerminalReturn: () -> Bool = { false }
+    var focusForSilentRestart: () -> SilentUpdateFocus? = { nil }
 
     let runtimeRuleChangeNotifier = RuntimeRuleChangeNotifier()
     let undoManager = UndoManager()
@@ -472,6 +473,7 @@ extension PreferencesVM {
             return self.automaticallyRestartsAfterUpdate && self.canAutomaticallyRestartAfterUpdate
         }
 
+        updateChannel.focusForSilentRestart = { [weak self] in self?.focusForSilentRestart() }
         updateChannel.restartCoordinator.hasPendingTerminalReturn = { [weak self] in
             guard let self else { return false }
             return self.terminalControl.hasPendingReturn() || self.hasDeferredTerminalReturn()
@@ -512,8 +514,11 @@ extension PreferencesVM {
             .assign(to: &$canChecksForUpdates)
     }
 
-    func consumeSilentUpdateRestart(now: Date = Date()) -> Bool {
-        updateChannel.consumeSilentUpdateRestart(currentBuild: preferences.buildVersion, now: now)
+    func consumeSilentUpdateRestart(now: Date = Date(), preserveKeyboard: (SilentUpdateFocus) -> Void = { _ in }) -> Bool {
+        updateChannel.consumeSilentUpdateRestart(
+            currentBuild: preferences.buildVersion, previousBuild: preferences.prevInstalledBuildVersion,
+            now: now, preserveKeyboard: preserveKeyboard
+        )
     }
 
     func checkUpdates() {
@@ -1481,6 +1486,7 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
     private var automaticInstallationEnabled = false
     private var stagedUpdate: StagedUpdate?
     var isAutomaticRestartEnabled: (() -> Bool)?
+    var focusForSilentRestart: () -> SilentUpdateFocus? = { nil }
     private(set) lazy var restartCoordinator = AutomaticUpdateRestartCoordinator(
         isAutoRestartEnabled: { [weak self] update in
             guard let self, !update.isBeta || self.receivesBetaUpdates else { return false }
@@ -1529,7 +1535,12 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
 
     func markSilentUpdateRestart(build: Int, now: Date = Date()) {
         isInstallingSilently = true
-        defaults.set(["build": build, "date": now], forKey: Self.silentRestartKey)
+        var marker: [String: Any] = ["build": build, "date": now]
+        if let focus = focusForSilentRestart() {
+            marker["pid"] = focus.pid
+            marker["context"] = focus.context
+        }
+        defaults.set(marker, forKey: Self.silentRestartKey)
     }
 
     func clearSilentUpdateRestart() {
@@ -1538,12 +1549,20 @@ final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
     }
 
     @discardableResult
-    func consumeSilentUpdateRestart(currentBuild: Int, now: Date = Date()) -> Bool {
+    func consumeSilentUpdateRestart(
+        currentBuild: Int, previousBuild: Int = 0, now: Date = Date(),
+        preserveKeyboard: (SilentUpdateFocus) -> Void = { _ in }
+    ) -> Bool {
         guard let marker = defaults.dictionary(forKey: Self.silentRestartKey) else { return false }
         clearSilentUpdateRestart()
         guard marker["build"] as? Int == currentBuild, let date = marker["date"] as? Date else { return false }
         let age = now.timeIntervalSince(date)
-        return age >= -Self.silentRestartFutureClockSkewTolerance && age <= Self.silentRestartValidityWindow
+        guard age >= -Self.silentRestartFutureClockSkewTolerance, age <= Self.silentRestartValidityWindow else { return false }
+        if previousBuild > 0, currentBuild > previousBuild,
+           let pid = marker["pid"] as? pid_t, pid > 0, let context = marker["context"] as? String {
+            preserveKeyboard(SilentUpdateFocus(pid: pid, context: context))
+        }
+        return true
     }
 
     func automaticInstallationChanged(_ enabled: Bool) {

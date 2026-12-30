@@ -586,6 +586,24 @@ final class TerminalProgramGateTests: XCTestCase {
         XCTAssertEqual(holds, 2)
     }
 
+    func testWriterExitJoinsTheHeldShellWithoutASecondPublication() {
+        let shell = TerminalReading(program: nil, pane: claude.pane)
+        var publications: [String] = []
+        receive(nil, pane: claude.pane, current: claude)
+        gate.receive(
+            shell, current: claude, for: .herdr, confirmsControl: true,
+            recheck: { XCTFail("Keep the first recheck"); return Empty().eraseToAnyPublisher() },
+            publish: { _ in publications.append("writer") }
+        )
+        receive(nil, pane: claude.pane, current: claude)
+        hold.send(())
+        hold.send(())
+        XCTAssertEqual(holds, 1)
+        XCTAssertEqual(rechecks, 1)
+        XCTAssertTrue(received.isEmpty)
+        XCTAssertEqual(publications, ["writer"])
+    }
+
     func testRepeatedShellKeepsTheFirstDeadline() {
         receive(nil, pane: "/dev/ttys001", current: claude)
         receive(nil, pane: "/dev/ttys001", current: claude)
