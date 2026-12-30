@@ -903,6 +903,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
         let vm: ApplicationVM
         let request: PrivateInputSourceSelector.Request
         var queue = InputSourceSwitcher.PrivateSelectionQueue<InputSource>()
+        var temporary: InputSourceSwitcher.TemporarySelection<InputSource>?
         var actual: InputSource
         var selections: [InputSource] = []
         var state: Core.Snapshot<AppKind, InputSource, Void>
@@ -920,12 +921,15 @@ final class ApplicationVMTerminalTests: XCTestCase {
             state = Core.reduce(state, action, deps: .init(
                 readActual: {
                     _ = self.queue.isUnexpectedSource(self.actual)
-                    return self.queue.sourceForReconciliation(self.actual)
+                    let current = self.queue.sourceForReconciliation(self.actual)
+                    return self.temporary?.sourceForReconciliation(current) ?? current
                 },
                 rule: { self.vm.keyboardRule(for: $0).map { ($0.inputSource, ()) } },
                 select: { source, _, origin in
                     self.selections.append(source)
-                    if origin == .shortcut {
+                    if origin == .shortcut, self.temporary != nil {
+                        _ = self.temporary?.begin(target: source, temporary: self.actual)
+                    } else if origin == .shortcut {
                         self.queue.begin(self.request, target: source, current: self.actual, origin: origin)
                     }
                     return true
@@ -939,7 +943,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
                 isResolvingContext: { self.vm.isResolvingTerminal($0.getApp()) },
                 isPublishedContext: vm.isPublishedContext,
                 noteEarlyShortcut: { self.vm.noteEarlyShortcut(in: $0.getApp()) },
-                pendingShortcut: { self.queue.pendingShortcut }
+                pendingShortcut: { self.temporary?.pendingShortcut ?? self.queue.pendingShortcut }
             ))
         }
 
@@ -948,6 +952,41 @@ final class ApplicationVMTerminalTests: XCTestCase {
             queue.release(request, current: source)?()
             send(.inputSourceChanged(source))
         }
+    }
+
+    func testSilentRestartTimeoutKeepsASimulatedShortcut() throws {
+        restoreDefaultsAfterTest(["isRestorePreviouslyUsedInputSource", "systemWideDefaultKeyboardId"])
+        let original = try XCTUnwrap(InputSource.sources.first)
+        let requested = OtherInputSource(tisInputSource: original.tisInputSource)
+        let preferences = try Self.inMemoryPreferencesVM()
+        preferences.update {
+            $0.isRestorePreviouslyUsedInputSource = false
+            $0.systemWideDefaultKeyboardId = original.persistentIdentifier
+        }
+        let app = FakeApp(bundleIdentifier: Browser.Safari.rawValue, pid: 999_157)
+        let fallback = AppKind.browser(app: app, info: (nil, false, Browser.Safari.fallbackTabURL, nil, false))
+        let page = AppKind.browser(app: app, info: (nil, true, URL(string: "https://saved.example/"), nil, false))
+        let timeout = PassthroughSubject<Void, Never>()
+        weak var activeKeyboard: RestartKeyboard?
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { app }, focusedApplication: { app },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: { _ in false },
+            probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) },
+            terminalPanelFocus: Self.standardTerminalWindow, readContext: { _, _ in fallback },
+            browserChanges: { _, _ in Empty().eraseToAnyPublisher() },
+            privateSelection: { activeKeyboard?.queue.status ?? .init() },
+            hasPendingShortcut: { activeKeyboard?.temporary?.pendingShortcut != nil },
+            restartFocusTimeout: { timeout.eraseToAnyPublisher() }
+        ))
+        vm.preserveKeyboardAfterUpdate(vm.updateFocus(for: page))
+        let keyboard = RestartKeyboard(vm, app: app, initial: original)
+        activeKeyboard = keyboard
+        keyboard.temporary = .init()
+        keyboard.send(.switchInputSourceByShortcut(requested))
+        XCTAssertEqual(keyboard.temporary?.pendingShortcut?.target, requested)
+        timeout.send(())
+        XCTAssertEqual(keyboard.selections, [requested], "The fallback rule must not interrupt the simulated return")
+        XCTAssertEqual(keyboard.state.inputSource, requested)
     }
 
     func testSilentRestartKeepsEarlyShortcutThroughGhosttyWindowConfirmation() async throws {

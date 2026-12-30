@@ -264,6 +264,7 @@ final class ApplicationVM: ObservableObject {
         var privateSelection: @MainActor () -> InputSourceSwitcher.PrivateSelectionQueue<InputSource>.Status = {
             InputSourceSwitcher.privateSelectionStatus
         }
+        var hasPendingShortcut: @MainActor () -> Bool = { InputSourceSwitcher.pendingShortcut != nil }
         var hasKeyboardFocus: (pid_t) -> Bool = { _ in true }
         var restartFocusTimeout: () -> AnyPublisher<Void, Never> = {
             Timer.delay(seconds: 5).mapToVoid().eraseToAnyPublisher()
@@ -422,8 +423,9 @@ extension ApplicationVM {
             guard let self, let pending = self.focusBeforeUpdate, pending.isWaiting else { return }
             self.focusBeforeUpdate = nil
             guard let current = self.appKind else { return }
-            if pending.hasNewKeyboard || self.environment.privateSelection().inFlightShortcut != nil {
-                // A shortcut pressed just before the timeout may not have reached the cache yet.
+            // A shortcut can still be waiting for a simulated return or a direct reply.
+            if pending.hasNewKeyboard || self.environment.hasPendingShortcut()
+                || self.environment.privateSelection().inFlightShortcut != nil {
                 self.resolvedFunctionKeyFocus.send(current)
                 return
             }
