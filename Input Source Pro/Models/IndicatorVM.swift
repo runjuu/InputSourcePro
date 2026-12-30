@@ -345,12 +345,11 @@ extension IndicatorVM {
         // lifetime of the scan. Promote weak owner to strong only for one action.
         let dependencies: () -> SourceReconciliationCore.Dependencies<AppKind, InputSource, InputSourceChangeReason>? = { [weak self] in
             guard let self else { return nil }
-            let preferencesVM = self.preferencesVM
             let inputSourceVM = self.inputSourceVM
             return SourceReconciliationCore.Dependencies(
                 readActual: { InputSourceSwitcher.inputSourceForReconciliation() },
                 rule: { app in
-                    guard let status = preferencesVM.getAppAutoSwitchKeyboard(app) else { return nil }
+                    guard let status = self.applicationVM.keyboardRule(for: app) else { return nil }
                     return (status.inputSource, .appSpecified(status))
                 },
                 select: { source, app, origin in
