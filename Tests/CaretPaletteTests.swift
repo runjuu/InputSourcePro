@@ -9,6 +9,65 @@ import XCTest
 final class CaretPaletteTests: XCTestCase {
     private let screen = CGRect(x: -1440, y: -200, width: 1440, height: 900)
 
+    func testWaitingForAHelperConnectionLeavesAccessibilityAvailable() {
+        var checks = 0
+        func fallback(_ connection: CaretPalette.Connection, secure: Bool = false) -> CaretPalette.Fallback {
+            connection.fallback(enabled: true, secureInput: secure) {
+                checks += 1
+                return .waiting
+            }
+        }
+
+        XCTAssertEqual(fallback(.disconnected), .available)
+        XCTAssertEqual(fallback(.disconnected, secure: true), .suppressed)
+        XCTAssertEqual(fallback(.ready), .available)
+        XCTAssertEqual(fallback(.ready, secure: true), .suppressed)
+        XCTAssertEqual(checks, 0, "A listener without a verified helper cannot supply a focus answer")
+        XCTAssertEqual(fallback(.verified), .waiting)
+        XCTAssertEqual(fallback(.verified, secure: true), .suppressed)
+        XCTAssertEqual(fallback(.disconnected), .available)
+        XCTAssertEqual(fallback(.ready), .available)
+        XCTAssertEqual(checks, 1)
+    }
+
+    func testUnverifiedSocketsDoNotPublishCaretChanges() {
+        let palette = CaretPalette()
+        var connections: [CaretPalette.Connection] = []
+        let checks = palette.connectionChecks.sink { connections.append(palette.connection) }
+        let changes = palette.changes.sink { XCTFail("An unverified socket cannot change caret tracking") }
+        defer {
+            checks.cancel()
+            changes.cancel()
+        }
+
+        for _ in 0..<2 {
+            palette.receive(.ready)
+            palette.receive(.ready)
+            palette.heartbeat()
+            palette.receive(.position(CaretPosition(session: "session", pid: 42,
+                                                    uptime: ProcessInfo.processInfo.systemUptime,
+                                                    rect: "", pending: true, focusID: "")))
+            XCTAssertEqual(palette.connection.fallback(enabled: true, secureInput: false) { .waiting }, .available)
+            palette.disconnect()
+            palette.confirmConnection()
+            XCTAssertFalse(palette.isConnected)
+        }
+        XCTAssertEqual(connections, [.ready, .ready, .disconnected, .ready, .ready, .disconnected])
+    }
+
+    func testAccessibilityFallbackExcludesSecureFieldsBeforeMeasuringTheirBounds() {
+        XCTAssertFalse(UIElement.permitsCaretGeometry(for: .textField) { .secureTextField })
+        XCTAssertFalse(UIElement.permitsCaretGeometry(for: .textField) { throw AXError.cannotComplete })
+        XCTAssertTrue(UIElement.permitsCaretGeometry(for: .textField) { .searchField })
+        XCTAssertTrue(UIElement.permitsCaretGeometry(for: .comboBox) { throw AXError.noValue })
+        XCTAssertTrue(UIElement.permitsCaretGeometry(for: .textArea) { throw AXError.attributeUnsupported })
+        XCTAssertTrue(UIElement.permitsCaretGeometry(for: .textField) { nil })
+        XCTAssertFalse(UIElement.permitsCaretGeometry(for: .button) {
+            XCTFail("A non-input element needs no subrole lookup")
+            return nil
+        })
+    }
+
     func testOwnSettingsNeverUsesAccessibilityFallback() {
         let palette = CaretPalette()
         XCTAssertTrue(palette.suppressesAccessibilityFallback(for: .current))
