@@ -768,6 +768,135 @@ final class UpdateChannelTests: XCTestCase {
         XCTAssertEqual(preferences.activeCJKVFixStrategy(), .previousInputSourceShortcut)
     }
 
+    func testSilentRestartWaitsForAnUnverifiedPopToReachThePane() async throws {
+        let (preferences, _, _) = try makeStoppedUpdater()
+        let channel = try XCTUnwrap(preferences.updateUserDriverDelegate.updateChannel)
+        let restore = ApplicationVMTerminalTests.setTerminalPreferences(preferences, enabled: .iterm, rules: [])
+        defer { restore() }
+        let app = ApplicationVMTerminalTests.FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_135)
+        let tty = "/dev/ttys135"
+        let writer = TerminalProcess.Identity(pid: 135, startTime: 0)
+        let pushed = InputSource.getCurrentInputSource()
+        let original = ApplicationVMTerminalTests.OtherInputSource(tisInputSource: pushed.tisInputSource)
+        preferences.terminalControl.select(original, on: tty, writer: writer)
+        let lock = NSLock()
+        var probes = 0
+        let program = TerminalProgram(key: "nvim", pane: tty, tty: tty)
+        var reading = TerminalReading(program: program, pane: tty, tty: tty)
+        var writerAlive = true
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { app }, focusedApplication: { app },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+            probedProgram: { _, _ in
+                lock.withLock {
+                    probes += 1
+                    return reading
+                }
+            },
+            terminalPanelFocus: .init(read: { _, _ in AnyCancellable {} }),
+            ttyOwner: { writerAlive ? ($0, tty, 0) : nil }, jobState: { _, _ in .foreground },
+            inputSourceForReconciliation: { pushed }, privateSelection: { .init() }
+        ))
+        try await ApplicationVMTerminalTests.waitFor("the controlled editor's activation probes") {
+            vm.appKind?.getTerminalInfo()?.program == program && lock.withLock { probes >= 2 }
+        }
+        var published: [InputSource] = []
+        let subscription = vm.$appKind.dropFirst().compactMap { context in
+            context.flatMap { preferences.getAppAutoSwitchKeyboard($0)?.inputSource }
+        }.sink { published.append($0) }
+        defer { subscription.cancel() }
+
+        preferences.terminalControl.push(pushed, on: tty, writer: writer, live: nil)
+        lock.withLock { reading = TerminalReading(program: nil, pane: nil) }
+        await vm.receiveTerminalControl(lines: "isp:135:pop\n")
+        XCTAssertEqual(preferences.terminalControl.current(on: tty, in: .iterm), original)
+        XCTAssertTrue(published.isEmpty)
+        XCTAssertTrue(channel.restartCoordinator.hasPendingTerminalReturn())
+
+        let beforeRetry = lock.withLock {
+            reading = TerminalReading(program: nil, pane: tty, tty: tty)
+            return probes
+        }
+        try await ApplicationVMTerminalTests.waitFor("the first read of the shell in the same pane") {
+            lock.withLock { probes > beforeRetry }
+        }
+        XCTAssertTrue(channel.restartCoordinator.hasPendingTerminalReturn(), "The shell is still awaiting confirmation")
+        try await ApplicationVMTerminalTests.waitFor("the verified pane reapplies the saved keyboard") { published == [original] }
+        XCTAssertFalse(channel.restartCoordinator.hasPendingTerminalReturn())
+
+        lock.withLock { reading = TerminalReading(program: nil, pane: nil) }
+        preferences.terminalControl.push(pushed, on: tty, writer: writer, live: nil)
+        await vm.receiveTerminalControl(lines: "isp:135:pop\n")
+        XCTAssertTrue(channel.restartCoordinator.hasPendingTerminalReturn())
+        await vm.receiveTerminalControl(lines: "isp:135:select:\(pushed.persistentIdentifier)\n")
+        XCTAssertFalse(channel.restartCoordinator.hasPendingTerminalReturn(), "The new selection supersedes the return")
+
+        preferences.terminalControl.push(original, on: tty, writer: writer, live: nil)
+        await vm.receiveTerminalControl(lines: "isp:135:pop\n")
+        XCTAssertTrue(channel.restartCoordinator.hasPendingTerminalReturn())
+        writerAlive = false
+        XCTAssertFalse(channel.restartCoordinator.hasPendingTerminalReturn())
+    }
+
+    func testSilentInstallSkipsPushAlreadyReadingThePaneAndAcceptsPushAfterFailure() async throws {
+        let (preferences, updater, _) = try makeStoppedUpdater()
+        let channel = try XCTUnwrap(preferences.updateUserDriverDelegate.updateChannel)
+        let restore = ApplicationVMTerminalTests.setTerminalPreferences(preferences, enabled: .iterm, rules: [])
+        defer { restore() }
+        let app = ApplicationVMTerminalTests.FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_136)
+        let tty = "/dev/ttys136"
+        let writer = TerminalProcess.Identity(pid: 136, startTime: 0)
+        let target = InputSource.getCurrentInputSource()
+        let original = ApplicationVMTerminalTests.OtherInputSource(tisInputSource: target.tisInputSource)
+        preferences.terminalControl.select(original, on: tty, writer: writer)
+        let lock = NSLock()
+        var probes = 0
+        var pauseNextRead = false
+        let started = expectation(description: "push is verifying the pane")
+        let resume = DispatchSemaphore(value: 0)
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { app }, focusedApplication: { app },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+            probedProgram: { _, _ in
+                let pause = lock.withLock {
+                    probes += 1
+                    defer { pauseNextRead = false }
+                    return pauseNextRead
+                }
+                if pause {
+                    started.fulfill()
+                    _ = resume.wait(timeout: .now() + 5)
+                }
+                return TerminalReading(program: nil, pane: tty, tty: tty)
+            },
+            terminalPanelFocus: .init(read: { _, _ in AnyCancellable {} }),
+            ttyOwner: { ($0, tty, 0) }, jobState: { _, _ in .foreground },
+            inputSourceForReconciliation: { original }, privateSelection: { .init() }
+        ))
+        try await ApplicationVMTerminalTests.waitFor("both activation probes") {
+            vm.appKind?.controlledShellTTY == tty && lock.withLock { probes >= 2 }
+        }
+        var switches: [InputSource] = []
+        let subscription = vm.terminalSwitches.sink { switches.append($0) }
+        defer { subscription.cancel() }
+        let push = "isp:136:push:\(target.persistentIdentifier)\n"
+        lock.withLock { pauseNextRead = true }
+        let pending = Task { await vm.receiveTerminalControl(lines: push) }
+        await fulfillment(of: [started], timeout: 5)
+        channel.markSilentUpdateRestart(build: 707)
+        resume.signal()
+        await pending.value
+        await vm.receiveTerminalControl(lines: push)
+        XCTAssertTrue(switches.isEmpty)
+        XCTAssertEqual(preferences.terminalControl.current(on: tty, in: .iterm), original)
+        XCTAssertNil(preferences.terminalControl.pop(on: tty, writer: writer, in: .iterm))
+
+        channel.updater(updater, didFinishUpdateCycleFor: .updatesInBackground, error: CocoaError(.userCancelled))
+        await vm.receiveTerminalControl(lines: push)
+        XCTAssertEqual(switches, [target])
+        XCTAssertEqual(preferences.terminalControl.pop(on: tty, writer: writer, in: .iterm), original)
+    }
+
     func testIdleRestartWaitsForTheTerminalToPopItsKeyboard() {
         var pending = true
         var installs = 0

@@ -703,6 +703,7 @@ struct TerminalControlTracker<Source: Equatable> {
     private struct History {
         var current: Source
         var stack: [Source] = []
+        var currentFromUnverifiedPop = false
     }
 
     private struct Entry {
@@ -778,6 +779,11 @@ struct TerminalControlTracker<Source: Equatable> {
         activeEntry(on: tty)?.histories[terminal]?.current
     }
 
+    func unverifiedPopWriter(on tty: String, in terminal: Terminal) -> Writer? {
+        guard let entry = activeEntry(on: tty), entry.histories[terminal]?.currentFromUnverifiedPop == true else { return nil }
+        return entry.writer
+    }
+
     /// The last writer in a foreground job takes over. Other jobs can resume later.
     private mutating func activate(_ entry: Entry, on tty: String) {
         entries[tty, default: []].removeAll { $0.writer.pid == entry.writer.pid || !$0.isSuspended }
@@ -830,6 +836,7 @@ struct TerminalControlTracker<Source: Equatable> {
         for (client, since) in enabledAt where since <= received {
             guard let source = entry.histories[client]?.stack.popLast() else { continue }
             entry.histories[client]?.current = source
+            entry.histories[client]?.currentFromUnverifiedPop = terminal == nil
             restored[client] = source
         }
         guard !restored.isEmpty else { return nil }
@@ -847,6 +854,7 @@ struct TerminalControlTracker<Source: Equatable> {
         // already-current source on focus leaves the other histories alone.
         for client in histories.keys {
             histories[client]?.current = source
+            histories[client]?.currentFromUnverifiedPop = false
         }
         entries[tty]?[index].histories = histories
     }

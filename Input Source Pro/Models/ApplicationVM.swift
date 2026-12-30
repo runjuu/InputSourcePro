@@ -281,6 +281,17 @@ final class ApplicationVM: ObservableObject {
         self.environment = environment ?? .live(preferencesVM)
         appKind = .from(self.environment.frontmostApplication(), preferencesVM: preferencesVM)
 
+        // A pop can empty the stack before a fresh pane read can apply its return.
+        preferencesVM.hasDeferredTerminalReturn = { [weak self] in
+            guard let self, let terminal = self.watchedTerminalApp.flatMap(Terminal.init) else { return false }
+            var pending = self.terminalControlPendingTTYs
+            if let tty = self.terminalProgramGate.heldControlTTY(for: terminal) { pending.insert(tty) }
+            return pending.contains { tty in
+                guard let writer = self.preferencesVM.terminalControl.unverifiedPopWriter(on: tty, in: terminal) else { return false }
+                return self.terminalWriterState(writer, on: tty) != .gone
+            }
+        }
+
         activateAccessibilitiesForCurrentApp()
         watchApplicationChange()
         watchTerminalPanels()
@@ -898,6 +909,9 @@ extension ApplicationVM {
         // Settings can change while verification is in flight. Keep the batch
         // only for terminals that have stayed enabled since it arrived.
         guard preferencesVM.terminalControl.acceptsCommands(from: epoch) else { return nil }
+        // Sparkle can commit to quitting during the pane lookup. A new push
+        // would change the keyboard without leaving anyone to handle its pop.
+        if case .push = message.command, preferencesVM.isInstallingSilently { return nil }
         // Use the tty owner for foreground checks and the writer PID for its lifetime.
         guard let owner = environment.ttyOwner(message.pid) else { return nil }
         let writer = TerminalProcess.Identity(pid: message.pid, startTime: owner.writerStartTime)
@@ -1104,7 +1118,9 @@ extension ApplicationVM {
                 terminalPaneFocusChanges.send(terminal)
             }
         }
-        terminalProgramGate.receive(reading, current: preferencesVM.terminalPrograms[terminal], for: terminal, recheck: recheck) { [weak self] published in
+        terminalProgramGate.receive(
+            reading, current: preferencesVM.terminalPrograms[terminal], for: terminal, reapplyControl: reapplyControl, recheck: recheck
+        ) { [weak self] published in
             guard let self else { return }
             // A held shell's recheck is a lookup of its own: what it went through, and the
             // program it found, are what to watch from here on.
@@ -1361,7 +1377,7 @@ extension ApplicationVM {
     final class TerminalProgramGate {
         private let hold: () -> AnyPublisher<Void, Never>
         /// Per terminal, the pane whose shell is on hold, and the wait for its recheck.
-        private var holds: [Terminal: (pane: String, recheck: AnyCancellable)] = [:]
+        private var holds: [Terminal: (pane: String, controlTTY: String?, recheck: AnyCancellable)] = [:]
 
         init(hold: @escaping () -> AnyPublisher<Void, Never>) {
             self.hold = hold
@@ -1369,10 +1385,13 @@ extension ApplicationVM {
 
         func cancel(for terminal: Terminal) { holds[terminal] = nil }
 
+        func heldControlTTY(for terminal: Terminal) -> String? { holds[terminal]?.controlTTY }
+
         func receive(
             _ reading: TerminalReading,
             current: TerminalProgram?,
             for terminal: Terminal,
+            reapplyControl: Bool = false,
             recheck: @escaping TerminalLookup,
             publish: @escaping (TerminalReading) -> Void
         ) {
@@ -1382,10 +1401,13 @@ extension ApplicationVM {
                 return
             }
             // Another read of the held shell (a refresh reads twice) keeps the first deadline.
-            guard holds[terminal]?.pane != pane else { return }
+            if holds[terminal]?.pane == pane {
+                if reapplyControl { holds[terminal]?.controlTTY = reading.tty }
+                return
+            }
 
             IndicatorDiagnostics.record("terminal.hold program=\(current.id) pane=\(pane)")
-            holds[terminal] = (pane, hold()
+            holds[terminal] = (pane, reapplyControl ? reading.tty : nil, hold()
                 .first()
                 .flatMap { _ in recheck() }
                 .sink(
