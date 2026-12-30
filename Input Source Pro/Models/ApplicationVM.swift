@@ -44,10 +44,14 @@ final class ApplicationVM: ObservableObject {
         var checkingPanel = false
         var checkingPane = false
         var checkingWebsite = false
+        var hasNewKeyboard = false
 
         var isWaiting: Bool { checkingPanel || checkingPane || checkingWebsite }
     }
     private var focusBeforeUpdate: RestartFocus?
+    // Focus notifications remember the last known pane. A restart needs
+    // the current one, including a confirmed transition to a search field.
+    private var publishedTerminalPane: String?
     private var terminalFocusRevision: UInt64 = 0
     // A delayed terminal publication may adopt an early shortcut only
     // until focus moves or a newer foreground command chooses a keyboard.
@@ -364,7 +368,7 @@ extension ApplicationVM {
         let browser = kind.getBrowserInfo()
         let terminal = kind.getTerminalInfo()
         let pane = terminal?.program.pane ?? Terminal(app).flatMap {
-            watchedTerminalApp == app ? terminalPanes[$0] ?? preferencesVM.terminalTTYs[$0] : nil
+            watchedTerminalApp == app ? publishedTerminalPane ?? preferencesVM.terminalTTYs[$0] : nil
         }
         // Use the rule's persistent record ID or, for unruled pages, the same
         // host as the keyboard cache. Only the comparison token leaves memory.
@@ -377,6 +381,14 @@ extension ApplicationVM {
         return SilentUpdateFocus(pid: app.processIdentifier, context: context)
     }
 
+    private func isWaitingForPage(_ kind: AppKind) -> Bool {
+        guard let page = kind.getBrowserInfo() else { return true }
+        // Safari also returns the new-tab URL when AX cannot read its window.
+        guard !page.isFocusedOnAddressBar, let id = kind.getApp().bundleIdentifier,
+              let fallback = Browser(rawValue: id)?.fallbackTabURL else { return false }
+        return page.url == fallback
+    }
+
     func preserveKeyboardAfterUpdate(_ focus: SilentUpdateFocus) {
         // Ghostty's quick terminal can cover any app, including Ghostty's own
         // window. Its initial AX read can finish after the window's pane probe.
@@ -386,7 +398,7 @@ extension ApplicationVM {
         // Defer the app rule only if the saved context was more specific.
         let checkingWebsite = appKind.map { kind in
             kind.getApp().processIdentifier == focus.pid && NSApplication.isBrowser(kind.getApp()) &&
-                kind.getBrowserInfo() == nil && updateFocus(for: kind) != focus
+                isWaitingForPage(kind) && updateFocus(for: kind) != focus
         } ?? false
         let pending = RestartFocus(
             saved: focus, checkingPanel: checkingPanel,
@@ -397,9 +409,15 @@ extension ApplicationVM {
         // An unavailable terminal might never identify its pane. Give the
         // activation probes time, then apply the current rule once.
         environment.restartFocusTimeout().first().sink { [weak self] in
-            guard let self, self.focusBeforeUpdate?.isWaiting == true else { return }
-            self.focusBeforeUpdate = nil
-            if let current = self.appKind { self.appKind = current }
+            guard let self, let pending = self.focusBeforeUpdate, pending.isWaiting else { return }
+            guard !pending.hasNewKeyboard, let current = self.appKind else {
+                self.focusBeforeUpdate = nil
+                return
+            }
+            // An unreachable multiplexer may still have the same outer pane
+            // as before the update. Compare it before applying a fallback.
+            self.focusBeforeUpdate = RestartFocus(saved: pending.saved)
+            self.appKind = current
         }
         .store(in: cancelBag)
     }
@@ -419,11 +437,14 @@ extension ApplicationVM {
         return preferencesVM.getAppAutoSwitchKeyboard(kind)
     }
 
+    func isResolvingUpdateFocus(for kind: AppKind) -> Bool {
+        guard let pending = focusBeforeUpdate else { return false }
+        return pending.checkingPanel || pending.checkingPane || (pending.checkingWebsite && isWaitingForPage(kind))
+    }
+
     private func shouldPreserveKeyboardAfterUpdate(for kind: AppKind) -> Bool {
         guard let pending = focusBeforeUpdate else { return false }
-        if pending.checkingPanel || pending.checkingPane || (pending.checkingWebsite && kind.getBrowserInfo() == nil) {
-            return true
-        }
+        guard !isResolvingUpdateFocus(for: kind) else { return true }
         focusBeforeUpdate = nil
         return preferencesVM.controlledTerminalPane(kind) == nil && pending.saved == updateFocus(for: kind)
     }
@@ -653,7 +674,9 @@ extension ApplicationVM {
         // newer shortcut or manual choice also supersedes the deferred rule.
         if focusBeforeUpdate != nil {
             guard reason != .selection else { return }
-            focusBeforeUpdate = nil
+            // Keep the identity until the page or pane answers. Only a real
+            // context change should apply another rule over this choice.
+            focusBeforeUpdate?.hasNewKeyboard = true
         }
         let previous = paneKeyboard
         paneKeyboard = nil
@@ -1165,6 +1188,7 @@ extension ApplicationVM {
         preferencesVM.terminalPrograms[terminal] = nil
         // Its tty with it: the pane now in front is not known to be the one a program controls.
         preferencesVM.terminalTTYs[terminal] = nil
+        publishedTerminalPane = nil
         terminalRepublishes[terminal] = Timer.delay(seconds: Self.terminalProbeGrace).sink { [weak self] _ in
             guard let self, self.terminalRepublishes.removeValue(forKey: terminal) != nil else { return }
             if terminal == .herdr, self.pendingTerminalLookup?.hasStarted == false {
@@ -1260,6 +1284,7 @@ extension ApplicationVM {
     /// Records a terminal's program; true when it changed.
     private func updateTerminalProgram(_ reading: TerminalReading, for terminal: Terminal, reapplyControl: Bool) -> Bool {
         let program = reading.program
+        publishedTerminalPane = reading.pane
         preferencesVM.terminalTTYs[terminal] = reading.tty
         // Control follows the controlling process, not what was read: it ends once the process
         // is gone, pauses while it is in the background (Ctrl-Z), and holds through a read

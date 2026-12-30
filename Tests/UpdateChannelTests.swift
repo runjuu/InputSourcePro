@@ -740,6 +740,68 @@ final class UpdateChannelTests: XCTestCase {
         }
     }
 
+    func testSilentRestartKeepsTheLiveFunctionKeyOverrideUntilTheNextSwitch() async {
+        let app = SilentUpdateFocus(pid: 123, context: "editor")
+        let other = SilentUpdateFocus(pid: 456, context: "other")
+        let provisional = SilentUpdateFocus(pid: app.pid, context: "unresolved")
+        for initial in [app, provisional] {
+            let apps = CurrentValueSubject<SilentUpdateFocus?, Never>(initial)
+            let defaults = CurrentValueSubject<FKeyMode, Never>(.mediaKeys)
+            var current: FKeyMode?
+            var writes: [FKeyMode] = []
+            let observation = IndicatorVM.watchFunctionKeyMode(
+                apps: apps.eraseToAnyPublisher(), defaults: defaults.eraseToAnyPublisher(),
+                focusBeforeUpdate: app, resolvedFocus: { $0 == provisional ? nil : $0 },
+                preserve: { current = .mediaKeys },
+                apply: { focus in
+                    let rule: FKeyMode = focus == app ? .functionKeys : .mediaKeys
+                    if current != rule { writes.append(rule) }
+                    current = rule
+                }
+            )
+            defer { observation.cancel() }
+
+            XCTAssertEqual(current, .mediaKeys)
+            XCTAssertTrue(writes.isEmpty)
+            if initial == provisional {
+                let activated = expectation(description: "The foreground pane resolves after launch")
+                DispatchQueue.main.async {
+                    apps.send(app)
+                    activated.fulfill()
+                }
+                await fulfillment(of: [activated], timeout: 2)
+            }
+            defaults.send(.mediaKeys)
+            XCTAssertTrue(writes.isEmpty, "Replaying the default must not reapply the app rule")
+            apps.send(other)
+            apps.send(app)
+            XCTAssertEqual(writes, [.functionKeys])
+        }
+    }
+
+    func testFunctionKeyRulesApplyOnColdLaunchChangedFocusAndPreferenceEdits() {
+        let app = SilentUpdateFocus(pid: 123, context: "editor")
+        let differentApp = SilentUpdateFocus(pid: 456, context: app.context)
+        let differentPane = SilentUpdateFocus(pid: app.pid, context: "shell")
+        for saved in [nil, differentApp, differentPane, app] {
+            let apps = CurrentValueSubject<SilentUpdateFocus?, Never>(app)
+            let defaults = CurrentValueSubject<FKeyMode, Never>(.mediaKeys)
+            var applications = 0
+            let observation = IndicatorVM.watchFunctionKeyMode(
+                apps: apps.eraseToAnyPublisher(), defaults: defaults.eraseToAnyPublisher(),
+                focusBeforeUpdate: saved, resolvedFocus: { $0 },
+                preserve: { XCTAssertEqual(saved, app) }, apply: { _ in applications += 1 }
+            )
+            defer { observation.cancel() }
+            let initial = saved == app ? 0 : 1
+            XCTAssertEqual(applications, initial)
+            defaults.send(.functionKeys)
+            XCTAssertEqual(applications, initial + 1)
+            apps.send(app)
+            XCTAssertEqual(applications, initial + 2, "Editing the foreground app rule applies it immediately")
+        }
+    }
+
     func testUpdateChannelSettingsRespondsToSparkleAutoInstallDelegateSelectors() {
         let name = "UpdateChannelTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
