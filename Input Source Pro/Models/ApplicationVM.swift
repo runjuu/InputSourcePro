@@ -28,7 +28,14 @@ final class ApplicationVM: ObservableObject {
     /// Per terminal, the last focused pane read.
     private var terminalPanes: [Terminal: String] = [:]
     private weak var watchedTerminalApp: NSRunningApplication?
-    private var focusBeforeUpdate: SilentUpdateFocus?
+    private struct RestartFocus {
+        let saved: SilentUpdateFocus
+        var checkingPanel = false
+        var checkingPane = false
+
+        var isWaiting: Bool { checkingPanel || checkingPane }
+    }
+    private var focusBeforeUpdate: RestartFocus?
     private var terminalFocusRevision: UInt64 = 0
     private var terminalFocusSettleUntil: TimeInterval = 0
     private var lastTerminalHandback: TimeInterval?
@@ -84,7 +91,10 @@ final class ApplicationVM: ObservableObject {
     /// Terminals whose program was forgotten and is being read again: the read publishes
     /// what it finds even when that is no change, and the wait publishes if no read answers.
     private var terminalRepublishes: [Terminal: AnyCancellable] = [:]
-    private lazy var terminalPanelFocus = TerminalPanelFocus(environment: environment.terminalPanelFocus) { [weak self] in
+    private lazy var terminalPanelFocus = TerminalPanelFocus(
+        environment: environment.terminalPanelFocus,
+        evaluated: { [weak self] in self?.finishRestartPanelCheck($0) }
+    ) { [weak self] in
         self?.receiveTerminalPanel($0)
     }
     private let terminalPanelChanges = PassthroughSubject<Void, Never>()
@@ -118,6 +128,9 @@ final class ApplicationVM: ObservableObject {
             InputSourceSwitcher.privateSelectionStatus
         }
         var hasKeyboardFocus: (pid_t) -> Bool = { _ in true }
+        var restartFocusTimeout: () -> AnyPublisher<Void, Never> = {
+            Timer.delay(seconds: 5).mapToVoid().eraseToAnyPublisher()
+        }
 
         @MainActor static func live(_ preferencesVM: PreferencesVM) -> Self {
             Self(
@@ -176,31 +189,52 @@ final class ApplicationVM: ObservableObject {
 }
 
 extension ApplicationVM {
-    private func updateFocus(for kind: AppKind) -> SilentUpdateFocus {
+    func updateFocus(for kind: AppKind) -> SilentUpdateFocus {
         let app = kind.getApp()
         let browser = kind.getBrowserInfo()
         let terminal = kind.getTerminalInfo()
         let pane = terminal?.program.pane ?? Terminal(app).flatMap {
             watchedTerminalApp == app ? terminalPanes[$0] ?? preferencesVM.terminalTTYs[$0] : nil
         }
-        // Context IDs can contain URLs or tty paths. Keep only an opaque comparison
-        // token, using the browser rule's persistent record ID instead of the URL.
+        // Use the rule's persistent record ID or, for unruled pages, the same
+        // host as the keyboard cache. Only the comparison token leaves memory.
+        let website = browser.flatMap { $0.rule?.objectID.uriRepresentation().absoluteString ?? kind.getId() }
         let context = [
             app.bundleIdentifier ?? "", terminal?.rule?.id.uuidString ?? "", pane ?? "",
-            browser?.rule?.objectID.uriRepresentation().absoluteString ?? "",
+            website ?? "",
             browser?.isFocusedOnAddressBar == true ? "address" : "",
         ].joined(separator: "\0").sha256()
         return SilentUpdateFocus(pid: app.processIdentifier, context: context)
     }
 
     func preserveKeyboardAfterUpdate(_ focus: SilentUpdateFocus) {
-        guard let app = appKind?.getApp(), app.processIdentifier == focus.pid else { return }
-        focusBeforeUpdate = focus
-        if watchedTerminalApp == app {
-            // An unavailable terminal might never identify its pane. Allow time
-            // for the existing activation probes, including a slow Apple event.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.focusBeforeUpdate = nil }
+        // Ghostty's quick terminal can cover any app, including Ghostty's own
+        // window. Its initial AX read can finish after the window's pane probe.
+        let checkingPanel = panelTerminals.contains { $0.processIdentifier == focus.pid && Terminal($0) == .ghostty }
+        guard checkingPanel || appKind?.getApp().processIdentifier == focus.pid else { return }
+        let pending = RestartFocus(
+            saved: focus, checkingPanel: checkingPanel, checkingPane: watchedTerminalApp?.processIdentifier == focus.pid
+        )
+        focusBeforeUpdate = pending
+        guard pending.isWaiting else { return }
+        // An unavailable terminal might never identify its pane. Give the
+        // activation probes time, then apply the current rule once.
+        environment.restartFocusTimeout().first().sink { [weak self] in
+            guard let self, self.focusBeforeUpdate?.isWaiting == true else { return }
+            self.focusBeforeUpdate = nil
+            if let current = self.appKind { self.appKind = current }
         }
+        .store(in: cancelBag)
+    }
+
+    private func finishRestartPanelCheck(_ pid: pid_t) {
+        guard var pending = focusBeforeUpdate, pending.checkingPanel, pending.saved.pid == pid else { return }
+        pending.checkingPanel = false
+        // A panel starts a fresh pane lookup. Discard any answer from the
+        // window behind it. Otherwise the original app may already be ready.
+        if preferencesVM.terminalPanel?.processIdentifier == pid { pending.checkingPane = true }
+        focusBeforeUpdate = pending
+        if !pending.isWaiting, let current = appKind { appKind = current }
     }
 
     func keyboardRule(for kind: AppKind) -> PreferencesVM.AppAutoSwitchKeyboardStatus? {
@@ -209,16 +243,10 @@ extension ApplicationVM {
     }
 
     private func shouldPreserveKeyboardAfterUpdate(for kind: AppKind) -> Bool {
-        guard let focus = focusBeforeUpdate else { return false }
-        let app = kind.getApp()
-        // The initial app rule precedes the asynchronous focused-pane lookup.
-        if case .normal = kind, app.processIdentifier == focus.pid, watchedTerminalApp == app,
-           let terminal = Terminal(app), terminalPanes[terminal] == nil, preferencesVM.terminalTTYs[terminal] == nil,
-           preferencesVM.terminalPrograms[terminal] == nil {
-            return true
-        }
+        guard let pending = focusBeforeUpdate else { return false }
+        if pending.isWaiting { return true }
         focusBeforeUpdate = nil
-        return preferencesVM.controlledTerminalPane(kind) == nil && focus == updateFocus(for: kind)
+        return preferencesVM.controlledTerminalPane(kind) == nil && pending.saved == updateFocus(for: kind)
     }
 
     private func watchApplicationChange() {
@@ -271,7 +299,11 @@ extension ApplicationVM {
             subscribe: { [weak self] app, terminal -> AnyPublisher<AppKind, Never> in
                 guard let self else { return Empty().eraseToAnyPublisher() }
 
-                if let focus = self.focusBeforeUpdate, app.processIdentifier != focus.pid { self.focusBeforeUpdate = nil }
+                if let pending = self.focusBeforeUpdate, app.processIdentifier != pending.saved.pid {
+                    // If the panel closed before its pane answered, the window
+                    // underneath is still published but its rule never ran.
+                    self.focusBeforeUpdate = app == self.appKind?.getApp() ? RestartFocus(saved: pending.saved) : nil
+                }
                 self.watchedTerminalApp = terminal == nil ? nil : app
                 self.lastTerminalHandback = nil
                 self.terminalControlPendingTTYs.removeAll()
@@ -306,7 +338,7 @@ extension ApplicationVM {
         )
             .sink { [weak self] next in
                 // A new pane can also use the terminal's plain app rule.
-                guard let self, self.focusBeforeUpdate != nil ||
+                guard let self, self.focusBeforeUpdate?.isWaiting == false ||
                     !next.isSameAppOrWebsite(with: self.appKind, detectAddressBar: true) else { return }
                 self.appKind = next
             }
@@ -954,7 +986,12 @@ extension ApplicationVM {
             let reapply = settle && published.tty.map(self.terminalControlPendingTTYs.contains) == true
             let changed = self.updateTerminalProgram(published, for: terminal, reapplyControl: reapply)
             let owed = self.terminalRepublishes.removeValue(forKey: terminal) != nil
-            if changed || owed || (self.focusBeforeUpdate != nil && published.pane != nil) {
+            // Search fields and remote sessions positively report no local
+            // pane. An unanswered probe must still allow a later one to win.
+            let resolved = self.focusBeforeUpdate?.checkingPane == true &&
+                (published.pane != nil || published.tty != nil || published.program != nil || published.paneControlUnavailable)
+            if resolved { self.focusBeforeUpdate?.checkingPane = false }
+            if changed || owed || resolved {
                 self.terminalProgramChanges.send(terminal)
             }
             if settle { self.terminalControlPendingTTYs.removeAll() }
