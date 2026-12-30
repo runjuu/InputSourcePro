@@ -801,7 +801,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
         let unanswered = TerminalReading(program: nil, pane: nil)
         let unsupported = TerminalReading(program: nil, pane: nil, paneControlUnavailable: true)
         let samePane = TerminalReading(program: nil, pane: tty, tty: tty)
-        for answer in [unsupported, unanswered, samePane] {
+        for (answer, timeoutFirst) in [(unsupported, false), (unanswered, false), (samePane, false), (samePane, true)] {
             let preferences = try Self.inMemoryPreferencesVM()
             let rule = preferences.addAppCustomization(URL(fileURLWithPath: "/Applications/Rex.app"), bundleId: Terminal.rex.rawValue)
             preferences.setForceKeyboard(rule, keyboard.persistentIdentifier)
@@ -827,18 +827,19 @@ final class ApplicationVMTerminalTests: XCTestCase {
             }
             defer { observation.cancel() }
 
+            if timeoutFirst { timeout.send(()) }
             if answer.paneControlUnavailable {
                 try await Self.waitFor("the unsupported pane applies its app rule immediately") { !rules.isEmpty }
                 XCTAssertEqual(lock.withLock { probes }, 2)
             } else if answer.pane != nil {
                 try await Self.waitFor("the retry finds the original pane") { preferences.terminalTTYs[.rex] == tty }
-                XCTAssertTrue(rules.isEmpty)
+                XCTAssertEqual(rules, timeoutFirst ? [keyboard] : [], "The same shell must not replay a fallback")
             } else {
                 try await Self.waitFor("the unanswered probe retries") { lock.withLock { probes >= 2 } }
                 XCTAssertTrue(rules.isEmpty)
             }
-            timeout.send(())
-            XCTAssertEqual(rules, answer.pane == nil ? [keyboard] : [], "The timeout only applies an unresolved rule")
+            if !timeoutFirst { timeout.send(()) }
+            XCTAssertEqual(rules, answer.pane == nil || timeoutFirst ? [keyboard] : [], "Apply the fallback only once")
         }
     }
 
@@ -955,14 +956,16 @@ final class ApplicationVMTerminalTests: XCTestCase {
     }
 
     func testSilentRestartTimeoutKeepsASimulatedShortcut() throws {
-        try checkLateBrowserPage(simulatedShortcut: true)
+        try checkLateBrowserPage(simulatedShortcut: true, timeoutFirst: false)
+        try checkLateBrowserPage(simulatedShortcut: true, timeoutFirst: true)
     }
 
     func testSilentRestartTimeoutKeepsAManualChoiceOnTheSavedPage() throws {
-        try checkLateBrowserPage(simulatedShortcut: false)
+        try checkLateBrowserPage(simulatedShortcut: false, timeoutFirst: false)
+        try checkLateBrowserPage(simulatedShortcut: false, timeoutFirst: true)
     }
 
-    private func checkLateBrowserPage(simulatedShortcut: Bool) throws {
+    private func checkLateBrowserPage(simulatedShortcut: Bool, timeoutFirst: Bool) throws {
         restoreDefaultsAfterTest(["isRestorePreviouslyUsedInputSource", "systemWideDefaultKeyboardId"])
         let original = try XCTUnwrap(InputSource.sources.first)
         let requested = OtherInputSource(tisInputSource: original.tisInputSource)
@@ -988,8 +991,13 @@ final class ApplicationVMTerminalTests: XCTestCase {
             restartFocusTimeout: { timeout.eraseToAnyPublisher() }
         ))
         vm.preserveKeyboardAfterUpdate(vm.updateFocus(for: page))
-        let keyboard = RestartKeyboard(vm, app: app, initial: original)
+        let keyboard = RestartKeyboard(vm, app: app, initial: timeoutFirst ? requested : original)
         activeKeyboard = keyboard
+        if timeoutFirst {
+            timeout.send(())
+            XCTAssertEqual(keyboard.selections, [original], "The fallback rule should run once at the deadline")
+            keyboard.actual = original
+        }
         if simulatedShortcut {
             keyboard.temporary = .init()
             keyboard.send(.switchInputSourceByShortcut(requested))
@@ -998,14 +1006,16 @@ final class ApplicationVMTerminalTests: XCTestCase {
             keyboard.actual = requested
             keyboard.send(.inputSourceChanged(requested))
         }
-        timeout.send(())
+        if !timeoutFirst { timeout.send(()) }
         XCTAssertFalse(vm.isResolvingUpdateFocus(for: current), "Function keys must resolve at the timeout")
-        XCTAssertEqual(keyboard.selections, simulatedShortcut ? [requested] : [])
+        var expected: [InputSource] = timeoutFirst ? [original] : []
+        if simulatedShortcut { expected.append(requested) }
+        XCTAssertEqual(keyboard.selections, expected)
         XCTAssertEqual(keyboard.state.inputSource, requested)
 
         current = page
         pages.send(app)
-        XCTAssertEqual(keyboard.selections, simulatedShortcut ? [requested] : [], "The late page must keep the new keyboard")
+        XCTAssertEqual(keyboard.selections, expected, "The late page must keep the new keyboard")
         XCTAssertEqual(keyboard.state.inputSource, requested)
         XCTAssertEqual(vm.keyboardRule(for: page)?.inputSource, original, "A later activation should apply normally")
     }
@@ -1121,7 +1131,8 @@ final class ApplicationVMTerminalTests: XCTestCase {
         let manual = OtherInputSource(tisInputSource: original.tisInputSource)
         let tty = "/dev/ttys158"
         let editor = TerminalProgram(key: "vim", pane: tty, tty: tty)
-        for savedTTY in [tty, "/dev/ttys159"] {
+        let other = "/dev/ttys159"
+        for (savedTTY, timeoutFirst) in [(tty, false), (tty, true), (other, false), (other, true)] {
             let preferences = try Self.inMemoryPreferencesVM()
             let restore = Self.setTerminalPreferences(preferences, enabled: .iterm, rules: ["vim"])
             defer { restore() }
@@ -1136,12 +1147,14 @@ final class ApplicationVMTerminalTests: XCTestCase {
             let saved = TerminalProgram(key: "vim", pane: savedTTY, tty: savedTTY)
             vm.preserveKeyboardAfterUpdate(vm.updateFocus(for: .terminal(app: app, info: (nil, true, saved, rule))))
             let keyboard = RestartKeyboard(vm, app: app, initial: original)
+            if timeoutFirst { timeout.send(()) }
             keyboard.actual = manual
             keyboard.send(.inputSourceChanged(manual))
-            timeout.send(())
+            if !timeoutFirst { timeout.send(()) }
             try await Self.waitFor("the editor to answer after the timeout") { vm.appKind?.getTerminalInfo()?.program == editor }
             XCTAssertEqual(keyboard.selections, savedTTY == tty ? [] : [original])
             XCTAssertEqual(keyboard.state.inputSource, savedTTY == tty ? manual : original)
+            XCTAssertEqual(vm.keyboardRule(for: try XCTUnwrap(vm.appKind))?.inputSource, original)
         }
     }
 

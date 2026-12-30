@@ -40,12 +40,13 @@ final class ApplicationVM: ObservableObject {
     private var terminalPanes: [Terminal: String] = [:]
     private weak var watchedTerminalApp: NSRunningApplication?
     private struct RestartFocus {
+        enum Phase { case resolving, applyingFallback, timedOut }
         let saved: SilentUpdateFocus
         var checkingPanel = false
         var checkingPane = false
         var checkingWebsite = false
         var hasNewKeyboard = false
-        var timedOut = false
+        var phase: Phase = .resolving
 
         var isWaiting: Bool { checkingPanel || checkingPane || checkingWebsite }
     }
@@ -428,15 +429,14 @@ extension ApplicationVM {
             }
             // A page or pane can still answer after the function-key deadline.
             // Keep its identity only to continue a newer keyboard choice.
-            if pending.hasNewKeyboard || self.environment.hasPendingShortcut()
-                || self.environment.privateSelection().inFlightShortcut != nil {
-                self.focusBeforeUpdate?.timedOut = true
+            if self.hasNewKeyboardChoice(pending) {
+                self.focusBeforeUpdate?.phase = .timedOut
                 self.resolvedFunctionKeyFocus.send(current)
                 return
             }
-            // An unreachable multiplexer may still have the same outer pane
-            // as before the update. Compare it before applying a fallback.
-            self.focusBeforeUpdate = RestartFocus(saved: pending.saved)
+            // Compare the fallback once, but keep the unfinished lookup for
+            // a shortcut or manual choice made after this deadline.
+            self.focusBeforeUpdate?.phase = .applyingFallback
             self.appKind = current
         }
         .store(in: cancelBag)
@@ -449,13 +449,26 @@ extension ApplicationVM {
         // window behind it. Otherwise the original app may already be ready.
         if preferencesVM.terminalPanel?.processIdentifier == pid { pending.checkingPane = true }
         focusBeforeUpdate = pending
-        if !pending.isWaiting, let current = appKind { appKind = current }
+        if shouldRepublishRestartFocus(), let current = appKind { appKind = current }
+    }
+
+    private func hasNewKeyboardChoice(_ pending: RestartFocus) -> Bool {
+        pending.hasNewKeyboard || environment.hasPendingShortcut() || environment.privateSelection().inFlightShortcut != nil
+    }
+
+    private func shouldRepublishRestartFocus() -> Bool {
+        guard let pending = focusBeforeUpdate, !pending.isWaiting else { return false }
+        // A late shell can confirm the same generic app whose fallback ran
+        // at the deadline. Only a newer choice still needs reconciliation.
+        guard pending.phase == .timedOut, !hasNewKeyboardChoice(pending) else { return true }
+        focusBeforeUpdate = nil
+        return false
     }
 
     func keyboardRule(for kind: AppKind) -> PreferencesVM.AppAutoSwitchKeyboardStatus? {
         // After the deadline only continuesKeyboardChoiceAfterUpdate may
         // claim the saved focus. An ordinary activation applies its rule.
-        if focusBeforeUpdate?.timedOut == true { focusBeforeUpdate = nil }
+        if focusBeforeUpdate?.phase == .timedOut { focusBeforeUpdate = nil }
         guard !shouldPreserveKeyboardAfterUpdate(for: kind) else { return nil }
         return preferencesVM.getAppAutoSwitchKeyboard(kind)
     }
@@ -467,7 +480,7 @@ extension ApplicationVM {
     }
 
     func isResolvingUpdateFocus(for kind: AppKind) -> Bool {
-        focusBeforeUpdate?.timedOut == false && isWaitingForKeyboardContext(for: kind)
+        focusBeforeUpdate?.phase == .resolving && isWaitingForKeyboardContext(for: kind)
     }
 
     private func isWaitingForKeyboardContext(for kind: AppKind) -> Bool {
@@ -477,8 +490,13 @@ extension ApplicationVM {
 
     private func shouldPreserveKeyboardAfterUpdate(for kind: AppKind) -> Bool {
         guard let pending = focusBeforeUpdate else { return false }
-        guard !isWaitingForKeyboardContext(for: kind) else { return true }
-        focusBeforeUpdate = nil
+        if pending.phase == .applyingFallback {
+            // An unreachable multiplexer may still have the same outer pane.
+            focusBeforeUpdate?.phase = .timedOut
+        } else {
+            guard !isWaitingForKeyboardContext(for: kind) else { return true }
+            focusBeforeUpdate = nil
+        }
         return preferencesVM.controlledTerminalPane(kind) == nil && pending.saved == updateFocus(for: kind)
     }
 
@@ -590,7 +608,7 @@ extension ApplicationVM {
         )
             .sink { [weak self] next in
                 guard let self else { return }
-                let changed = self.focusBeforeUpdate?.isWaiting == false || self.appKindNeedsRuleRefresh ||
+                let changed = self.shouldRepublishRestartFocus() || self.appKindNeedsRuleRefresh ||
                     !next.isSameAppOrWebsite(with: self.appKind, detectAddressBar: true)
                 // The first result confirms this pick even when the program or page
                 // matches the last one the indicator saw before switching away.
