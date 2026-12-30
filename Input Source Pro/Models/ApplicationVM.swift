@@ -45,6 +45,7 @@ final class ApplicationVM: ObservableObject {
         var checkingPane = false
         var checkingWebsite = false
         var hasNewKeyboard = false
+        var timedOut = false
 
         var isWaiting: Bool { checkingPanel || checkingPane || checkingWebsite }
     }
@@ -421,11 +422,15 @@ extension ApplicationVM {
         // activation probes time, then apply the current rule once.
         environment.restartFocusTimeout().first().sink { [weak self] in
             guard let self, let pending = self.focusBeforeUpdate, pending.isWaiting else { return }
-            self.focusBeforeUpdate = nil
-            guard let current = self.appKind else { return }
-            // A shortcut can still be waiting for a simulated return or a direct reply.
+            guard let current = self.appKind else {
+                self.focusBeforeUpdate = nil
+                return
+            }
+            // A page or pane can still answer after the function-key deadline.
+            // Keep its identity only to continue a newer keyboard choice.
             if pending.hasNewKeyboard || self.environment.hasPendingShortcut()
                 || self.environment.privateSelection().inFlightShortcut != nil {
+                self.focusBeforeUpdate?.timedOut = true
                 self.resolvedFunctionKeyFocus.send(current)
                 return
             }
@@ -448,6 +453,9 @@ extension ApplicationVM {
     }
 
     func keyboardRule(for kind: AppKind) -> PreferencesVM.AppAutoSwitchKeyboardStatus? {
+        // After the deadline only continuesKeyboardChoiceAfterUpdate may
+        // claim the saved focus. An ordinary activation applies its rule.
+        if focusBeforeUpdate?.timedOut == true { focusBeforeUpdate = nil }
         guard !shouldPreserveKeyboardAfterUpdate(for: kind) else { return nil }
         return preferencesVM.getAppAutoSwitchKeyboard(kind)
     }
@@ -459,13 +467,17 @@ extension ApplicationVM {
     }
 
     func isResolvingUpdateFocus(for kind: AppKind) -> Bool {
+        focusBeforeUpdate?.timedOut == false && isWaitingForKeyboardContext(for: kind)
+    }
+
+    private func isWaitingForKeyboardContext(for kind: AppKind) -> Bool {
         guard let pending = focusBeforeUpdate else { return false }
         return pending.checkingPanel || pending.checkingPane || (pending.checkingWebsite && isWaitingForPage(kind))
     }
 
     private func shouldPreserveKeyboardAfterUpdate(for kind: AppKind) -> Bool {
         guard let pending = focusBeforeUpdate else { return false }
-        guard !isResolvingUpdateFocus(for: kind) else { return true }
+        guard !isWaitingForKeyboardContext(for: kind) else { return true }
         focusBeforeUpdate = nil
         return preferencesVM.controlledTerminalPane(kind) == nil && pending.saved == updateFocus(for: kind)
     }
@@ -697,7 +709,7 @@ extension ApplicationVM {
             guard reason != .selection else { return }
             // Keep the identity until the page or pane answers. Only a real
             // context change should apply another rule over this choice.
-            if isResolvingUpdateFocus(for: context) {
+            if isWaitingForKeyboardContext(for: context) {
                 focusBeforeUpdate?.hasNewKeyboard = true
             } else {
                 focusBeforeUpdate = nil
