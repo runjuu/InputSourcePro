@@ -125,6 +125,14 @@ struct TerminalReading: Equatable {
     /// unanswered lookup also lacks a tty, but a pending command can retry it.
     var paneControlUnavailable = false
 
+    var hasResolvedPane: Bool {
+        if tty != nil || paneControlUnavailable { return true }
+        // An unanswered multiplexer reports its client on the outer pane.
+        // A retry can still identify the editor in its inner pane.
+        if let program, Multiplexer(rawValue: program.key) != nil { return false }
+        return pane != nil || program != nil
+    }
+
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.program == rhs.program && lhs.pane == rhs.pane
     }
