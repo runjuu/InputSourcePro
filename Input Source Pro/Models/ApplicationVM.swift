@@ -1186,7 +1186,10 @@ extension ApplicationVM {
     final class TerminalProgramGate {
         private let hold: () -> AnyPublisher<Void, Never>
         /// Per terminal, the pane whose shell is on hold, and the wait for its recheck.
-        private var holds: [Terminal: (pane: String, recheck: AnyCancellable, publish: (TerminalReading) -> Void)] = [:]
+        private var holds: [Terminal: (
+            pane: String, lookup: CurrentValueSubject<TerminalLookup, Never>,
+            subscription: AnyCancellable, publish: (TerminalReading) -> Void
+        )] = [:]
 
         init(hold: @escaping () -> AnyPublisher<Void, Never>) {
             self.hold = hold
@@ -1209,17 +1212,26 @@ extension ApplicationVM {
             }
             // Another read of the held shell (a refresh reads twice) keeps the first deadline.
             if holds[terminal]?.pane == pane {
-                // A writer can exit after the ordinary watcher starts this hold.
-                // Let the same confirmation settle its command without reapplying
-                // the shell rule again after a later manual keyboard change.
-                if confirmsControl { holds[terminal]?.publish = publish }
+                // A writer can exit while the watcher's delay or lookup is
+                // in progress. Only a control-validated reading can settle it.
+                if confirmsControl, let lookup = holds[terminal]?.lookup {
+                    holds[terminal]?.publish = publish
+                    lookup.send(recheck)
+                }
                 return
             }
 
             IndicatorDiagnostics.record("terminal.hold program=\(current.id) pane=\(pane)")
-            holds[terminal] = (pane, hold()
+            let lookup = CurrentValueSubject<TerminalLookup, Never>(recheck)
+            holds[terminal] = (pane, lookup, hold()
                 .first()
-                .flatMap { _ in recheck() }
+                .flatMap { _ in
+                    lookup.map { read in read().map(Optional.some).replaceEmpty(with: nil) }
+                        .switchToLatest()
+                        // An unanswered lookup ends the hold without publishing.
+                        .first()
+                        .compactMap { $0 }
+                }
                 .sink(
                     receiveCompletion: { [weak self] _ in self?.holds[terminal] = nil },
                     receiveValue: { [weak self] reading in self?.holds[terminal]?.publish(reading) }
