@@ -1643,6 +1643,37 @@ final class CaretPaletteTests: XCTestCase {
         request.cancel()
     }
 
+    func testTrackingGateRechecksAfterTheAppsPauseEvenWhenTypingContinues() {
+        for duration in [0.125, 0.5, 1.5] {
+            let tracking = TrackingHarness()
+            let harness = tracking.harness
+            tracking.gate.receive(.resumed)
+            harness.finish(x: 1, after: duration)
+            let deadline = harness.now + duration * CaretQueryBackoff.pauseFactor + CaretLookups.longestLag
+            while harness.now < deadline - 0.125 {
+                harness.now += 0.125
+                harness.lastInputAt = harness.now
+                tracking.gate.receive(.text)
+                tracking.gate.receive(.poll)
+                XCTAssertEqual(harness.started.count, 1)
+            }
+
+            harness.now = deadline
+            harness.lastInputAt = deadline
+            tracking.gate.receive(.text)
+            tracking.gate.receive(.poll)
+            guard harness.started == [100, deadline] else {
+                XCTFail("Expected a tracking lookup at \(deadline), got \(harness.started)")
+                continue
+            }
+            harness.finish(x: 2, after: 0.005)
+            harness.type()
+            tracking.gate.receive(.text)
+            XCTAssertEqual(harness.started.count, 3, "A quick reply should resume tracking")
+            tracking.gate.cancel()
+        }
+    }
+
     func testSlowAppIsStillAskedNowAndThenWhenTypingNeverPauses() {
         let harness = LookupHarness()
         var request = harness.request { _ in }

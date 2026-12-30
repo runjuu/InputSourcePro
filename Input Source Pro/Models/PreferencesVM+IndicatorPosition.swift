@@ -140,6 +140,13 @@ final class CaretLookups {
         running[pid] == nil && backoff.pauseEnd(for: pid) == nil
     }
 
+    /// The typing debounce must not extend this app's recovery window.
+    /// Leave a gap between retries if a focus read fails after the pause.
+    func typingDeadline(in pid: pid_t) -> TimeInterval? {
+        guard let end = backoff.pauseEnd(for: pid) else { return nil }
+        return max(end, lastAttemptStart(in: pid) ?? end) + Self.longestLag
+    }
+
     func lastAttemptStart(in pid: pid_t) -> TimeInterval? {
         guard let lastAttempt, lastAttempt.pid == pid else { return nil }
         return lastAttempt.startedAt

@@ -158,8 +158,10 @@ final class CaretQueryGate<Position> {
         let pollInterval = CaretQueryLimit.pollInterval(for: lastDuration)
         // Typing may not pause for a long time (a held arrow key). Check now and then whether the app
         // is fast again, so that one slow reply does not hide the indicator until the next pause.
-        let recheck = trigger == .poll
-            && elapsed >= max(CaretQueryLimit.maxPollInterval, CaretQueryLimit.recheckSpacing * lastDuration)
+        let deadline = tracking.flatMap { $0.lookups.typingDeadline(in: $0.pid) }
+        let recheck = deadline.map { time >= $0 } ?? (
+            trigger == .poll && elapsed >= max(CaretQueryLimit.maxPollInterval, CaretQueryLimit.recheckSpacing * lastDuration)
+        )
         if trigger == .poll, slow, !recheck,
            elapsed < pollInterval || time < quietUntil || wait != nil {
             // Project a newer label through the tracking publisher without
@@ -204,7 +206,8 @@ final class CaretQueryGate<Position> {
         wait = nil
         if slow, !recheck, time < quietUntil, trigger != .focus, trigger != .resumed, trigger != .shortcut {
             postpone("typing")
-            wait = delay(quietUntil - time).first().sink { [weak self] _ in
+            let retry = min(quietUntil, deadline ?? quietUntil)
+            wait = delay(retry - time).first().sink { [weak self] _ in
                 self?.request(.text)
             }
             send(nil)
