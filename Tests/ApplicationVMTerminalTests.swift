@@ -1313,6 +1313,75 @@ final class ApplicationVMTerminalTests: XCTestCase {
         XCTAssertTrue(rules.isEmpty, "The provisional client must not switch away from the restored keyboard")
     }
 
+    func testSilentRestartKeepsAToggleBetweenTheOuterAndInnerPane() async throws {
+        let preferences = try Self.inMemoryPreferencesVM()
+        let restore = Self.setTerminalPreferences(preferences, enabled: .iterm, rules: ["tmux", "vim"])
+        defer { restore() }
+        let app = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_162)
+        let client = TerminalProgram(key: "tmux", pane: "outer")
+        let tty = "/dev/ttys162"
+        let editor = TerminalProgram(key: "vim", pane: tty, tty: tty)
+        let rule = try XCTUnwrap(preferences.getTerminalRule(program: editor))
+        let timeout = PassthroughSubject<Void, Never>()
+        let lock = NSLock()
+        var probes = 0
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { app }, focusedApplication: { app },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+            probedProgram: { _, _ in
+                lock.withLock {
+                    probes += 1
+                    if probes == 1 { return TerminalReading(program: client, pane: client.pane) }
+                    return TerminalReading(program: editor, pane: tty, tty: tty)
+                }
+            }, terminalPanelFocus: Self.standardTerminalWindow, restartFocusTimeout: { timeout.eraseToAnyPublisher() }
+        ))
+        vm.preserveKeyboardAfterUpdate(vm.updateFocus(for: .terminal(app: app, info: (nil, true, editor, rule))))
+        var toggled = false
+        let keyboard = vm.$appKind.compactMap { $0 }.sink { kind in
+            _ = vm.keyboardRule(for: kind)
+            if kind.getTerminalInfo()?.program == client {
+                vm.noteFunctionKeyToggle(.mediaKeys)
+                toggled = true
+            }
+        }
+        defer { keyboard.cancel() }
+        timeout.send(())
+        try await Self.waitFor("the inner editor") { preferences.terminalTTYs[.iterm] == tty }
+        XCTAssertTrue(toggled)
+        XCTAssertTrue(vm.continuesFunctionKeyToggle(for: try XCTUnwrap(vm.appKind), defaultMode: .mediaKeys))
+    }
+
+    func testSilentRestartDoesNotCacheAnEditorChoiceForTheShell() async throws {
+        restoreDefaultsAfterTest(["isRestorePreviouslyUsedInputSource", "systemWideDefaultKeyboardId"])
+        let preferences = try Self.inMemoryPreferencesVM()
+        let restore = Self.setTerminalPreferences(preferences, enabled: .iterm, rules: ["vim"])
+        defer { restore() }
+        preferences.update {
+            $0.isRestorePreviouslyUsedInputSource = true
+            $0.systemWideDefaultKeyboardId = ""
+        }
+        let app = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_163)
+        let tty = "/dev/ttys163"
+        let editor = TerminalProgram(key: "vim", pane: tty, tty: tty)
+        let rule = try XCTUnwrap(preferences.getTerminalRule(program: editor))
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { app }, focusedApplication: { app },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+            probedProgram: { _, _ in TerminalReading(program: editor, pane: tty, tty: tty) },
+            terminalPanelFocus: Self.standardTerminalWindow
+        ))
+        vm.preserveKeyboardAfterUpdate(vm.updateFocus(for: .terminal(app: app, info: (nil, true, editor, rule))))
+        let shell = try XCTUnwrap(vm.appKind)
+        let manual = try XCTUnwrap(InputSource.sources.first)
+        let keyboard = RestartKeyboard(vm, app: app, initial: OtherInputSource(tisInputSource: manual.tisInputSource))
+        keyboard.actual = manual
+        keyboard.send(.inputSourceChanged(manual))
+        try await Self.waitFor("the saved editor") { vm.appKind?.getTerminalInfo()?.program == editor }
+        XCTAssertEqual(keyboard.state.inputSource, manual)
+        XCTAssertNil(preferences.getAppCachedKeyboard(shell))
+    }
+
     func testSilentRestartComparesTheOuterPaneWhenTheMultiplexerNeverAnswers() async throws {
         let preferences = try Self.inMemoryPreferencesVM()
         let restore = Self.setTerminalPreferences(preferences, enabled: .iterm, rules: ["tmux"])
