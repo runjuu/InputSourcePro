@@ -582,6 +582,10 @@ struct SettingsBackupAppRule: Codable {
     let removed: Bool?
     let url: URL?
 
+    fileprivate var sortKey: (Date, TimeInterval, String, String) {
+        (createdAt ?? .distantPast, createdAtFraction ?? 0, bundleId ?? "", url?.absoluteString ?? "")
+    }
+
     init(_ rule: AppRule) {
         bundleId = rule.bundleId
         bundleName = rule.bundleName
@@ -681,7 +685,7 @@ struct SettingsBackupAppRule: Codable {
 
 struct SettingsBackupBrowserRule: Codable {
     let createdAt: Date?
-    private let createdAtFraction: TimeInterval?
+    private var createdAtFraction: TimeInterval?
     let disabled: Bool?
     let forceEnglishPunctuation: Bool?
     let friendlyName: String?
@@ -694,10 +698,20 @@ struct SettingsBackupBrowserRule: Codable {
     let typeValue: Int32?
     let value: String?
 
+    fileprivate var sortKey: (Date, TimeInterval, String, Int32) {
+        (createdAt ?? .distantPast, createdAtFraction ?? 0, value ?? "", typeValue ?? BrowserRuleType.domainSuffix.rawValue)
+    }
+
+    fileprivate var normalizedTimestamp: Self {
+        var rule = self
+        if createdAtFraction == 0 {
+            rule.createdAtFraction = nil
+        }
+        return rule
+    }
+
     init(_ rule: BrowserRule) {
-        let timestamp = rule.createdAt?.timeIntervalSinceReferenceDate
-        createdAt = timestamp.map { Date(timeIntervalSinceReferenceDate: $0.rounded(.down)) }
-        createdAtFraction = timestamp.map { $0 - $0.rounded(.down) }
+        (createdAt, createdAtFraction) = backupTimestamp(rule.createdAt)
         disabled = rule.disabled
         forceEnglishPunctuation = rule.forceEnglishPunctuation
         friendlyName = rule.friendlyName
@@ -754,6 +768,10 @@ struct SettingsBackupHotKeyGroup: Codable {
     private let createdAtFraction: TimeInterval?
     let id: String?
     let inputSourceIds: String?
+
+    fileprivate var sortKey: (Date, TimeInterval, String, String) {
+        (createdAt ?? .distantPast, createdAtFraction ?? 0, id ?? "", inputSourceIds ?? "")
+    }
 
     init(_ group: HotKeyGroup) {
         (createdAt, createdAtFraction) = backupTimestamp(group.createdAt)
@@ -883,24 +901,36 @@ extension PreferencesVM {
     }
 
     func makeSettingsBackup() throws -> SettingsBackup {
-        let appRules = try fetchAppRules()
-        let browserRules = try fetchBrowserRules()
-        let keyboardConfigs = try fetchKeyboardConfigs()
-        let hotKeyGroups = try fetchHotKeyGroups()
+        let context = container.viewContext
+        let hotKeyGroups = try context.fetch(HotKeyGroup.fetchRequest())
 
-        return SettingsBackup(
+        return try SettingsBackup(
             app: .current,
             preferences: SettingsBackupPreferences(preferences),
-            appRules: appRules.map(SettingsBackupAppRule.init),
-            browserRules: browserRules.map(SettingsBackupBrowserRule.init),
-            keyboardConfigs: keyboardConfigs.map(SettingsBackupKeyboardConfig.init),
+            appRules: context.fetch(AppRule.fetchRequest()).map(SettingsBackupAppRule.init),
+            browserRules: context.fetch(BrowserRule.fetchRequest()).map(SettingsBackupBrowserRule.init),
+            keyboardConfigs: context.fetch(KeyboardConfig.fetchRequest()).map(SettingsBackupKeyboardConfig.init),
             hotKeyGroups: hotKeyGroups.map(SettingsBackupHotKeyGroup.init),
             keyboardShortcuts: keyboardShortcuts(for: hotKeyGroups)
-        )
+        ).inExportOrder
     }
 }
 
 extension SettingsBackup {
+    fileprivate var inExportOrder: SettingsBackup {
+        SettingsBackup(
+            schemaVersion: schemaVersion,
+            app: app,
+            exportedAt: exportedAt,
+            preferences: preferences,
+            appRules: appRules.sorted { $0.sortKey < $1.sortKey },
+            browserRules: browserRules.map(\.normalizedTimestamp).sorted { $0.sortKey < $1.sortKey },
+            keyboardConfigs: keyboardConfigs.sorted { ($0.id ?? "") < ($1.id ?? "") },
+            hotKeyGroups: hotKeyGroups.sorted { $0.sortKey < $1.sortKey },
+            keyboardShortcuts: keyboardShortcuts
+        )
+    }
+
     func merging(from source: SettingsBackup, scopes: Set<SettingsSyncScope>) -> SettingsBackup {
         let includesRulesAndShortcuts = scopes.contains(.rulesAndShortcuts)
         return SettingsBackup(
@@ -964,7 +994,7 @@ extension SettingsBackup {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        let rawData = try encoder.encode(scoped)
+        let rawData = try encoder.encode(scoped.inExportOrder)
 
         guard var jsonObject = try JSONSerialization.jsonObject(with: rawData) as? [String: Any] else {
             return rawData.sha256()
@@ -1005,11 +1035,12 @@ extension SettingsBackup {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let records = inExportOrder
         let payload = PersistedRecordsPayload(
-            appRules: appRules,
-            browserRules: browserRules,
-            keyboardConfigs: keyboardConfigs,
-            hotKeyGroups: hotKeyGroups
+            appRules: records.appRules,
+            browserRules: records.browserRules,
+            keyboardConfigs: records.keyboardConfigs,
+            hotKeyGroups: records.hotKeyGroups
         )
         return try encoder.encode(payload).sha256()
     }
@@ -1040,39 +1071,6 @@ private extension PreferencesVM {
         }
 
         try result.get()
-    }
-
-    func fetchAppRules() throws -> [AppRule] {
-        try container.viewContext.fetch(AppRule.fetchRequest()).sorted {
-            ($0.createdAt ?? .distantPast, $0.bundleId ?? "", $0.url?.absoluteString ?? "")
-                < ($1.createdAt ?? .distantPast, $1.bundleId ?? "", $1.url?.absoluteString ?? "")
-        }
-    }
-
-    func fetchBrowserRules() throws -> [BrowserRule] {
-        let request = BrowserRule.fetchRequest()
-        request.sortDescriptors = [
-            NSSortDescriptor(key: "createdAt", ascending: true),
-            NSSortDescriptor(key: "value", ascending: true),
-            NSSortDescriptor(key: "typeValue", ascending: true),
-        ]
-        return try container.viewContext.fetch(request)
-    }
-
-    func fetchKeyboardConfigs() throws -> [KeyboardConfig] {
-        let request = KeyboardConfig.fetchRequest()
-        request.sortDescriptors = [NSSortDescriptor(key: "id", ascending: true)]
-        return try container.viewContext.fetch(request)
-    }
-
-    func fetchHotKeyGroups() throws -> [HotKeyGroup] {
-        let request = HotKeyGroup.fetchRequest()
-        request.sortDescriptors = [
-            NSSortDescriptor(key: "createdAt", ascending: true),
-            NSSortDescriptor(key: "id", ascending: true),
-            NSSortDescriptor(key: "inputSourceIds", ascending: true),
-        ]
-        return try container.viewContext.fetch(request)
     }
 
     func keyboardShortcuts(for hotKeyGroups: [HotKeyGroup]) -> [String: KeyboardShortcuts.Shortcut] {
