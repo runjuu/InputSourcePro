@@ -2593,4 +2593,52 @@ final class SettingsSyncTests: XCTestCase {
         sync.performIncomingSync()
         XCTAssertEqual(accepted, first)
     }
+
+    func testRepairOfKnownCorruptionTakesPrecedenceAcrossRelaunch() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) { $0.indicatorOpacity = 0.66 }
+        try sync.link(url: url, resolution: .createNew)
+        var repaired = try vm.readSettingsBackup(from: url)
+        try Data("broken".utf8).write(to: url, options: .atomic)
+        XCTAssertEqual(sync.performIncomingSync(), .failed)
+        vm.update { $0.indicatorOpacity = 0.33 }
+        sync.flushPendingAndStop()
+
+        repaired.preferences.indicatorOpacity = 0.77
+        let repairedData = try PreferencesVM.encodeSettingsBackup(repaired)
+        try repairedData.write(to: url, options: .atomic)
+        let reopened = makeSyncManager(for: vm)
+        defer { reopened.stopSyncing() }
+        reopened.start()
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.77)
+        XCTAssertEqual(try Data(contentsOf: url), repairedData)
+    }
+
+    func testRevokingAccessibilityDoesNotUndoRemoteDisableDuringAppearanceEdit() throws {
+        let vm = try makePreferencesVM()
+        vm.permissionsVM.isAccessibilityEnabled = true
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        sync.setScope(.generalAndSystem, enabled: true)
+        vm.update(undoable: false) {
+            $0.isEnhancedModeEnabled = true
+            $0.indicatorOpacity = 0.8
+        }
+        try sync.link(url: url, resolution: .createNew)
+        vm.update { $0.indicatorOpacity = 0.4 }
+        var remote = try vm.readSettingsBackup(from: url)
+        remote.preferences.isEnhancedModeEnabled = false
+        try PreferencesVM.encodeSettingsBackup(remote).write(to: url, options: .atomic)
+        vm.permissionsVM.isAccessibilityEnabled = false
+        sync.syncNow()
+
+        XCTAssertFalse(vm.preferences.isEnhancedModeEnabled)
+        XCTAssertFalse(sync.syncedRequiresAccessibilityPermission)
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(saved.preferences.isEnhancedModeEnabled, false)
+        XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
+    }
 }
