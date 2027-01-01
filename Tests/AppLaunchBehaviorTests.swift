@@ -48,6 +48,80 @@ final class AppLaunchBehaviorTests: XCTestCase {
         XCTAssertEqual(delegate.preferencesOpenCount, 1)
     }
 
+    func testSilentUpdateRestartSkipsOpeningPreferencesOnNewVersion() async {
+        let delegate = RecordingAppDelegate()
+
+        delegate.openPreferencesAtFirstLaunch(
+            previousBuildVersion: 706,
+            currentBuildVersion: 707,
+            isSilentUpdateRestart: true
+        )
+
+        XCTAssertEqual(delegate.preferencesOpenCount, 0)
+
+        // Immediate launch activation from Sparkle's relaunch must also stay silent.
+        activate(delegate)
+        await waitForActivation()
+
+        XCTAssertEqual(delegate.preferencesOpenCount, 0)
+
+        // Explicit reopen by the user still opens Preferences immediately.
+        let useDefaultHandling = delegate.applicationShouldHandleReopen(
+            NSApplication.shared,
+            hasVisibleWindows: false
+        )
+        XCTAssertFalse(useDefaultHandling)
+        XCTAssertEqual(delegate.preferencesOpenCount, 1)
+    }
+
+    func testSilentLaunchCancelsAnEarlierActivationButAllowsLaterActivations() async {
+        let delegate = RecordingAppDelegate()
+        activate(delegate)
+        delegate.openPreferencesAtFirstLaunch(
+            previousBuildVersion: 706,
+            currentBuildVersion: 707,
+            isSilentUpdateRestart: true
+        )
+        await waitForActivation()
+        XCTAssertEqual(delegate.preferencesOpenCount, 0)
+
+        // The main queue recovers after the suppression window has elapsed.
+        activate(delegate)
+        delegate.simulatedTime.addTimeInterval(AppDelegate.urlActivationSuppressionWindow + 1)
+        await waitForActivation()
+        XCTAssertEqual(delegate.preferencesOpenCount, 0)
+
+        activate(delegate)
+        await waitForActivation()
+        XCTAssertEqual(delegate.preferencesOpenCount, 1)
+    }
+
+    func testFirstLaunchStillOpensPreferencesEvenIfSilentRestartFlagIsSet() {
+        let delegate = RecordingAppDelegate()
+
+        delegate.openPreferencesAtFirstLaunch(
+            previousBuildVersion: 0,
+            currentBuildVersion: 707,
+            isSilentUpdateRestart: true
+        )
+
+        XCTAssertEqual(delegate.preferencesOpenCount, 1)
+    }
+
+    func testSameBuildLaunchDoesNotSuppressActivationWithAStaleRestartMarker() async {
+        let delegate = RecordingAppDelegate()
+
+        delegate.openPreferencesAtFirstLaunch(
+            previousBuildVersion: 707,
+            currentBuildVersion: 707,
+            isSilentUpdateRestart: true
+        )
+        activate(delegate)
+        await waitForActivation()
+
+        XCTAssertEqual(delegate.preferencesOpenCount, 1)
+    }
+
     func testOrdinaryActivationStillOpensPreferences() async {
         let delegate = RecordingAppDelegate()
 
@@ -123,7 +197,7 @@ final class AppLaunchBehaviorTests: XCTestCase {
             updater.setValue(false, forKey: "sessionInProgress")
             updater.setValue(false, forKey: "startedUpdater")
         }
-        preferences.updaterController = controller
+        preferences.setupAutoUpdate { _, _ in updater }
         preferences.canChecksForUpdates = true // The debounced UI value can lag behind Sparkle.
 
         let delegate = PreferencesRecordingAppDelegate()
@@ -437,6 +511,9 @@ final class AppLaunchBehaviorTests: XCTestCase {
 @MainActor
 private class PreferencesRecordingAppDelegate: AppDelegate {
     private(set) var preferencesOpenCount = 0
+    var simulatedTime = Date(timeIntervalSinceReferenceDate: 1_000_000)
+
+    override var activationTime: Date { simulatedTime }
 
     override func openPreferences() {
         preferencesOpenCount += 1

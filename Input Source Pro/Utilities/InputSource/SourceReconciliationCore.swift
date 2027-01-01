@@ -202,6 +202,8 @@ enum SourceReconciliationCore {
         let noChanges: Reason
         let system: Reason
         let shortcut: Reason
+        // The first context after an update can still own a pending shortcut.
+        var continuesSelection: (Context, _ awaitingShortcut: Bool) -> Bool = { _, _ in false }
         // An in-flight selection requires reapplying the new context's choice,
         // even when TIS still reports that choice before the old request lands.
         var prepareForContextChange: () -> (pending: Bool, confirmedShortcut: Source?) = { (false, nil) }
@@ -319,6 +321,16 @@ enum SourceReconciliationCore {
                let previous = state.appKind, deps.sameApplication(owner.context, previous),
                !deps.sameApplication(previous, app) {
                 deps.cache(previous, state.inputSource, .shortcut)
+            }
+            if state.shortcutOwner == nil, deps.continuesSelection(app, state.awaitingShortcut != nil),
+               deps.keyboardOwner(app).isCurrent {
+                // A pane can resolve before the window check. Keep the attempt
+                // until the shortcut lands, even across the second publication.
+                guard let attempt = state.awaitingShortcut else {
+                    // The provisional context (e.g. Safari's new tab) may have no cache key.
+                    return update(app, state.inputSource, state.inputSourceChangeReason, cacheAs: .observation)
+                }
+                if let settled = resolveShortcut(attempt, for: app, actual: deps.readActual()) { return settled }
             }
             let (hasPendingSelection, confirmedShortcut) = deps.prepareForContextChange()
             if state.panelSelection == nil, let previous = state.appKind,
@@ -523,6 +535,11 @@ enum SourceReconciliationCore {
                     awaitingFocus: state.awaitingFocus, shortcutOwner: (unpublishedOwner, revision, attempt, published),
                     panelSelection: (unpublishedOwner, previous, source)
                 )
+            }
+            // A browser can still be waiting for its first page. Only a
+            // confirmed choice belongs in that page's keyboard cache.
+            if let app = state.appKind, let attempt = deps.pendingShortcut(), deps.continuesSelection(app, true) {
+                return Snapshot(appKind: app, inputSource: source, inputSourceChangeReason: deps.shortcut, awaitingShortcut: attempt)
             }
             return update(state.appKind, source, deps.shortcut, cacheAs: .shortcut)
         }

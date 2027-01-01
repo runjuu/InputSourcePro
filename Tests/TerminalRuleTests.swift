@@ -586,6 +586,56 @@ final class TerminalProgramGateTests: XCTestCase {
         XCTAssertEqual(holds, 2)
     }
 
+    func testWriterExitJoinsTheHeldShellWithoutASecondPublication() {
+        let shell = TerminalReading(program: nil, pane: claude.pane, tty: claude.pane)
+        var publications: [String] = []
+        var verified = 0
+        receive(nil, pane: claude.pane, current: claude)
+        gate.receive(
+            shell, current: claude, for: .herdr, confirmsControl: true,
+            recheck: {
+                verified += 1
+                return Just(shell).eraseToAnyPublisher()
+            },
+            publish: { _ in publications.append("writer") }
+        )
+        receive(nil, pane: claude.pane, current: claude)
+        XCTAssertEqual(verified, 0)
+        hold.send(())
+        hold.send(())
+        XCTAssertEqual(holds, 1)
+        XCTAssertEqual(rechecks, 0)
+        XCTAssertEqual(verified, 1)
+        XCTAssertTrue(received.isEmpty)
+        XCTAssertEqual(publications, ["writer"])
+    }
+
+    func testWriterExitSupersedesAnInFlightUnverifiedShellLookup() {
+        let ordinary = PassthroughSubject<TerminalReading, Never>()
+        let shell = TerminalReading(program: nil, pane: claude.pane, tty: claude.pane)
+        gate.receive(
+            shell, current: claude, for: .herdr, recheck: { ordinary.eraseToAnyPublisher() },
+            publish: { _ in XCTFail("The ordinary lookup cannot settle this command") }
+        )
+        hold.send(())
+        var verified = 0
+        gate.receive(
+            shell, current: claude, for: .herdr, confirmsControl: true,
+            recheck: {
+                verified += 1
+                return Empty().eraseToAnyPublisher()
+            },
+            publish: { _ in XCTFail("A failed verification must leave the command pending") }
+        )
+        ordinary.send(TerminalReading(program: nil, pane: nil))
+        XCTAssertEqual(holds, 1)
+        XCTAssertEqual(verified, 1)
+
+        // After an unanswered verification the next retry can start a new hold.
+        receive(nil, pane: claude.pane, current: claude)
+        XCTAssertEqual(holds, 2)
+    }
+
     func testRepeatedShellKeepsTheFirstDeadline() {
         receive(nil, pane: "/dev/ttys001", current: claude)
         receive(nil, pane: "/dev/ttys001", current: claude)
@@ -900,6 +950,20 @@ final class TerminalControlTrackerTests: XCTestCase {
     override func setUp() {
         super.setUp()
         control.setEnabledTerminals([.ghostty])
+    }
+
+    func testOnlyLiveWritersWithSavedKeyboardsDelayAnAutomaticRestart() {
+        let owner: TerminalProcess.TTYOwner = (first.pid, tty, first.startTime)
+        control.select("ABC", on: tty, writer: first)
+        XCTAssertFalse(control.hasPendingReturn { _ in owner })
+        control.push("French", on: tty, writer: first, live: (.ghostty, "ABC"))
+        control.check(tty) { _, _ in .background }
+        XCTAssertTrue(control.hasPendingReturn { _ in owner })
+        XCTAssertFalse(control.hasPendingReturn { _ in nil })
+        XCTAssertFalse(control.hasPendingReturn { _ in (self.first.pid, self.tty, self.first.startTime + 1) })
+        XCTAssertFalse(control.hasPendingReturn { _ in (self.first.pid, "/dev/ttys002", self.first.startTime) })
+        XCTAssertEqual(control.pop(on: tty, writer: first, in: .ghostty), "ABC")
+        XCTAssertFalse(control.hasPendingReturn { _ in owner })
     }
 
     func testBatchKeepsItsArrivalEpochWhenTerminalSwitchesChange() {

@@ -22,9 +22,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var pendingURLs: [URL] = []
 
     private var lastURLActionAt: Date?
+    private var lastSilentUpdateRestartAt: Date?
     private var pendingPreferencesOpen: DispatchWorkItem?
     static let urlActivationSuppressionWindow: TimeInterval = 2
     static let urlActivationGrace: TimeInterval = 0.35
+
+    @MainActor
+    var activationTime: Date { Date() }
 
     static func shouldSuppressPreferences(
         lastURLActionAt: Date?,
@@ -58,8 +62,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         preferencesVM = PreferencesVM(permissionsVM: permissionsVM)
         CaretHelperManager.shared.configure(preferences: preferencesVM, permissions: permissionsVM)
         applicationVM = ApplicationVM(preferencesVM: preferencesVM)
+        var focusBeforeUpdate: SilentUpdateFocus?
+        let isSilentUpdateRestart = preferencesVM.consumeSilentUpdateRestart { focus in
+            focusBeforeUpdate = focus
+            applicationVM.preserveKeyboardAfterUpdate(focus)
+        }
         inputSourceVM = InputSourceVM(preferencesVM: preferencesVM)
-        indicatorVM = IndicatorVM(permissionsVM: permissionsVM, preferencesVM: preferencesVM, applicationVM: applicationVM, inputSourceVM: inputSourceVM)
+        indicatorVM = IndicatorVM(
+            permissionsVM: permissionsVM, preferencesVM: preferencesVM, applicationVM: applicationVM,
+            inputSourceVM: inputSourceVM, focusBeforeUpdate: focusBeforeUpdate
+        )
 
         indicatorWindowController = IndicatorWindowController(
             permissionsVM: permissionsVM,
@@ -86,7 +98,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         LaunchAtLogin.migrateIfNeeded()
         openPreferencesAtFirstLaunch(
             previousBuildVersion: preferencesVM.preferences.prevInstalledBuildVersion,
-            currentBuildVersion: preferencesVM.preferences.buildVersion
+            currentBuildVersion: preferencesVM.preferences.buildVersion,
+            isSilentUpdateRestart: isSilentUpdateRestart
         )
         sendLaunchPing()
         updateInstallVersionInfo()
@@ -109,8 +122,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         guard !isUpdateUIInProgress else { return }
         let updateCheckGeneration = self.updateCheckGeneration
 
+        cancelPendingPreferencesOpen()
+        // A busy main queue can delay the work item past the silent launch window.
+        guard !Self.shouldSuppressPreferences(lastURLActionAt: lastSilentUpdateRestartAt, now: activationTime) else { return }
+
         // URL opens can activate the app before delivering the URL action.
-        pendingPreferencesOpen?.cancel()
         let openPreferences = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.pendingPreferencesOpen = nil
@@ -124,9 +140,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.urlActivationGrace, execute: openPreferences)
     }
 
-    func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows _: Bool) -> Bool {
+    private func cancelPendingPreferencesOpen() {
         pendingPreferencesOpen?.cancel()
         pendingPreferencesOpen = nil
+    }
+
+    func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows _: Bool) -> Bool {
+        cancelPendingPreferencesOpen()
         openPreferences()
         return false
     }
@@ -139,7 +159,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @MainActor
-    func openPreferencesAtFirstLaunch(previousBuildVersion: Int, currentBuildVersion: Int) {
+    func openPreferencesAtFirstLaunch(
+        previousBuildVersion: Int,
+        currentBuildVersion: Int,
+        isSilentUpdateRestart: Bool = false
+    ) {
+        if isSilentUpdateRestart && previousBuildVersion > 0 && currentBuildVersion > previousBuildVersion {
+            cancelPendingPreferencesOpen()
+            lastSilentUpdateRestartAt = activationTime
+            return
+        }
         if previousBuildVersion != currentBuildVersion {
             openPreferences()
         }

@@ -97,7 +97,8 @@ final class IndicatorVM: ObservableObject {
         permissionsVM: PermissionsVM,
         preferencesVM: PreferencesVM,
         applicationVM: ApplicationVM,
-        inputSourceVM: InputSourceVM
+        inputSourceVM: InputSourceVM,
+        focusBeforeUpdate: SilentUpdateFocus? = nil
     ) {
         self.permissionsVM = permissionsVM
         self.preferencesVM = preferencesVM
@@ -114,7 +115,7 @@ final class IndicatorVM: ObservableObject {
         clearAppKeyboardCacheIfNeed()
         watchState()
         watchPunctuationRules()
-        watchFunctionKeyMode()
+        watchFunctionKeyMode(focusBeforeUpdate: focusBeforeUpdate)
         watchCapsLock()
     }
 
@@ -209,25 +210,50 @@ final class IndicatorVM: ObservableObject {
         .eraseToAnyPublisher()
     }
 
-    private func watchFunctionKeyMode() {
-        applicationVM.$appKind
-            .compactMap { $0 }
-            .sink { [weak self] appKind in
-                self?.applyFunctionKeyMode(for: appKind)
-            }
-            .store(in: cancelBag)
+    private func watchFunctionKeyMode(focusBeforeUpdate: SilentUpdateFocus?) {
+        Self.watchFunctionKeyMode(
+            apps: applicationVM.functionKeyContexts,
+            defaults: preferencesVM.$preferences.map(\.functionKeyMode).eraseToAnyPublisher(),
+            focusBeforeUpdate: focusBeforeUpdate,
+            resolvedFocus: { [applicationVM] kind in
+                applicationVM.isResolvingUpdateFocus(for: kind) ? nil : applicationVM.updateFocus(for: kind)
+            },
+            continuesToggle: applicationVM.continuesFunctionKeyToggle,
+            preserve: { [weak self] in
+                self?.currentFKeyMode = try? FKeyManager.getCurrentFKeyMode().get()
+            },
+            apply: { [weak self] in self?.applyFunctionKeyMode(for: $0) }
+        )
+        .store(in: cancelBag)
+    }
 
-        preferencesVM.$preferences
-            .map(\.isFunctionKeysEnabled)
-            .removeDuplicates()
-            .sink { [weak self] _ in
-                guard let self = self,
-                      let appKind = self.applicationVM.appKind
-                else { return }
-
-                self.applyFunctionKeyMode(for: appKind)
+    static func watchFunctionKeyMode<App>(
+        apps: AnyPublisher<App?, Never>,
+        defaults: AnyPublisher<FKeyMode, Never>,
+        focusBeforeUpdate: SilentUpdateFocus?,
+        resolvedFocus: @escaping (App) -> SilentUpdateFocus?,
+        continuesToggle: @escaping (App, FKeyMode) -> Bool = { _, _ in false },
+        preserve: @escaping () -> Void,
+        apply: @escaping (App) -> Void
+    ) -> AnyCancellable {
+        // The keyboard subscription can consume its marker before this one runs.
+        // A shortcut override lasts until the next switch, even across an update.
+        var saved = focusBeforeUpdate
+        // The toggle shortcut also writes the global default. A defaults
+        // notification cannot establish that the user switched contexts.
+        return apps.combineLatest(defaults.removeDuplicates()).sink { app, mode in
+            guard let app else { return }
+            if continuesToggle(app, mode) {
+                saved = nil
+                return
             }
-            .store(in: cancelBag)
+            if let previous = saved {
+                guard let focus = resolvedFocus(app) else { return preserve() }
+                saved = nil
+                if focus == previous { return preserve() }
+            }
+            apply(app)
+        }
     }
 
     private func applyFunctionKeyMode(for appKind: AppKind) {
@@ -345,12 +371,11 @@ extension IndicatorVM {
         // lifetime of the scan. Promote weak owner to strong only for one action.
         let dependencies: () -> SourceReconciliationCore.Dependencies<AppKind, InputSource, InputSourceChangeReason>? = { [weak self] in
             guard let self else { return nil }
-            let preferencesVM = self.preferencesVM
             let inputSourceVM = self.inputSourceVM
             return SourceReconciliationCore.Dependencies(
                 readActual: { InputSourceSwitcher.inputSourceForReconciliation() },
                 rule: { app in
-                    guard let status = preferencesVM.getAppAutoSwitchKeyboard(app) else { return nil }
+                    guard let status = self.applicationVM.keyboardRule(for: app) else { return nil }
                     return (status.inputSource, .appSpecified(status))
                 },
                 select: { source, app, origin in
@@ -362,6 +387,7 @@ extension IndicatorVM {
                 noChanges: .noChanges,
                 system: .system,
                 shortcut: .shortcut,
+                continuesSelection: self.applicationVM.continuesKeyboardChoiceAfterUpdate,
                 prepareForContextChange: InputSourceSwitcher.prepareForContextChange,
                 isPanelFocused: { PrivateInputSourceSelector.keyFocusPID() == $0.getApp().processIdentifier },
                 panelSelectionSources: { InputSourceSwitcher.panelSelectionSources },
@@ -506,6 +532,7 @@ extension IndicatorVM {
         do {
             try FKeyManager.setCurrentFKeyMode(toggled)
             currentFKeyMode = toggled
+            applicationVM.noteFunctionKeyToggle(toggled)
             functionKeyModeChangeSubject.send(toggled)
         } catch {
             logger.debug { "Failed to toggle function key mode: \(error.localizedDescription)" }

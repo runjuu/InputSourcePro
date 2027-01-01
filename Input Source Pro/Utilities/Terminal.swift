@@ -120,10 +120,20 @@ struct TerminalReading: Equatable {
     let program: TerminalProgram?
     let pane: String?
     var trail = TerminalTrail()
+    // Stable across retries that reach a deeper multiplexer on the same tab.
+    var outerTTY: String? = nil
     var tty: String? = nil
     /// The terminal identified a configuration without pane control. An
     /// unanswered lookup also lacks a tty, but a pending command can retry it.
     var paneControlUnavailable = false
+
+    var hasResolvedPane: Bool {
+        if tty != nil || paneControlUnavailable { return true }
+        // An unanswered multiplexer reports its client on the outer pane.
+        // A retry can still identify the editor in its inner pane.
+        if let program, Multiplexer(rawValue: program.key) != nil { return false }
+        return pane != nil || program != nil
+    }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.program == rhs.program && lhs.pane == rhs.pane
@@ -252,6 +262,7 @@ extension TerminalProcess {
         var trail = TerminalTrail()
         var reading = foregroundProgram(onTTY: path, pane: pane, depth: 0, watchHerdrJobs: watchHerdrJobs, trail: &trail)
         reading.trail = trail
+        reading.outerTTY = path
         return reading
     }
 
@@ -703,6 +714,7 @@ struct TerminalControlTracker<Source: Equatable> {
     private struct History {
         var current: Source
         var stack: [Source] = []
+        var currentFromUnverifiedPop = false
     }
 
     private struct Entry {
@@ -738,6 +750,20 @@ struct TerminalControlTracker<Source: Equatable> {
         }
     }
 
+    // A stopped job can still pop its keyboard when it resumes. A writer
+    // that exited while its pane was hidden must not block updates.
+    func hasPendingReturn(
+        ttyOwner: (pid_t) -> TerminalProcess.TTYOwner? = { TerminalProcess.ttyOwner(ofPID: $0) }
+    ) -> Bool {
+        entries.contains { tty, writers in
+            writers.contains { entry in
+                guard entry.histories.values.contains(where: { !$0.stack.isEmpty }),
+                      let owner = ttyOwner(entry.writer.pid) else { return false }
+                return owner.tty == tty && owner.writerStartTime == entry.writer.startTime
+            }
+        }
+    }
+
     func acceptsCommands(from epoch: UInt64) -> Bool {
         enabledAt.values.contains { $0 <= epoch }
     }
@@ -762,6 +788,11 @@ struct TerminalControlTracker<Source: Equatable> {
 
     func current(on tty: String, in terminal: Terminal) -> Source? {
         activeEntry(on: tty)?.histories[terminal]?.current
+    }
+
+    func unverifiedPopWriter(on tty: String, in terminal: Terminal) -> Writer? {
+        guard let entry = activeEntry(on: tty), entry.histories[terminal]?.currentFromUnverifiedPop == true else { return nil }
+        return entry.writer
     }
 
     /// The last writer in a foreground job takes over. Other jobs can resume later.
@@ -816,6 +847,7 @@ struct TerminalControlTracker<Source: Equatable> {
         for (client, since) in enabledAt where since <= received {
             guard let source = entry.histories[client]?.stack.popLast() else { continue }
             entry.histories[client]?.current = source
+            entry.histories[client]?.currentFromUnverifiedPop = terminal == nil
             restored[client] = source
         }
         guard !restored.isEmpty else { return nil }
@@ -833,6 +865,7 @@ struct TerminalControlTracker<Source: Equatable> {
         // already-current source on focus leaves the other histories alone.
         for client in histories.keys {
             histories[client]?.current = source
+            histories[client]?.currentFromUnverifiedPop = false
         }
         entries[tty]?[index].histories = histories
     }
