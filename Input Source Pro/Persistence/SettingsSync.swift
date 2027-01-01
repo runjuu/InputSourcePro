@@ -252,6 +252,7 @@ final class SettingsSyncManager: ObservableObject {
 
     private var isApplyingIncoming = false
     private(set) var pendingLocalPush = false
+    private var scopesAwaitingImport = Set<SettingsSyncScope>()
     private var deferredOutgoingWaitingForCloud = false
     private var outgoingWorkItem: DispatchWorkItem?
     private var incomingWorkItem: DispatchWorkItem?
@@ -346,7 +347,6 @@ final class SettingsSyncManager: ObservableObject {
             return nil
         }
 
-        // iCloud Drive
         let iCloudRoot = iCloudDriveRootURL(homeDirectory: homeDirectory).standardizedFileURL.path
         if let match = cloudMatch(root: iCloudRoot, name: iCloudDriveDisplayPrefix) {
             return match
@@ -381,7 +381,6 @@ final class SettingsSyncManager: ObservableObject {
             }
         }
 
-        // Classic home-directory cloud folders
         let directProviders: [(prefix: String, name: String, exactOrDash: Bool)] = [
             ("OneDrive", "OneDrive", true),
             ("Google Drive", "Google Drive", false),
@@ -469,36 +468,36 @@ final class SettingsSyncManager: ObservableObject {
             .appendingPathComponent(".\(url.lastPathComponent).icloud", isDirectory: false)
     }
 
-    static func hasICloudPlaceholder(
-        for url: URL,
-        fileManager: FileManager = .default
-    ) -> Bool {
-        let placeholder = iCloudPlaceholderURL(for: url)
+    private func cloudDownloadTarget(for location: URL) -> URL? {
+        let url = resolveSymlinkTarget(for: location)
+        let placeholder = Self.iCloudPlaceholderURL(for: url)
         if fileManager.fileExists(atPath: placeholder.path) {
-            return true
+            return url
         }
         if fileManager.fileExists(atPath: url.path),
            let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]),
            values.isUbiquitousItem == true,
            values.ubiquitousItemDownloadingStatus == .notDownloaded
         {
-            return true
+            return url
         }
-        return false
+        return nil
     }
 
     func configFileOrCloudPlaceholderExists(at url: URL) -> Bool {
         let normalized = Self.normalizeConfigURL(url, fileManager: fileManager)
         return fileManager.fileExists(atPath: normalized.path)
-            || Self.hasICloudPlaceholder(for: normalized, fileManager: fileManager)
+            || cloudDownloadTarget(for: normalized) != nil
     }
 
-    private func requestCloudDownloadIfNeeded(for url: URL) {
+    private func requestCloudDownloadIfNeeded(for location: URL) -> Bool {
+        guard let url = cloudDownloadTarget(for: location) else { return false }
         let placeholder = Self.iCloudPlaceholderURL(for: url)
         if fileManager.fileExists(atPath: placeholder.path) {
             try? fileManager.startDownloadingUbiquitousItem(at: placeholder)
         }
         try? fileManager.startDownloadingUbiquitousItem(at: url)
+        return true
     }
 
     static func userFacingError(
@@ -609,8 +608,7 @@ final class SettingsSyncManager: ObservableObject {
 
         switch resolution {
         case .loadFromFile:
-            if Self.hasICloudPlaceholder(for: normalizedURL, fileManager: fileManager) {
-                requestCloudDownloadIfNeeded(for: normalizedURL)
+            if requestCloudDownloadIfNeeded(for: normalizedURL) {
                 activateSync(
                     at: normalizedURL,
                     lastSyncedAt: nil,
@@ -678,15 +676,11 @@ final class SettingsSyncManager: ObservableObject {
                     data,
                     to: normalizedURL,
                     presenter: activePresenter,
+                    condition: resolution == .createNew ? .create : .overwrite,
                     createParentDirectory: true
                 )
             } catch {
                 throw Self.userFacingError(error, for: normalizedURL, homeDirectory: homeDirectory)
-            }
-
-            let placeholder = Self.iCloudPlaceholderURL(for: normalizedURL)
-            if fileManager.fileExists(atPath: placeholder.path) {
-                try? fileManager.removeItem(at: placeholder)
             }
 
             let now = Date()
@@ -705,6 +699,7 @@ final class SettingsSyncManager: ObservableObject {
     func stopSyncing() {
         detachAllObserversAndWatchers()
         pendingLocalPush = false
+        scopesAwaitingImport.removeAll()
         deferredOutgoingWaitingForCloud = false
         needsWatcherRefresh = false
         fileURL = nil
@@ -730,6 +725,7 @@ final class SettingsSyncManager: ObservableObject {
             enabledScopes.insert(scope)
         } else {
             enabledScopes.remove(scope)
+            scopesAwaitingImport.remove(scope)
             if scope == .generalAndSystem {
                 setRequiresAccessibilityPermission(false)
             }
@@ -737,10 +733,9 @@ final class SettingsSyncManager: ObservableObject {
         Self.saveEnabledScopes(enabledScopes, to: userDefaults)
 
         if enabled, fileURL != nil {
+            scopesAwaitingImport.insert(scope)
             lastProcessedDataHash = nil
-            if !pendingLocalPush {
-                performIncomingSync()
-            }
+            performIncomingSync()
         }
     }
 
@@ -760,14 +755,16 @@ final class SettingsSyncManager: ObservableObject {
     func syncNow() -> SettingsSyncManualResult {
         guard let fileURL, let preferencesVM else { return .noChanges }
 
-        if Self.hasICloudPlaceholder(for: fileURL, fileManager: fileManager) {
-            requestCloudDownloadIfNeeded(for: fileURL)
+        if requestCloudDownloadIfNeeded(for: fileURL) {
             status = .syncing
             return .syncing
         }
 
         if pendingLocalPush {
             return flushOutgoingSync()
+        }
+        if !scopesAwaitingImport.isEmpty || lastSyncedSemanticHash == nil {
+            return performIncomingSync()
         }
 
         guard fileManager.fileExists(atPath: fileURL.path) else {
@@ -848,39 +845,43 @@ final class SettingsSyncManager: ObservableObject {
             return .noChanges
         }
 
-        if Self.hasICloudPlaceholder(for: fileURL, fileManager: fileManager) {
+        if requestCloudDownloadIfNeeded(for: fileURL) {
             pendingLocalPush = true
             deferredOutgoingWaitingForCloud = lastSyncedSemanticHash != nil
-            requestCloudDownloadIfNeeded(for: fileURL)
             status = .syncing
             return .syncing
         }
 
         deferredOutgoingWaitingForCloud = false
+        if lastSyncedSemanticHash == nil {
+            return performIncomingSync()
+        }
         pendingLocalPush = false
         status = .syncing
 
         do {
             let localBackup = try preferencesVM.makeSettingsBackup()
             let merged: SettingsBackup
+            let condition: WriteCondition
             let requiresAccessibility: Bool
-            var scopesToPullFromExisting: Set<SettingsSyncScope> = []
-            var existingForPull: SettingsBackup?
 
             if fileManager.fileExists(atPath: fileURL.path) {
                 let existingData = try coordinatedReadData(from: fileURL, presenter: filePresenter)
+                condition = .unchanged(existingData)
                 let existing = try PreferencesVM.decodeSettingsBackup(from: existingData)
                 let mergeOutcome = mergeForOutgoing(existing: existing, local: localBackup)
                 merged = mergeOutcome.merged
-                scopesToPullFromExisting = mergeOutcome.scopesPreservedFromExisting
-                existingForPull = existing
+                let scopesToPullFromExisting = mergeOutcome.scopesPreservedFromExisting
                 requiresAccessibility = enabledScopes.contains(.generalAndSystem)
                     && merged.preferences.isEnhancedModeEnabled == true
                     && !isAccessibilityGranted
 
-                var didPullScopes = true
-                if !scopesToPullFromExisting.isEmpty, let existingForPull {
-                    didPullScopes = applyIncomingBackupLocally(existingForPull, scopes: scopesToPullFromExisting)
+                if !scopesToPullFromExisting.isEmpty {
+                    guard applyIncomingBackupLocally(existing, scopes: scopesToPullFromExisting) else {
+                        pendingLocalPush = true
+                        return .failed
+                    }
+                    lastShortcutDefaultsSnapshot = currentShortcutDefaultsSnapshot()
                 }
 
                 let existingHash = try existing.semanticHash()
@@ -892,15 +893,8 @@ final class SettingsSyncManager: ObservableObject {
                     lastSyncedBackup = merged
                     setRequiresAccessibilityPermission(requiresAccessibility)
                     persistSyncMetadata()
-                    if !scopesToPullFromExisting.isEmpty {
-                        if !didPullScopes {
-                            return .failed
-                        }
-                        status = .synced(lastSyncedAt)
-                        return .synced
-                    }
                     status = .synced(lastSyncedAt)
-                    return .noChanges
+                    return scopesToPullFromExisting.isEmpty ? .noChanges : .synced
                 }
             } else {
                 let writeTarget = resolveSymlinkTarget(for: fileURL)
@@ -908,12 +902,19 @@ final class SettingsSyncManager: ObservableObject {
                 guard fileManager.fileExists(atPath: parent.path) else {
                     throw SettingsSyncError.parentDirectoryMissing
                 }
+                condition = .create
                 merged = localBackup
                 requiresAccessibility = false
             }
 
             let data = try PreferencesVM.encodeSettingsBackup(merged)
-            try coordinatedWriteData(data, to: fileURL, presenter: filePresenter, createParentDirectory: false)
+            try coordinatedWriteData(
+                data,
+                to: fileURL,
+                presenter: filePresenter,
+                condition: condition,
+                createParentDirectory: false
+            )
 
             let now = Date()
             lastProcessedDataHash = data.sha256()
@@ -927,6 +928,7 @@ final class SettingsSyncManager: ObservableObject {
             status = .synced(now)
             return .synced
         } catch {
+            pendingLocalPush = true
             let friendlyError = Self.userFacingError(error, for: fileURL, homeDirectory: homeDirectory)
             status = .error(friendlyError.localizedDescription)
             return .failed
@@ -953,8 +955,7 @@ final class SettingsSyncManager: ObservableObject {
         guard let fileURL else { return }
         refreshFileWatchersIfNeeded(for: fileURL)
 
-        if Self.hasICloudPlaceholder(for: fileURL, fileManager: fileManager) {
-            requestCloudDownloadIfNeeded(for: fileURL)
+        if requestCloudDownloadIfNeeded(for: fileURL) {
             status = .syncing
             return
         }
@@ -996,9 +997,8 @@ final class SettingsSyncManager: ObservableObject {
             return .noChanges
         }
 
-        if Self.hasICloudPlaceholder(for: fileURL, fileManager: fileManager) {
+        if requestCloudDownloadIfNeeded(for: fileURL) {
             lastObservedFileFingerprint = nil
-            requestCloudDownloadIfNeeded(for: fileURL)
             status = .syncing
             return .syncing
         }
@@ -1021,7 +1021,7 @@ final class SettingsSyncManager: ObservableObject {
                let fingerprint,
                fingerprint == lastObservedFileFingerprint
             {
-                if case .error = status {
+                if case .error = status, !pendingLocalPush {
                     status = .synced(lastSyncedAt)
                 }
                 return .noChanges
@@ -1030,13 +1030,15 @@ final class SettingsSyncManager: ObservableObject {
             let incoming = try PreferencesVM.decodeSettingsBackup(from: data)
             let incomingHash = try incoming.semanticHash()
 
-            if deferredOutgoingWaitingForCloud,
-               pendingLocalPush,
-               lastSyncedSemanticHash != nil,
-               incomingHash == lastSyncedSemanticHash
-            {
-                deferredOutgoingWaitingForCloud = false
-                return flushOutgoingSync()
+            if pendingLocalPush, let base = lastSyncedBackup {
+                if incomingHash != lastSyncedSemanticHash {
+                    for scope in enabledScopes where try incoming.semanticHash(scopes: [scope]) != base.semanticHash(scopes: [scope]) {
+                        scopesAwaitingImport.insert(scope)
+                    }
+                }
+                if deferredOutgoingWaitingForCloud || !scopesAwaitingImport.isEmpty || dataHash != lastProcessedDataHash {
+                    return flushOutgoingSync()
+                }
             }
             deferredOutgoingWaitingForCloud = false
 
@@ -1258,8 +1260,8 @@ final class SettingsSyncManager: ObservableObject {
         existing: SettingsBackup,
         local: SettingsBackup
     ) -> (merged: SettingsBackup, scopesPreservedFromExisting: Set<SettingsSyncScope>) {
-        var scopesToWriteFromLocal = enabledScopes
-        var scopesPreservedFromExisting: Set<SettingsSyncScope> = []
+        var scopesToWriteFromLocal = enabledScopes.subtracting(scopesAwaitingImport)
+        var scopesPreservedFromExisting = scopesAwaitingImport
 
         if let base = lastSyncedBackup,
            let existingHash = try? existing.semanticHash(),
@@ -1346,6 +1348,7 @@ final class SettingsSyncManager: ObservableObject {
         incomingWorkItem?.cancel()
         incomingWorkItem = nil
         pendingLocalPush = false
+        scopesAwaitingImport.removeAll()
         deferredOutgoingWaitingForCloud = false
         needsWatcherRefresh = false
 
@@ -1367,6 +1370,9 @@ final class SettingsSyncManager: ObservableObject {
     }
 
     private func persistSyncMetadata() {
+        if lastSyncedBackup != nil {
+            scopesAwaitingImport.removeAll()
+        }
         if let lastSyncedAt {
             userDefaults.set(lastSyncedAt, forKey: Self.lastSyncedAtDefaultsKey)
         } else {
@@ -1395,7 +1401,6 @@ final class SettingsSyncManager: ObservableObject {
             for: .NSManagedObjectContextDidSave,
             object: preferencesVM.container.viewContext
         )
-        .receive(on: DispatchQueue.main)
         .sink { [weak self] _ in
             self?.handleLocalChange()
         }
@@ -1564,10 +1569,17 @@ final class SettingsSyncManager: ObservableObject {
         return try (readResult ?? .failure(SettingsSyncError.fileNotFound)).get()
     }
 
+    private enum WriteCondition {
+        case create
+        case unchanged(Data)
+        case overwrite
+    }
+
     private func coordinatedWriteData(
         _ data: Data,
         to url: URL,
         presenter: NSFilePresenter?,
+        condition: WriteCondition,
         createParentDirectory: Bool
     ) throws {
         let writeTarget = resolveSymlinkTarget(for: url)
@@ -1581,7 +1593,27 @@ final class SettingsSyncManager: ObservableObject {
         let coordinator = NSFileCoordinator(filePresenter: presenter)
         coordinator.coordinate(writingItemAt: writeTarget, options: .forReplacing, error: &coordinationError) { coordinatedURL in
             do {
-                try data.write(to: coordinatedURL, options: .atomic)
+                guard self.cloudDownloadTarget(for: coordinatedURL) == nil else {
+                    throw CocoaError(.fileWriteFileExists)
+                }
+                switch condition {
+                case .create:
+                    let temporary = coordinatedURL.deletingLastPathComponent()
+                        .appendingPathComponent(".\(UUID().uuidString).tmp")
+                    try data.write(to: temporary, options: .withoutOverwriting)
+                    if renamex_np(temporary.path, coordinatedURL.path, UInt32(RENAME_EXCL)) != 0 {
+                        let error = NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+                        try? self.fileManager.removeItem(at: temporary)
+                        throw error
+                    }
+                case let .unchanged(expected):
+                    guard try Data(contentsOf: coordinatedURL) == expected else {
+                        throw CocoaError(.fileWriteFileExists)
+                    }
+                    try data.write(to: coordinatedURL, options: .atomic)
+                case .overwrite:
+                    try data.write(to: coordinatedURL, options: .atomic)
+                }
             } catch {
                 writeError = error
             }
