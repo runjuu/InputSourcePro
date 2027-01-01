@@ -132,6 +132,22 @@ enum InputSourceSwitcher {
             if bounce.isPending { earlierSelections = bounce.delayedSelections }
         }
 
+        mutating func protectManualBounceChoice(
+            _ bounce: inout TemporarySelection<Source>, current: Source, pid: pid_t
+        ) -> UUID? {
+            guard bounce.isManualChoice(current, in: pid) else { return nil }
+            // The old TIS calls can still arrive after a manual choice ends
+            // the bounce. Keep their original deadlines and protect that choice.
+            carryBounce(bounce)
+            guard isWaitingForEarlierSelection(otherThan: current, pid: pid) else { return nil }
+            bounce.cancel()
+            return waitForFallback(
+                target: current, baseline: current, pid: pid,
+                deadline: ProcessInfo.processInfo.systemUptime + PrivateInputSourceSelector.deliveryTimeout,
+                tracking: .manual
+            )
+        }
+
         mutating func finishBounce(_ bounce: inout TemporarySelection<Source>, id: UUID, current: Source) -> Bool {
             let previous = bounce
             guard bounce.finishReturn(id, current: current) else { return false }
@@ -921,6 +937,11 @@ enum InputSourceSwitcher {
                 earlier.contains { $0.target == source && ProcessInfo.processInfo.systemUptime < $0.deadline }
         }
 
+        func isManualChoice(_ actual: Source, in pid: pid_t) -> Bool {
+            guard isPending, let pending, pending.pid == pid else { return false }
+            return actual != pending.target && !belongsToSwitch(actual)
+        }
+
         func canPostReturn(_ id: UUID, current: Source) -> Bool {
             // Previous Input Source can select an unrelated keyboard if the
             // initial target never became active before the temporary source.
@@ -1189,6 +1210,7 @@ enum InputSourceSwitcher {
         }
         let source = privateSelectionQueue.sourceForReconciliation(actual)
         let focus = temporarySelection.isPending ? groupFocus(expectedPID: nil).pid : nil
+        protectManualBounceChoice(actual, pid: focus)
         return temporarySelection.sourceForReconciliation(source, focusedPID: focus)
     }
 
@@ -1246,6 +1268,7 @@ enum InputSourceSwitcher {
         ) {
             $0.deadline > ProcessInfo.processInfo.systemUptime && focus.pid == $0.pid
         }
+        if source != nil { protectManualBounceChoice(actual, pid: focus.pid) }
         return source.map { (temporarySelection.sourceForNextPress(actual, focusedPID: focus.pid, queued: $0), focus.panelPID) }
     }
 
@@ -1500,6 +1523,13 @@ enum InputSourceSwitcher {
         }
     }
 
+    private static func protectManualBounceChoice(_ actual: InputSource, pid: pid_t?) {
+        guard let pid, let id = privateSelectionQueue.protectManualBounceChoice(
+            &temporarySelection, current: actual, pid: pid
+        ) else { return }
+        scheduleTISReturn(id, source: actual.tisInputSource, pid: pid)
+    }
+
     private static func protectManualChoice(_ actual: InputSource, pid: pid_t, baseline: InputSource? = nil) {
         // Protect the manual choice with the same bounded retry as a
         // same-layout shortcut. Do not issue another selection now.
@@ -1720,14 +1750,18 @@ enum InputSourceSwitcher {
                     privateSelectionQueue.carryBounce(temporarySelection)
                     temporarySelection.finish(selectionID)
                     trackTISSelection(tisTarget, baseline: current, pid: pid, tracking: .confirmed)
-                } else if privateSelectionQueue.finishBounce(&temporarySelection, id: selectionID, current: current) {
-                    retrySelection(target, tisTarget: tisTarget, current: current, pid: pid)
+                } else {
+                    protectManualBounceChoice(current, pid: pid)
+                    if privateSelectionQueue.finishBounce(&temporarySelection, id: selectionID, current: current) {
+                        retrySelection(target, tisTarget: tisTarget, current: current, pid: pid)
+                    }
                 }
                 privateSelectionQueue.reconcile()
                 return
             }
             temporarySelection.beginReturn(selectionID, postingShortcut: true)
             triggerShortcut(previousShortcut, pid: pid, selectionID: selectionID, onFinish: { currentInputSource in
+                if temporarySelection.owns(selectionID) { protectManualBounceChoice(currentInputSource, pid: pid) }
                 guard privateSelectionQueue.finishBounce(&temporarySelection, id: selectionID, current: currentInputSource) else {
                     privateSelectionQueue.reconcile()
                     return

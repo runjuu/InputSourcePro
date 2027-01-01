@@ -2362,6 +2362,31 @@ final class CJKVSourceReconciliationTests: XCTestCase {
         }
     }
 
+    func testManualChoiceDuringBounceSurvivesAnEarlierDelayedSelection() throws {
+        let deadline = ProcessInfo.processInfo.systemUptime + 10
+        var queue = InputSourceSwitcher.PrivateSelectionQueue<String>()
+        let first = queue.waitForFallback(target: "B", baseline: "A", pid: 1, deadline: deadline)
+        var bounce = InputSourceSwitcher.TemporarySelection<String>()
+        let id = bounce.begin(target: "C", temporary: "A", baseline: "A", pid: 1, earlier: queue.delayedSelections)
+        _ = queue.finishFallback(first)
+        bounce.reachedTarget(id)
+        bounce.beginReturn(id)
+        for source in ["A", "B", "C"] {
+            XCTAssertNil(queue.protectManualBounceChoice(&bounce, current: source, pid: 1))
+        }
+        XCTAssertNil(queue.protectManualBounceChoice(&bounce, current: "D", pid: 2))
+        XCTAssertTrue(bounce.isPending)
+        let retry = try XCTUnwrap(queue.protectManualBounceChoice(&bounce, current: "D", pid: 1))
+        XCTAssertFalse(bounce.isPending)
+        XCTAssertFalse(queue.finishBounce(&bounce, id: id, current: "A"))
+        XCTAssertFalse(queue.needsReturn(retry, current: "D"))
+        XCTAssertFalse(queue.needsReturn(retry, current: "E"))
+        XCTAssertTrue(queue.needsReturn(retry, current: "B"))
+        XCTAssertFalse(queue.isUnexpectedSource("B"))
+        XCTAssertEqual(queue.sourceForReconciliation("B"), "D")
+        XCTAssertTrue(queue.needsReturn(retry, current: "B"))
+    }
+
     func testAnEarlierDuplicateTargetCannotUndoAManualChoiceAfterThePostedReturn() {
         var previous = InputSourceSwitcher.TemporarySelection<String>()
         _ = previous.begin(target: "B", temporary: "A", baseline: "C", pid: 1)
