@@ -51,6 +51,11 @@ final class ApplicationVM: ObservableObject {
 
         var isWaiting: Bool { checkingPanel || checkingPane || checkingWebsite }
 
+        mutating func beginPanelLookup() {
+            checkingPane = true
+            clientTTYs.removeAll()
+        }
+
         mutating func resolvePane(_ reading: TerminalReading) -> Bool {
             guard checkingPane else { return false }
             if !reading.hasResolvedPane {
@@ -466,7 +471,7 @@ extension ApplicationVM {
         pending.checkingPanel = false
         // A panel starts a fresh pane lookup. Discard any answer from the
         // window behind it. Otherwise the original app may already be ready.
-        if preferencesVM.terminalPanel?.processIdentifier == pid { pending.checkingPane = true }
+        if preferencesVM.terminalPanel?.processIdentifier == pid { pending.beginPanelLookup() }
         focusBeforeUpdate = pending
         if shouldRepublishRestartFocus(unchanged: appKind), let current = appKind { appKind = current }
     }
