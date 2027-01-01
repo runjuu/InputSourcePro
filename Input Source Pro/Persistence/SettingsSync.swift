@@ -260,6 +260,7 @@ final class SettingsSyncManager: ObservableObject {
     private var needsWatcherRefresh = false
 
     private var isApplyingIncoming = false
+    private var awaitingFileRepair = false
     private(set) var pendingLocalPush = false {
         didSet {
             guard pendingLocalPush != oldValue else { return }
@@ -803,7 +804,7 @@ final class SettingsSyncManager: ObservableObject {
 
         do {
             let data = try coordinatedReadData(from: fileURL, presenter: filePresenter)
-            let incoming = try PreferencesVM.decodeSettingsBackup(from: data)
+            let incoming = try decodeLinkedBackup(data)
             let incomingHash = try incoming.semanticHash()
 
             if incomingHash == lastSyncedSemanticHash {
@@ -815,6 +816,7 @@ final class SettingsSyncManager: ObservableObject {
                     lastProcessedDataHash = data.sha256()
                     lastObservedFileFingerprint = currentFileFingerprint(for: fileURL)
                     lastSyncedBackup = incoming
+                    awaitingFileRepair = false
                     setRequiresAccessibilityPermission(
                         enabledScopes.contains(.generalAndSystem)
                             && incoming.preferences.isEnhancedModeEnabled == true
@@ -883,7 +885,7 @@ final class SettingsSyncManager: ObservableObject {
             let existingData: Data?
             if fileManager.fileExists(atPath: fileURL.path) {
                 let data = try coordinatedReadData(from: fileURL, presenter: filePresenter)
-                existing = try PreferencesVM.decodeSettingsBackup(from: data)
+                existing = try decodeLinkedBackup(data)
                 existingData = data
             } else {
                 let parent = resolveSymlinkTarget(for: fileURL).deletingLastPathComponent()
@@ -1057,20 +1059,13 @@ final class SettingsSyncManager: ObservableObject {
                 return .noChanges
             }
 
-            let incoming = try PreferencesVM.decodeSettingsBackup(from: data)
+            let incoming = try decodeLinkedBackup(data)
             let incomingHash = try incoming.semanticHash()
 
-            if pendingLocalPush, lastSyncedSemanticHash != nil {
-                if status.errorMessage != nil, let base = lastSyncedBackup, incomingHash != lastSyncedSemanticHash {
-                    for scope in enabledScopes {
-                        if try incoming.semanticHash(scopes: [scope]) != base.semanticHash(scopes: [scope]) {
-                            scopesAwaitingImport.insert(scope)
-                        }
-                    }
-                }
-                if retryPending || !scopesAwaitingImport.isEmpty || dataHash != lastProcessedDataHash {
-                    return flushOutgoingSync()
-                }
+            if pendingLocalPush, lastSyncedSemanticHash != nil,
+               retryPending || !scopesAwaitingImport.isEmpty || dataHash != lastProcessedDataHash
+            {
+                return flushOutgoingSync()
             }
 
             let allowEnhancedMode = isAccessibilityGranted
@@ -1143,6 +1138,18 @@ final class SettingsSyncManager: ObservableObject {
             let friendlyError = Self.userFacingError(error, for: fileURL, homeDirectory: homeDirectory)
             status = .error(friendlyError.localizedDescription)
             return .failed
+        }
+    }
+
+    private func decodeLinkedBackup(_ data: Data) throws -> SettingsBackup {
+        do {
+            return try PreferencesVM.decodeSettingsBackup(from: data)
+        } catch {
+            if !pendingLocalPush {
+                awaitingFileRepair = true
+                lastProcessedDataHash = nil
+            }
+            throw error
         }
     }
 
@@ -1304,7 +1311,7 @@ final class SettingsSyncManager: ObservableObject {
             for scope in scopesToWriteFromLocal {
                 let remoteChanged = try existing.semanticHash(scopes: [scope]) != base.semanticHash(scopes: [scope])
                 let localChanged = try localWithForeign.semanticHash(scopes: [scope]) != effectiveBase.semanticHash(scopes: [scope])
-                if remoteChanged && !localChanged {
+                if remoteChanged && (!localChanged || awaitingFileRepair) {
                     scopesToWriteFromLocal.remove(scope)
                     scopesToApply.insert(scope)
                 }
@@ -1397,6 +1404,7 @@ final class SettingsSyncManager: ObservableObject {
     }
 
     private func persistSyncMetadata(pendingWrite: Bool = false) {
+        awaitingFileRepair = false
         pendingLocalPush = pendingWrite
         if let lastSyncedBackup {
             let data = try? PreferencesVM.encodeSettingsBackup(lastSyncedBackup)
