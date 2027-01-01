@@ -5,6 +5,81 @@ import CoreGraphics
 
 @MainActor
 enum InputSourceSwitcher {
+    struct DelayedSelection<Source> {
+        enum Delivery: Equatable { case tis, direct, directOrFallback(directDeadline: TimeInterval), restoration }
+
+        let target: Source
+        let pid: pid_t
+        var deadline: TimeInterval
+        var repeatsBaseline = false
+        var delivery: Delivery = .tis
+
+        // Direct activations still belong to their original process.
+        // Only calls preserved for restoration can follow a focus change.
+        func affects(_ process: pid_t?) -> Bool { delivery == .restoration || pid == process }
+
+        // A later TIS delivery settles the fallback. Only the direct call
+        // can still arrive, and only until its original deadline.
+        var pendingAfterTIS: Self? {
+            switch delivery {
+            case .tis: return nil
+            case .direct, .restoration: return self
+            case let .directOrFallback(directDeadline):
+                var direct = self
+                direct.delivery = .direct
+                direct.deadline = directDeadline
+                return direct
+            }
+        }
+
+        static func retire(_ selections: inout [Self], at index: Int) where Source: Equatable {
+            // A direct call and its TIS fallback can land in either order.
+            // The first transition cannot identify which call is still due.
+            let delivered = selections[index]
+            let next = index + 1
+            if next < selections.count, selections[next].target == delivered.target,
+               selections[next].pid == delivered.pid, selections[next].deadline <= delivered.deadline {
+                let originalDeadline = selections[next].deadline
+                selections[next].deadline = delivered.deadline
+                if delivered.delivery == .tis, selections[next].delivery == .direct {
+                    // Only the second delivery proves TIS has run. Until then
+                    // the first one cannot retire any older TIS selections.
+                    selections[next].delivery = .directOrFallback(directDeadline: originalDeadline)
+                    selections.remove(at: index)
+                    return
+                }
+            }
+            switch delivered.delivery {
+            case .direct, .restoration:
+                selections.remove(at: index)
+            case .tis, .directOrFallback:
+                let pending = selections.prefix(index).compactMap(\.pendingAfterTIS)
+                selections.replaceSubrange(...index, with: pending)
+            }
+        }
+
+        // A handoff reads TIS again. A second read of the same source is
+        // not evidence for a later occurrence of it in the group.
+        static func carry(_ selections: [Self], observed: Source?) -> [Self] where Source: Equatable {
+            guard let observed else { return selections }
+            return selections.map { selection in
+                var next = selection
+                next.repeatsBaseline = selection.target == observed
+                return next
+            }
+        }
+
+        // Between requests there is no active baseline. Count only a
+        // transition, then carry this reading into the next observation.
+        @discardableResult
+        static func observe(_ source: Source, in selections: inout [Self]) -> Bool where Source: Equatable {
+            let index = selections.firstIndex { $0.target == source && !$0.repeatsBaseline }
+            if let index { retire(&selections, at: index) }
+            selections = carry(selections, observed: source)
+            return index != nil
+        }
+    }
+
     struct PrivateSelectionQueue<Source: Equatable> {
         private struct Activation {
             let request: PrivateInputSourceSelector.Request
@@ -13,17 +88,199 @@ enum InputSourceSwitcher {
             var baseline: Source
             var observed: Source
             var isCurrent = true
+            var returningFromPanel = false
+            var observedEarlier = false
+            var observedTarget = false
         }
 
+        // The panel snapshot can outlive a request. A queued shortcut may
+        // start and finish before the next notification reaches the reducer.
+        private let panelOutcome = SourceReconciliationCore.SelectionOutcome<Source>()
+        private var selectionPID: pid_t?
         private var active: Activation?
         private var pending: (
             attempt: SourceReconciliationCore.ShortcutAttempt<Source>?,
-            target: Source, previous: Source, origin: InputSourceSelectionOrigin, select: () -> Void
+            target: Source, previous: Source, origin: InputSourceSelectionOrigin,
+            recheck: (() -> Source)?, protect: ((Source) -> Void)?,
+            isStillFocused: () -> Bool, select: () -> Void
         )?
         private var unconfirmed: (baseline: Source, target: Source, origin: InputSourceSelectionOrigin)?
+        private var fallback: (id: UUID, target: Source, baseline: Source, pid: pid_t, deadline: TimeInterval)?
+        private var earlierSelections: [DelayedSelection<Source>] = []
+
+        // Only a dispatched TIS call can arrive after replacement. A
+        // confirmed direct choice or a manual choice may need a retry
+        // timer while an older call is outstanding.
+        enum Tracking {
+            case dispatched
+            case confirmed
+            case manual
+        }
+
+        private var fallbackDispatched = false
+
+        var delayedSelections: [DelayedSelection<Source>] {
+            var selections = earlierSelections
+            if let fallback, fallbackDispatched {
+                selections.append(DelayedSelection(target: fallback.target, pid: fallback.pid, deadline: fallback.deadline))
+            }
+            return DelayedSelection.carry(selections, observed: active?.observed ?? fallback?.baseline)
+        }
+
+        mutating func carryBounce(_ bounce: TemporarySelection<Source>) {
+            // Cancelling the work item cannot recall the two accepted TIS calls.
+            if bounce.isPending { earlierSelections = bounce.delayedSelections }
+        }
+
+        mutating func finishBounce(_ bounce: inout TemporarySelection<Source>, id: UUID, current: Source) -> Bool {
+            let previous = bounce
+            guard bounce.finishReturn(id, current: current) else { return false }
+            carryBounce(previous)
+            return true
+        }
         private let observations = PassthroughSubject<Void, Never>()
 
+        var panelSelectionSources: SourceReconciliationCore.PanelSources<Source> {
+            var sources = delayedSelections.filter { $0.deadline > ProcessInfo.processInfo.systemUptime }.map(\.target)
+            if let active {
+                sources.append(active.baseline)
+                sources.append(active.target)
+            } else if let fallback {
+                sources.append(fallback.baseline)
+            }
+            let outcome = active != nil || fallback != nil ? panelOutcome : nil
+            return SourceReconciliationCore.PanelSources(values: sources, outcome: outcome)
+        }
+
+        private var pendingRestorations: [DelayedSelection<Source>] {
+            let now = ProcessInfo.processInfo.systemUptime
+            return earlierSelections.filter { $0.delivery == .restoration && now < $0.deadline }
+        }
+
+        var hasPendingRestoration: Bool { !pendingRestorations.isEmpty }
+        var fallbackID: UUID? { fallback?.id }
+        private var returningToCurrent = false
+        private var manualReturn = false
+        var hasManualReturn: Bool { manualReturn && returningToCurrent && fallback != nil }
+        var needsDeliveryTracking: Bool { hasManualReturn || !delayedSelections.isEmpty }
+
+        // TIS can report B after A → B → C has already been requested. Only
+        // carry forward accepted targets for this PID until their own deadlines.
+        private mutating func rememberEarlierSelection(baseline: Source, pid: pid_t) {
+            let now = ProcessInfo.processInfo.systemUptime
+            earlierSelections = delayedSelections.filter { $0.affects(pid) && $0.deadline > now }
+            // A panel delivery can first appear in the new process's baseline.
+            DelayedSelection.observe(baseline, in: &earlierSelections)
+        }
+
+        private mutating func retire(through actual: Source) {
+            // A group can wrap more than once before notifications arrive.
+            // Consume one occurrence and any earlier coalesced selections.
+            if let index = earlierSelections.firstIndex(where: { $0.target == actual }) {
+                DelayedSelection.retire(&earlierSelections, at: index)
+            }
+        }
+
+        private func isEarlierSelection(_ actual: Source, pid: pid_t, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+            earlierSelections.contains { $0.target == actual && $0.affects(pid) && now < $0.deadline }
+        }
+
+        private func pendingDirectIndex(_ target: Source, pid: pid_t, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Int? {
+            earlierSelections.lastIndex { $0.delivery == .direct && $0.target == target && $0.pid == pid && now < $0.deadline }
+        }
+
+        func shouldWaitForTIS(target: Source, baseline: Source, current: Source, pid: pid_t) -> Bool {
+            let now = ProcessInfo.processInfo.systemUptime
+            let prior = fallback.flatMap { fallbackDispatched && $0.pid == pid && $0.deadline > now ? $0.target : nil }
+            if current != target {
+                return current == baseline || current == prior || isEarlierSelection(current, pid: pid, now: now)
+            }
+            // A dispatched return can land even after a new keyboard
+            // appeared inside the selection call. A retry timer cannot.
+            if let prior, prior != target { return true }
+            // A synchronous TIS fallback establishes a new baseline. Its
+            // notification cannot also confirm the independent direct call.
+            if baseline != target, pendingDirectIndex(target, pid: pid, now: now) != nil { return true }
+            return isWaitingForEarlierSelection(otherThan: target, pid: pid)
+        }
+
+        private func isWaitingForEarlierSelection(otherThan target: Source, pid: pid_t) -> Bool {
+            let now = ProcessInfo.processInfo.systemUptime
+            return earlierSelections.contains { $0.target != target && $0.affects(pid) && now < $0.deadline }
+        }
+
+        func canRetryWindowSelection(
+            _ id: UUID?, original: Source, current: Source, now: TimeInterval = ProcessInfo.processInfo.systemUptime
+        ) -> Bool {
+            guard let id else { return current == original }
+            guard let fallback, fallback.id == id, now < fallback.deadline, current != fallback.target else { return false }
+            // An earlier call can land inside TIS, during the focus change,
+            // or just before this read. Leave unrelated manual choices alone.
+            return current == fallback.baseline || isEarlierSelection(current, pid: fallback.pid, now: now)
+        }
+
+        func needsReturn(_ id: UUID, current: Source, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+            guard returningToCurrent, let fallback, fallback.id == id, current != fallback.target else { return false }
+            // Only an earlier switch seen within its own lifetime can become the
+            // new baseline. An unobserved, expired target may be a manual choice.
+            return current == fallback.baseline || isEarlierSelection(current, pid: fallback.pid, now: now)
+        }
+
+        // A successful TIS call can return before the selected mode becomes
+        // current. Count it for the next press only while this app owns focus.
+        mutating func waitForFallback(
+            target: Source, baseline: Source, current: Source? = nil, pid: pid_t, deadline: TimeInterval,
+            tracking: Tracking = .dispatched
+        ) -> UUID {
+            if tracking != .manual {
+                panelOutcome.reset()
+                selectionPID = pid
+            }
+            rememberEarlierSelection(baseline: baseline, pid: pid)
+            // Preserve the pre-call source when deciding whether the selection
+            // was a no-op. A previous TIS request can land inside the call.
+            let observed = current ?? baseline
+            // A restored manual source can be visible only between reads.
+            // A late, recognized selection must still trigger its return.
+            returningToCurrent = (tracking == .manual || baseline == target || observed == target)
+                && !earlierSelections.isEmpty
+            // Count a transition against the oldest matching call, just as
+            // we do when the notification arrives after this selection.
+            let matchedEarlier = observed == target && isEarlierSelection(target, pid: pid)
+            fallbackDispatched = tracking == .dispatched && (observed != target || target == baseline || matchedEarlier)
+            if tracking == .dispatched, baseline != target, let direct = pendingDirectIndex(target, pid: pid) {
+                // Keep the pair together until its first physical transition.
+                // Either call could have produced it, even inside TIS selection.
+                let tis = DelayedSelection(target: target, pid: pid, deadline: deadline)
+                earlierSelections.insert(tis, at: direct)
+                fallbackDispatched = false
+            }
+            if observed != baseline { retire(through: observed) }
+            manualReturn = tracking == .manual
+            let id = UUID()
+            fallback = (id, target, observed, pid, deadline)
+            return id
+        }
+
+        mutating func finishFallback(_ id: UUID) -> Bool {
+            guard fallback?.id == id else { return false }
+            fallback = nil
+            earlierSelections = pendingRestorations
+            return true
+        }
+
         func reconcile() { observations.send() }
+
+        func reconcileAfterDeferredSelection(
+            accepted: Bool, origin: InputSourceSelectionOrigin, temporarySelectionPending: Bool
+        ) {
+            // The reducer already took its panel snapshot when the shortcut
+            // was pressed. Refresh it before TIS can coalesce this selection
+            // with the user's next choice. Pending requests report separately.
+            if !accepted || (origin == .shortcut && !isBusy && fallback == nil && !temporarySelectionPending) {
+                reconcile()
+            }
+        }
 
         var reconciliationRequested: AnyPublisher<Void, Never> { observations.eraseToAnyPublisher() }
 
@@ -31,6 +288,9 @@ enum InputSourceSwitcher {
 
         var pendingShortcut: SourceReconciliationCore.ShortcutAttempt<Source>? {
             if let pending { return pending.attempt }
+            if let fallback, fallback.target != fallback.baseline {
+                return .init(target: fallback.target, baseline: fallback.baseline)
+            }
             guard let active, active.isCurrent, active.origin == .shortcut, active.observed != active.target else { return nil }
             return .init(target: active.target, baseline: active.baseline)
         }
@@ -44,7 +304,13 @@ enum InputSourceSwitcher {
             var inFlightShortcut: Source?
             var hasSupersededSelection = false
             var awaitingDelivery = false
+            var protectedReturn: (source: Source, pid: pid_t)?
             var needsReapplication: Bool { hasSupersededSelection || awaitingDelivery }
+
+            func needsReapplication(of source: Source, in pid: pid_t) -> Bool {
+                if protectedReturn?.pid == pid, protectedReturn?.source == source { return false }
+                return needsReapplication
+            }
         }
 
         var status: Status {
@@ -59,7 +325,13 @@ enum InputSourceSwitcher {
                 unconfirmedShortcut: unconfirmed?.origin == .shortcut ? unconfirmed?.target : nil,
                 inFlightShortcut: inFlightShortcut,
                 hasSupersededSelection: hasSupersededSelection,
-                awaitingDelivery: isBusy && unconfirmed != nil
+                awaitingDelivery: (isBusy && unconfirmed != nil) || hasPendingRestoration ||
+                    (fallback != nil && returningToCurrent),
+                protectedReturn: fallback.flatMap {
+                    guard returningToCurrent, $0.target == $0.baseline,
+                          ProcessInfo.processInfo.systemUptime < $0.deadline else { return nil }
+                    return ($0.target, $0.pid)
+                }
             )
         }
 
@@ -70,52 +342,99 @@ enum InputSourceSwitcher {
             origin: InputSourceSelectionOrigin
         ) {
             precondition(!isBusy)
+            panelOutcome.reset()
+            selectionPID = request.pid
+            rememberEarlierSelection(baseline: current, pid: request.pid)
+            fallback = nil
             unconfirmed = nil
             active = Activation(request: request, target: target, origin: origin, baseline: current, observed: current)
         }
 
         mutating func enqueue(
-            target: Source, current: Source, origin: InputSourceSelectionOrigin = .automatic, select: @escaping () -> Void
+            target: Source, current: Source, origin: InputSourceSelectionOrigin = .automatic,
+            recheck: (() -> Source)? = nil, protect: ((Source) -> Void)? = nil,
+            isStillFocused: @escaping () -> Bool = { true },
+            select: @escaping () -> Void
         ) {
             precondition(isBusy)
             pending = (
                 origin == .shortcut ? SourceReconciliationCore.ShortcutAttempt(target: target, baseline: current) : nil,
-                target, current, origin, select
+                target, current, origin, recheck, protect, isStillFocused, select
             )
-            active?.observed = current
+            if origin == .shortcut {
+                panelOutcome.manual = nil
+                panelOutcome.afterCancellation = nil
+            }
+            // TIS may have changed since the cancellation read. A target
+            // first observed here is just as real as a notification.
+            if let active, current == active.target || isEarlierSelection(current, pid: active.request.pid) {
+                _ = isUnexpectedSource(current)
+            } else {
+                active?.observed = current
+            }
         }
 
-        mutating func discardPending(current: Source? = nil) {
+        mutating func discardPending(current: Source? = nil, keepFallback: Bool = false, replacing: Bool = false) {
+            // A rejected pane command cannot replace an accepted TIS
+            // selection. Keep tracking it until delivery or a successful switch.
+            let keepSelection = replacing && fallback != nil
+            if !(keepFallback || keepSelection) || (fallback == nil && !isBusy) {
+                if replacing {
+                    earlierSelections = delayedSelections
+                } else if !isBusy {
+                    earlierSelections = pendingRestorations
+                }
+                fallback = nil
+            }
             unconfirmed = nil
             if let current { _ = isUnexpectedSource(current) }
             pending = nil
             active?.isCurrent = false
         }
 
-        mutating func prepareForContextChange(current: @autoclosure () -> Source) -> (pending: Bool, confirmedShortcut: Source?) {
+        mutating func prepareForContextChange(
+            current: @autoclosure () -> Source, focusedPID: pid_t? = nil
+        ) -> (pending: Bool, confirmedShortcut: Source?) {
             let shortcut = status.unconfirmedShortcut
-            let actual = isBusy || shortcut != nil ? current() : nil
-            discardPending(current: actual)
-            return (isBusy, actual == shortcut ? shortcut : nil)
+            let now = ProcessInfo.processInfo.systemUptime
+            var live = delayedSelections.filter { $0.affects(focusedPID) && $0.deadline > now }
+            // A new terminal writer republishes its pane before attempting
+            // the command. Keep the manual return until that command succeeds.
+            let keepManual = hasManualReturn && fallback?.pid == focusedPID && (fallback?.deadline ?? 0) > now
+            let actual = isBusy || shortcut != nil || !live.isEmpty || keepManual ? current() : nil
+            // A second pane or tab can already show the desired layout.
+            // The previous call can still land after we retire its timer.
+            if let actual { DelayedSelection.observe(actual, in: &live) }
+            discardPending(current: actual, keepFallback: keepManual)
+            if !isBusy { earlierSelections = live }
+            let returnPending = hasManualReturn && fallback?.target != actual
+            return (isBusy || returnPending || !live.isEmpty, actual == shortcut ? shortcut : nil)
+        }
+
+        // A receive timeout concerns the reply. A target we saw during
+        // dispatch can already have been displaced by an older selection.
+        private func displacedTarget(_ current: Source) -> Bool {
+            guard let active, active.isCurrent, pending == nil, active.observedTarget,
+                  current != active.target else { return false }
+            return (active.observedEarlier && current == active.observed) || isEarlierSelection(current, pid: active.request.pid)
         }
 
         mutating func finish(
             _ request: PrivateInputSourceSelector.Request,
             current: Source,
             result: Result<Void, PrivateInputSourceSelector.Failure>?,
+            trackReturn: (() -> Void)? = nil,
+            protect: ((Source) -> Void)? = nil,
             waitForDelivery: @escaping () -> Void,
             fallback: @escaping (String) -> Void
         ) -> (() -> Void)? {
             guard let active, active.request === request else { return nil }
             var action: (() -> Void)?
             if active.isCurrent, pending == nil, let result {
-                switch result {
-                case .success:
-                    if current != active.target {
-                        action = { fallback("direct activation source mismatch fallback") }
-                    }
-                case let .failure(error):
-                    if error.isReceiveTimeout, current == active.baseline, current != active.target {
+                let confirmed = current == active.target || displacedTarget(current)
+                if case let .failure(error) = result, !error.isReceiveTimeout || !confirmed {
+                    if error.isReceiveTimeout, current == active.baseline || isEarlierSelection(current, pid: request.pid) {
+                        _ = isUnexpectedSource(current)
                         unconfirmed = (current, active.target, active.origin)
                         return { [observations] in
                             waitForDelivery()
@@ -125,45 +444,300 @@ enum InputSourceSwitcher {
                     if error.allowsTISFallback {
                         action = { fallback("direct activation failed fallback") }
                     }
-                }
-                if action == nil, active.origin == .shortcut, current == active.target {
-                    // A timeout can already have switched the keyboard.
-                    // Confirm it before another context replaces this pane.
-                    action = { [observations] in observations.send() }
+                } else if current != active.target {
+                    action = { fallback("direct activation source mismatch fallback") }
+                } else {
+                    // A physical match confirms delivery even when the reply
+                    // timed out. An earlier selection can still arrive afterward.
+                    if active.origin == .shortcut {
+                        // A notification can arrive before the reply. Publish the
+                        // confirmed source after the queue has released the request.
+                        action = { [observations] in observations.send() }
+                    }
+                    if let trackReturn, isWaitingForEarlierSelection(otherThan: current, pid: request.pid) {
+                        let confirm = action
+                        action = {
+                            trackReturn()
+                            confirm?()
+                        }
+                    }
                 }
             }
-            return release(request, current: current, fallback: action)
+            return release(request, current: current, protect: protect, fallback: action)
+        }
+
+        mutating func finishDeliveryWait(
+            _ request: PrivateInputSourceSelector.Request, current: Source, focusedPID: @autoclosure () -> pid_t?,
+            restore: @escaping () -> Void
+        ) -> (() -> Void)? {
+            let shouldRestore = displacedTarget(current) && focusedPID() == request.pid
+            return release(request, current: current, fallback: shouldRestore ? restore : nil)
         }
 
         mutating func release(
             _ request: PrivateInputSourceSelector.Request,
             current: Source,
+            protect: ((Source) -> Void)? = nil,
             fallback: (() -> Void)? = nil
         ) -> (() -> Void)? {
             guard active?.request === request else { return nil }
+            // Dismissal during port lookup can cancel this shortcut while
+            // an earlier accepted selection is still on its way.
+            let dismissed = pending == nil && fallback == nil && active?.origin == .shortcut
+            var carryDeliveries = pending != nil || fallback != nil || dismissed
             defer {
+                // Carry the last physical reading into a queued request or
+                // fallback before releasing the activation that recorded it.
+                earlierSelections = carryDeliveries ? delayedSelections : pendingRestorations
                 active = nil
                 pending = nil
             }
             // Notifications may lag behind the reply. A newer actual source
             // supersedes both the queued selection and the original fallback.
-            let settled = unconfirmed?.target == current || unconfirmed?.origin == .shortcut
-            guard !isUnexpectedSource(current) else { return nil }
+            let confirmed = unconfirmed?.target == current
+            let unexpected = isUnexpectedSource(current)
+            // The first call can land after a group wraps back to the same target.
+            // One transition can confirm only one of those two direct calls.
+            if let active, !active.observedTarget,
+               active.target == current ? active.observedEarlier : (carryDeliveries || unexpected),
+               request.dispatchStatus == .delivered, request.deadline > ProcessInfo.processInfo.systemUptime {
+                carryDeliveries = true
+                // A direct request can arrive after its TIS fallback or replacement.
+                // Keep it independent until its own deadline or first delivery.
+                earlierSelections.append(DelayedSelection(
+                    target: active.target, pid: request.pid, deadline: request.deadline, delivery: .direct
+                ))
+            }
+            if unexpected || pending?.protect != nil || active?.returningFromPanel == true { preserveOutstandingSelections() }
+            if unexpected {
+                // The reply can be the first observation of a manual switch.
+                // Protect that source before publishing the cancellation.
+                let reconcile = reconcileCancellation(current)
+                if hasPendingRestoration, let protect {
+                    return {
+                        protect(current)
+                        reconcile()
+                    }
+                }
+                return active?.origin == .shortcut ? reconcile : nil
+            }
+            if dismissed, request.dispatchStatus == .delivered {
+                return reconcileCancellation(current)
+            }
+            if let active, active.origin == .shortcut, pending == nil, fallback == nil,
+               request.finishedWithoutDelivery {
+                // Dismissal during port lookup can cancel the only press.
+                // Stop displaying it before the app's first manual choice.
+                if !isEarlierSelection(active.target, pid: request.pid),
+                   current != active.target || (panelOutcome.observedTarget && !active.observedEarlier) {
+                    panelOutcome.manual = active.target
+                }
+                return reconcileCancellation(current)
+            }
+            if let pending, current == active?.target, current != pending.previous,
+               request.finishedWithoutDelivery, active?.observedEarlier != true {
+                panelOutcome.manual = current
+                // A rejected or unsent request cannot have caused this change.
+                // Honor it even when TIS already announced it during the send.
+                return reconcileCancellation(current)
+            }
             if let pending {
                 pending.attempt?.baseline = current
-                return pending.select
+                let restoring = panelOutcome.afterCancellation != nil
+                if restoring {
+                    // The restoration can itself be delayed. Start at the
+                    // physical source and sample again after dispatch.
+                    panelOutcome.afterCancellation = panelDeliveries(after: current)
+                }
+                let cancelled = reconcileCancellation(current)
+                let delayed = delayedSelections
+                return { [observations] in
+                    guard pending.isStillFocused() else { return cancelled() }
+                    // A keyboard chosen after the reply supersedes the queued
+                    // restoration. Sample again before issuing the TIS call.
+                    if let recheck = pending.recheck {
+                        let actual = recheck()
+                        let now = ProcessInfo.processInfo.systemUptime
+                        let delivered = delayed.contains { $0.target == actual && now < $0.deadline }
+                        guard pending.isStillFocused() else { return cancelled() }
+                        guard actual != pending.target, actual == current || delivered else {
+                            // A reply can precede the final keyboard change.
+                            // Keep the user's choice even if no restore is needed yet.
+                            if delayed.contains(where: { $0.target != actual && now < $0.deadline }) {
+                                pending.protect?(actual)
+                            }
+                            observations.send()
+                            return
+                        }
+                    }
+                    pending.select()
+                    if restoring { observations.send() }
+                }
             }
-            if settled { return { [observations] in observations.send() } }
+            if confirmed { return { [observations] in observations.send() } }
             return active?.isCurrent == true ? fallback : nil
         }
 
-        mutating func isUnexpectedSource(_ actual: Source) -> Bool {
+        private func reconcileCancellation(_ current: Source) -> () -> Void {
+            let deliveries = panelDeliveries(after: current)
+            return { [observations, panelOutcome] in
+                panelOutcome.afterCancellation = deliveries
+                observations.send()
+            }
+        }
+
+        // A different outstanding call can still arrive after the manual
+        // source has been restored. Use the final pre-dispatch reading.
+        func restorationBaseline(for target: Source, pid: pid_t) -> Source? {
+            isWaitingForEarlierSelection(otherThan: target, pid: pid) ? lastPhysicalSource : nil
+        }
+
+        // A successful TIS restoration can land after the panel closes.
+        // Only the first matching delivery belongs to the restoration.
+        mutating func trackRestoration(_ target: Source, pid: pid_t) {
+            let deadline = ProcessInfo.processInfo.systemUptime + PrivateInputSourceSelector.deliveryTimeout
+            earlierSelections.append(DelayedSelection(target: target, pid: pid, deadline: deadline, delivery: .restoration))
+            guard let observe = panelOutcome.afterCancellation else { return }
+            var waiting = true
+            panelOutcome.afterCancellation = { source in
+                let result = observe(source)
+                guard waiting, ProcessInfo.processInfo.systemUptime < deadline else { return result }
+                if source == target {
+                    waiting = false
+                    return (false, result.pending)
+                }
+                return (result.manual, true)
+            }
+        }
+
+        private func panelDeliveries(
+            after current: Source, awaitingReply: Bool = false
+        ) -> (Source) -> (manual: Bool, pending: Bool) {
+            let pid = active?.request.pid ?? fallback?.pid
+            var remaining = delayedSelections.filter { $0.affects(pid) }
+            var last = current
+            return { source in
+                let now = ProcessInfo.processInfo.systemUptime
+                remaining.removeAll { $0.deadline <= now }
+                let pending = awaitingReply || !remaining.isEmpty
+                guard source != last else { return (false, pending) }
+                last = source
+                if let index = remaining.firstIndex(where: { $0.target == source }) {
+                    DelayedSelection.retire(&remaining, at: index)
+                    return (false, awaitingReply || !remaining.isEmpty)
+                }
+                return (true, pending)
+            }
+        }
+
+        // A panel's accepted TIS calls can still arrive in the app that
+        // regains focus. Let its rule account for them across the PID change.
+        mutating func prepareForPanelHandback() {
+            active?.returningFromPanel = true
+            preserveOutstandingSelections()
+        }
+
+        // After a manual choice, any of the accepted calls can still
+        // arrive. Keep each until its own deadline or first delivery.
+        private mutating func preserveOutstandingSelections() {
+            let now = ProcessInfo.processInfo.systemUptime
+            earlierSelections = delayedSelections.compactMap { selection in
+                guard selection.deadline > now else { return nil }
+                var waiting = selection
+                waiting.delivery = .restoration
+                return waiting
+            }
+            fallbackDispatched = false
+        }
+
+        // The last recheck runs after release. Consume the delivery in both
+        // the queue and the panel snapshot before restoring the manual source.
+        mutating func recheckBeforeRestoration(_ actual: Source) -> Source {
+            if DelayedSelection.observe(actual, in: &earlierSelections) {
+                _ = panelOutcome.afterCancellation?(actual)
+            }
+            lastPhysicalSource = actual
+            return actual
+        }
+
+        private var lastPhysicalSource: Source?
+
+        func isManualChangeDuringRestoration(_ actual: Source) -> Bool {
+            guard active == nil, actual != fallback?.target,
+                  actual != (fallback?.baseline ?? lastPhysicalSource) else { return false }
+            let now = ProcessInfo.processInfo.systemUptime
+            let pending = delayedSelections.filter { now < $0.deadline }
+            return !pending.isEmpty && !pending.contains { $0.target == actual }
+        }
+
+        mutating func isUnexpectedSource(
+            _ actual: Source, now: TimeInterval = ProcessInfo.processInfo.systemUptime
+        ) -> Bool {
+            lastPhysicalSource = actual
+            // Retire the first live occurrence when a group has wrapped.
+            earlierSelections.removeAll { $0.deadline <= now }
+            if active == nil, fallback == nil, !earlierSelections.isEmpty {
+                DelayedSelection.observe(actual, in: &earlierSelections)
+            }
+            if let pid = active?.request.pid ?? fallback?.pid, isEarlierSelection(actual, pid: pid, now: now) {
+                // A delayed bounce can request the original layout a second time.
+                // Seeing it before any transition does not settle that request.
+                if actual != (active?.observed ?? fallback?.baseline) {
+                    retire(through: actual)
+                }
+                if actual == fallback?.target, !earlierSelections.isEmpty { returningToCurrent = true }
+                fallback?.baseline = actual
+                active?.observed = actual
+                active?.observedEarlier = true
+                active?.baseline = actual
+                return false
+            }
+            if let fallback, actual != fallback.baseline {
+                if actual == fallback.target {
+                    // A delivered TIS call can settle earlier TIS selections.
+                    // A previously confirmed target reappearing settles none.
+                    if fallbackDispatched { earlierSelections = earlierSelections.compactMap(\.pendingAfterTIS) }
+                    if earlierSelections.contains(where: { now < $0.deadline }) {
+                        returningToCurrent = true
+                        fallbackDispatched = false
+                        self.fallback?.baseline = actual
+                        return false
+                    }
+                } else {
+                    // A different physical choice retires the timer, but the
+                    // system may still publish the panel's accepted TIS call.
+                    panelOutcome.manual = actual
+                    panelOutcome.focusedWhenObserved = nil
+                    // A later return to the old baseline is now a real transition.
+                    self.fallback?.baseline = actual
+                    preserveOutstandingSelections()
+                    panelOutcome.afterCancellation = panelDeliveries(after: actual)
+                }
+                _ = finishFallback(fallback.id)
+            }
             if let unconfirmed, actual != unconfirmed.baseline { self.unconfirmed = nil }
             guard let active else { return false }
+            if actual != active.observed {
+                self.active?.observedEarlier = false
+                if actual == active.target, active.request.dispatchStatus != .idle {
+                    self.active?.observedTarget = true
+                }
+                panelOutcome.observedTarget = actual == active.target
+                // A queued restoration checks the app's focus. Leave the
+                // panel focus check to the reducer in that case.
+                panelOutcome.focusedWhenObserved = actual == active.target && pending?.origin == .shortcut
+                    ? pending?.isStillFocused() : nil
+            }
             self.active?.observed = actual
             // The in-flight request can only produce its target. A different
             // transition, including back to the original source, is newer intent.
             let unexpected = actual != active.observed && actual != active.target
+            if unexpected, active.origin == .shortcut {
+                // A physical change can match the queued, unsent choice.
+                // Attribute it when observed, even if the reply comes later.
+                panelOutcome.manual = actual
+                panelOutcome.afterCancellation = panelDeliveries(after: actual, awaitingReply: true)
+            }
             if unexpected || (active.isCurrent && actual == active.target) {
                 self.active?.baseline = actual
             }
@@ -171,7 +745,17 @@ enum InputSourceSwitcher {
         }
 
         func sourceForReconciliation(_ actual: Source) -> Source {
-            guard let active else { return actual }
+            panelOutcome.manualReturnSample = nil
+            guard let active else {
+                if let fallback, actual == fallback.baseline,
+                   ProcessInfo.processInfo.systemUptime < fallback.deadline {
+                    if manualReturn, fallback.pid == selectionPID {
+                        panelOutcome.manualReturnSample = (fallback.target, actual)
+                    }
+                    return fallback.target
+                }
+                return actual
+            }
             if let pending {
                 // These sources can be observed before the newest request runs.
                 // Neither the previous source nor a superseded activation is a
@@ -186,36 +770,171 @@ enum InputSourceSwitcher {
             }
             return actual
         }
+
+        /// Where another press of a group shortcut moves on from: the newest requested source still on its way,
+        /// else the actual one. Unlike `sourceForReconciliation`, which decides what to remember, this counts a
+        /// request still waiting for a late delivery, and ignores one that was cancelled or has expired.
+        mutating func sourceForNextPress(
+            _ actual: Source, expectedPID: pid_t? = nil, focusedPID: pid_t? = nil,
+            now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+            protectManual: (UUID, Source, pid_t) -> Void = { _, _, _ in },
+            isLive: (PrivateInputSourceSelector.Request) -> Bool
+        ) -> Source? {
+            // A new app can hold key focus before its first terminal probe
+            // publishes the new context. Never cache that press for the old app.
+            if let expectedPID, let focusedPID, expectedPID != focusedPID { return nil }
+            let time = now()
+            // This may be the only observation before dispatch reads a different
+            // keyboard. Count it without starting or cancelling a direct request.
+            guard let active else {
+                guard let focusedPID else { return actual }
+                let previous = fallback
+                if let previous {
+                    guard time < previous.deadline else { return actual }
+                    if actual == previous.baseline { return previous.pid == focusedPID ? previous.target : actual }
+                } else if !earlierSelections.contains(where: { $0.affects(focusedPID) && time < $0.deadline }) {
+                    return actual
+                }
+                let earlier = isEarlierSelection(actual, pid: focusedPID, now: time)
+                let manual = isManualChangeDuringRestoration(actual)
+                _ = isUnexpectedSource(actual, now: time)
+                if manual {
+                    // The next press can fail before this choice's notification.
+                    // Remember who held focus when the keyboard was sampled.
+                    if let panelPID = selectionPID {
+                        panelOutcome.manual = actual
+                        panelOutcome.focusedWhenObserved = panelPID == focusedPID
+                    }
+                    let id = waitForFallback(
+                        target: actual, baseline: actual, pid: focusedPID,
+                        deadline: time + PrivateInputSourceSelector.deliveryTimeout, tracking: .manual
+                    )
+                    protectManual(id, actual, focusedPID)
+                }
+                // A press in another process can observe a panel delivery,
+                // but only the owner rotates from its outstanding target.
+                if let previous, previous.pid == focusedPID, earlier { return previous.target }
+                return actual
+            }
+            let earlier = isEarlierSelection(actual, pid: active.request.pid, now: time)
+            // A physical delivery can be visible only to the app regaining
+            // focus. Rotation still uses the request's own focus check below.
+            if focusedPID != nil, earlier || actual == active.target {
+                _ = isUnexpectedSource(actual, now: time)
+            }
+            // Anything but what was last seen, or the target landing, was chosen meanwhile.
+            guard actual == active.observed || actual == active.target || earlier else { return actual }
+            // A queued switch can belong to a different app from the
+            // outstanding request. Use its own focus check, as at dispatch.
+            if let pending { return pending.isStillFocused() ? pending.target : actual }
+            return active.isCurrent && (actual == active.baseline || earlier) && isLive(active.request)
+                ? active.target : actual
+        }
     }
 
     struct TemporarySelection<Source: Equatable> {
+        private enum Phase {
+            case selectingTemporary, awaitingReturn, leftTemporary
+        }
+
         private var pending: (
-            id: UUID, target: Source, temporary: Source, pid: pid_t?,
+            id: UUID, target: Source, temporary: Source, phase: Phase, baseline: Source?, pid: pid_t?,
             attempt: SourceReconciliationCore.ShortcutAttempt<Source>
         )?
+        private var earlier: [DelayedSelection<Source>] = []
+        private var deadline: TimeInterval = 0
         private var postedReturn = false
+        private var hasCompetingKeyboard = false
+        private var observedEarlier: Source?
+
         var pendingShortcut: SourceReconciliationCore.ShortcutAttempt<Source>? {
             isPending ? pending?.attempt : nil
         }
 
-        var isPending: Bool { pending != nil }
+        var isPending: Bool { pending != nil && pending?.phase != .leftTemporary }
 
         func owns(_ id: UUID) -> Bool { pending?.id == id }
 
-        mutating func begin(target: Source, temporary: Source, baseline: Source? = nil, pid: pid_t? = nil) -> UUID {
+        // The next press and the retry can run before a notification. Use
+        // the same physical reading for both decisions and for handoff.
+        private var lastReading: Source? {
+            guard let pending, pending.phase != .leftTemporary else { return nil }
+            if let observedEarlier { return observedEarlier }
+            if pending.phase == .awaitingReturn { return pending.temporary }
+            return pending.baseline ?? pending.target
+        }
+
+        var delayedSelections: [DelayedSelection<Source>] {
+            guard isPending, let pending, let pid = pending.pid else { return [] }
+            var selections = earlier
+            if pending.baseline != nil || postedReturn {
+                selections.append(DelayedSelection(target: pending.target, pid: pid, deadline: deadline))
+            }
+            if pending.phase == .selectingTemporary {
+                selections.append(DelayedSelection(target: pending.temporary, pid: pid, deadline: deadline))
+            }
+            return DelayedSelection.carry(selections, observed: lastReading)
+        }
+
+        mutating func begin(
+            target: Source, temporary: Source, baseline: Source? = nil, pid: pid_t? = nil,
+            earlier: [DelayedSelection<Source>] = []
+        ) -> UUID {
             let id = UUID()
+            let now = ProcessInfo.processInfo.systemUptime
+            self.earlier = earlier.filter { $0.affects(pid) && now < $0.deadline }
+            if let baseline { DelayedSelection.observe(baseline, in: &self.earlier) }
+            // A delayed third keyboard can become the previous input source
+            // even if its notification coalesces with a return to temporary.
+            hasCompetingKeyboard = self.earlier.contains { $0.target != target && $0.target != temporary }
+            postedReturn = false
+            observedEarlier = nil
+            deadline = now + PrivateInputSourceSelector.deliveryTimeout
             let attempt = SourceReconciliationCore.ShortcutAttempt(
                 target: target, baseline: baseline ?? temporary, temporary: temporary
             )
-            pending = (id, target, temporary, pid, attempt)
-            postedReturn = false
+            pending = (id, target, temporary, .selectingTemporary, baseline, pid, attempt)
             return id
         }
 
-        mutating func beginReturn(_ id: UUID) {
-            guard owns(id) else { return }
+        mutating func reachedTarget(_ id: UUID) {
+            guard pending?.id == id else { return }
+            pending?.baseline = nil
             if let pending { pending.attempt.baseline = pending.temporary }
-            postedReturn = true
+        }
+
+        mutating func beginReturn(_ id: UUID, postingShortcut: Bool = false) {
+            guard pending?.id == id, pending?.phase != .leftTemporary else { return }
+            // After the first transition, returning to the original
+            // keyboard can be a new manual choice in the waiting pane.
+            if let pending { pending.attempt.baseline = pending.temporary }
+            pending?.phase = .awaitingReturn
+            observedEarlier = nil
+            if postingShortcut {
+                postedReturn = true
+                deadline = ProcessInfo.processInfo.systemUptime + PrivateInputSourceSelector.deliveryTimeout
+            }
+        }
+
+        private func belongsToSwitch(_ source: Source) -> Bool {
+            source == lastReading || (pending?.phase == .selectingTemporary && source == pending?.temporary) ||
+                earlier.contains { $0.target == source && ProcessInfo.processInfo.systemUptime < $0.deadline }
+        }
+
+        func canPostReturn(_ id: UUID, current: Source) -> Bool {
+            // Previous Input Source can select an unrelated keyboard if the
+            // initial target never became active before the temporary source.
+            guard let pending, pending.id == id, isPending else { return false }
+            return !hasCompetingKeyboard && pending.baseline == nil && current == pending.temporary && belongsToSwitch(current)
+        }
+
+        mutating func finishReturn(_ id: UUID, current: Source) -> Bool {
+            guard let pending, pending.id == id else { return false }
+            defer { finish(id) }
+            guard isPending, current != pending.target else { return false }
+            // A manual switch after the synthetic keystroke supersedes its retry,
+            // even if the next system notification is still queued.
+            return belongsToSwitch(current)
         }
 
         @discardableResult
@@ -231,22 +950,57 @@ enum InputSourceSwitcher {
 
         mutating func sourceForReconciliation(_ actual: Source, focusedPID: pid_t? = nil) -> Source {
             guard let pending else { return actual }
-            // A new app must see the actual keyboard to apply its own rule.
             if let owner = pending.pid, owner != focusedPID {
                 cancel()
                 return actual
             }
-            if !postedReturn, actual == pending.attempt.baseline { return pending.target }
-            if actual != pending.temporary, actual != pending.target {
-                cancel()
-                return actual
+            if postedReturn, pending.phase == .leftTemporary { return actual }
+            if pending.phase != .leftTemporary {
+                // Posting a shortcut does not change the keyboard immediately.
+                if actual == lastReading { return pending.target }
+                let now = ProcessInfo.processInfo.systemUptime
+                if let index = earlier.firstIndex(where: { $0.target == actual && now < $0.deadline }) {
+                    DelayedSelection.retire(&earlier, at: index)
+                    observedEarlier = actual
+                    // Once the posted return is visible, a later choice of
+                    // the temporary keyboard can be the user's own selection.
+                    if postedReturn, actual == pending.target,
+                       !earlier.contains(where: { $0.target != actual && now < $0.deadline }) {
+                        self.pending?.phase = .leftTemporary
+                    }
+                    return pending.target
+                }
             }
-            // The pane can still be holding this attempt. After seeing
-            // either switch, a return to the original keyboard is manual.
-            pending.attempt.baseline = pending.temporary
-            // Only a target observed after posting confirms the return.
-            if postedReturn, actual == pending.target { finish(pending.id) }
-            return actual == pending.temporary ? pending.target : actual
+            observedEarlier = nil
+            if !postedReturn, actual == pending.temporary {
+                // Once the temporary layout has been seen and left, a new
+                // transition back to it needs an outstanding TIS call.
+                if pending.phase == .awaitingReturn {
+                    cancel()
+                    return actual
+                }
+                beginReturn(pending.id)
+                return pending.target
+            }
+            // The workaround selects the target once before switching to the temporary source.
+            if actual == pending.target { reachedTarget(pending.id) }
+            if pending.phase == .awaitingReturn || actual != pending.target {
+                self.pending?.phase = .leftTemporary
+            }
+            return actual
+        }
+
+        mutating func sourceForNextPress(_ actual: Source, focusedPID: pid_t? = nil, queued: Source? = nil) -> Source {
+            let source = queued ?? actual
+            guard let pending, pending.phase != .leftTemporary,
+                  pending.pid == nil || pending.pid == focusedPID
+            else { return source }
+            // A press can see the posted return before TIS sends its notification.
+            // Count the physical transition even if the replacement is rejected.
+            if postedReturn, actual == pending.target {
+                _ = sourceForReconciliation(actual, focusedPID: focusedPID)
+            }
+            return isPending && belongsToSwitch(source) ? pending.target : source
         }
     }
 
@@ -299,16 +1053,21 @@ enum InputSourceSwitcher {
 
     private static let logger = ISPLogger(category: String(describing: InputSourceSwitcher.self))
     static var temporarySelection = TemporarySelection<InputSource>()
-    private static var pendingWindowBaseline: InputSource?
     private static var pendingWorkItems: [DispatchWorkItem] = []
     private static var pendingPrivateSelection: PrivateInputSourceSelector.Request?
     private static var privateSelectionQueue = PrivateSelectionQueue<InputSource>()
+    static var panelSelectionSources: SourceReconciliationCore.PanelSources<InputSource> {
+        privateSelectionQueue.panelSelectionSources
+    }
     static var privateSelectionStatus: PrivateSelectionQueue<InputSource>.Status { privateSelectionQueue.status }
     static var pendingShortcut: SourceReconciliationCore.ShortcutAttempt<InputSource>? {
         temporarySelection.pendingShortcut ?? privateSelectionQueue.pendingShortcut
     }
     static var reconciliationRequested: AnyPublisher<Void, Never> { privateSelectionQueue.reconciliationRequested }
-    static var isLayoutChangeInProgress: Bool { privateSelectionQueue.isBusy || temporarySelection.isPending }
+    private static var replacingShortcut = false
+    static var isLayoutChangeInProgress: Bool {
+        replacingShortcut || privateSelectionQueue.isBusy || temporarySelection.isPending
+    }
     private static var privateSelectionActivationObserver: NSObjectProtocol?
     private static var temporaryInputWindow: NSWindow?
     private static var temporaryInputWindowPreviousApplication: NSRunningApplication?
@@ -407,31 +1166,101 @@ enum InputSourceSwitcher {
             cancelPrivateSelection()
         }
         let actual = InputSource.getCurrentInputSource()
-        if actual != pendingWindowBaseline { pendingWindowBaseline = nil }
+        let manual = !temporarySelection.isPending && privateSelectionQueue.isManualChangeDuringRestoration(actual)
         if privateSelectionQueue.isUnexpectedSource(actual) {
             // Preserve a newer external choice after an already-sent activation finishes.
             cancelPrivateSelection()
             if let pid = PrivateInputSourceSelector.keyFocusPID() {
-                privateSelectionQueue.enqueue(target: actual, current: actual) {
-                    guard PrivateInputSourceSelector.keyFocusPID() == pid,
-                          InputSource.getCurrentInputSource() != actual else { return }
-                    selectInputSource(actual.tisInputSource, reason: "newer external selection")
+                privateSelectionQueue.enqueue(
+                    target: actual, current: actual,
+                    recheck: { privateSelectionQueue.recheckBeforeRestoration(InputSource.getCurrentInputSource()) },
+                    protect: { protectManualChoice($0, pid: pid) },
+                    isStillFocused: { PrivateInputSourceSelector.keyFocusPID() == pid }
+                ) {
+                    guard selectInputSource(actual.tisInputSource, reason: "newer external selection") == noErr else { return }
+                    privateSelectionQueue.trackRestoration(actual, pid: pid)
+                    if let baseline = privateSelectionQueue.restorationBaseline(for: actual, pid: pid) {
+                        protectManualChoice(actual, pid: pid, baseline: baseline)
+                    }
                 }
             }
+        } else if manual, let pid = groupFocus(expectedPID: nil).pid {
+            protectManualChoice(actual, pid: pid)
         }
         let source = privateSelectionQueue.sourceForReconciliation(actual)
-        let focus = temporarySelection.isPending ? switchFocus(expectedPID: nil).pid : nil
+        let focus = temporarySelection.isPending ? groupFocus(expectedPID: nil).pid : nil
         return temporarySelection.sourceForReconciliation(source, focusedPID: focus)
     }
 
+    struct GroupFocus {
+        let pid: pid_t?
+        let panelPID: pid_t?
+        let matchesRequest: Bool
+        let canUseFocusWorkarounds: Bool
+
+        init(
+            expectedPID: pid_t?, keyFocus: pid_t?, frontmost: pid_t?,
+            restoring: Bool = false, previousPID: pid_t? = nil
+        ) {
+            var keyFocus = keyFocus
+            var frontmost = frontmost
+            if restoring {
+                // The window holds focus on the original app's behalf. A new
+                // frontmost app takes precedence over a stale handback.
+                let own = ProcessInfo.processInfo.processIdentifier
+                if frontmost == own { frontmost = previousPID ?? expectedPID }
+                if keyFocus == own { keyFocus = frontmost ?? previousPID ?? expectedPID }
+            }
+            pid = keyFocus ?? frontmost
+            matchesRequest = expectedPID == nil || pid == expectedPID
+            canUseFocusWorkarounds = matchesRequest && pid != nil && (frontmost == nil || frontmost == pid)
+            // A nonactivating panel can hold focus indefinitely without the app
+            // model leaving the underlying frontmost app.
+            if let expectedPID, let keyFocus, expectedPID == frontmost, keyFocus != expectedPID {
+                panelPID = keyFocus
+            } else {
+                panelPID = nil
+            }
+        }
+    }
+
+    static func groupFocus(expectedPID: pid_t?) -> GroupFocus {
+        GroupFocus(
+            expectedPID: expectedPID,
+            keyFocus: PrivateInputSourceSelector.keyFocusPID(),
+            frontmost: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+            restoring: isTemporaryInputWindowInProgress || isHandlingTemporaryInputWindowActivation,
+            previousPID: temporaryInputWindowPreviousPID
+        )
+    }
+
+    /// Observe deliveries without cancelling or requeueing an in-flight activation.
+    static func sourceForNextPress(expectedPID: pid_t?) -> (source: InputSource, panelPID: pid_t?)? {
+        let actual = InputSource.getCurrentInputSource()
+        let focus = groupFocus(expectedPID: expectedPID)
+        let source = privateSelectionQueue.sourceForNextPress(
+            actual, expectedPID: focus.panelPID ?? expectedPID, focusedPID: focus.pid,
+            protectManual: { id, target, pid in
+                scheduleTISReturn(id, source: target.tisInputSource, pid: pid)
+            }
+        ) {
+            $0.deadline > ProcessInfo.processInfo.systemUptime && focus.pid == $0.pid
+        }
+        return source.map { (temporarySelection.sourceForNextPress(actual, focusedPID: focus.pid, queued: $0), focus.panelPID) }
+    }
+
+    static func prepareForPanelHandback() {
+        privateSelectionQueue.prepareForPanelHandback()
+    }
+
     static func prepareForContextChange() -> (pending: Bool, confirmedShortcut: InputSource?) {
-        let change = privateSelectionQueue.prepareForContextChange(current: InputSource.getCurrentInputSource())
+        let needsFocus = privateSelectionQueue.needsDeliveryTracking
+        let focusedPID = needsFocus ? groupFocus(expectedPID: nil).pid : nil
+        let change = privateSelectionQueue.prepareForContextChange(
+            current: InputSource.getCurrentInputSource(), focusedPID: focusedPID
+        )
         clearPrivateSelectionRequest()
-        // A pending window retry belongs to the old pane even when the
-        // next one has the same PID and already shows its desired source.
-        let windowPending = pendingWindowBaseline != nil
-        pendingWindowBaseline = nil
-        return (change.pending || windowPending, change.confirmedShortcut)
+        return change
     }
 
     static func switchToInputSource(
@@ -439,7 +1268,6 @@ enum InputSourceSwitcher {
         cJKVFixStrategy: CJKVFixStrategy? = CJKVFixStrategy.defaultStrategy,
         expectedPID: pid_t? = nil
     ) {
-        cancelPendingWorkItems()
         guard let tisTarget = resolveInputSourceBySourceID(sourceID) else {
             logger.debug { "No input source found for sourceID=\(sourceID)" }
             return
@@ -461,14 +1289,12 @@ enum InputSourceSwitcher {
         )
     }
 
-    @discardableResult
     static func switchToInputMode(
         modeID: String,
         cJKVFixStrategy: CJKVFixStrategy? = CJKVFixStrategy.defaultStrategy,
         expectedPID: pid_t? = nil,
         origin: InputSourceSelectionOrigin = .automatic
     ) -> Bool {
-        cancelPendingWorkItems()
         guard let tisTarget = resolveInputSourceByModeID(modeID) else {
             logger.debug { "No input source found for modeID=\(modeID)" }
             return false
@@ -490,14 +1316,12 @@ enum InputSourceSwitcher {
         )
     }
 
-    @discardableResult
     static func switchToInputSource(
         _ inputSource: InputSource,
         cJKVFixStrategy: CJKVFixStrategy?,
         expectedPID: pid_t? = nil,
         origin: InputSourceSelectionOrigin = .automatic
     ) -> Bool {
-        cancelPendingWorkItems()
         let target = SwitchTarget(
             localizedName: inputSource.name,
             sourceID: inputSource.id,
@@ -527,40 +1351,72 @@ enum InputSourceSwitcher {
         cJKVFixStrategy: CJKVFixStrategy?,
         expectedPID: pid_t?
     ) -> Bool {
+        replacePendingSelection(origin: target.origin) {
+            performSwitch(target, tisTarget: tisTarget, cJKVFixStrategy: cJKVFixStrategy, expectedPID: expectedPID)
+        }
+    }
+
+    private static func performSwitch(
+        _ target: SwitchTarget,
+        tisTarget: TISInputSource,
+        cJKVFixStrategy: CJKVFixStrategy?,
+        expectedPID: pid_t?
+    ) -> Bool {
         IndicatorDiagnostics.record("switch.target source=\(target.sourceID) mode=\(target.inputModeID ?? "nil") strategy=\(String(describing: cJKVFixStrategy))")
-        let focus = switchFocus(expectedPID: expectedPID)
-        guard focus.matchesRequest else { return false }
         // Cancelling a sent IPC cannot recall it. Keep later selections behind
         // its bounded wait; a timed-out receiver could still process it later.
         if privateSelectionQueue.isBusy {
-            guard let pid = focus.pid else { return false }
+            guard let pid = expectedPID ?? PrivateInputSourceSelector.keyFocusPID() else { return false }
             privateSelectionQueue.enqueue(
                 target: InputSource(tisInputSource: tisTarget),
                 current: InputSource.getCurrentInputSource(),
-                origin: target.origin
+                origin: target.origin,
+                isStillFocused: { PrivateInputSourceSelector.keyFocusPID() == pid }
             ) {
-                guard PrivateInputSourceSelector.keyFocusPID() == pid else { return }
-                switchToTarget(target, tisTarget: tisTarget, cJKVFixStrategy: cJKVFixStrategy, expectedPID: pid)
+                let accepted = performSwitch(
+                    target, tisTarget: tisTarget, cJKVFixStrategy: cJKVFixStrategy, expectedPID: pid
+                )
+                privateSelectionQueue.reconcileAfterDeferredSelection(
+                    accepted: accepted, origin: target.origin, temporarySelectionPending: temporarySelection.isPending
+                )
             }
             return true
         }
-        guard target.isCJKV, let cJKVFixStrategy else {
+        let strategy = target.isCJKV ? cJKVFixStrategy : nil
+        if strategy == nil, target.origin == .automatic, !privateSelectionQueue.needsDeliveryTracking {
+            guard groupFocus(expectedPID: expectedPID).matchesRequest else { return false }
             return selectInputSource(tisTarget, reason: "target") == noErr
         }
-
-        switch cJKVFixStrategy {
-        case .temporaryInputWindow, .previousInputSourceShortcut:
-            guard focus.canUseFocusWorkarounds, let pid = focus.pid else {
-                return selectInputSource(tisTarget, reason: "CJKV target") == noErr
-            }
-            if cJKVFixStrategy == .temporaryInputWindow {
-                return switchToCJKVTargetWithTemporaryInputWindow(target, tisTarget: tisTarget, pid: pid)
-            } else {
-                return switchToCJKVTargetWithPreviousInputSourceShortcut(target, tisTarget: tisTarget, pid: pid)
-            }
-        case .directActivation:
-            return switchToCJKVTargetWithDirectActivation(tisTarget, expectedPID: expectedPID, origin: target.origin)
+        if strategy == .directActivation {
+            return switchToCJKVTargetWithDirectActivation(
+                tisTarget, expectedPID: expectedPID, origin: target.origin
+            )
         }
+
+        let baseline = InputSource.getCurrentInputSource()
+        let focus = groupFocus(expectedPID: expectedPID)
+        let pid = focus.pid
+        guard focus.matchesRequest else { return false }
+        // A panel can disappear during a bounce or when we activate a window,
+        // leaving the underlying app on the temporary keyboard.
+        if strategy == .previousInputSourceShortcut, focus.canUseFocusWorkarounds, let pid {
+            guard switchToCJKVTargetWithPreviousInputSourceShortcut(
+                target, tisTarget: tisTarget, baseline: baseline, pid: pid
+            ) else { return false }
+            if temporarySelection.isPending {
+                return true
+            }
+        } else {
+            let reason = strategy == .temporaryInputWindow ? "CJKV target" : "target"
+            guard selectInputSource(tisTarget, reason: reason) == noErr else { return false }
+        }
+        trackTISSelection(tisTarget, baseline: baseline, pid: pid)
+        if strategy == .temporaryInputWindow, focus.canUseFocusWorkarounds {
+            switchToCJKVTargetWithTemporaryInputWindow(
+                target, tisTarget: tisTarget, baseline: baseline, pid: pid
+            )
+        }
+        return true
     }
 
     private static func switchToCJKVTargetWithDirectActivation(
@@ -573,10 +1429,14 @@ enum InputSourceSwitcher {
         case let .failure(error):
             logger.debug { "Direct activation could not start: \(error)" }
             IndicatorDiagnostics.record("switch.directActivation prepare=\(error)")
-            guard error.allowsTISFallback,
-                  let fallbackPID, NSWorkspace.shared.frontmostApplication?.processIdentifier == fallbackPID
+            guard error.allowsTISFallback, let fallbackPID else { return false }
+            // A TIS read may block. Check the app after reading, just before selection.
+            let baseline = InputSource.getCurrentInputSource()
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == fallbackPID,
+                  selectInputSource(source, reason: "direct activation unavailable fallback") == noErr
             else { return false }
-            return selectInputSource(source, reason: "direct activation unavailable fallback") == noErr
+            trackTISSelection(source, baseline: baseline, pid: fallbackPID)
+            return true
 
         case let .success(request):
             let target = InputSource(tisInputSource: source)
@@ -603,23 +1463,83 @@ enum InputSourceSwitcher {
                 if isValid, case let .failure(error) = result {
                     logger.debug { "Direct activation failed: \(error)" }
                 }
+                @MainActor func selectFallback(baseline: InputSource, reason: String) {
+                    let accepted = selectInputSource(source, reason: reason) == noErr
+                    if accepted { trackTISSelection(source, baseline: baseline, pid: request.pid) }
+                    privateSelectionQueue.reconcileAfterDeferredSelection(
+                        accepted: accepted, origin: origin, temporarySelectionPending: temporarySelection.isPending
+                    )
+                }
                 let nextSelection = privateSelectionQueue.finish(
                     request, current: actual, result: isValid ? result : nil,
+                    trackReturn: {
+                        trackTISSelection(source, baseline: actual, pid: request.pid, tracking: .confirmed)
+                    },
+                    protect: { choice in
+                        if let pid = groupFocus(expectedPID: nil).pid { protectManualChoice(choice, pid: pid) }
+                    },
                     waitForDelivery: {
                         let remaining = max(0, request.deadline - ProcessInfo.processInfo.systemUptime)
                         DispatchQueue.main.asyncAfter(deadline: .now() + remaining) {
                             let current = InputSource.getCurrentInputSource()
-                            let next = privateSelectionQueue.release(request, current: current)
+                            let next = privateSelectionQueue.finishDeliveryWait(
+                                request, current: current, focusedPID: PrivateInputSourceSelector.keyFocusPID()
+                            ) {
+                                selectFallback(baseline: current, reason: "late selection after direct activation")
+                            }
                             performSelectionAndRefreshLayout(next)
                         }
                     }
                 ) { reason in
-                    selectInputSource(source, reason: reason)
+                    selectFallback(baseline: actual, reason: reason)
                 }
                 if pendingPrivateSelection === request { clearPrivateSelectionRequest() }
                 performSelectionAndRefreshLayout(nextSelection)
             }
             return true
+        }
+    }
+
+    private static func protectManualChoice(_ actual: InputSource, pid: pid_t, baseline: InputSource? = nil) {
+        // Protect the manual choice with the same bounded retry as a
+        // same-layout shortcut. Do not issue another selection now.
+        trackTISSelection(
+            actual.tisInputSource, baseline: baseline ?? actual, pid: pid,
+            tracking: .manual
+        )
+    }
+
+    private static func trackTISSelection(
+        _ source: TISInputSource, baseline: InputSource, pid: pid_t?, tracking: PrivateSelectionQueue<InputSource>.Tracking = .dispatched
+    ) {
+        let target = InputSource(tisInputSource: source)
+        let current = InputSource.getCurrentInputSource()
+        if let pid, privateSelectionQueue.shouldWaitForTIS(
+            target: target, baseline: baseline, current: current, pid: pid
+        ) {
+            let timeout = PrivateInputSourceSelector.deliveryTimeout
+            let id = privateSelectionQueue.waitForFallback(
+                target: target, baseline: baseline, current: current, pid: pid,
+                deadline: ProcessInfo.processInfo.systemUptime + timeout, tracking: tracking
+            )
+            scheduleTISReturn(id, source: source, pid: pid)
+        }
+    }
+
+    private static func scheduleTISReturn(
+        _ id: UUID, source: TISInputSource, pid: pid_t
+    ) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + PrivateInputSourceSelector.deliveryTimeout) {
+            guard privateSelectionQueue.fallbackID == id else { return }
+            let actual = InputSource.getCurrentInputSource()
+            let shouldReturn = privateSelectionQueue.needsReturn(id, current: actual)
+            guard privateSelectionQueue.finishFallback(id) else { return }
+            if shouldReturn, groupFocus(expectedPID: pid).pid == pid,
+               selectInputSource(source, reason: "late group selection") == noErr {
+                // The earlier request is retired. A delayed retry cannot repeat this return.
+                trackTISSelection(source, baseline: actual, pid: pid)
+            }
+            privateSelectionQueue.reconcile()
         }
     }
 
@@ -646,27 +1566,29 @@ enum InputSourceSwitcher {
         }
     }
 
+    private static func retrySelection(
+        _ target: SwitchTarget, tisTarget: TISInputSource, current: InputSource, pid: pid_t?
+    ) {
+        guard !target.matches(current), let pid, groupFocus(expectedPID: pid).pid == pid else { return }
+        guard selectInputSource(tisTarget, reason: "CJKV target mismatch fallback") == noErr else {
+            privateSelectionQueue.discardPending()
+            privateSelectionQueue.reconcile()
+            return
+        }
+        trackTISSelection(tisTarget, baseline: current, pid: pid)
+    }
+
     private static func canUseFocusWorkarounds(for pid: pid_t?) -> Bool {
         guard let pid else { return false }
-        return switchFocus(expectedPID: pid).canUseFocusWorkarounds
+        return groupFocus(expectedPID: pid).canUseFocusWorkarounds
     }
 
     private static func switchToCJKVTargetWithTemporaryInputWindow(
-        _ target: SwitchTarget,
-        tisTarget: TISInputSource,
-        pid: pid_t
-    ) -> Bool {
+        _ target: SwitchTarget, tisTarget: TISInputSource, baseline: InputSource, pid: pid_t?
+    ) {
         logger.debug { "Applying CJKV fix using temporary input window" }
-        let baseline = InputSource.getCurrentInputSource()
-        guard canUseFocusWorkarounds(for: pid) else { return false }
-        pendingWindowBaseline = baseline
-        guard selectInputSource(tisTarget, reason: "CJKV target") == noErr else {
-            pendingWindowBaseline = nil
-            return false
-        }
-        if InputSource.getCurrentInputSource() != baseline { pendingWindowBaseline = nil }
         // Selection and the subsequent layout read can outlive focus.
-        guard canUseFocusWorkarounds(for: pid) else { return true }
+        guard canUseFocusWorkarounds(for: pid) else { return }
         // A window requested while the previous one is still handing focus back takes over that wait.
         let frontmostApplication = NSWorkspace.shared.frontmostApplication
         temporaryInputWindowPreviousApplication = applicationToRestore(
@@ -687,67 +1609,28 @@ enum InputSourceSwitcher {
             showTemporaryInputWindow(for: pid)
         }
 
+        // A return to the old keyboard after a confirmed switch is a
+        // manual choice. Retry only while this selection is still outstanding.
+        guard let waiting = privateSelectionQueue.fallbackID else { return }
         scheduleWorkItem(after: temporaryInputWindowDuration + 0.05) {
             let currentInputSource = InputSource.getCurrentInputSource()
-            // Once the system has switched away, even a return to the
-            // original source can be a new manual choice.
-            guard pendingWindowBaseline == currentInputSource else { return }
-            pendingWindowBaseline = nil
-            if !target.matches(currentInputSource), canUseFocusWorkarounds(for: pid) {
-                selectInputSource(tisTarget, reason: "CJKV target mismatch fallback")
-            }
+            guard privateSelectionQueue.canRetryWindowSelection(
+                waiting, original: baseline, current: currentInputSource
+            ),
+                canUseFocusWorkarounds(for: pid) else { return }
+            retrySelection(target, tisTarget: tisTarget, current: currentInputSource, pid: pid)
         }
-        return true
     }
 
     enum BounceResult: Equatable {
         case rejected, selected, pending(UUID)
     }
 
-    struct SwitchFocus {
-        let pid: pid_t?
-        let panelPID: pid_t?
-        let matchesRequest: Bool
-        let canUseFocusWorkarounds: Bool
-
-        init(
-            expectedPID: pid_t?, keyFocus: pid_t?, frontmost: pid_t?,
-            restoring: Bool = false, previousPID: pid_t? = nil
-        ) {
-            var keyFocus = keyFocus
-            var frontmost = frontmost
-            if restoring {
-                // The window holds focus on the original app's behalf. A new
-                // frontmost app takes precedence over a stale handback.
-                let own = ProcessInfo.processInfo.processIdentifier
-                if frontmost == own { frontmost = previousPID ?? expectedPID }
-                if keyFocus == own { keyFocus = frontmost ?? previousPID ?? expectedPID }
-            }
-            pid = keyFocus ?? frontmost
-            matchesRequest = expectedPID == nil || pid == expectedPID
-            canUseFocusWorkarounds = matchesRequest && pid != nil && (frontmost == nil || frontmost == pid)
-            if let expectedPID, let keyFocus, expectedPID == frontmost, keyFocus != expectedPID {
-                panelPID = keyFocus
-            } else {
-                panelPID = nil
-            }
-        }
-    }
-
-    static func switchFocus(expectedPID: pid_t?) -> SwitchFocus {
-        SwitchFocus(
-            expectedPID: expectedPID,
-            keyFocus: PrivateInputSourceSelector.keyFocusPID(),
-            frontmost: NSWorkspace.shared.frontmostApplication?.processIdentifier,
-            restoring: isTemporaryInputWindowInProgress || isHandlingTemporaryInputWindowActivation,
-            previousPID: temporaryInputWindowPreviousPID
-        )
-    }
-
     static func beginShortcutBounce(
-        target: TISInputSource, temporary: TISInputSource, pid: pid_t? = nil,
+        target: TISInputSource, temporary: TISInputSource, baseline: InputSource? = nil, pid: pid_t? = nil,
         select: @MainActor (TISInputSource, String) -> OSStatus = { performTISSelection($0, reason: $1) },
-        isStillFocused: @MainActor () -> Bool
+        current: @MainActor () -> InputSource = { InputSource.getCurrentInputSource() },
+        isStillFocused: @MainActor () -> Bool = { true }
     ) -> BounceResult {
         // A layout read can block the scheduled return. Keep conversion
         // disabled until the real source is selected or the bounce ends.
@@ -755,18 +1638,28 @@ enum InputSourceSwitcher {
         defer {
             if !temporarySelection.isPending { layoutUpdate.send(.refresh) }
         }
+        let targetSource = InputSource(tisInputSource: target)
+        let temporarySource = InputSource(tisInputSource: temporary)
         let id = temporarySelection.begin(
-            target: InputSource(tisInputSource: target),
-            temporary: InputSource(tisInputSource: temporary),
-            baseline: InputSource.getCurrentInputSource(), pid: pid
+            target: targetSource, temporary: temporarySource, baseline: baseline, pid: pid,
+            earlier: privateSelectionQueue.delayedSelections
         )
+        // Notifications can coalesce. If both selections took effect synchronously,
+        // the next target sample can no longer be the initial selection.
         guard isStillFocused(), select(target, "CJKV target") == noErr else {
             temporarySelection.finish(id)
             return .rejected
         }
+        let reachedTarget = current() == targetSource
+        if reachedTarget { temporarySelection.reachedTarget(id) }
         guard isStillFocused(), select(temporary, "CJKV bounce") == noErr else {
             temporarySelection.finish(id)
             return .selected
+        }
+        let observed = current()
+        if observed == targetSource { temporarySelection.reachedTarget(id) }
+        if observed == temporarySource, reachedTarget || (baseline != nil && baseline != temporarySource) {
+            temporarySelection.beginReturn(id)
         }
         return .pending(id)
     }
@@ -777,9 +1670,7 @@ enum InputSourceSwitcher {
     }
 
     private static func switchToCJKVTargetWithPreviousInputSourceShortcut(
-        _ target: SwitchTarget,
-        tisTarget: TISInputSource,
-        pid: pid_t
+        _ target: SwitchTarget, tisTarget: TISInputSource, baseline: InputSource, pid: pid_t?
     ) -> Bool {
         let shortcut = getPreviousInputSourceShortcut()
         let temporary = shortcut.flatMap { _ in resolveNonCJKVSource() }
@@ -798,29 +1689,50 @@ enum InputSourceSwitcher {
         // The non-CJKV bounce is an implementation detail, not the user's choice
         // to remember for the active app while the shortcut finishes.
         let result = beginShortcutBounce(
-            target: tisTarget, temporary: nonCJKVSource, pid: pid, isStillFocused: { canUseFocusWorkarounds(for: pid) }
+            target: tisTarget, temporary: nonCJKVSource, baseline: baseline, pid: pid,
+            isStillFocused: { canUseFocusWorkarounds(for: pid) }
         )
+        guard result != .rejected else {
+            syntheticEventEndTime = 0
+            return false
+        }
         guard case let .pending(selectionID) = result else {
             syntheticEventEndTime = 0
-            return result == .selected
+            return true
         }
 
         scheduleWorkItem(after: 0.1, execute: {
-            let actual = InputSource.getCurrentInputSource()
-            guard temporarySelection.owns(selectionID), canUseFocusWorkarounds(for: pid),
-                  actual == InputSource(tisInputSource: nonCJKVSource) else {
+            guard temporarySelection.owns(selectionID) else { return }
+            guard temporarySelection.isPending else {
+                temporarySelection.finish(selectionID)
+                privateSelectionQueue.reconcile()
+                return
+            }
+            let current = InputSource.getCurrentInputSource()
+            guard canUseFocusWorkarounds(for: pid) else {
                 cancelShortcutBounce(selectionID)
                 return
             }
-            temporarySelection.beginReturn(selectionID)
+            guard temporarySelection.canPostReturn(selectionID, current: current) else {
+                // Avoid toggling away from an already selected target. Its
+                // temporary selection may still arrive after this check.
+                if target.matches(current) {
+                    privateSelectionQueue.carryBounce(temporarySelection)
+                    temporarySelection.finish(selectionID)
+                    trackTISSelection(tisTarget, baseline: current, pid: pid, tracking: .confirmed)
+                } else if privateSelectionQueue.finishBounce(&temporarySelection, id: selectionID, current: current) {
+                    retrySelection(target, tisTarget: tisTarget, current: current, pid: pid)
+                }
+                privateSelectionQueue.reconcile()
+                return
+            }
+            temporarySelection.beginReturn(selectionID, postingShortcut: true)
             triggerShortcut(previousShortcut, pid: pid, selectionID: selectionID, onFinish: { currentInputSource in
-                defer {
-                    if temporarySelection.finish(selectionID) { privateSelectionQueue.reconcile() }
+                guard privateSelectionQueue.finishBounce(&temporarySelection, id: selectionID, current: currentInputSource) else {
+                    privateSelectionQueue.reconcile()
+                    return
                 }
-                if temporarySelection.owns(selectionID), canUseFocusWorkarounds(for: pid),
-                   currentInputSource == InputSource(tisInputSource: nonCJKVSource), !target.matches(currentInputSource) {
-                    selectInputSource(tisTarget, reason: "CJKV target mismatch fallback")
-                }
+                retrySelection(target, tisTarget: tisTarget, current: currentInputSource, pid: pid)
             })
         })
         return true
@@ -895,15 +1807,45 @@ enum InputSourceSwitcher {
         return lang == "ru" || lang == "ko" || lang == "ja" || lang == "vi" || lang.hasPrefix("zh")
     }
 
-    private static func cancelPendingWorkItems() {
-        pendingWindowBaseline = nil
-        cancelPrivateSelection(current: privateSelectionQueue.isBusy ? InputSource.getCurrentInputSource() : nil)
+    static func replacePendingSelection(origin: InputSourceSelectionOrigin, with select: () -> Bool) -> Bool {
+        let previous = temporarySelection
+        // The old return remains scheduled until we know the replacement
+        // was accepted. A layout read inside select() can delay that return.
+        let wasReplacing = replacingShortcut
+        let deferLayout = previous.isPending
+        replacingShortcut = wasReplacing || deferLayout
+        defer {
+            replacingShortcut = wasReplacing
+            if deferLayout, !isLayoutChangeInProgress { layoutUpdate.send(.refresh) }
+        }
+        let suppression = syntheticEventEndTime
+        let work = pendingWorkItems
+        pendingWorkItems.removeAll()
+        let previousFallback = privateSelectionQueue.fallbackID
+        privateSelectionQueue.discardPending(
+            current: privateSelectionQueue.isBusy ? InputSource.getCurrentInputSource() : nil,
+            keepFallback: origin == .shortcut, replacing: true
+        )
+        // An automatic pane rule can replace a shortcut between its two
+        // TIS calls and the scheduled return, just like a second press.
+        privateSelectionQueue.carryBounce(previous)
+        clearPrivateSelectionRequest()
         temporarySelection.cancel()
         syntheticEventEndTime = 0
         closeTemporaryInputWindow()
-        guard !pendingWorkItems.isEmpty else { return }
-        pendingWorkItems.forEach { $0.cancel() }
-        pendingWorkItems.removeAll()
+
+        let accepted = select()
+        if accepted, let previousFallback { _ = privateSelectionQueue.finishFallback(previousFallback) }
+        if !accepted, previous.isPending {
+            // A rejected replacement leaves the original return in charge.
+            // Its work item still checks keyboard focus before switching.
+            temporarySelection = previous
+            syntheticEventEndTime = suppression
+            pendingWorkItems = work
+        } else {
+            work.forEach { $0.cancel() }
+        }
+        return accepted
     }
 
     private static func scheduleWorkItem(after delay: TimeInterval, execute work: @escaping () -> Void) {

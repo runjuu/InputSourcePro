@@ -10,6 +10,29 @@ enum InputSourceSelectionOrigin: Equatable {
 /// No AppKit, TIS, preference store or timer is ever created here.
 @MainActor
 enum SourceReconciliationCore {
+    final class SelectionOutcome<Source> {
+        // A manual return can mask a late physical delivery. Only a reducer
+        // still tracking this panel should consume the physical keyboard.
+        var manualReturnSample: (target: Source, actual: Source)?
+        var manual: Source?
+        var observedTarget = false
+        var focusedWhenObserved: Bool?
+        var afterCancellation: ((Source) -> (manual: Bool, pending: Bool))?
+
+        func reset() {
+            manualReturnSample = nil
+            manual = nil
+            observedTarget = false
+            focusedWhenObserved = nil
+            afterCancellation = nil
+        }
+    }
+
+    struct PanelSources<Source> {
+        var values: [Source] = []
+        var outcome: SelectionOutcome<Source>?
+    }
+
     enum KeyboardOwner<Context> {
         case current
         case panel(Context)
@@ -49,13 +72,14 @@ enum SourceReconciliationCore {
             context: Context, revision: UInt64, attempt: ShortcutAttempt<Source>?, published: Bool
         )?
         var awaitingShortcut: ShortcutAttempt<Source>?
+        var panelSelection: (context: Context, previous: PanelSources<Source>, target: Source)?
     }
 
     enum Action<Context, Source> {
         case start
         case appChanged(Context)
         case terminalSelection(Source)
-        case switchInputSourceByShortcut(Source)
+        case switchInputSourceByShortcut(Source, panel: Context? = nil)
         case inputSourceChanged(Source)
     }
 
@@ -183,6 +207,8 @@ enum SourceReconciliationCore {
         // An in-flight selection requires reapplying the new context's choice,
         // even when TIS still reports that choice before the old request lands.
         var prepareForContextChange: () -> (pending: Bool, confirmedShortcut: Source?) = { (false, nil) }
+        var isPanelFocused: (Context) -> Bool = { _ in false }
+        var panelSelectionSources: (() -> PanelSources<Source>)? = nil
         var keyboardOwner: (Context?) -> KeyboardOwner<Context> = { _ in .current }
         var sameApplication: (Context, Context) -> Bool = { _, _ in false }
         var shortcutContextRevision: () -> UInt64 = { 0 }
@@ -190,6 +216,7 @@ enum SourceReconciliationCore {
         var isPublishedContext: (Context) -> Bool = { _ in true }
         var noteEarlyShortcut: (Context) -> Void = { _ in }
         var pendingShortcut: () -> ShortcutAttempt<Source>? = { nil }
+        var prepareForPanelHandback: () -> Void = {}
     }
 
     /// Precisely mirrors R3 equality: source identity always matters, even at nil context.
@@ -268,6 +295,26 @@ enum SourceReconciliationCore {
                 if let settled = resolveShortcut(attempt, for: app, actual: deps.readActual()) { return settled }
                 // Only the old keyboard is visible. Resolve the pane's rule.
             }
+            if let panel = state.panelSelection {
+                if !deps.isPanelFocused(panel.context) {
+                    deps.prepareForPanelHandback()
+                } else if !deps.keyboardOwner(app).isCurrent {
+                    // A synchronous shortcut can finish before navigation
+                    // sees its first notification. A return to the old layout
+                    // after dismissal is then a new choice.
+                    var latest = panel
+                    let pending = deps.panelSelectionSources?() ?? PanelSources()
+                    if !pending.values.isEmpty {
+                        latest.previous = pending
+                    } else if panel.previous.outcome == nil, deps.readActual() == panel.target {
+                        latest.previous = PanelSources()
+                    }
+                    return Snapshot(
+                        appKind: app, inputSource: state.inputSource, inputSourceChangeReason: deps.noChanges,
+                        awaitingFocus: true, shortcutOwner: state.shortcutOwner, panelSelection: latest
+                    )
+                }
+            }
             // A terminal can leave before its first report. Only the
             // published app may remember a confirmed shortcut on departure.
             if let owner = state.shortcutOwner, owner.published, owner.attempt == nil,
@@ -286,7 +333,7 @@ enum SourceReconciliationCore {
                 if let settled = resolveShortcut(attempt, for: app, actual: deps.readActual()) { return settled }
             }
             let (hasPendingSelection, confirmedShortcut) = deps.prepareForContextChange()
-            if state.shortcutOwner == nil, let previous = state.appKind,
+            if state.panelSelection == nil, let previous = state.appKind,
                let confirmedShortcut, confirmedShortcut != state.inputSource {
                 deps.cache(previous, confirmedShortcut, .observation)
             }
@@ -320,8 +367,10 @@ enum SourceReconciliationCore {
                     if (pending ?? attempt).isRollback(source), source != attempt.target {
                         // Keep the attempt until the pane resolves. Returning
                         // to the underlying app instead ends the panel choice.
-                        if let app = state.appKind, deps.keyboardOwner(app).isCurrent,
-                           !deps.sameApplication(owner.context, app) {
+                        // An active panel record also tracks calls that can
+                        // arrive after dismissal. Let it handle the handback.
+                        if state.panelSelection == nil, let app = state.appKind,
+                           deps.keyboardOwner(app).isCurrent, !deps.sameApplication(owner.context, app) {
                             state.shortcutOwner = nil
                             if state.awaitingFocus { return reduce(state, .appChanged(app), deps: deps) }
                             return Snapshot(appKind: app, inputSource: source, inputSourceChangeReason: deps.system)
@@ -336,6 +385,79 @@ enum SourceReconciliationCore {
                         appKind: app, inputSource: source,
                         inputSourceChangeReason: source == state.inputSource ? state.inputSourceChangeReason : deps.system,
                         shortcutOwner: state.shortcutOwner
+                    )
+                }
+            }
+            if var panel = state.panelSelection {
+                var focused = deps.isPanelFocused(panel.context)
+                var owner = state.shortcutOwner
+                if !focused, let app = state.appKind {
+                    switch deps.keyboardOwner(app) {
+                    case .current:
+                        deps.prepareForPanelHandback()
+                    case let .panel(next):
+                        // Keep the old panel's outstanding deliveries when
+                        // another panel takes over without an app change.
+                        focused = true
+                        owner = nil
+                        panel.context = next
+                    case .otherApp, .unavailable:
+                        return state
+                    }
+                }
+                // A receive timeout can report the previous layout and then
+                // deliver the panel target before the next app is published.
+                let outcome = panel.previous.outcome
+                let physical = outcome?.manualReturnSample.flatMap { $0.target == source ? $0.actual : nil }
+                let source = physical ?? source
+                if let outcome, outcome.observedTarget, outcome.focusedWhenObserved == nil {
+                    outcome.focusedWhenObserved = focused
+                }
+                let manual = outcome?.manual == source
+                // The panel can disappear between a TIS observation and
+                // the reply that identifies the observation as manual.
+                if let observation = outcome?.afterCancellation?(source) {
+                    // A dismissed panel can still have earlier TIS requests
+                    // in flight. Only those deliveries belong to the panel.
+                    let choice = manual
+                        ? !(outcome?.focusedWhenObserved ?? focused)
+                        : observation.manual && !focused && source != state.inputSource
+                    outcome?.manual = nil
+                    if state.awaitingFocus, !focused, !choice, let app = state.appKind {
+                        return reduce(state, .appChanged(app), deps: deps)
+                    }
+                    if choice, let app = state.appKind { deps.cache(app, source, .observation) }
+                    let latest = observation.pending ? panel : (panel.context, PanelSources<Source>(), source)
+                    return Snapshot(
+                        appKind: state.appKind, inputSource: source,
+                        inputSourceChangeReason: source == state.inputSource && !choice ? state.inputSourceChangeReason : deps.system,
+                        awaitingFocus: state.awaitingFocus && !choice,
+                        shortcutOwner: focused ? owner : nil,
+                        panelSelection: focused || observation.pending ? latest : nil
+                    )
+                }
+                let belongsToSwitch = source == panel.target || panel.previous.values.contains(source)
+                if focused || belongsToSwitch || source == state.inputSource {
+                    // A delayed panel selection is not a new manual choice.
+                    if state.awaitingFocus, !focused, let app = state.appKind {
+                        return reduce(state, .appChanged(app), deps: deps)
+                    }
+                    // Once the panel has settled, a manual return to an earlier
+                    // source after dismissal belongs to the underlying app.
+                    let pending = deps.panelSelectionSources?() ?? PanelSources()
+                    let settled = pending.values.isEmpty && source == panel.target
+                    var latest = panel
+                    if manual || !belongsToSwitch || settled {
+                        latest = (panel.context, PanelSources(), source)
+                    } else if !pending.values.isEmpty {
+                        latest.previous = pending
+                    }
+                    return Snapshot(
+                        appKind: state.appKind, inputSource: source,
+                        inputSourceChangeReason: source == state.inputSource ? state.inputSourceChangeReason : deps.system,
+                        awaitingFocus: state.awaitingFocus,
+                        shortcutOwner: focused ? owner : nil,
+                        panelSelection: focused || !pending.values.isEmpty ? latest : nil
                     )
                 }
             }
@@ -373,33 +495,45 @@ enum SourceReconciliationCore {
                 return state
             }
         case let .terminalSelection(source):
-            guard deps.keyboardOwner(state.appKind).isCurrent,
-                  deps.select(source, state.appKind, .automatic) else { return state }
+            guard deps.keyboardOwner(state.appKind).isCurrent else { return state }
+            if state.panelSelection != nil { deps.prepareForPanelHandback() }
+            guard deps.select(source, state.appKind, .automatic) else { return state }
             return update(state.appKind, source, deps.shortcut)
-        case let .switchInputSourceByShortcut(source):
+        case let .switchInputSourceByShortcut(source, panel):
             // A terminal probe may delay publication of the actual owner.
             // A global shortcut still belongs to the app with keyboard focus.
             let unpublishedOwner: Context?
             let focus = deps.keyboardOwner(state.appKind)
             switch focus {
             case .current:
-                unpublishedOwner = state.appKind.flatMap { deps.isResolvingContext($0) ? $0 : nil }
+                unpublishedOwner = panel ?? state.panelSelection.flatMap {
+                    deps.isPanelFocused($0.context) ? $0.context : nil
+                } ?? state.appKind.flatMap { deps.isResolvingContext($0) ? $0 : nil }
             case let .panel(context), let .otherApp(context):
                 unpublishedOwner = context
             case .unavailable:
                 return state
             }
+            if unpublishedOwner == nil, state.panelSelection != nil { deps.prepareForPanelHandback() }
             let revision = deps.shortcutContextRevision()
             guard deps.select(source, unpublishedOwner ?? state.appKind, .shortcut) else { return state }
             if let unpublishedOwner {
                 deps.noteEarlyShortcut(unpublishedOwner)
                 // A panel handoff can leave the previous program published
                 // under the same PID while the terminal probe is running.
-                let published = focus.isCurrent
+                let published = focus.isCurrent && panel == nil
                     && deps.isResolvingContext(unpublishedOwner) && deps.isPublishedContext(unpublishedOwner)
+                // A bounce may still be pending outside the private queue.
+                // Once both are settled, a return to the prior layout is manual.
+                let attempt = deps.pendingShortcut()
+                var previous = deps.panelSelectionSources?() ?? PanelSources()
+                if previous.values.isEmpty, !state.awaitingFocus, attempt != nil || deps.panelSelectionSources == nil {
+                    previous.values = [state.inputSource]
+                }
                 return Snapshot(
                     appKind: state.appKind, inputSource: source, inputSourceChangeReason: deps.shortcut,
-                    awaitingFocus: state.awaitingFocus, shortcutOwner: (unpublishedOwner, revision, deps.pendingShortcut(), published)
+                    awaitingFocus: state.awaitingFocus, shortcutOwner: (unpublishedOwner, revision, attempt, published),
+                    panelSelection: (unpublishedOwner, previous, source)
                 )
             }
             // A browser can still be waiting for its first page. Only a
@@ -428,7 +562,11 @@ enum SourceReconciliationCore {
                 guard let deps = dependencies() else { return current }
                 return reduce(current, action, deps: deps)
             }
-            .removeDuplicates(by: { same($0, $1, sameContext: sameContext) })
+            .removeDuplicates { previous, current in
+                // Handing the same layout back from a panel also ends shortcut ownership.
+                if previous.shortcutOwner != nil && current.shortcutOwner == nil { return false }
+                return same(previous, current, sameContext: sameContext)
+            }
             .eraseToAnyPublisher()
     }
 
