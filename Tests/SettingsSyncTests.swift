@@ -1944,6 +1944,14 @@ final class SettingsSyncTests: XCTestCase {
     }
 
     func testRemoteShortcutDeletionSurvivesConcurrentLocalRuleChange() throws {
+        try checkRemoteShortcutDeletion(automatic: false)
+    }
+
+    func testAutomaticSyncPreservesLocalRulesWhenRemoteShortcutIsDeleted() throws {
+        try checkRemoteShortcutDeletion(automatic: true)
+    }
+
+    private func checkRemoteShortcutDeletion(automatic: Bool) throws {
         let vm = try makePreferencesVM()
         let sync = makeSyncManager(for: vm, debounceInterval: 10)
         defer { sync.stopSyncing() }
@@ -1963,11 +1971,152 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(KeyboardShortcuts.getShortcut(for: .init(id)), shortcut)
         vm.update { $0.isEnableURLSwitchForSafari = true }
         try PreferencesVM.encodeSettingsBackup(local).write(to: url, options: .atomic)
-        sync.syncNow()
+        if automatic {
+            sync.performIncomingSync()
+        } else {
+            sync.syncNow()
+        }
 
         XCTAssertNil(KeyboardShortcuts.getShortcut(for: .init(id)))
         let saved = try vm.readSettingsBackup(from: url)
         XCTAssertNil(saved.keyboardShortcuts[id])
         XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
+    }
+
+    func testRestoringMissingDirectoryRetriesPendingLocalChanges() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let folder = tempDirectory.appendingPathComponent("linked", isDirectory: true)
+        let offline = tempDirectory.appendingPathComponent("offline", isDirectory: true)
+        let url = folder.appendingPathComponent("settings.json")
+        vm.update(undoable: false) { $0.indicatorOpacity = 0.8 }
+        try sync.link(url: url, resolution: .createNew)
+
+        try FileManager.default.moveItem(at: folder, to: offline)
+        XCTAssertEqual(sync.performIncomingSync(), .failed)
+        vm.update { $0.indicatorOpacity = 0.4 }
+        XCTAssertEqual(sync.flushOutgoingSync(), .failed)
+        try FileManager.default.moveItem(at: offline, to: folder)
+        sync.performIncomingSync()
+
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.4)
+        XCTAssertEqual(try vm.readSettingsBackup(from: url).preferences.indicatorOpacity, 0.4)
+    }
+
+    func testDeferredScopeImportSurvivesRestartWithOtherEdits() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        let placeholder = SettingsSyncManager.iCloudPlaceholderURL(for: url)
+        vm.update(undoable: false) {
+            $0.isEnableURLSwitchForSafari = false
+            $0.indicatorOpacity = 0.8
+        }
+        try sync.link(url: url, resolution: .createNew)
+        sync.setScope(.indicatorAndAppearance, enabled: false)
+        try FileManager.default.moveItem(at: url, to: placeholder)
+        vm.update {
+            $0.isEnableURLSwitchForSafari = true
+            $0.indicatorOpacity = 0.4
+        }
+        sync.setScope(.indicatorAndAppearance, enabled: true)
+        sync.flushPendingAndStop()
+        try FileManager.default.moveItem(at: placeholder, to: url)
+
+        let reopened = makeSyncManager(for: vm)
+        defer { reopened.stopSyncing() }
+        reopened.start()
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.8)
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(saved.preferences.indicatorOpacity, 0.8)
+        XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
+    }
+
+    func testRecreationAfterRestartDoesNotPublishDisabledRules() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm)
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) { $0.isEnableURLSwitchForSafari = false }
+        try sync.link(url: url, resolution: .createNew)
+        sync.setScope(.rulesAndShortcuts, enabled: false)
+        vm.update { $0.isEnableURLSwitchForSafari = true }
+        sync.flushPendingAndStop()
+        try FileManager.default.removeItem(at: url)
+
+        let reopened = makeSyncManager(for: vm)
+        defer { reopened.stopSyncing() }
+        reopened.start()
+        XCTAssertEqual(reopened.syncNow(), .synced)
+        XCTAssertEqual(try vm.readSettingsBackup(from: url).preferences.isEnableURLSwitchForSafari, false)
+        XCTAssertTrue(vm.preferences.isEnableURLSwitchForSafari)
+    }
+
+    func testRestoringAccessibilityWhileWaitingForCloudPreservesEnhancedMode() throws {
+        let vm = try makePreferencesVM()
+        vm.permissionsVM.isAccessibilityEnabled = true
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        let placeholder = SettingsSyncManager.iCloudPlaceholderURL(for: url)
+        sync.setScope(.generalAndSystem, enabled: true)
+        vm.update(undoable: false) { $0.isEnhancedModeEnabled = true }
+        try sync.link(url: url, resolution: .createNew)
+
+        try FileManager.default.moveItem(at: url, to: placeholder)
+        vm.permissionsVM.isAccessibilityEnabled = false
+        vm.disableEnhancedModeIfUnavailable()
+        XCTAssertFalse(vm.preferences.isEnhancedModeEnabled)
+        XCTAssertEqual(sync.flushOutgoingSync(), .syncing)
+
+        vm.permissionsVM.isAccessibilityEnabled = true
+        try FileManager.default.moveItem(at: placeholder, to: url)
+        sync.performIncomingSync()
+
+        XCTAssertTrue(vm.preferences.isEnhancedModeEnabled)
+        XCTAssertEqual(try vm.readSettingsBackup(from: url).preferences.isEnhancedModeEnabled, true)
+    }
+
+    func testRelinkingToCorruptCloudDownloadSavesPendingEditToOriginalFile() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let original = tempDirectory.appendingPathComponent("original.json")
+        let replacement = tempDirectory.appendingPathComponent("replacement.json")
+        let placeholder = SettingsSyncManager.iCloudPlaceholderURL(for: replacement)
+        vm.update(undoable: false) { $0.indicatorOpacity = 0.8 }
+        try sync.link(url: original, resolution: .createNew)
+        try Data("incomplete".utf8).write(to: placeholder)
+
+        vm.update { $0.indicatorOpacity = 0.4 }
+        try sync.link(url: replacement, resolution: .loadFromFile)
+        try FileManager.default.moveItem(at: placeholder, to: replacement)
+        XCTAssertEqual(sync.performIncomingSync(), .failed)
+
+        XCTAssertEqual(try vm.readSettingsBackup(from: original).preferences.indicatorOpacity, 0.4)
+    }
+
+    func testEnablingSystemSyncKeepsPendingSafariEditWithLegacyTerminalRules() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        let data = try vm.exportSettingsBackupData()
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var preferences = try XCTUnwrap(json["preferences"] as? [String: Any])
+        preferences["terminalRules"] = [["program": "nvim"]]
+        preferences["isEnableURLSwitchForSafari"] = false
+        json["preferences"] = preferences
+        try JSONSerialization.data(withJSONObject: json).write(to: url)
+        try sync.link(url: url, resolution: .loadFromFile)
+
+        vm.update { $0.isEnableURLSwitchForSafari = true }
+        sync.setScope(.generalAndSystem, enabled: true)
+        sync.syncNow()
+
+        XCTAssertTrue(vm.preferences.isEnableURLSwitchForSafari)
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
+        XCTAssertEqual(saved.preferences.terminalRules?.map(\.program), ["nvim"])
     }
 }
