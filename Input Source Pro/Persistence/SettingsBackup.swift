@@ -347,7 +347,23 @@ struct SettingsBackupPreferences: Codable, Equatable {
         }
     }
 
-    private mutating func copyFields(for scope: SettingsSyncScope, from source: Self, includingNil: Bool) {
+    fileprivate var inputSourceRules: Self {
+        var rules = Self()
+        rules.copyFields(for: .rulesAndShortcuts, from: self, includingNil: true, includingShortcuts: false)
+        rules.terminalRules = terminalRules?.map { rule in
+            var comparable = rule
+            comparable.createdAt = Date(timeIntervalSinceReferenceDate: 0)
+            return comparable
+        }
+        return rules
+    }
+
+    private mutating func copyFields(
+        for scope: SettingsSyncScope,
+        from source: Self,
+        includingNil: Bool,
+        includingShortcuts: Bool = true
+    ) {
         func copy<Value>(_ path: WritableKeyPath<Self, Value?>) {
             let value = source[keyPath: path]
             if includingNil || value != nil {
@@ -374,21 +390,6 @@ struct SettingsBackupPreferences: Codable, Equatable {
 
         case .rulesAndShortcuts:
             copy(\.browserAddressDefaultKeyboardId)
-            copy(\.shortcutOwnerIDs)
-            copy(\.shortcutTriggerMode)
-            copy(\.singleModifierTrigger)
-            copy(\.shortcutModeInputSourceMapping)
-            copy(\.shortcutModeGroupMapping)
-            copy(\.singleModifierTriggerInputSourceMapping)
-            copy(\.singleModifierTriggerGroupMapping)
-            copy(\.singleModifierInputSourceMapping)
-            copy(\.singleModifierGroupMapping)
-            copy(\.functionKeysToggleShortcutMode)
-            copy(\.functionKeysToggleSingleModifierTrigger)
-            copy(\.functionKeysToggleModifierCombo)
-            copy(\.showCurrentInputSourceShortcutMode)
-            copy(\.showCurrentInputSourceSingleModifierTrigger)
-            copy(\.showCurrentInputSourceModifierCombo)
             copy(\.isEnableURLSwitchForSafari)
             copy(\.isEnableURLSwitchForSafariTechnologyPreview)
             copy(\.isEnableURLSwitchForChrome)
@@ -413,6 +414,23 @@ struct SettingsBackupPreferences: Codable, Equatable {
             copy(\.isEnableURLSwitchForEgoLite)
             copy(\.terminalRules)
             copy(\.enabledTerminals)
+
+            guard includingShortcuts else { return }
+            copy(\.shortcutOwnerIDs)
+            copy(\.shortcutTriggerMode)
+            copy(\.singleModifierTrigger)
+            copy(\.shortcutModeInputSourceMapping)
+            copy(\.shortcutModeGroupMapping)
+            copy(\.singleModifierTriggerInputSourceMapping)
+            copy(\.singleModifierTriggerGroupMapping)
+            copy(\.singleModifierInputSourceMapping)
+            copy(\.singleModifierGroupMapping)
+            copy(\.functionKeysToggleShortcutMode)
+            copy(\.functionKeysToggleSingleModifierTrigger)
+            copy(\.functionKeysToggleModifierCombo)
+            copy(\.showCurrentInputSourceShortcutMode)
+            copy(\.showCurrentInputSourceSingleModifierTrigger)
+            copy(\.showCurrentInputSourceModifierCombo)
 
         case .indicatorAndAppearance:
             copy(\.isShowCapsLockStatus)
@@ -903,6 +921,7 @@ extension PreferencesVM {
                 didReplaceRecords = true
             }
 
+            let previousRules = SettingsBackupPreferences(preferences).inputSourceRules
             update { backup.preferences.apply(to: &$0, scopes: scopes, allowEnhancedMode: allowEnhancedMode) }
             migrateShortcutPreferencesIfNeed()
 
@@ -912,8 +931,10 @@ extension PreferencesVM {
             if didReplaceRecords {
                 mainStorage.refresh()
             }
-            clearKeyboardCache()
-            notifyRuntimeRulesChanged()
+            if didReplaceRecords || previousRules != SettingsBackupPreferences(preferences).inputSourceRules {
+                clearKeyboardCache()
+                notifyRuntimeRulesChanged()
+            }
         } else {
             update { backup.preferences.apply(to: &$0, scopes: scopes, allowEnhancedMode: allowEnhancedMode) }
         }
