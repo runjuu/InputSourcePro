@@ -485,7 +485,12 @@ extension ApplicationVM {
     func keyboardRule(for kind: AppKind) -> PreferencesVM.AppAutoSwitchKeyboardStatus? {
         // After the deadline only continuesKeyboardChoiceAfterUpdate may
         // claim the saved focus. An ordinary activation applies its rule.
-        if focusBeforeUpdate?.phase == .timedOut { focusBeforeUpdate = nil }
+        if focusBeforeUpdate?.phase == .timedOut {
+            // A multiplexer client can appear before its inner pane. Apply
+            // the fallback rule, but keep tracking choices until it answers.
+            if !isWaitingForKeyboardContext(for: kind) { focusBeforeUpdate = nil }
+            return preferencesVM.getAppAutoSwitchKeyboard(kind)
+        }
         guard !shouldPreserveKeyboardAfterUpdate(for: kind) else { return nil }
         return preferencesVM.getAppAutoSwitchKeyboard(kind)
     }
@@ -769,9 +774,11 @@ extension ApplicationVM {
             // context change should apply another rule over this choice.
             if isWaitingForKeyboardContext(for: context) {
                 focusBeforeUpdate?.hasNewKeyboard = true
-            } else {
-                focusBeforeUpdate = nil
+                // Reconciliation caches the choice when the saved context
+                // is confirmed. The provisional shell may have its own rule.
+                return
             }
+            focusBeforeUpdate = nil
         }
         let previous = paneKeyboard
         paneKeyboard = nil
