@@ -561,10 +561,17 @@ struct SettingsBackupPreferences: Codable, Equatable {
     }
 }
 
+private func backupTimestamp(_ date: Date?) -> (Date?, TimeInterval?) {
+    guard let timestamp = date?.timeIntervalSinceReferenceDate else { return (nil, nil) }
+    let seconds = timestamp.rounded(.down)
+    return (Date(timeIntervalSinceReferenceDate: seconds), timestamp == seconds ? nil : timestamp - seconds)
+}
+
 struct SettingsBackupAppRule: Codable {
     let bundleId: String?
     let bundleName: String?
     let createdAt: Date?
+    private let createdAtFraction: TimeInterval?
     let disabled: Bool?
     let doNotRestoreKeyboard: Bool?
     let doRestoreKeyboard: Bool?
@@ -578,7 +585,7 @@ struct SettingsBackupAppRule: Codable {
     init(_ rule: AppRule) {
         bundleId = rule.bundleId
         bundleName = rule.bundleName
-        createdAt = rule.createdAt
+        (createdAt, createdAtFraction) = backupTimestamp(rule.createdAt)
         disabled = rule.disabled
         doNotRestoreKeyboard = rule.doNotRestoreKeyboard
         doRestoreKeyboard = rule.doRestoreKeyboard
@@ -596,6 +603,7 @@ struct SettingsBackupAppRule: Codable {
         bundleId = try container.decodeIfPresent(String.self, forKey: .bundleId)
         bundleName = try container.decodeIfPresent(String.self, forKey: .bundleName)
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
+        createdAtFraction = try container.decodeIfPresent(TimeInterval.self, forKey: .createdAtFraction)
         disabled = try container.decodeIfPresent(Bool.self, forKey: .disabled)
         forceEnglishPunctuation = try container.decodeIfPresent(Bool.self, forKey: .forceEnglishPunctuation)
         functionKeyModeRaw = try container.decodeIfPresent(String.self, forKey: .functionKeyModeRaw)
@@ -625,6 +633,7 @@ struct SettingsBackupAppRule: Codable {
         try container.encodeIfPresent(bundleId, forKey: .bundleId)
         try container.encodeIfPresent(bundleName, forKey: .bundleName)
         try container.encodeIfPresent(createdAt, forKey: .createdAt)
+        try container.encodeIfPresent(createdAtFraction, forKey: .createdAtFraction)
         try container.encodeIfPresent(disabled, forKey: .disabled)
         try container.encodeIfPresent(doNotRestoreKeyboard, forKey: .doNotRestoreKeyboard)
         try container.encodeIfPresent(doRestoreKeyboard, forKey: .doRestoreKeyboard)
@@ -640,7 +649,7 @@ struct SettingsBackupAppRule: Codable {
         let rule = AppRule(context: context)
         rule.bundleId = bundleId
         rule.bundleName = bundleName
-        rule.createdAt = createdAt
+        rule.createdAt = createdAt?.addingTimeInterval(createdAtFraction ?? 0)
         rule.disabled = disabled ?? false
         rule.forceEnglishPunctuation = forceEnglishPunctuation ?? false
         rule.functionKeyModeRaw = functionKeyModeRaw
@@ -656,6 +665,7 @@ struct SettingsBackupAppRule: Codable {
         case bundleId
         case bundleName
         case createdAt
+        case createdAtFraction
         case disabled
         case doNotRestoreKeyboard
         case doRestoreKeyboard
@@ -741,11 +751,12 @@ struct SettingsBackupKeyboardConfig: Codable {
 
 struct SettingsBackupHotKeyGroup: Codable {
     let createdAt: Date?
+    private let createdAtFraction: TimeInterval?
     let id: String?
     let inputSourceIds: String?
 
     init(_ group: HotKeyGroup) {
-        createdAt = group.createdAt
+        (createdAt, createdAtFraction) = backupTimestamp(group.createdAt)
         id = group.id
         inputSourceIds = group.inputSourceIds
     }
@@ -754,7 +765,7 @@ struct SettingsBackupHotKeyGroup: Codable {
         guard let inputSourceIds = normalizedInputSourceIds else { return }
 
         let group = HotKeyGroup(context: context)
-        group.createdAt = createdAt
+        group.createdAt = createdAt?.addingTimeInterval(createdAtFraction ?? 0)
         group.id = normalizedID ?? UUID().uuidString
         group.inputSourceIds = inputSourceIds
     }
@@ -929,7 +940,7 @@ extension SettingsBackup {
     }
 
     func semanticHash(scopes: Set<SettingsSyncScope> = Set(SettingsSyncScope.allCases)) throws -> String {
-        let scoped: SettingsBackup
+        var scoped: SettingsBackup
         if scopes.count == SettingsSyncScope.allCases.count {
             scoped = self
         } else {
@@ -945,6 +956,9 @@ extension SettingsBackup {
                 keyboardShortcuts: [:]
             )
             scoped = empty.merging(from: self, scopes: scopes)
+        }
+        if scoped.preferences.isAutoAppearanceMode == true {
+            scoped.preferences.appearanceMode = nil
         }
 
         let encoder = JSONEncoder()
@@ -1022,13 +1036,10 @@ private extension PreferencesVM {
     }
 
     func fetchAppRules() throws -> [AppRule] {
-        let request = AppRule.fetchRequest()
-        request.sortDescriptors = [
-            NSSortDescriptor(key: "createdAt", ascending: true),
-            NSSortDescriptor(key: "bundleId", ascending: true),
-            NSSortDescriptor(key: "url", ascending: true),
-        ]
-        return try container.viewContext.fetch(request)
+        try container.viewContext.fetch(AppRule.fetchRequest()).sorted {
+            ($0.createdAt ?? .distantPast, $0.bundleId ?? "", $0.url?.absoluteString ?? "")
+                < ($1.createdAt ?? .distantPast, $1.bundleId ?? "", $1.url?.absoluteString ?? "")
+        }
     }
 
     func fetchBrowserRules() throws -> [BrowserRule] {
