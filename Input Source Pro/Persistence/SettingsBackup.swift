@@ -571,19 +571,33 @@ struct SettingsBackupAppRule: Codable {
     let bundleId: String?
     let bundleName: String?
     let createdAt: Date?
-    private let createdAtFraction: TimeInterval?
-    let disabled: Bool?
-    let doNotRestoreKeyboard: Bool?
-    let doRestoreKeyboard: Bool?
-    let forceEnglishPunctuation: Bool?
+    private var createdAtFraction: TimeInterval?
+    private(set) var disabled: Bool?
+    private(set) var doNotRestoreKeyboard: Bool?
+    private(set) var doRestoreKeyboard: Bool?
+    private(set) var forceEnglishPunctuation: Bool?
     let functionKeyModeRaw: String?
-    let hideIndicator: Bool?
+    private(set) var hideIndicator: Bool?
     let inputSourceId: String?
-    let removed: Bool?
+    private(set) var removed: Bool?
     let url: URL?
 
     fileprivate var sortKey: (Date, TimeInterval, String, String) {
         (createdAt ?? .distantPast, createdAtFraction ?? 0, bundleId ?? "", url?.absoluteString ?? "")
+    }
+
+    fileprivate var normalizedForImport: Self {
+        var rule = self
+        if createdAtFraction == 0 {
+            rule.createdAtFraction = nil
+        }
+        rule.disabled = disabled ?? false
+        rule.doNotRestoreKeyboard = doNotRestoreKeyboard ?? false
+        rule.doRestoreKeyboard = doRestoreKeyboard ?? false
+        rule.forceEnglishPunctuation = forceEnglishPunctuation ?? false
+        rule.hideIndicator = hideIndicator ?? false
+        rule.removed = removed ?? false
+        return rule
     }
 
     init(_ rule: AppRule) {
@@ -686,27 +700,32 @@ struct SettingsBackupAppRule: Codable {
 struct SettingsBackupBrowserRule: Codable {
     let createdAt: Date?
     private var createdAtFraction: TimeInterval?
-    let disabled: Bool?
-    let forceEnglishPunctuation: Bool?
+    private(set) var disabled: Bool?
+    private(set) var forceEnglishPunctuation: Bool?
     let friendlyName: String?
     let functionKeyModeRaw: String?
-    let hideIndicator: Bool?
+    private(set) var hideIndicator: Bool?
     let inputSourceId: String?
-    let isHostKeyboardOverride: Bool?
+    private(set) var isHostKeyboardOverride: Bool?
     let keyboardRestoreStrategyRaw: String?
     let sample: String?
-    let typeValue: Int32?
+    private(set) var typeValue: Int32?
     let value: String?
 
     fileprivate var sortKey: (Date, TimeInterval, String, Int32) {
         (createdAt ?? .distantPast, createdAtFraction ?? 0, value ?? "", typeValue ?? BrowserRuleType.domainSuffix.rawValue)
     }
 
-    fileprivate var normalizedTimestamp: Self {
+    fileprivate var normalizedForImport: Self {
         var rule = self
         if createdAtFraction == 0 {
             rule.createdAtFraction = nil
         }
+        rule.disabled = disabled ?? false
+        rule.forceEnglishPunctuation = forceEnglishPunctuation ?? false
+        rule.hideIndicator = hideIndicator ?? false
+        rule.isHostKeyboardOverride = isHostKeyboardOverride ?? false
+        rule.typeValue = typeValue ?? BrowserRuleType.domainSuffix.rawValue
         return rule
     }
 
@@ -923,8 +942,8 @@ extension SettingsBackup {
             app: app,
             exportedAt: exportedAt,
             preferences: preferences,
-            appRules: appRules.sorted { $0.sortKey < $1.sortKey },
-            browserRules: browserRules.map(\.normalizedTimestamp).sorted { $0.sortKey < $1.sortKey },
+            appRules: appRules.map(\.normalizedForImport).sorted { $0.sortKey < $1.sortKey },
+            browserRules: browserRules.map(\.normalizedForImport).sorted { $0.sortKey < $1.sortKey },
             keyboardConfigs: keyboardConfigs.sorted { ($0.id ?? "") < ($1.id ?? "") },
             hotKeyGroups: hotKeyGroups.sorted { $0.sortKey < $1.sortKey },
             keyboardShortcuts: keyboardShortcuts
