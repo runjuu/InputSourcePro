@@ -36,12 +36,7 @@ final class ApplicationVM: ObservableObject {
     private let terminalProgramChanges = PassthroughSubject<Terminal, Never>()
     private let terminalPaneFocus = PassthroughSubject<pid_t, Never>()
     private let terminalFieldChanges = PassthroughSubject<Void, Never>()
-    private enum TerminalField {
-        case waitingForPanel, waitingForField, panel
-        case secondary, settlingPane, pane, checkingSession, settledSession
-
-        var isPanelTransition: Bool { self == .panel || self == .waitingForField }
-    }
+    private enum TerminalField { case panel, secondary, settlingPane, pane, checkingSession, settledSession }
     private var pendingTerminalField: (phase: TerminalField, showHint: Bool)?
 
     struct TerminalFocus {
@@ -762,24 +757,18 @@ extension ApplicationVM {
         if !initialPanel || earlyShortcut?.pid != pid, pickedApplication.value?.app.processIdentifier != getpid() {
             terminalFocusInvalidated.send(())
         }
-        let earlyField: Bool?
-        switch pendingTerminalField?.phase {
-        case .waitingForPanel, .checkingSession, .settlingPane, .pane:
-            earlyField = pendingTerminalField?.showHint
-        default:
-            earlyField = nil
-        }
         pendingTerminalField = nil
         terminalFocusDidChange(paneMayHaveChanged: !initialPanel)
         for (app, isFocused) in [(preferencesVM.terminalPanel, false), (panel, true)] {
             guard let app, let terminal = Terminal(app) else { continue }
             TerminalProcess.queue.async { terminal.setPanelFocused(isFocused) }
             awaitTerminalProgram(terminal)
-            // Match one field notification to one same-process panel
-            // transition, whichever arrives first. A split has no pane ID.
+            // The two AX observers can report the field before or after
+            // panel detection. The confirmed transition itself identifies
+            // the new field even when a Ghostty split has no pane ID.
             if terminal == .ghostty, watchedTerminalApp == app, appKind?.getApp() == app,
                environment.frontmostApplication() == app {
-                pendingTerminalField = (earlyField == nil ? .waitingForField : .panel, earlyField ?? true)
+                pendingTerminalField = (.panel, true)
             }
             // A panel and its window share one subscription. Keep the keyboard
             // context until the probe answers, but drop the old program's punctuation now.
@@ -999,7 +988,7 @@ extension ApplicationVM {
             shortcutContextRevision &+= 1
             if pendingTerminalLookup != nil {
                 pendingTerminalLookup = PendingTerminalLookup()
-                if pendingTerminalField?.phase.isPanelTransition != true { pendingTerminalField = nil }
+                if pendingTerminalField?.phase != .panel { pendingTerminalField = nil }
             }
         }
         terminalFocusRevision &+= 1
@@ -1404,7 +1393,7 @@ extension ApplicationVM {
         // The first pane can still be pending after the generic app is published
         // or a panel hands focus back to its own window. A badge for the app
         // we just left must not suppress the incoming terminal's hint.
-        if pendingTerminalLookup != nil, appKind?.getApp() == watchedTerminalApp, pendingTerminalField?.phase.isPanelTransition != true {
+        if pendingTerminalLookup != nil, appKind?.getApp() == watchedTerminalApp, pendingTerminalField?.phase != .panel {
             pendingTerminalField = (.pane, false)
         } else {
             pendingTerminalField?.showHint = false
@@ -1419,11 +1408,6 @@ extension ApplicationVM {
     /// Check the program even when returning from Find to the very same shell.
     func shouldShowFieldImmediately(in app: NSRunningApplication, secondary: Bool, returning: Bool) -> Bool {
         guard watchedTerminalApp == app, let terminal = Terminal(app) else { return true }
-        if pendingTerminalField?.phase == .waitingForField {
-            pendingTerminalField?.phase = .panel
-            if !isResolvingTerminal(app) { terminalFieldChanges.send(()) }
-            return false
-        }
         guard !isResolvingTerminal(app) else { return false }
         pendingTerminalField = nil
         // Rex can start in its palette and report no pane until it closes.
@@ -1433,14 +1417,9 @@ extension ApplicationVM {
             // field notification can be the only way to tell the panes apart.
             if terminal == .rex {
                 pendingTerminalField = (.checkingSession, true)
-            } else if terminal == .ghostty {
-                if preferencesVM.terminalPanel == app {
-                    pendingTerminalField = (.checkingSession, true)
-                    terminalFieldChanges.send(())
-                } else {
-                    // The panel observer can lag even the settled window read.
-                    pendingTerminalField = (.waitingForPanel, true)
-                }
+            } else if terminal == .ghostty, preferencesVM.terminalPanel == app {
+                pendingTerminalField = (.checkingSession, true)
+                terminalFieldChanges.send(())
             }
             return false
         }
@@ -1535,9 +1514,6 @@ extension ApplicationVM {
             let field = self.pendingTerminalField
             let fieldChanged: Bool
             switch field?.phase {
-            case .waitingForField, .waitingForPanel:
-                fieldChanged = false
-                if paneChanged || changed { self.pendingTerminalField = nil }
             case .panel:
                 fieldChanged = !paneChanged && (published.pane != nil || published.paneControlUnavailable)
                 if paneChanged || field?.showHint == false { self.pendingTerminalField = nil }
@@ -1554,8 +1530,7 @@ extension ApplicationVM {
             case .checkingSession, .settledSession:
                 // A confirmed split cannot identify a pane. Keep the last
                 // known pane for deduplication when it becomes readable again.
-                fieldChanged = terminal == .ghostty && self.preferencesVM.terminalPanel == self.watchedTerminalApp
-                    && published.pane == nil && published.paneControlUnavailable
+                fieldChanged = terminal == .ghostty && published.pane == nil && published.paneControlUnavailable
                 if paneChanged || field?.phase == .settledSession { self.pendingTerminalField = nil }
             case nil:
                 fieldChanged = false

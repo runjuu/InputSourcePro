@@ -140,9 +140,15 @@ extension IndicatorWindowController {
                         terminal: terminal, role: role, subrole: try? element.subrole(),
                         description: try? element.attribute(.description)
                     )
+                    let window: UIElement?
+                    if terminal == .ghostty, preferencesVM.isTerminalEnabled(.ghostty) {
+                        window = try? element.attribute(.window)
+                    } else {
+                        window = nil
+                    }
                     return FocusedField(
                         element: element, isInput: role == .textArea || role == .textField || role == .comboBox,
-                        secondary: secondary, attached: event.notification == nil
+                        secondary: secondary, attached: event.notification == nil, terminalWindow: window
                     )
                 }
                 .eraseToAnyPublisher()
@@ -156,6 +162,7 @@ extension IndicatorWindowController {
         let isInput: Bool
         let secondary: Bool
         let attached: Bool
+        var terminalWindow: Element? = nil
     }
 
     static func isSecondaryTerminalField(
@@ -182,7 +189,14 @@ extension IndicatorWindowController {
                     .filter { previous, current in
                         // Immediate attachment samples the current field. Only a
                         // subsequent focus change should produce a hint.
-                        !current.attached && shouldShow(app, current.secondary, previous?.secondary == true)
+                        guard !current.attached else { return false }
+                        // Ghostty's panel and pane observers already handle window
+                        // transitions. Only compare fields within the same window,
+                        // even if AX delivers this event after the pane lookup.
+                        if let old = previous?.terminalWindow, let new = current.terminalWindow, old != new {
+                            return false
+                        }
+                        return shouldShow(app, current.secondary, previous?.secondary == true)
                     }
                     .handleEvents(receiveOutput: { _ in IndicatorDiagnostics.record("focus.inputChanged pid=\(app.processIdentifier)") })
                     .mapToVoid()

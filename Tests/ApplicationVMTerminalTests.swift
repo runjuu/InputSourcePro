@@ -1167,10 +1167,14 @@ final class ApplicationVMTerminalTests: XCTestCase {
             if focus.fieldChanged { hints += 1 }
         }
         defer { watch.cancel(); resolved.cancel() }
-        fields.send(.init(element: 1, isInput: true, secondary: false, attached: true))
-        let splitField = Field(element: 4, isInput: true, secondary: false, attached: false)
+        fields.send(.init(element: 1, isInput: true, secondary: false, attached: true, terminalWindow: 10))
+        if order == .afterLookup {
+            // The normal pane's own late field event belongs to its window.
+            fields.send(.init(element: 7, isInput: true, secondary: false, attached: false, terminalWindow: 10))
+        }
+        let splitField = Field(element: 4, isInput: true, secondary: false, attached: false, terminalWindow: 20)
         if order == .fromFind {
-            fields.send(.init(element: 5, isInput: true, secondary: true, attached: false))
+            fields.send(.init(element: 5, isInput: true, secondary: true, attached: false, terminalWindow: 10))
             Self.waitUntil("Window Find shows once") { hints == 1 }
             hints = 0
         }
@@ -1189,20 +1193,18 @@ final class ApplicationVMTerminalTests: XCTestCase {
         }
 
         if order == .afterLookup {
-            let beforeField = lock.withLock { probes }
             fields.send(splitField)
-            Self.waitUntil("The late field probe settles") { lock.withLock { probes > beforeField } && hints > 0 }
-            // The result reaches the main queue after the background read.
+            // A late cross-window event must not schedule another hint.
             RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         }
         XCTAssertEqual(hints, 1, "Opening the split panel should show once (\(order))")
         hints = 0
-        let other = Field(element: 2, isInput: true, secondary: false, attached: false)
+        let other = Field(element: 2, isInput: true, secondary: false, attached: false, terminalWindow: 20)
         fields.send(other)
         fields.send(other)
         changes.send((app, .focusedUIElementChanged))
         Self.waitUntil("Moving between splits shows one field hint") { hints == 1 }
-        fields.send(.init(element: 3, isInput: true, secondary: true, attached: false))
+        fields.send(.init(element: 3, isInput: true, secondary: true, attached: false, terminalWindow: 20))
         Self.waitUntil("Find shows once") { hints == 2 }
         let beforeReturn = lock.withLock { probes }
         fields.send(other)
@@ -1210,7 +1212,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
             hints == 3 && lock.withLock { probes >= beforeReturn + 2 }
         }
         if order == .fromFind {
-            fields.send(.init(element: 6, isInput: true, secondary: true, attached: false))
+            fields.send(.init(element: 6, isInput: true, secondary: true, attached: false, terminalWindow: 20))
             Self.waitUntil("Panel Find shows once") { hints == 4 }
             hints = 3
         }
@@ -1222,7 +1224,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
         let dismiss = try XCTUnwrap(answer)
         dismiss(.init(isFrontmost: true, focusedWindowSubrole: "AXStandardWindow"))
         XCTAssertTrue(vm.isResolvingTerminal(app))
-        let windowField = Field(element: 1, isInput: true, secondary: false, attached: false)
+        let windowField = Field(element: 1, isInput: true, secondary: false, attached: false, terminalWindow: 10)
         if order != .fromFind { fields.send(windowField) }
         // The terminal's own observer receives the same AX notification.
         changes.send((app, .focusedUIElementChanged))
