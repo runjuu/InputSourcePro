@@ -212,6 +212,7 @@ final class SettingsSyncManager: ObservableObject {
     private static let lastBackupDefaultsKey = "settingsSyncLastBackup"
     private static let pendingImportsDefaultsKey = "settingsSyncPendingImports"
     private static let pendingPushDefaultsKey = "settingsSyncPendingPush"
+    private static let awaitingRepairDefaultsKey = "settingsSyncAwaitingFileRepair"
     private static let shortcutDefaultsPrefix = "KeyboardShortcuts_"
 
     @Published private(set) var fileURL: URL?
@@ -260,7 +261,16 @@ final class SettingsSyncManager: ObservableObject {
     private var needsWatcherRefresh = false
 
     private var isApplyingIncoming = false
-    private var awaitingFileRepair = false
+    private var awaitingFileRepair = false {
+        didSet {
+            guard awaitingFileRepair != oldValue else { return }
+            if awaitingFileRepair {
+                userDefaults.set(true, forKey: Self.awaitingRepairDefaultsKey)
+            } else {
+                userDefaults.removeObject(forKey: Self.awaitingRepairDefaultsKey)
+            }
+        }
+    }
     private(set) var pendingLocalPush = false {
         didSet {
             guard pendingLocalPush != oldValue else { return }
@@ -314,6 +324,7 @@ final class SettingsSyncManager: ObservableObject {
 
         if let storedPath = userDefaults.string(forKey: Self.filePathDefaultsKey), !storedPath.isEmpty {
             fileURL = URL(fileURLWithPath: storedPath)
+            awaitingFileRepair = userDefaults.bool(forKey: Self.awaitingRepairDefaultsKey)
             pendingLocalPush = userDefaults.bool(forKey: Self.pendingPushDefaultsKey)
             if let data = userDefaults.data(forKey: Self.lastBackupDefaultsKey) {
                 lastSyncedBackup = try? PreferencesVM.decodeSettingsBackup(from: data)
@@ -712,6 +723,7 @@ final class SettingsSyncManager: ObservableObject {
 
     func stopSyncing() {
         detachAllObserversAndWatchers()
+        awaitingFileRepair = false
         pendingLocalPush = false
         scopesAwaitingImport.removeAll()
         needsWatcherRefresh = false
@@ -1303,6 +1315,7 @@ final class SettingsSyncManager: ObservableObject {
     ) throws -> (merged: SettingsBackup, scopesToApply: Set<SettingsSyncScope>) {
         var scopesToWriteFromLocal = enabledScopes.subtracting(scopesAwaitingImport)
         var scopesToApply = scopesAwaitingImport
+        let preserveEnhancedMode = !isAccessibilityGranted || syncedRequiresAccessibilityPermission
 
         if lastSyncedBackup == nil, try existing.semanticHash() != lastSyncedSemanticHash {
             return (existing, enabledScopes)
@@ -1314,11 +1327,14 @@ final class SettingsSyncManager: ObservableObject {
                 onto: local,
                 local: local
             )
-            let effectiveBase = base.effectiveImport(
+            var effectiveBase = base.effectiveImport(
                 onto: localWithForeign,
                 scopes: scopesToWriteFromLocal,
-                allowEnhancedMode: isAccessibilityGranted && !syncedRequiresAccessibilityPermission
+                allowEnhancedMode: true
             )
+            if preserveEnhancedMode {
+                effectiveBase.preferences.isEnhancedModeEnabled = localWithForeign.preferences.isEnhancedModeEnabled
+            }
             for scope in scopesToWriteFromLocal {
                 let remoteChanged = try existing.semanticHash(scopes: [scope]) != base.semanticHash(scopes: [scope])
                 let localChanged = try localWithForeign.semanticHash(scopes: [scope]) != effectiveBase.semanticHash(scopes: [scope])
@@ -1348,13 +1364,11 @@ final class SettingsSyncManager: ObservableObject {
             }
         }
 
-        if enabledScopes.contains(.generalAndSystem), existing.preferences.isEnhancedModeEnabled == true {
-            if !isAccessibilityGranted || syncedRequiresAccessibilityPermission {
-                merged.preferences.isEnhancedModeEnabled = true
-            }
-            if merged.preferences.isEnhancedModeEnabled == true,
-               local.preferences.isEnhancedModeEnabled != isAccessibilityGranted
-            {
+        if enabledScopes.contains(.generalAndSystem), preserveEnhancedMode,
+           let remoteEnhancedMode = existing.preferences.isEnhancedModeEnabled
+        {
+            merged.preferences.isEnhancedModeEnabled = remoteEnhancedMode
+            if local.preferences.isEnhancedModeEnabled != (remoteEnhancedMode && isAccessibilityGranted) {
                 scopesToApply.insert(.generalAndSystem)
             }
         }
