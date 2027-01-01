@@ -1116,6 +1116,14 @@ final class ApplicationVMTerminalTests: XCTestCase {
     }
 
     func testSplitGhosttyPanelKeepsFieldHintsAfterAKnownPane() throws {
+        for order in PanelFieldOrder.allCases {
+            try checkSplitPanelFieldHints(order)
+        }
+    }
+
+    private enum PanelFieldOrder: CaseIterable { case beforeDetection, duringLookup, afterLookup }
+
+    private func checkSplitPanelFieldHints(_ order: PanelFieldOrder) throws {
         restoreDefaultsAfterTest(["enabledTerminals"])
         let app = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_234)
         let preferences = try Self.inMemoryPreferencesVM()
@@ -1162,15 +1170,23 @@ final class ApplicationVMTerminalTests: XCTestCase {
         fields.send(.init(element: 1, isInput: true, secondary: false, attached: true))
         lock.withLock { reading = split }
         let openPanel = try XCTUnwrap(answer)
-        // The field observer can run before the panel observer.
-        fields.send(.init(element: 4, isInput: true, secondary: false, attached: false))
+        let splitField = Field(element: 4, isInput: true, secondary: false, attached: false)
+        if order == .beforeDetection { fields.send(splitField) }
         openPanel(panel)
         XCTAssertTrue(vm.isResolvingTerminal(app))
+        if order == .duringLookup { fields.send(splitField) }
         Self.waitUntil("The split panel has no focused tty") {
             preferences.terminalPanel == app && !vm.isResolvingTerminal(app) && preferences.terminalTTYs[.ghostty] == nil
         }
 
-        XCTAssertEqual(hints, 1, "Opening the split panel is a focus change")
+        if order == .afterLookup {
+            let beforeField = lock.withLock { probes }
+            fields.send(splitField)
+            Self.waitUntil("The late field probe settles") { lock.withLock { probes > beforeField } && hints > 0 }
+            // The result reaches the main queue after the background read.
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTAssertEqual(hints, 1, "Opening the split panel should show once (\(order))")
         hints = 0
         let other = Field(element: 2, isInput: true, secondary: false, attached: false)
         fields.send(other)

@@ -739,18 +739,19 @@ extension ApplicationVM {
         if !initialPanel || earlyShortcut?.pid != pid, pickedApplication.value?.app.processIdentifier != getpid() {
             terminalFocusInvalidated.send(())
         }
+        let earlyField = pendingTerminalField?.phase == .checkingSession ? pendingTerminalField?.showHint : nil
         pendingTerminalField = nil
         terminalFocusDidChange(paneMayHaveChanged: !initialPanel)
         for (app, isFocused) in [(preferencesVM.terminalPanel, false), (panel, true)] {
             guard let app, let terminal = Terminal(app) else { continue }
             TerminalProcess.queue.async { terminal.setPanelFocused(isFocused) }
             awaitTerminalProgram(terminal)
-            // The two AX observers can report the field before or after
-            // panel detection. The confirmed transition itself identifies
-            // the new field even when a Ghostty split has no pane ID.
+            // A split panel gets one hint from its field event, which can
+            // arrive on either side of this probe. On dismissal the window
+            // can still name the original pane and has no split field event.
             if terminal == .ghostty, watchedTerminalApp == app, appKind?.getApp() == app,
-               environment.frontmostApplication() == app {
-                pendingTerminalField = (.panel, true)
+               environment.frontmostApplication() == app, !isFocused || earlyField != nil {
+                pendingTerminalField = (.panel, !isFocused || earlyField == true)
             }
             // A panel and its window share one subscription. Keep the keyboard
             // context until the probe answers, but drop the old program's punctuation now.
@@ -1390,7 +1391,12 @@ extension ApplicationVM {
     /// Check the program even when returning from Find to the very same shell.
     func shouldShowFieldImmediately(in app: NSRunningApplication, secondary: Bool, returning: Bool) -> Bool {
         guard watchedTerminalApp == app, let terminal = Terminal(app) else { return true }
-        guard !isResolvingTerminal(app) else { return false }
+        if isResolvingTerminal(app) {
+            if terminal == .ghostty, preferencesVM.terminalPanel == app, pendingTerminalField == nil {
+                pendingTerminalField = (.panel, true)
+            }
+            return false
+        }
         pendingTerminalField = nil
         // Rex can start in its palette and report no pane until it closes.
         guard terminalPanes[terminal] != nil || terminal == .rex && (secondary || returning) else { return true }
@@ -1399,7 +1405,7 @@ extension ApplicationVM {
             // field notification can be the only way to tell the panes apart.
             if terminal == .rex {
                 pendingTerminalField = (.checkingSession, true)
-            } else if terminal == .ghostty, preferencesVM.terminalPanel == app {
+            } else if terminal == .ghostty {
                 pendingTerminalField = (.checkingSession, true)
                 terminalFieldChanges.send(())
             }
@@ -1519,7 +1525,8 @@ extension ApplicationVM {
             case .checkingSession, .settledSession:
                 // A confirmed split cannot identify a pane. Keep the last
                 // known pane for deduplication when it becomes readable again.
-                fieldChanged = terminal == .ghostty && published.pane == nil && published.paneControlUnavailable
+                fieldChanged = terminal == .ghostty && self.preferencesVM.terminalPanel == self.watchedTerminalApp
+                    && published.pane == nil && published.paneControlUnavailable
                 if paneChanged || field?.phase == .settledSession { self.pendingTerminalField = nil }
             case nil:
                 fieldChanged = false
