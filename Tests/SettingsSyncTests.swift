@@ -1872,4 +1872,74 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(sync.syncNow(), .noChanges)
         XCTAssertEqual(try Data(contentsOf: url), exported)
     }
+
+    func testEditsDuringAnOfflineLaunchSurviveAnotherRestart() throws {
+        let vm = try makePreferencesVM()
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        let placeholder = SettingsSyncManager.iCloudPlaceholderURL(for: url)
+        let original = makeSyncManager(for: vm)
+        vm.update(undoable: false) { $0.indicatorOpacity = 0.8 }
+        try original.link(url: url, resolution: .createNew)
+        original.flushPendingAndStop()
+        try FileManager.default.moveItem(at: url, to: placeholder)
+
+        let offline = makeSyncManager(for: vm, debounceInterval: 10)
+        offline.start()
+        vm.update { $0.indicatorOpacity = 0.4 }
+        offline.flushPendingAndStop()
+        try FileManager.default.moveItem(at: placeholder, to: url)
+
+        let reopened = makeSyncManager(for: vm)
+        defer { reopened.stopSyncing() }
+        reopened.start()
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.4)
+        XCTAssertEqual(try vm.readSettingsBackup(from: url).preferences.indicatorOpacity, 0.4)
+    }
+
+    func testSyncNowCanRecreateFileDeletedWhileAppWasClosed() throws {
+        let vm = try makePreferencesVM()
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        let original = makeSyncManager(for: vm)
+        vm.update(undoable: false) { $0.indicatorOpacity = 0.6 }
+        try original.link(url: url, resolution: .createNew)
+        original.flushPendingAndStop()
+        try FileManager.default.removeItem(at: url)
+
+        let reopened = makeSyncManager(for: vm)
+        defer { reopened.stopSyncing() }
+        reopened.start()
+        XCTAssertNotNil(reopened.status.errorMessage)
+        XCTAssertEqual(reopened.syncNow(), .synced)
+        XCTAssertEqual(try vm.readSettingsBackup(from: url).preferences.indicatorOpacity, 0.6)
+    }
+
+    func testNestedRelativeSymlinkResolvesFromPhysicalParent() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm)
+        defer { sync.stopSyncing() }
+        let config = tempDirectory.appendingPathComponent("dotfiles/mac/config")
+        let alias = tempDirectory.appendingPathComponent("alias")
+        let target = tempDirectory.appendingPathComponent("dotfiles/mac/settings.json")
+        let manager = FileManager.default
+        try manager.createDirectory(at: config, withIntermediateDirectories: true)
+        try manager.createSymbolicLink(at: alias, withDestinationURL: config)
+        try manager.createSymbolicLink(atPath: config.appendingPathComponent("settings.json").path,
+                                       withDestinationPath: "../settings.json")
+        try sync.link(url: alias.appendingPathComponent("settings.json"), resolution: .createNew)
+        XCTAssertTrue(manager.fileExists(atPath: target.path))
+        XCTAssertFalse(manager.fileExists(atPath: tempDirectory.appendingPathComponent("settings.json").path))
+    }
+
+    func testAppRulesWithMatchingDatesAndBundleIDsSortByPath() throws {
+        let vm = try makePreferencesVM()
+        for name in ["Z", "A"] {
+            let rule = AppRule(context: vm.container.viewContext)
+            rule.bundleId = "com.example.app"
+            rule.bundleName = name
+            rule.createdAt = Date(timeIntervalSince1970: 1_700_000_000)
+            rule.url = URL(fileURLWithPath: "/Applications/\(name).app")
+        }
+        try vm.container.viewContext.save()
+        XCTAssertEqual(try vm.makeSettingsBackup().appRules.map(\.bundleName), ["A", "Z"])
+    }
 }
