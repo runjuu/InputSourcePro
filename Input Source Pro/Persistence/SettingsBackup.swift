@@ -299,7 +299,7 @@ struct SettingsBackupPreferences: Codable, Equatable {
     func merging(from source: Self, scopes: Set<SettingsSyncScope>) -> Self {
         var result = self
         for scope in scopes {
-            result.copyFields(for: scope, from: source)
+            result.copyFields(for: scope, from: source, includingNil: true)
         }
         return result
     }
@@ -311,7 +311,7 @@ struct SettingsBackupPreferences: Codable, Equatable {
     ) -> Self {
         var result = self
         for scope in scopes {
-            result.copyNonNilFields(for: scope, from: source)
+            result.copyFields(for: scope, from: source, includingNil: false)
         }
         if scopes.contains(.indicatorAndAppearance) {
             if source.indicatorSize != nil, source.indicatorCustomSize == nil {
@@ -347,104 +347,10 @@ struct SettingsBackupPreferences: Codable, Equatable {
         }
     }
 
-    private mutating func copyFields(for scope: SettingsSyncScope, from source: Self) {
+    private mutating func copyFields(for scope: SettingsSyncScope, from source: Self, includingNil: Bool) {
         func copy<Value>(_ path: WritableKeyPath<Self, Value?>) {
-            self[keyPath: path] = source[keyPath: path]
-        }
-
-        switch scope {
-        case .generalAndSystem:
-            copy(\.isLaunchAtLogin)
-            copy(\.isShowIconInMenuBar)
-            copy(\.appIconChoice)
-            copy(\.isEnhancedModeEnabled)
-            copy(\.isCJKVFixEnabled)
-            copy(\.cJKVFixStrategy)
-            copy(\.isActiveWhenLongpressLeftMouse)
-            copy(\.isActiveWhenSwitchApp)
-            copy(\.isHideWhenSwitchAppWithForceKeyboard)
-            copy(\.isActiveWhenSwitchInputSource)
-            copy(\.isActiveWhenFocusedElementChanges)
-            copy(\.isRestorePreviouslyUsedInputSource)
-            copy(\.isFunctionKeysEnabled)
-            copy(\.systemWideDefaultKeyboardId)
-
-        case .rulesAndShortcuts:
-            copy(\.browserAddressDefaultKeyboardId)
-            copy(\.shortcutOwnerIDs)
-            copy(\.shortcutTriggerMode)
-            copy(\.singleModifierTrigger)
-            copy(\.shortcutModeInputSourceMapping)
-            copy(\.shortcutModeGroupMapping)
-            copy(\.singleModifierTriggerInputSourceMapping)
-            copy(\.singleModifierTriggerGroupMapping)
-            copy(\.singleModifierInputSourceMapping)
-            copy(\.singleModifierGroupMapping)
-            copy(\.functionKeysToggleShortcutMode)
-            copy(\.functionKeysToggleSingleModifierTrigger)
-            copy(\.functionKeysToggleModifierCombo)
-            copy(\.showCurrentInputSourceShortcutMode)
-            copy(\.showCurrentInputSourceSingleModifierTrigger)
-            copy(\.showCurrentInputSourceModifierCombo)
-            copy(\.isEnableURLSwitchForSafari)
-            copy(\.isEnableURLSwitchForSafariTechnologyPreview)
-            copy(\.isEnableURLSwitchForChrome)
-            copy(\.isEnableURLSwitchForChromium)
-            copy(\.isEnableURLSwitchForArc)
-            copy(\.isEnableURLSwitchForEdge)
-            copy(\.isEnableURLSwitchForBrave)
-            copy(\.isEnableURLSwitchForBraveBeta)
-            copy(\.isEnableURLSwitchForBraveNightly)
-            copy(\.isEnableURLSwitchForVivaldi)
-            copy(\.isEnableURLSwitchForOpera)
-            copy(\.isEnableURLSwitchForThorium)
-            copy(\.isEnableURLSwitchForFirefox)
-            copy(\.isEnableURLSwitchForFirefoxDeveloperEdition)
-            copy(\.isEnableURLSwitchForFirefoxNightly)
-            copy(\.isEnableURLSwitchForZen)
-            copy(\.isEnableURLSwitchForDia)
-            copy(\.isEnableURLSwitchForHelium)
-            copy(\.isEnableURLSwitchForComet)
-            copy(\.isEnableURLSwitchForAside)
-            copy(\.isEnableURLSwitchForWhale)
-            copy(\.isEnableURLSwitchForEgoLite)
-            copy(\.terminalRules)
-            copy(\.enabledTerminals)
-
-        case .indicatorAndAppearance:
-            copy(\.isShowCapsLockStatus)
-            copy(\.isKeepCapsLockIndicatorVisible)
-            copy(\.indicatorInfo)
-            copy(\.indicatorSize)
-            copy(\.indicatorCustomSize)
-            copy(\.indicatorOpacity)
-            copy(\.indicatorGlassStyle)
-            copy(\.indicatorGlassTint)
-            copy(\.indicatorGlassCornerRoundness)
-            copy(\.indicatorIconGlassCornerRoundness)
-            copy(\.isIndicatorAlwaysActiveGlass)
-            copy(\.indicatorAnimationStyle)
-            copy(\.indicatorAnimationSpeed)
-            copy(\.indicatorHideDelay)
-            copy(\.indicatorCapsLockGlassStyle)
-            copy(\.isAutoAppearanceMode)
-            copy(\.appearanceMode)
-            copy(\.indicatorBackground)
-            copy(\.indicatorForgeground)
-            copy(\.tryToDisplayIndicatorNearCursor)
-            copy(\.isEnableAlwaysOnIndicator)
-            copy(\.isAlwaysDisplayIndicatorNearMouse)
-            copy(\.indicatorPosition)
-            copy(\.indicatorPositionAlignment)
-            copy(\.indicatorPositionSpacing)
-            copy(\.indicatorCustomSpacing)
-            copy(\.indicatorCaretPosition)
-        }
-    }
-
-    private mutating func copyNonNilFields(for scope: SettingsSyncScope, from source: Self) {
-        func copy<Value>(_ path: WritableKeyPath<Self, Value?>) {
-            if let value = source[keyPath: path] {
+            let value = source[keyPath: path]
+            if includingNil || value != nil {
                 self[keyPath: path] = value
             }
         }
@@ -911,6 +817,7 @@ extension PreferencesVM {
         resetUndoHistory shouldResetUndoHistory: Bool = true,
         allowEnhancedMode: Bool = true,
         onlyReplaceChangedRecords: Bool = false,
+        previouslySyncedShortcutIDs: Set<String> = [],
         notifyLocalChange: Bool = false
     ) throws {
         try backup.validate()
@@ -941,6 +848,7 @@ extension PreferencesVM {
 
             let shortcutNamesToReset = currentSettingsBackupShortcutNames()
                 .union(backup.settingsBackupShortcutNames)
+                .union(previouslySyncedShortcutIDs)
 
             if shouldReplaceRecords {
                 try replacePersistedRecords(with: backup)
@@ -1020,8 +928,6 @@ extension SettingsBackup {
         )
     }
 
-    /// Computes a deterministic SHA-256 hash over semantic config fields,
-    /// ignoring `app` and `exportedAt` metadata and `Set` iteration order.
     func semanticHash(scopes: Set<SettingsSyncScope> = Set(SettingsSyncScope.allCases)) throws -> String {
         let scoped: SettingsBackup
         if scopes.count == SettingsSyncScope.allCases.count {
