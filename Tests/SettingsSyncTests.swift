@@ -138,8 +138,6 @@ final class SettingsSyncTests: XCTestCase {
         }
     }
 
-    // MARK: - Path Normalization
-
     func testNormalizeConfigURLHandlesFoldersJSONFilesAndExtensions() throws {
         let existingFolder = tempDirectory.appendingPathComponent("dotfiles", isDirectory: true)
         try FileManager.default.createDirectory(at: existingFolder, withIntermediateDirectories: true)
@@ -173,8 +171,6 @@ final class SettingsSyncTests: XCTestCase {
             futureFolderWithoutExtension.standardizedFileURL.appendingPathComponent("settings.json")
         )
     }
-
-    // MARK: - Scope Coverage
 
     func testEverySettingsBackupPreferenceFieldBelongsToExactlyOneScope() throws {
         let baseline = SettingsBackupPreferences()
@@ -261,18 +257,15 @@ final class SettingsSyncTests: XCTestCase {
         mutated.indicatorCustomSpacing = 0.1
         mutated.indicatorCaretPosition = .below
 
-        // Check every property was mutated above.
         for child in Mirror(reflecting: mutated).children {
             let label = try XCTUnwrap(child.label)
             let inner = Mirror(reflecting: child.value)
             XCTAssertFalse(inner.children.isEmpty, "Expected \(label) to be populated in mutated test fixture")
         }
 
-        // Union of all 3 scopes must reproduce `mutated` identically.
         let combined = baseline.merging(from: mutated, scopes: Set(SettingsSyncScope.allCases))
         XCTAssertEqual(combined, mutated)
 
-        // Pairwise disjointness: merging each single scope only changes fields belonging to that scope.
         let jsonBaseline = try JSONSerialization.jsonObject(
             with: JSONEncoder().encode(baseline)
         ) as! [String: Any]
@@ -296,8 +289,6 @@ final class SettingsSyncTests: XCTestCase {
         ) as! [String: Any]
         XCTAssertEqual(seenKeys, Set(allMutatedJSON.keys))
     }
-
-    // MARK: - Semantic Hashing & JSON Formatting
 
     func testSemanticHashIgnoresMetadataAndSetOrderAndJSONIsPrettySorted() throws {
         let vm = try makePreferencesVM()
@@ -348,8 +339,6 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertLessThan(appRulesIndex, exportedIndex)
     }
 
-    // MARK: - Initial Link & Scoped Sync
-
     func testInitialLinkCreateNewAndUnchangedStateDoesNotRewriteFile() throws {
         let vm = try makePreferencesVM()
         vm.update(undoable: false) { $0.indicatorOpacity = 0.8 }
@@ -363,7 +352,6 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(sync.status.shortLabel, "Synced".i18n())
         XCTAssertTrue(FileManager.default.fileExists(atPath: targetURL.path))
 
-        // Rewrite only metadata (`exportedAt` + `app`) externally and verify no write-back occurs.
         let original = try PreferencesVM.decodeSettingsBackup(from: Data(contentsOf: targetURL))
         let touchedBackup = SettingsBackup(
             schemaVersion: original.schemaVersion,
@@ -391,8 +379,8 @@ final class SettingsSyncTests: XCTestCase {
         let sync = makeSyncManager(for: vm)
         defer { sync.stopSyncing() }
 
-        // Local baseline.
         vm.update(undoable: false) {
+            $0.isCJKVFixEnabled = false
             $0.isLaunchAtLogin = false
             $0.isShowIconInMenuBar = true
             $0.indicatorOpacity = 0.9
@@ -409,12 +397,10 @@ final class SettingsSyncTests: XCTestCase {
         let localShortcut = KeyboardShortcuts.Shortcut(.a, modifiers: [.command, .option])
         KeyboardShortcuts.setShortcut(localShortcut, for: shortcutName)
 
-        // Add one local undo entry so we can verify incoming sync does not pollute/clear it.
         vm.resetUndoHistory()
         vm.update(undoable: true) { $0.isCJKVFixEnabled = true }
         XCTAssertTrue(vm.undoManager.canUndo)
 
-        // Disable Rules & Shortcuts and General & System; only sync Indicator & Appearance.
         sync.setScope(.rulesAndShortcuts, enabled: false)
         sync.setScope(.generalAndSystem, enabled: false)
         sync.setScope(.indicatorAndAppearance, enabled: true)
@@ -442,11 +428,9 @@ final class SettingsSyncTests: XCTestCase {
 
         try sync.link(url: targetURL, resolution: .loadFromFile)
 
-        // Enabled scope updated.
         XCTAssertEqual(vm.preferences.indicatorOpacity, 0.45, accuracy: 0.0001)
         XCTAssertEqual(vm.preferences.indicatorHideDelay, 2.5, accuracy: 0.0001)
 
-        // Disabled scopes untouched.
         XCTAssertFalse(vm.preferences.isLaunchAtLogin)
         XCTAssertTrue(vm.preferences.isShowIconInMenuBar)
         XCTAssertTrue(vm.preferences.isCJKVFixEnabled)
@@ -454,7 +438,6 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(try vm.container.viewContext.fetch(AppRule.fetchRequest()).map(\.bundleId), ["com.local.app"])
         XCTAssertEqual(KeyboardShortcuts.getShortcut(for: shortcutName), localShortcut)
 
-        // Existing undo history preserved and not polluted.
         XCTAssertTrue(vm.undoManager.canUndo)
         vm.undoManager.undo()
         XCTAssertFalse(vm.preferences.isCJKVFixEnabled)
@@ -466,7 +449,6 @@ final class SettingsSyncTests: XCTestCase {
         let sync = makeSyncManager(for: vm)
         defer { sync.stopSyncing() }
 
-        // Prepare external file representing another Mac's values.
         vm.update(undoable: false) {
             $0.isLaunchAtLogin = true
             $0.isShowIconInMenuBar = false
@@ -487,13 +469,11 @@ final class SettingsSyncTests: XCTestCase {
         let targetURL = tempDirectory.appendingPathComponent("settings.json")
         try PreferencesVM.encodeSettingsBackup(try vm.makeSettingsBackup()).write(to: targetURL, options: .atomic)
 
-        // Link while keeping General & System and Rules & Shortcuts disabled locally.
         sync.setScope(.generalAndSystem, enabled: false)
         sync.setScope(.rulesAndShortcuts, enabled: false)
         sync.setScope(.indicatorAndAppearance, enabled: true)
         try sync.link(url: targetURL, resolution: .loadFromFile)
 
-        // Mutate local state in ALL scopes.
         vm.update(undoable: false) {
             $0.isLaunchAtLogin = false
             $0.isShowIconInMenuBar = true
@@ -507,9 +487,7 @@ final class SettingsSyncTests: XCTestCase {
         sync.flushOutgoingSync()
 
         let onDisk = try PreferencesVM.decodeSettingsBackup(from: Data(contentsOf: targetURL))
-        // Indicator change pushed.
         XCTAssertEqual(onDisk.preferences.indicatorOpacity ?? -1, 0.35, accuracy: 0.0001)
-        // Disabled scopes preserved from external file (not clobbered).
         XCTAssertEqual(onDisk.preferences.isLaunchAtLogin, true)
         XCTAssertEqual(onDisk.preferences.isShowIconInMenuBar, false)
         XCTAssertEqual(onDisk.preferences.isEnableURLSwitchForChrome, true)
@@ -533,8 +511,6 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(onDisk.preferences.indicatorOpacity ?? -1, 0.95, accuracy: 0.0001)
     }
 
-    // MARK: - Bidirectional Live Sync
-
     func testDebouncedLocalChangesPushToFileAndAtomicExternalReplaceReloads() throws {
         let vm = try makePreferencesVM()
         var afterImportCount = 0
@@ -551,7 +527,6 @@ final class SettingsSyncTests: XCTestCase {
         vm.update(undoable: false) { $0.indicatorOpacity = 0.6 }
         try sync.link(url: targetURL, resolution: .createNew)
 
-        // Local preference change triggers debounced outgoing sync.
         vm.update(undoable: true) { $0.indicatorOpacity = 0.42 }
         waitUntil {
             guard let data = try? Data(contentsOf: targetURL),
@@ -562,7 +537,6 @@ final class SettingsSyncTests: XCTestCase {
         let afterLocalWrite = try PreferencesVM.decodeSettingsBackup(from: Data(contentsOf: targetURL))
         XCTAssertEqual(afterLocalWrite.preferences.indicatorOpacity ?? -1, 0.42, accuracy: 0.0001)
 
-        // Atomic external replacement triggers reload via NSFilePresenter / parent-directory monitor.
         var externalPrefs = afterLocalWrite.preferences
         externalPrefs.indicatorOpacity = 0.88
         externalPrefs.isShowIconInMenuBar = false
@@ -612,7 +586,6 @@ final class SettingsSyncTests: XCTestCase {
         vm.update(undoable: false) { $0.indicatorOpacity = 0.7 }
         try sync.link(url: targetURL, resolution: .createNew)
 
-        // Pending local change pushed immediately by syncNow().
         vm.update(undoable: false) { $0.indicatorOpacity = 0.51 }
         XCTAssertTrue(sync.pendingLocalPush)
         sync.syncNow()
@@ -620,7 +593,6 @@ final class SettingsSyncTests: XCTestCase {
         let pushed = try PreferencesVM.decodeSettingsBackup(from: Data(contentsOf: targetURL))
         XCTAssertEqual(pushed.preferences.indicatorOpacity ?? -1, 0.51, accuracy: 0.0001)
 
-        // External edit pulled by syncNow().
         var remotePrefs = pushed.preferences
         remotePrefs.indicatorOpacity = 0.91
         let remoteBackup = SettingsBackup(
@@ -637,8 +609,6 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(vm.preferences.indicatorOpacity, 0.91, accuracy: 0.0001)
     }
 
-    // MARK: - Error States & Recovery
-
     func testCorruptFileUnsupportedSchemaMissingFileAndRecovery() throws {
         let vm = try makePreferencesVM()
         let sync = makeSyncManager(for: vm)
@@ -648,7 +618,6 @@ final class SettingsSyncTests: XCTestCase {
         vm.update(undoable: false) { $0.indicatorOpacity = 0.66 }
         try sync.link(url: targetURL, resolution: .createNew)
 
-        // Corrupt JSON sets error and outgoing sync refuses to clobber it.
         let corruptData = Data("{ not valid json".utf8)
         try corruptData.write(to: targetURL, options: .atomic)
         sync.performIncomingSync()
@@ -660,7 +629,6 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertNotNil(sync.status.errorMessage)
         XCTAssertEqual(try Data(contentsOf: targetURL), corruptData)
 
-        // Unsupported schema version sets error.
         let unsupportedJSON = """
         {
           "schemaVersion": 999,
@@ -676,7 +644,6 @@ final class SettingsSyncTests: XCTestCase {
         sync.performIncomingSync()
         XCTAssertNotNil(sync.status.errorMessage)
 
-        // Fixing the file recovers back to synced.
         var validBackup = try vm.makeSettingsBackup()
         var validPrefs = validBackup.preferences
         validPrefs.indicatorOpacity = 0.77
@@ -695,7 +662,6 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(sync.status.shortLabel, "Synced".i18n())
         XCTAssertEqual(vm.preferences.indicatorOpacity, 0.77, accuracy: 0.0001)
 
-        // Missing file sets error.
         try FileManager.default.removeItem(at: targetURL)
         sync.performIncomingSync()
         XCTAssertEqual(sync.status.errorMessage, SettingsSyncError.fileNotFound.localizedDescription)
@@ -754,7 +720,6 @@ final class SettingsSyncTests: XCTestCase {
         let targetURL = tempDirectory.appendingPathComponent("settings.json")
         try sync.link(url: targetURL, resolution: .createNew)
 
-        // CoreData save pushes new AppRule to file.
         let rule = AppRule(context: vm.container.viewContext)
         rule.bundleId = "com.example.sync"
         rule.bundleName = "Sync App"
@@ -771,7 +736,6 @@ final class SettingsSyncTests: XCTestCase {
         let afterRule = try PreferencesVM.decodeSettingsBackup(from: Data(contentsOf: targetURL))
         XCTAssertEqual(afterRule.appRules.map(\.bundleId), ["com.example.sync"])
 
-        // Shortcut change pushes new KeyboardShortcut to file.
         let shortcutName = KeyboardShortcuts.Name("test-hotkey-group-1")
         let shortcut = KeyboardShortcuts.Shortcut(.p, modifiers: [.command, .shift])
         let hotKeyGroup = HotKeyGroup(context: vm.container.viewContext)
@@ -801,7 +765,6 @@ final class SettingsSyncTests: XCTestCase {
         try firstSync.link(url: targetURL, resolution: .createNew)
         firstSync.flushPendingAndStop()
 
-        // Simulate app closed and external file edited before next launch.
         var remote = try PreferencesVM.decodeSettingsBackup(from: Data(contentsOf: targetURL))
         var remotePrefs = remote.preferences
         remotePrefs.indicatorOpacity = 0.93
@@ -858,8 +821,6 @@ final class SettingsSyncTests: XCTestCase {
         sync.performIncomingSync()
         XCTAssertEqual(vm.preferences.indicatorOpacity, 0.9, accuracy: 0.0001)
     }
-
-    // MARK: - iCloud Drive Preset & Display Path
 
     func testICloudDrivePresetPathDetectionAvailabilityAndFriendlyDisplay() throws {
         let fakeHome = tempDirectory.appendingPathComponent("FakeHome", isDirectory: true)
@@ -932,8 +893,6 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(sync.displayPath, "iCloud Drive/InputSourcePro/settings.json")
     }
 
-    // MARK: - Permission & Environment Safeguards
-
     func testDefaultEnabledScopesExcludeSystemAndBehavior() throws {
         let vm = try makePreferencesVM()
         let sync = makeSyncManager(for: vm)
@@ -962,8 +921,6 @@ final class SettingsSyncTests: XCTestCase {
         defer { sync.stopSyncing() }
         sync.setScope(.generalAndSystem, enabled: true)
 
-        // Build remote backup containing Enhanced Mode, Launch at Login, dependent browser/focus settings,
-        // a BrowserRule, an uninstalled AppRule, and an unavailable KeyboardConfig.
         vm.update(undoable: false) {
             $0.isEnhancedModeEnabled = true
             $0.isLaunchAtLogin = true
@@ -996,7 +953,6 @@ final class SettingsSyncTests: XCTestCase {
         let remoteData = try PreferencesVM.encodeSettingsBackup(try vm.makeSettingsBackup())
         try remoteData.write(to: targetURL, options: .atomic)
 
-        // Reset local state to simulate a different Mac without Accessibility permission.
         vm.update(undoable: false) {
             $0.isEnhancedModeEnabled = false
             $0.isLaunchAtLogin = false
@@ -1013,13 +969,11 @@ final class SettingsSyncTests: XCTestCase {
 
         try sync.link(url: targetURL, resolution: .loadFromFile)
 
-        // Enhanced Mode forced false locally without Accessibility, hint flag set.
         XCTAssertFalse(vm.preferences.isEnhancedModeEnabled)
         XCTAssertTrue(sync.syncedRequiresAccessibilityPermission)
         XCTAssertEqual(appliedLaunchAtLoginValues, [true])
         XCTAssertTrue(vm.preferences.isLaunchAtLogin)
 
-        // Dependent settings, Website Rules, uninstalled AppRules, and unavailable KeyboardConfigs preserved.
         XCTAssertTrue(vm.preferences.isEnableURLSwitchForSafari)
         XCTAssertTrue(vm.preferences.isActiveWhenFocusedElementChanges)
         XCTAssertTrue(vm.preferences.isEnableAlwaysOnIndicator)
@@ -1034,11 +988,9 @@ final class SettingsSyncTests: XCTestCase {
             ["com.nonexistent.layout"]
         )
 
-        // No-op incoming/outgoing sync does not rewrite file or loop.
         sync.syncNow()
         XCTAssertEqual(try Data(contentsOf: targetURL), remoteData)
 
-        // Outgoing edit updates indicatorOpacity while preserving Enhanced Mode = true on disk.
         vm.update(undoable: false) { $0.indicatorOpacity = 0.35 }
         sync.flushOutgoingSync()
 
@@ -1051,7 +1003,6 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(onDisk.keyboardConfigs.map(\.id), ["com.nonexistent.layout"])
         XCTAssertTrue(sync.syncedRequiresAccessibilityPermission)
 
-        // Granting Accessibility later automatically enables Enhanced Mode from the synced file and clears the hint.
         vm.permissionsVM.isAccessibilityEnabled = true
         waitUntil {
             vm.preferences.isEnhancedModeEnabled && !sync.syncedRequiresAccessibilityPermission
@@ -1059,8 +1010,6 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertTrue(vm.preferences.isEnhancedModeEnabled)
         XCTAssertFalse(sync.syncedRequiresAccessibilityPermission)
     }
-
-    // MARK: - Cloud Drive Detection, Relative Time & Fallback Sync
 
     func testCloudDriveLocationDetectionAndDisplayPaths() {
         let fakeHome = tempDirectory.appendingPathComponent("CloudHome", isDirectory: true)
@@ -1152,12 +1101,10 @@ final class SettingsSyncTests: XCTestCase {
         try sync.link(url: targetURL, resolution: .createNew)
         let initialSyncedAt = sync.lastSyncedAt
 
-        // Unchanged fingerprint should be a no-op.
         sync.performFallbackCheckIfNeeded()
         XCTAssertEqual(sync.lastSyncedAt, initialSyncedAt)
         XCTAssertEqual(vm.preferences.indicatorOpacity, 0.6, accuracy: 0.0001)
 
-        // External write changes file fingerprint; fallback check picks it up and reloads.
         var remote = try PreferencesVM.decodeSettingsBackup(from: Data(contentsOf: targetURL))
         var remotePrefs = remote.preferences
         remotePrefs.indicatorOpacity = 0.37
@@ -1180,8 +1127,6 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(vm.preferences.indicatorOpacity, 0.37, accuracy: 0.0001)
     }
 
-    // MARK: - Regression Tests: Symlinks, iCloud Placeholders, Anti-Loop & Merge Edge Cases
-
     func testSymlinkedConfigFilePreservesSymlinkOnWriteAndDetectsTargetChanges() throws {
         let dotfilesDir = tempDirectory.appendingPathComponent("dotfiles-repo", isDirectory: true)
         let configDir = tempDirectory.appendingPathComponent(".config/inputsourcepro", isDirectory: true)
@@ -1199,12 +1144,10 @@ final class SettingsSyncTests: XCTestCase {
         vm.update(undoable: false) { $0.indicatorOpacity = 0.72 }
         try sync.link(url: symlinkURL, resolution: .createNew)
 
-        // Symlink itself must remain a symbolic link, while target file receives the JSON.
         let linkAttrs = try FileManager.default.attributesOfItem(atPath: symlinkURL.path)
         XCTAssertEqual(linkAttrs[.type] as? FileAttributeType, .typeSymbolicLink)
         XCTAssertTrue(FileManager.default.fileExists(atPath: realFileURL.path))
 
-        // Outgoing sync updates the target file without replacing the symlink.
         vm.update(undoable: false) { $0.indicatorOpacity = 0.44 }
         sync.flushOutgoingSync()
         let linkAttrsAfterFlush = try FileManager.default.attributesOfItem(atPath: symlinkURL.path)
@@ -1212,8 +1155,12 @@ final class SettingsSyncTests: XCTestCase {
         let onDisk = try PreferencesVM.decodeSettingsBackup(from: Data(contentsOf: realFileURL))
         XCTAssertEqual(onDisk.preferences.indicatorOpacity ?? -1, 0.44, accuracy: 0.0001)
 
-        // Modifying the symlink target file (even with same byte length and preserved mtime via atomic write)
-        // is detected by performFallbackCheckIfNeeded() via target inode/attributes.
+        let timestamp = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes([.modificationDate: timestamp], ofItemAtPath: realFileURL.path)
+        sync.performIncomingSync()
+        let before = try FileManager.default.attributesOfItem(atPath: realFileURL.path)
+        XCTAssertEqual(before[.modificationDate] as? Date, timestamp)
+
         var edited = onDisk
         var editedPrefs = edited.preferences
         editedPrefs.indicatorOpacity = 0.64
@@ -1228,6 +1175,15 @@ final class SettingsSyncTests: XCTestCase {
             keyboardShortcuts: edited.keyboardShortcuts
         )
         try PreferencesVM.encodeSettingsBackup(edited).write(to: realFileURL, options: .atomic)
+
+        try FileManager.default.setAttributes([.modificationDate: timestamp], ofItemAtPath: realFileURL.path)
+        let after = try FileManager.default.attributesOfItem(atPath: realFileURL.path)
+        XCTAssertEqual(after[.modificationDate] as? Date, timestamp)
+        XCTAssertEqual(after[.size] as? NSNumber, try XCTUnwrap(before[.size] as? NSNumber))
+        XCTAssertNotEqual(
+            try XCTUnwrap(after[.systemFileNumber] as? NSNumber),
+            try XCTUnwrap(before[.systemFileNumber] as? NSNumber)
+        )
 
         sync.performFallbackCheckIfNeeded()
         XCTAssertEqual(vm.preferences.indicatorOpacity, 0.64, accuracy: 0.0001)
@@ -1247,22 +1203,18 @@ final class SettingsSyncTests: XCTestCase {
         let sync = makeSyncManager(for: vm, homeDirectory: fakeHome.path, debounceInterval: 10.0)
         defer { sync.stopSyncing() }
 
-        // Placeholder must be recognized as an existing config so UI prompts instead of overwriting.
         XCTAssertTrue(sync.configFileOrCloudPlaceholderExists(at: presetURL))
 
-        // Linking with .loadFromFile while unmaterialized enters .syncing rather than failing with fileNotFound.
         vm.update(undoable: false) { $0.indicatorOpacity = 0.5 }
         try sync.link(url: presetURL, resolution: .loadFromFile)
         XCTAssertEqual(sync.status, .syncing)
 
-        // Attempting an outgoing flush while placeholder is unmaterialized must NOT clobber the cloud file.
         vm.update(undoable: false) { $0.indicatorOpacity = 0.3 }
         sync.flushOutgoingSync()
         XCTAssertEqual(sync.status, .syncing)
         XCTAssertFalse(FileManager.default.fileExists(atPath: presetURL.path))
         XCTAssertTrue(sync.pendingLocalPush)
 
-        // Materialize the cloud file (removing .settings.json.icloud and writing settings.json).
         var cloudBackup = try vm.makeSettingsBackup()
         var cloudPrefs = cloudBackup.preferences
         cloudPrefs.indicatorOpacity = 0.82
@@ -1293,15 +1245,12 @@ final class SettingsSyncTests: XCTestCase {
         try sync.link(url: targetURL, resolution: .createNew)
         let snapshotData = try Data(contentsOf: targetURL)
 
-        // Local edit queued in debounce window; delayed self-write echo (same fingerprint & bytes) must not revert it.
         vm.update(undoable: false) { $0.indicatorOpacity = 0.4 }
         XCTAssertTrue(sync.pendingLocalPush)
         sync.performIncomingSync()
         XCTAssertEqual(vm.preferences.indicatorOpacity, 0.4, accuracy: 0.0001)
         XCTAssertTrue(sync.pendingLocalPush)
 
-        // Genuine external `git checkout` / atomic rewrite of the exact previous bytes gets a new inode,
-        // so incoming sync applies the external revert and cancels the pending local push.
         try snapshotData.write(to: targetURL, options: .atomic)
         sync.performIncomingSync()
         XCTAssertEqual(vm.preferences.indicatorOpacity, 0.75, accuracy: 0.0001)
@@ -1313,7 +1262,6 @@ final class SettingsSyncTests: XCTestCase {
         let foreignID = "test-unavailable-foreign-layout"
         let foreignShortcut = KeyboardShortcuts.Shortcut(.j, modifiers: [.command, .option])
 
-        // Simulate IndicatorVM.refreshShortcut stripping non-installed input sources from shortcutOwnerIDs.
         let sync = makeSyncManager(for: vm, onAfterImport: {
             let installedIDs = Set(InputSource.sources.map(\.persistentIdentifier))
             vm.update(undoable: false) {
@@ -1347,14 +1295,12 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(vm.preferences.browserAddressDefaultKeyboardId, foreignID)
         XCTAssertNotEqual(vm.preferences.shortcutOwnerIDs?.contains(foreignID), true)
 
-        // Sync Now and incoming check must treat state as equivalent and not rewrite the file.
         sync.syncNow()
         XCTAssertEqual(try Data(contentsOf: targetURL), remoteData)
         let syncedAt = sync.lastSyncedAt
         sync.performIncomingSync()
         XCTAssertEqual(sync.lastSyncedAt, syncedAt)
 
-        // Pushing a local edit must preserve the foreign input source shortcut and owner ID on disk.
         vm.update(undoable: false) { $0.indicatorOpacity = 0.55 }
         sync.flushOutgoingSync()
 
@@ -1397,20 +1343,17 @@ final class SettingsSyncTests: XCTestCase {
         let targetURL = tempDirectory.appendingPathComponent("settings.json")
         try PreferencesVM.encodeSettingsBackup(remote).write(to: targetURL, options: .atomic)
 
-        // Link with default scopes (System & Behavior disabled).
         try sync.link(url: targetURL, resolution: .loadFromFile)
         XCTAssertEqual(vm.preferences.indicatorOpacity, 0.9, accuracy: 0.0001)
         XCTAssertTrue(vm.preferences.isShowIconInMenuBar)
         XCTAssertFalse(vm.preferences.isLaunchAtLogin)
         XCTAssertTrue(launchAtLoginCalls.isEmpty)
 
-        // Enabling System & Behavior immediately pulls remote System & Behavior values.
         sync.setScope(.generalAndSystem, enabled: true)
         XCTAssertFalse(vm.preferences.isShowIconInMenuBar)
         XCTAssertTrue(vm.preferences.isLaunchAtLogin)
         XCTAssertEqual(launchAtLoginCalls, [true])
 
-        // Subsequent unrelated incoming sync does NOT re-invoke LaunchAtLogin registration.
         var remote2Prefs = remote.preferences
         remote2Prefs.indicatorOpacity = 0.62
         let remote2 = SettingsBackup(
@@ -1435,6 +1378,7 @@ final class SettingsSyncTests: XCTestCase {
 
         let targetURL = tempDirectory.appendingPathComponent("settings.json")
         vm.update(undoable: false) {
+            $0.isCJKVFixEnabled = false
             $0.isAutoAppearanceMode = true
             $0.appearanceMode = .dark
             $0.indicatorOpacity = 0.7
@@ -1442,16 +1386,13 @@ final class SettingsSyncTests: XCTestCase {
         }
         try sync.link(url: targetURL, resolution: .createNew)
 
-        // Preview appearance sync (opening Position/Appearance tab) must not schedule an outgoing sync write.
         vm.syncPreviewAppearance(with: .light)
         XCTAssertFalse(sync.pendingLocalPush)
 
-        // Record a local undoable preference change in a disabled scope.
         vm.resetUndoHistory()
         vm.update(undoable: true) { $0.isCJKVFixEnabled = true }
         XCTAssertTrue(vm.undoManager.canUndo)
 
-        // Incoming sync updates both Indicator & Appearance and Rules & Shortcuts preferences (without Core Data diff).
         var remote = try PreferencesVM.decodeSettingsBackup(from: Data(contentsOf: targetURL))
         var remotePrefs = remote.preferences
         remotePrefs.indicatorOpacity = 0.45
@@ -1470,7 +1411,6 @@ final class SettingsSyncTests: XCTestCase {
 
         XCTAssertEqual(vm.preferences.indicatorOpacity, 0.45, accuracy: 0.0001)
         XCTAssertTrue(vm.preferences.isEnableURLSwitchForSafari)
-        // Undo stack is preserved even though Rules & Shortcuts scope is enabled!
         XCTAssertTrue(vm.undoManager.canUndo)
         vm.undoManager.undo()
         XCTAssertFalse(vm.preferences.isCJKVFixEnabled)
@@ -1488,12 +1428,10 @@ final class SettingsSyncTests: XCTestCase {
         try sync.link(url: targetURL, resolution: .createNew)
         let savedData = try Data(contentsOf: targetURL)
 
-        // Delete entire parent directory externally.
         try FileManager.default.removeItem(at: nestedDir)
         sync.performIncomingSync()
         XCTAssertEqual(sync.status.errorMessage, SettingsSyncError.parentDirectoryMissing.localizedDescription)
 
-        // Recreate parent directory and file externally and verify recovery.
         try FileManager.default.createDirectory(at: nestedDir, withIntermediateDirectories: true)
         try savedData.write(to: targetURL, options: .atomic)
         sync.performIncomingSync()
