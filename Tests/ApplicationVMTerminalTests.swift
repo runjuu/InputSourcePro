@@ -2278,6 +2278,73 @@ final class ApplicationVMTerminalTests: XCTestCase {
         XCTAssertNil(preferences.getAppCachedKeyboard(shell))
     }
 
+    func testSilentRestartEndsWhenAnUnresolvedClientChangesTabs() async throws {
+        let preferences = try Self.inMemoryPreferencesVM()
+        let restore = Self.setTerminalPreferences(preferences, enabled: .iterm, rules: ["tmux"])
+        defer { restore() }
+        let app = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_164)
+        let first = TerminalProgram(key: "tmux", pane: "outer1")
+        let second = TerminalProgram(key: "tmux", pane: "outer2")
+        let timeout = PassthroughSubject<Void, Never>()
+        let changes = PassthroughSubject<NSRunningApplication.WatchAXOutput, Never>()
+        let lock = NSLock()
+        var client = first
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { app }, focusedApplication: { app },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+            probedProgram: { _, _ in lock.withLock { TerminalReading(program: client, pane: client.pane) } },
+            terminalPanelFocus: Self.standardTerminalWindow, terminalChanges: { _, _ in changes.eraseToAnyPublisher() },
+            restartFocusTimeout: { timeout.eraseToAnyPublisher() }
+        ))
+        let rule = try XCTUnwrap(preferences.getTerminalRule(program: first))
+        vm.preserveKeyboardAfterUpdate(vm.updateFocus(for: .terminal(app: app, info: (nil, true, first, rule))))
+        let original = InputSource.getCurrentInputSource()
+        let keyboard = RestartKeyboard(vm, app: app, initial: original)
+        try await Self.waitFor("the first client") { vm.appKind?.getTerminalInfo()?.program == first }
+        timeout.send(())
+        vm.noteFunctionKeyToggle(.mediaKeys)
+        keyboard.actual = OtherInputSource(tisInputSource: original.tisInputSource)
+        keyboard.send(.inputSourceChanged(keyboard.actual))
+        lock.withLock { client = second }
+        changes.send((app, .focusedUIElementChanged))
+        try await Self.waitFor("the second client") { vm.appKind?.getTerminalInfo()?.program == second }
+        XCTAssertFalse(vm.continuesFunctionKeyToggle(for: try XCTUnwrap(vm.appKind), defaultMode: .mediaKeys))
+        XCTAssertEqual(keyboard.selections, [original])
+    }
+
+    func testSilentRestartCachesTheFallbackChoiceWhenAnUnansweredTerminalLosesFocus() async throws {
+        restoreDefaultsAfterTest(["isRestorePreviouslyUsedInputSource", "systemWideDefaultKeyboardId"])
+        let preferences = try Self.inMemoryPreferencesVM()
+        preferences.update {
+            $0.isRestorePreviouslyUsedInputSource = true
+            $0.systemWideDefaultKeyboardId = ""
+        }
+        let app = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_165)
+        let other = FakeApp(bundleIdentifier: "com.example.Other", pid: 999_166)
+        let timeout = PassthroughSubject<Void, Never>()
+        var front = app
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { front }, focusedApplication: { front },
+            runningApplications: Just([app, other]).eraseToAnyPublisher(), isTerminalEnabled: { $0 == .iterm },
+            probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) },
+            terminalPanelFocus: Self.standardTerminalWindow, restartFocusTimeout: { timeout.eraseToAnyPublisher() }
+        ))
+        let shell = try XCTUnwrap(vm.appKind)
+        vm.preserveKeyboardAfterUpdate(vm.updateFocus(for: shell))
+        let manual = try XCTUnwrap(InputSource.sources.first)
+        let keyboard = RestartKeyboard(vm, app: app, initial: OtherInputSource(tisInputSource: manual.tisInputSource))
+        timeout.send(())
+        keyboard.actual = manual
+        keyboard.send(.inputSourceChanged(manual))
+        front = other
+        NSWorkspace.shared.notificationCenter.post(
+            name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared,
+            userInfo: [NSWorkspace.applicationUserInfoKey: other]
+        )
+        try await Self.waitFor("switching away from iTerm") { vm.appKind?.getApp() == other }
+        XCTAssertEqual(preferences.getAppCachedKeyboard(shell), manual)
+    }
+
     func testSilentRestartComparesTheOuterPaneWhenTheMultiplexerNeverAnswers() async throws {
         let preferences = try Self.inMemoryPreferencesVM()
         let restore = Self.setTerminalPreferences(preferences, enabled: .iterm, rules: ["tmux"])
