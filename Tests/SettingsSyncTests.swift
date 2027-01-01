@@ -2089,9 +2089,11 @@ final class SettingsSyncTests: XCTestCase {
         try Data("incomplete".utf8).write(to: placeholder)
 
         vm.update { $0.indicatorOpacity = 0.4 }
-        try sync.link(url: replacement, resolution: .loadFromFile)
+        XCTAssertThrowsError(try sync.link(url: replacement, resolution: .loadFromFile))
         try FileManager.default.moveItem(at: placeholder, to: replacement)
-        XCTAssertEqual(sync.performIncomingSync(), .failed)
+        XCTAssertThrowsError(try sync.link(url: replacement, resolution: .loadFromFile))
+        XCTAssertEqual(sync.fileURL, original)
+        sync.flushPendingAndStop()
 
         XCTAssertEqual(try vm.readSettingsBackup(from: original).preferences.indicatorOpacity, 0.4)
     }
@@ -2118,5 +2120,25 @@ final class SettingsSyncTests: XCTestCase {
         let saved = try vm.readSettingsBackup(from: url)
         XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
         XCTAssertEqual(saved.preferences.terminalRules?.map(\.program), ["nvim"])
+    }
+
+    func testOverwriteWaitsForCloudDownloadBeforeReplacingFile() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        let placeholder = SettingsSyncManager.iCloudPlaceholderURL(for: url)
+        let original = try vm.exportSettingsBackupData()
+        try original.write(to: placeholder)
+        vm.update(undoable: false) { $0.indicatorOpacity = 0.4 }
+
+        XCTAssertThrowsError(try sync.link(url: url, resolution: .overwriteWithCurrent)) { error in
+            XCTAssertTrue(error is SettingsSyncError)
+        }
+        XCTAssertNil(sync.fileURL)
+        XCTAssertEqual(try Data(contentsOf: placeholder), original)
+        try FileManager.default.moveItem(at: placeholder, to: url)
+        try sync.link(url: url, resolution: .overwriteWithCurrent)
+        XCTAssertEqual(try vm.readSettingsBackup(from: url).preferences.indicatorOpacity, 0.4)
     }
 }
