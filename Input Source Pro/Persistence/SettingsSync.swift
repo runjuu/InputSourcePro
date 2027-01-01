@@ -280,7 +280,6 @@ final class SettingsSyncManager: ObservableObject {
             }
         }
     }
-    private var deferredOutgoingWaitingForCloud = false
     private var outgoingWorkItem: DispatchWorkItem?
     private var incomingWorkItem: DispatchWorkItem?
 
@@ -519,6 +518,9 @@ final class SettingsSyncManager: ObservableObject {
 
     private func requestCloudDownloadIfNeeded(for location: URL) -> Bool {
         guard let url = cloudDownloadTarget(for: location) else { return false }
+        if location == fileURL {
+            lastObservedFileFingerprint = nil
+        }
         let placeholder = Self.iCloudPlaceholderURL(for: url)
         if fileManager.fileExists(atPath: placeholder.path) {
             try? fileManager.startDownloadingUbiquitousItem(at: placeholder)
@@ -711,7 +713,6 @@ final class SettingsSyncManager: ObservableObject {
         detachAllObserversAndWatchers()
         pendingLocalPush = false
         scopesAwaitingImport.removeAll()
-        deferredOutgoingWaitingForCloud = false
         needsWatcherRefresh = false
         fileURL = nil
         lastSyncedAt = nil
@@ -863,12 +864,10 @@ final class SettingsSyncManager: ObservableObject {
 
         if requestCloudDownloadIfNeeded(for: fileURL) {
             pendingLocalPush = true
-            deferredOutgoingWaitingForCloud = lastSyncedSemanticHash != nil
             status = .syncing
             return .syncing
         }
 
-        deferredOutgoingWaitingForCloud = false
         if lastSyncedSemanticHash == nil {
             return performIncomingSync()
         }
@@ -908,7 +907,8 @@ final class SettingsSyncManager: ObservableObject {
             }
 
             let mergedHash = try merged.semanticHash()
-            if let existingData, try existing.semanticHash() == mergedHash {
+            let existingHash = try existing.semanticHash()
+            if let existingData, existingHash == mergedHash {
                 lastProcessedDataHash = existingData.sha256()
                 lastObservedFileFingerprint = currentFileFingerprint(for: fileURL)
                 lastSyncedSemanticHash = mergedHash
@@ -920,6 +920,14 @@ final class SettingsSyncManager: ObservableObject {
                 persistSyncMetadata()
                 status = .synced(lastSyncedAt)
                 return scopesToApply.isEmpty ? .noChanges : .synced
+            }
+
+            if !scopesToApply.isEmpty, let existingData {
+                lastSyncedBackup = existing
+                lastSyncedSemanticHash = existingHash
+                lastProcessedDataHash = existingData.sha256()
+                setRequiresAccessibilityPermission(requiresAccessibility)
+                persistSyncMetadata(pendingWrite: true)
             }
 
             let data = try PreferencesVM.encodeSettingsBackup(merged)
@@ -1016,7 +1024,6 @@ final class SettingsSyncManager: ObservableObject {
         }
 
         if requestCloudDownloadIfNeeded(for: fileURL) {
-            lastObservedFileFingerprint = nil
             status = .syncing
             return .syncing
         }
@@ -1035,8 +1042,7 @@ final class SettingsSyncManager: ObservableObject {
             let data = try coordinatedReadData(from: fileURL, presenter: filePresenter)
             let fingerprint = currentFileFingerprint(for: fileURL)
             let dataHash = data.sha256()
-            let retryPending = pendingLocalPush && (deferredOutgoingWaitingForCloud
-                || lastObservedFileFingerprint == nil || status.errorMessage != nil)
+            let retryPending = pendingLocalPush && (lastObservedFileFingerprint == nil || status.errorMessage != nil)
             if !retryPending, dataHash == lastProcessedDataHash,
                let fingerprint,
                fingerprint == lastObservedFileFingerprint
@@ -1062,7 +1068,6 @@ final class SettingsSyncManager: ObservableObject {
                     return flushOutgoingSync()
                 }
             }
-            deferredOutgoingWaitingForCloud = false
 
             let allowEnhancedMode = isAccessibilityGranted
             let requiresAccessibility = enabledScopes.contains(.generalAndSystem)
@@ -1362,7 +1367,6 @@ final class SettingsSyncManager: ObservableObject {
         incomingWorkItem = nil
         pendingLocalPush = false
         scopesAwaitingImport.removeAll()
-        deferredOutgoingWaitingForCloud = false
         needsWatcherRefresh = false
 
         if url != fileURL {
@@ -1385,8 +1389,8 @@ final class SettingsSyncManager: ObservableObject {
         attachFileWatchers(for: url)
     }
 
-    private func persistSyncMetadata() {
-        pendingLocalPush = false
+    private func persistSyncMetadata(pendingWrite: Bool = false) {
+        pendingLocalPush = pendingWrite
         if let lastSyncedBackup {
             let data = try? PreferencesVM.encodeSettingsBackup(lastSyncedBackup)
             userDefaults.set(data, forKey: Self.lastBackupDefaultsKey)
