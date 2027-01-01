@@ -2295,4 +2295,88 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(added.preferences.shortcutOwnerIDs, [secondID])
         XCTAssertEqual(added.preferences.isEnableURLSwitchForSafari, false)
     }
+
+    func testUnchangedCloudDownloadRestoresManualSyncButton() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        let placeholder = SettingsSyncManager.iCloudPlaceholderURL(for: url)
+        try sync.link(url: url, resolution: .createNew)
+        let originalStatus = sync.status
+
+        try FileManager.default.moveItem(at: url, to: placeholder)
+        XCTAssertEqual(sync.syncNow(), .syncing)
+        try FileManager.default.moveItem(at: placeholder, to: url)
+        sync.performIncomingSync()
+        XCTAssertEqual(sync.status, originalStatus)
+
+        try FileManager.default.moveItem(at: url, to: placeholder)
+        sync.performFallbackCheckIfNeeded()
+        XCTAssertEqual(sync.status, .syncing)
+        try FileManager.default.moveItem(at: placeholder, to: url)
+        sync.performFallbackCheckIfNeeded()
+        XCTAssertEqual(sync.status, originalStatus)
+    }
+
+    func testLegacyRuleDefaultsDoNotMaskRemoteChanges() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) {
+            $0.indicatorOpacity = 0.8
+            $0.isEnableURLSwitchForSafari = false
+        }
+        let data = try vm.exportSettingsBackupData()
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        json["browserRules"] = [["value": "example.com", "createdAt": "2024-01-01T00:00:00Z"]]
+        json["appRules"] = [[
+            "bundleId": "com.example.editor", "bundleName": "Editor",
+            "createdAt": "2024-01-01T00:00:00Z", "url": "file:///Applications/Editor.app"
+        ]]
+        try JSONSerialization.data(withJSONObject: json).write(to: url)
+        try sync.link(url: url, resolution: .loadFromFile)
+
+        vm.update { $0.indicatorOpacity = 0.4 }
+        var remote = try vm.readSettingsBackup(from: url)
+        remote.preferences.isEnableURLSwitchForSafari = true
+        try PreferencesVM.encodeSettingsBackup(remote).write(to: url, options: .atomic)
+        sync.syncNow()
+
+        XCTAssertTrue(vm.preferences.isEnableURLSwitchForSafari)
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
+        XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
+    }
+
+    func testChangingAnImportedRuleBackSurvivesAFailedWrite() throws {
+        guard geteuid() != 0 else { throw XCTSkip("Root can write to a read-only directory") }
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) {
+            $0.indicatorOpacity = 0.8
+            $0.isEnableURLSwitchForSafari = false
+        }
+        try sync.link(url: url, resolution: .createNew)
+        vm.update { $0.indicatorOpacity = 0.4 }
+        var remote = try vm.readSettingsBackup(from: url)
+        remote.preferences.isEnableURLSwitchForSafari = true
+        try PreferencesVM.encodeSettingsBackup(remote).write(to: url, options: .atomic)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: tempDirectory.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tempDirectory.path) }
+        XCTAssertEqual(sync.syncNow(), .failed)
+        XCTAssertTrue(vm.preferences.isEnableURLSwitchForSafari)
+        vm.update { $0.isEnableURLSwitchForSafari = false }
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tempDirectory.path)
+        XCTAssertEqual(sync.syncNow(), .synced)
+
+        XCTAssertFalse(vm.preferences.isEnableURLSwitchForSafari)
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, false)
+        XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
+    }
 }
