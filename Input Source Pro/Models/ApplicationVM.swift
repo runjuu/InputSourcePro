@@ -991,7 +991,8 @@ extension ApplicationVM {
         }
         // A focus-gained hook may repeat its selection when ISP's temporary
         // window hands focus back. Opening that window again would retrigger the hook.
-        if let target, target != environment.inputSourceForReconciliation() || environment.privateSelection().needsReapplication {
+        if let target, target != environment.inputSourceForReconciliation()
+            || environment.privateSelection().needsReapplication(of: target, in: focusedApp.processIdentifier) {
             terminalSwitches.send(target)
         }
         return nil
