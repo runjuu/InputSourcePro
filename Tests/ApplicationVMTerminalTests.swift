@@ -1162,9 +1162,10 @@ final class ApplicationVMTerminalTests: XCTestCase {
         fields.send(.init(element: 1, isInput: true, secondary: false, attached: true))
         lock.withLock { reading = split }
         let openPanel = try XCTUnwrap(answer)
+        // The field observer can run before the panel observer.
+        fields.send(.init(element: 4, isInput: true, secondary: false, attached: false))
         openPanel(panel)
         XCTAssertTrue(vm.isResolvingTerminal(app))
-        fields.send(.init(element: 4, isInput: true, secondary: false, attached: false))
         Self.waitUntil("The split panel has no focused tty") {
             preferences.terminalPanel == app && !vm.isResolvingTerminal(app) && preferences.terminalTTYs[.ghostty] == nil
         }
@@ -1192,6 +1193,8 @@ final class ApplicationVMTerminalTests: XCTestCase {
         dismiss(.init(isFrontmost: true, focusedWindowSubrole: "AXStandardWindow"))
         XCTAssertTrue(vm.isResolvingTerminal(app))
         fields.send(.init(element: 1, isInput: true, secondary: false, attached: false))
+        // The terminal's own observer receives the same AX notification.
+        changes.send((app, .focusedUIElementChanged))
         Self.waitUntil("The original pane can be identified again") { preferences.terminalTTYs[.ghostty] == "A" }
         XCTAssertEqual(hints, 4, "Returning to the original window also changes focus")
     }

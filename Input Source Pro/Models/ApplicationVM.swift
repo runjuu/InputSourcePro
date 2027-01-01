@@ -36,7 +36,7 @@ final class ApplicationVM: ObservableObject {
     private let terminalProgramChanges = PassthroughSubject<Terminal, Never>()
     private let terminalPaneFocus = PassthroughSubject<pid_t, Never>()
     private let terminalFieldChanges = PassthroughSubject<Void, Never>()
-    private enum TerminalField { case secondary, settlingPane, pane, checkingSession, settledSession }
+    private enum TerminalField { case panel, secondary, settlingPane, pane, checkingSession, settledSession }
     private var pendingTerminalField: (phase: TerminalField, showHint: Bool)?
 
     struct TerminalFocus {
@@ -737,6 +737,13 @@ extension ApplicationVM {
             guard let app, let terminal = Terminal(app) else { continue }
             TerminalProcess.queue.async { terminal.setPanelFocused(isFocused) }
             awaitTerminalProgram(terminal)
+            // The two AX observers can report the field before or after
+            // panel detection. The confirmed transition itself identifies
+            // the new field even when a Ghostty split has no pane ID.
+            if terminal == .ghostty, watchedTerminalApp == app, appKind?.getApp() == app,
+               environment.frontmostApplication() == app {
+                pendingTerminalField = (.panel, true)
+            }
             // A panel and its window share one subscription. Keep the keyboard
             // context until the probe answers, but drop the old program's punctuation now.
             if let pick = pickedApplication.value, pick.app == app, pick.context != nil {
@@ -955,7 +962,7 @@ extension ApplicationVM {
             shortcutContextRevision &+= 1
             if pendingTerminalLookup != nil {
                 pendingTerminalLookup = PendingTerminalLookup()
-                pendingTerminalField = nil
+                if pendingTerminalField?.phase != .panel { pendingTerminalField = nil }
             }
         }
         terminalFocusRevision &+= 1
@@ -1360,7 +1367,7 @@ extension ApplicationVM {
         // The first pane can still be pending after the generic app is published
         // or a panel hands focus back to its own window. A badge for the app
         // we just left must not suppress the incoming terminal's hint.
-        if pendingTerminalLookup != nil, appKind?.getApp() == watchedTerminalApp {
+        if pendingTerminalLookup != nil, appKind?.getApp() == watchedTerminalApp, pendingTerminalField?.phase != .panel {
             pendingTerminalField = (.pane, false)
         } else {
             pendingTerminalField?.showHint = false
@@ -1375,16 +1382,7 @@ extension ApplicationVM {
     /// Check the program even when returning from Find to the very same shell.
     func shouldShowFieldImmediately(in app: NSRunningApplication, secondary: Bool, returning: Bool) -> Bool {
         guard watchedTerminalApp == app, let terminal = Terminal(app) else { return true }
-        if isResolvingTerminal(app) {
-            // A split quick terminal and its window share an app. AX can
-            // report their field change before the lookup identifies either
-            // side, and the split has no pane ID of its own.
-            if terminal == .ghostty, appKind?.getApp() == app, terminalPanes[terminal] != nil,
-               pendingTerminalField == nil {
-                pendingTerminalField = (.pane, true)
-            }
-            return false
-        }
+        guard !isResolvingTerminal(app) else { return false }
         pendingTerminalField = nil
         // Rex can start in its palette and report no pane until it closes.
         guard terminalPanes[terminal] != nil || terminal == .rex && (secondary || returning) else { return true }
@@ -1491,6 +1489,9 @@ extension ApplicationVM {
             let field = self.pendingTerminalField
             let fieldChanged: Bool
             switch field?.phase {
+            case .panel:
+                fieldChanged = !paneChanged && (published.pane != nil || published.paneControlUnavailable)
+                if paneChanged || field?.showHint == false { self.pendingTerminalField = nil }
             case .secondary:
                 fieldChanged = true
             case .settlingPane:
