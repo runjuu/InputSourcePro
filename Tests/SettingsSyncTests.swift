@@ -1942,4 +1942,32 @@ final class SettingsSyncTests: XCTestCase {
         try vm.container.viewContext.save()
         XCTAssertEqual(try vm.makeSettingsBackup().appRules.map(\.bundleName), ["A", "Z"])
     }
+
+    func testRemoteShortcutDeletionSurvivesConcurrentLocalRuleChange() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        let id = "unavailable-layout"
+        let shortcut = KeyboardShortcuts.Shortcut(.j, modifiers: [.command, .option])
+        vm.update(undoable: false) { $0.isEnableURLSwitchForSafari = false }
+        let local = try vm.makeSettingsBackup()
+        let remote = SettingsBackup(
+            app: .current,
+            preferences: local.preferences,
+            appRules: [], browserRules: [], keyboardConfigs: [], hotKeyGroups: [],
+            keyboardShortcuts: local.keyboardShortcuts.merging([id: shortcut]) { _, new in new }
+        )
+        try PreferencesVM.encodeSettingsBackup(remote).write(to: url)
+        try sync.link(url: url, resolution: .loadFromFile)
+        XCTAssertEqual(KeyboardShortcuts.getShortcut(for: .init(id)), shortcut)
+        vm.update { $0.isEnableURLSwitchForSafari = true }
+        try PreferencesVM.encodeSettingsBackup(local).write(to: url, options: .atomic)
+        sync.syncNow()
+
+        XCTAssertNil(KeyboardShortcuts.getShortcut(for: .init(id)))
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertNil(saved.keyboardShortcuts[id])
+        XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
+    }
 }
