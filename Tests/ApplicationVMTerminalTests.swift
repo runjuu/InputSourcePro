@@ -1121,7 +1121,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
         }
     }
 
-    private enum PanelFieldOrder: CaseIterable { case beforeDetection, duringLookup, afterLookup }
+    private enum PanelFieldOrder: CaseIterable { case beforeDetection, slowDetection, fromFind, duringLookup, afterLookup }
 
     private func checkSplitPanelFieldHints(_ order: PanelFieldOrder) throws {
         restoreDefaultsAfterTest(["enabledTerminals"])
@@ -1168,10 +1168,19 @@ final class ApplicationVMTerminalTests: XCTestCase {
         }
         defer { watch.cancel(); resolved.cancel() }
         fields.send(.init(element: 1, isInput: true, secondary: false, attached: true))
+        let splitField = Field(element: 4, isInput: true, secondary: false, attached: false)
+        if order == .fromFind {
+            fields.send(.init(element: 5, isInput: true, secondary: true, attached: false))
+            Self.waitUntil("Window Find shows once") { hints == 1 }
+            hints = 0
+        }
+        if order == .beforeDetection || order == .slowDetection || order == .fromFind { fields.send(splitField) }
+        if order == .slowDetection {
+            changes.send((app, .focusedUIElementChanged))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        }
         lock.withLock { reading = split }
         let openPanel = try XCTUnwrap(answer)
-        let splitField = Field(element: 4, isInput: true, secondary: false, attached: false)
-        if order == .beforeDetection { fields.send(splitField) }
         openPanel(panel)
         XCTAssertTrue(vm.isResolvingTerminal(app))
         if order == .duringLookup { fields.send(splitField) }
@@ -1200,6 +1209,11 @@ final class ApplicationVMTerminalTests: XCTestCase {
         Self.waitUntil("Returning from Find settles before showing") {
             hints == 3 && lock.withLock { probes >= beforeReturn + 2 }
         }
+        if order == .fromFind {
+            fields.send(.init(element: 6, isInput: true, secondary: true, attached: false))
+            Self.waitUntil("Panel Find shows once") { hints == 4 }
+            hints = 3
+        }
         lock.withLock { reading = shell }
         NSWorkspace.shared.notificationCenter.post(
             name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared,
@@ -1208,11 +1222,16 @@ final class ApplicationVMTerminalTests: XCTestCase {
         let dismiss = try XCTUnwrap(answer)
         dismiss(.init(isFrontmost: true, focusedWindowSubrole: "AXStandardWindow"))
         XCTAssertTrue(vm.isResolvingTerminal(app))
-        fields.send(.init(element: 1, isInput: true, secondary: false, attached: false))
+        let windowField = Field(element: 1, isInput: true, secondary: false, attached: false)
+        if order != .fromFind { fields.send(windowField) }
         // The terminal's own observer receives the same AX notification.
         changes.send((app, .focusedUIElementChanged))
         Self.waitUntil("The original pane can be identified again") { preferences.terminalTTYs[.ghostty] == "A" }
-        XCTAssertEqual(hints, 4, "Returning to the original window also changes focus")
+        if order == .fromFind {
+            fields.send(windowField)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        }
+        XCTAssertEqual(hints, 4, "Returning to the original window should show once (\(order))")
     }
 
     func testRexPaletteReturnAfterLosingAutomationWaitsForSettledFocus() throws {
