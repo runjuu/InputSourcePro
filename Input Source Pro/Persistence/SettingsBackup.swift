@@ -971,15 +971,19 @@ extension SettingsBackup {
         allowEnhancedMode: Bool = true
     ) -> SettingsBackup {
         let includesRulesAndShortcuts = scopes.contains(.rulesAndShortcuts)
+        var effectivePreferences = local.preferences.mergingNonNil(
+            from: preferences,
+            scopes: scopes,
+            allowEnhancedMode: allowEnhancedMode
+        )
+        if includesRulesAndShortcuts, preferences.shortcutOwnerIDs == nil {
+            effectivePreferences.shortcutOwnerIDs = local.preferences.shortcutOwnerIDs
+        }
         return SettingsBackup(
             schemaVersion: Self.currentSchemaVersion,
             app: local.app,
             exportedAt: local.exportedAt,
-            preferences: local.preferences.mergingNonNil(
-                from: preferences,
-                scopes: scopes,
-                allowEnhancedMode: allowEnhancedMode
-            ),
+            preferences: effectivePreferences,
             appRules: includesRulesAndShortcuts ? appRules : local.appRules,
             browserRules: includesRulesAndShortcuts ? browserRules : local.browserRules,
             keyboardConfigs: includesRulesAndShortcuts ? keyboardConfigs : local.keyboardConfigs,

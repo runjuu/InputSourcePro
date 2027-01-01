@@ -538,6 +538,7 @@ final class SettingsSyncTests: XCTestCase {
         var externalPrefs = afterLocalWrite.preferences
         externalPrefs.indicatorOpacity = 0.88
         externalPrefs.isShowIconInMenuBar = false
+        externalPrefs.isEnableURLSwitchForSafari = !vm.preferences.isEnableURLSwitchForSafari
         let externalBackup = SettingsBackup(
             app: .current,
             preferences: externalPrefs,
@@ -555,6 +556,7 @@ final class SettingsSyncTests: XCTestCase {
         }
         XCTAssertEqual(vm.preferences.indicatorOpacity, 0.88, accuracy: 0.0001)
         XCTAssertFalse(vm.preferences.isShowIconInMenuBar)
+        XCTAssertEqual(vm.preferences.isEnableURLSwitchForSafari, externalPrefs.isEnableURLSwitchForSafari)
         XCTAssertEqual(afterImportCount, 1)
     }
 
