@@ -90,6 +90,7 @@ enum SettingsSyncError: LocalizedError {
     case parentDirectoryMissing
     case invalidPreferences
     case iCloudDriveAccessDenied
+    case cloudFilePending
 
     var errorDescription: String? {
         switch self {
@@ -101,6 +102,8 @@ enum SettingsSyncError: LocalizedError {
             return "Unable to save imported settings.".i18n()
         case .iCloudDriveAccessDenied:
             return "iCloud Drive Access Denied".i18n()
+        case .cloudFilePending:
+            return "Sync Cloud File Pending".i18n()
         }
     }
 }
@@ -206,7 +209,8 @@ final class SettingsSyncManager: ObservableObject {
     static let lastSyncedSemanticHashDefaultsKey = "settingsSyncLastSyncedSemanticHash"
     static let syncedRequiresAccessibilityDefaultsKey = "settingsSyncRequiresAccessibility"
     private static let syncedShortcutIDsDefaultsKey = "settingsSyncShortcutIDs"
-    private static let scopeHashesDefaultsKey = "settingsSyncScopeHashes"
+    private static let lastBackupDefaultsKey = "settingsSyncLastBackup"
+    private static let pendingImportsDefaultsKey = "settingsSyncPendingImports"
     private static let pendingPushDefaultsKey = "settingsSyncPendingPush"
     private static let shortcutDefaultsPrefix = "KeyboardShortcuts_"
 
@@ -293,6 +297,11 @@ final class SettingsSyncManager: ObservableObject {
         if let storedPath = userDefaults.string(forKey: Self.filePathDefaultsKey), !storedPath.isEmpty {
             fileURL = URL(fileURLWithPath: storedPath)
             pendingLocalPush = userDefaults.bool(forKey: Self.pendingPushDefaultsKey)
+            if let data = userDefaults.data(forKey: Self.lastBackupDefaultsKey) {
+                lastSyncedBackup = try? PreferencesVM.decodeSettingsBackup(from: data)
+            }
+            let pending = userDefaults.stringArray(forKey: Self.pendingImportsDefaultsKey) ?? []
+            scopesAwaitingImport = enabledScopes.intersection(pending.compactMap(SettingsSyncScope.init(rawValue:)))
             status = .synced(lastSyncedAt)
         }
     }
@@ -589,6 +598,7 @@ final class SettingsSyncManager: ObservableObject {
             return
         }
 
+        rememberAccessibilityFallback()
         attachLocalObservers()
         attachFileWatchers(for: fileURL)
         performIncomingSync()
@@ -609,6 +619,7 @@ final class SettingsSyncManager: ObservableObject {
         switch resolution {
         case .loadFromFile:
             if requestCloudDownloadIfNeeded(for: normalizedURL) {
+                guard fileURL == nil else { throw SettingsSyncError.cloudFilePending }
                 activateSync(
                     at: normalizedURL,
                     lastSyncedAt: nil,
@@ -648,6 +659,9 @@ final class SettingsSyncManager: ObservableObject {
             )
 
         case .createNew, .overwriteWithCurrent:
+            if resolution == .overwriteWithCurrent, requestCloudDownloadIfNeeded(for: normalizedURL) {
+                throw SettingsSyncError.cloudFilePending
+            }
             let backup = try preferencesVM.makeSettingsBackup()
             let data = try PreferencesVM.encodeSettingsBackup(backup)
             do {
@@ -691,7 +705,8 @@ final class SettingsSyncManager: ObservableObject {
         status = .disabled
 
         userDefaults.removeObject(forKey: Self.syncedShortcutIDsDefaultsKey)
-        userDefaults.removeObject(forKey: Self.scopeHashesDefaultsKey)
+        userDefaults.removeObject(forKey: Self.lastBackupDefaultsKey)
+        userDefaults.removeObject(forKey: Self.pendingImportsDefaultsKey)
         userDefaults.removeObject(forKey: Self.pendingPushDefaultsKey)
         userDefaults.removeObject(forKey: Self.filePathDefaultsKey)
         userDefaults.removeObject(forKey: Self.lastSyncedAtDefaultsKey)
@@ -705,6 +720,9 @@ final class SettingsSyncManager: ObservableObject {
 
         if enabled {
             enabledScopes.insert(scope)
+            if fileURL != nil {
+                scopesAwaitingImport.insert(scope)
+            }
         } else {
             enabledScopes.remove(scope)
             scopesAwaitingImport.remove(scope)
@@ -713,9 +731,9 @@ final class SettingsSyncManager: ObservableObject {
             }
         }
         Self.saveEnabledScopes(enabledScopes, to: userDefaults)
+        userDefaults.set(scopesAwaitingImport.map(\.rawValue).sorted(), forKey: Self.pendingImportsDefaultsKey)
 
         if enabled, fileURL != nil {
-            scopesAwaitingImport.insert(scope)
             lastProcessedDataHash = nil
             performIncomingSync()
         }
@@ -802,6 +820,7 @@ final class SettingsSyncManager: ObservableObject {
               !enabledScopes.isEmpty
         else { return }
 
+        rememberAccessibilityFallback()
         if !pendingLocalPush {
             userDefaults.set(true, forKey: Self.pendingPushDefaultsKey)
             pendingLocalPush = true
@@ -857,7 +876,9 @@ final class SettingsSyncManager: ObservableObject {
                 guard fileManager.fileExists(atPath: parent.path) else {
                     throw SettingsSyncError.parentDirectoryMissing
                 }
-                var previous = lastSyncedBackup ?? localBackup
+                guard var previous = lastSyncedBackup else {
+                    throw SettingsSyncError.fileNotFound
+                }
                 if syncedRequiresAccessibilityPermission {
                     previous.preferences.isEnhancedModeEnabled = true
                 }
@@ -957,6 +978,9 @@ final class SettingsSyncManager: ObservableObject {
         }
         let fingerprint = currentFileFingerprint(for: fileURL)
         if let fingerprint, fingerprint == lastObservedFileFingerprint {
+            if pendingLocalPush, status.errorMessage != nil {
+                flushOutgoingSync()
+            }
             return
         }
         performIncomingSync()
@@ -1000,7 +1024,9 @@ final class SettingsSyncManager: ObservableObject {
             let data = try coordinatedReadData(from: fileURL, presenter: filePresenter)
             let fingerprint = currentFileFingerprint(for: fileURL)
             let dataHash = data.sha256()
-            if !deferredOutgoingWaitingForCloud, dataHash == lastProcessedDataHash,
+            let retryPending = pendingLocalPush && (deferredOutgoingWaitingForCloud
+                || lastObservedFileFingerprint == nil || status.errorMessage != nil)
+            if !retryPending, dataHash == lastProcessedDataHash,
                let fingerprint,
                fingerprint == lastObservedFileFingerprint
             {
@@ -1014,14 +1040,14 @@ final class SettingsSyncManager: ObservableObject {
             let incomingHash = try incoming.semanticHash()
 
             if pendingLocalPush, lastSyncedSemanticHash != nil {
-                if let base = lastSyncedBackup, incomingHash != lastSyncedSemanticHash {
+                if status.errorMessage != nil, let base = lastSyncedBackup, incomingHash != lastSyncedSemanticHash {
                     for scope in enabledScopes {
                         if try incoming.semanticHash(scopes: [scope]) != base.semanticHash(scopes: [scope]) {
                             scopesAwaitingImport.insert(scope)
                         }
                     }
                 }
-                if deferredOutgoingWaitingForCloud || !scopesAwaitingImport.isEmpty || dataHash != lastProcessedDataHash {
+                if retryPending || !scopesAwaitingImport.isEmpty || dataHash != lastProcessedDataHash {
                     return flushOutgoingSync()
                 }
             }
@@ -1236,14 +1262,8 @@ final class SettingsSyncManager: ObservableObject {
         var scopesToWriteFromLocal = enabledScopes.subtracting(scopesAwaitingImport)
         var scopesToApply = scopesAwaitingImport
 
-        if lastSyncedBackup == nil {
-            let hashes = userDefaults.dictionary(forKey: Self.scopeHashesDefaultsKey) as? [String: String]
-            for scope in scopesToWriteFromLocal {
-                if try existing.semanticHash(scopes: [scope]) != hashes?[scope.rawValue] {
-                    scopesToWriteFromLocal.remove(scope)
-                    scopesToApply.insert(scope)
-                }
-            }
+        if lastSyncedBackup == nil, try existing.semanticHash() != lastSyncedSemanticHash {
+            return (existing, enabledScopes)
         }
 
         if let base = lastSyncedBackup, try existing.semanticHash() != lastSyncedSemanticHash {
@@ -1296,6 +1316,15 @@ final class SettingsSyncManager: ObservableObject {
         return (merged, scopesToApply)
     }
 
+    private func rememberAccessibilityFallback() {
+        if enabledScopes.contains(.generalAndSystem), !isAccessibilityGranted,
+           lastSyncedBackup?.preferences.isEnhancedModeEnabled == true,
+           !syncedRequiresAccessibilityPermission
+        {
+            setRequiresAccessibilityPermission(true)
+        }
+    }
+
     private func setRequiresAccessibilityPermission(_ required: Bool) {
         if syncedRequiresAccessibilityPermission != required {
             syncedRequiresAccessibilityPermission = required
@@ -1343,18 +1372,18 @@ final class SettingsSyncManager: ObservableObject {
 
     private func persistSyncMetadata() {
         userDefaults.removeObject(forKey: Self.pendingPushDefaultsKey)
-        var hashes: [String: String] = [:]
+        userDefaults.removeObject(forKey: Self.pendingImportsDefaultsKey)
         if let lastSyncedBackup {
-            for scope in enabledScopes {
-                hashes[scope.rawValue] = try? lastSyncedBackup.semanticHash(scopes: [scope])
-            }
+            let data = try? PreferencesVM.encodeSettingsBackup(lastSyncedBackup)
+            userDefaults.set(data, forKey: Self.lastBackupDefaultsKey)
             if enabledScopes.contains(.rulesAndShortcuts) {
                 let ids = lastSyncedBackup.keyboardShortcuts.keys.filter { !$0.isEmpty }
                 userDefaults.set(ids.sorted(), forKey: Self.syncedShortcutIDsDefaultsKey)
             }
             scopesAwaitingImport.removeAll()
+        } else {
+            userDefaults.removeObject(forKey: Self.lastBackupDefaultsKey)
         }
-        userDefaults.set(hashes, forKey: Self.scopeHashesDefaultsKey)
         if let lastSyncedAt {
             userDefaults.set(lastSyncedAt, forKey: Self.lastSyncedAtDefaultsKey)
         } else {
@@ -1418,6 +1447,7 @@ final class SettingsSyncManager: ObservableObject {
                     self.lastProcessedDataHash = nil
                     self.performIncomingSync()
                 } else if !granted {
+                    self.rememberAccessibilityFallback()
                     self.lastProcessedDataHash = nil
                     self.performIncomingSync()
                 }

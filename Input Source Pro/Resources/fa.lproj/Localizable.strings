@@ -467,6 +467,7 @@
 "Change Location…" = "تغییر مسیر…";
 "iCloud Drive Unavailable Hint" = "iCloud Drive در این Mac در دسترس نیست. در تنظیمات سیستم وارد iCloud Drive شوید یا مسیر سفارشی انتخاب کنید.";
 "iCloud Drive Access Denied" = "دسترسی به iCloud Drive رد شد. مجوز فایل‌ها و پوشه‌ها را در تنظیمات سیستم بررسی کنید.";
+"Sync Cloud File Pending" = "این فایل تنظیمات هنوز در iCloud است. پس از پایان بارگیری دوباره تلاش کنید.";
 "Some synced settings require Accessibility permission." = "برخی از تنظیمات همگام‌سازی‌شده به مجوز دسترسی (Accessibility) نیاز دارند.";
 "Sync Location Cloud %@" = "در %@";
 "Sync Just Now" = "همین الان";
