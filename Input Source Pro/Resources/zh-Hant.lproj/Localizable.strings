@@ -482,6 +482,7 @@
 "Change Location…" = "變更位置…";
 "iCloud Drive Unavailable Hint" = "此 Mac 無法使用 iCloud 雲碟。請在系統設定中登入 iCloud 雲碟，或選擇自訂位置。";
 "iCloud Drive Access Denied" = "無法存取 iCloud 雲碟。請在系統設定的「檔案與檔案夾」中檢查權限。";
+"Sync Cloud File Pending" = "此設定檔仍在 iCloud 中。請在下載完成後再試一次。";
 "Some synced settings require Accessibility permission." = "部分已同步的設定需要輔助使用權限。";
 "Sync Location Cloud %@" = "位於 %@";
 "Sync Just Now" = "剛剛";

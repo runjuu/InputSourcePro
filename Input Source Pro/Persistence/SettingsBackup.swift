@@ -973,10 +973,17 @@ extension SettingsBackup {
         jsonObject.removeValue(forKey: "app")
         jsonObject.removeValue(forKey: "exportedAt")
 
-        if var prefs = jsonObject["preferences"] as? [String: Any],
-           let owners = prefs["shortcutOwnerIDs"] as? [String]
-        {
-            prefs["shortcutOwnerIDs"] = owners.sorted()
+        if var prefs = jsonObject["preferences"] as? [String: Any] {
+            if let owners = prefs["shortcutOwnerIDs"] as? [String] {
+                prefs["shortcutOwnerIDs"] = owners.sorted()
+            }
+            if var rules = prefs["terminalRules"] as? [[String: Any]] {
+                for index in rules.indices {
+                    rules[index].removeValue(forKey: "id")
+                    rules[index].removeValue(forKey: "createdAt")
+                }
+                prefs["terminalRules"] = rules
+            }
             jsonObject["preferences"] = prefs
         }
 

@@ -482,6 +482,7 @@
 "Change Location…" = "Change Location…";
 "iCloud Drive Unavailable Hint" = "iCloud Drive is unavailable on this Mac. Sign in to iCloud Drive in System Settings or choose a custom location.";
 "iCloud Drive Access Denied" = "Access to iCloud Drive was denied. Check Files & Folders permission in System Settings.";
+"Sync Cloud File Pending" = "This settings file is still in iCloud. Try again after it finishes downloading.";
 "Some synced settings require Accessibility permission." = "Some synced settings require Accessibility permission.";
 "Sync Location Cloud %@" = "on %@";
 "Sync Just Now" = "just now";
