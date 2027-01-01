@@ -2250,4 +2250,49 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
         XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
     }
+
+    func testRemoteShortcutChangesAndAdditionsSurviveConcurrentLocalRuleChanges() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        let firstID = "unavailable-layout"
+        let secondID = "another-unavailable-layout"
+        let original = KeyboardShortcuts.Shortcut(.j, modifiers: [.command, .option])
+        let replacement = KeyboardShortcuts.Shortcut(.k, modifiers: [.command, .option])
+        vm.update(undoable: false) { $0.isEnableURLSwitchForSafari = false }
+        let local = try vm.makeSettingsBackup()
+
+        func writeRemote(_ shortcuts: [String: KeyboardShortcuts.Shortcut], owners: Set<String>) throws {
+            var prefs = local.preferences
+            prefs.shortcutOwnerIDs = owners
+            let remote = SettingsBackup(
+                app: .current, preferences: prefs,
+                appRules: [], browserRules: [], keyboardConfigs: [], hotKeyGroups: [],
+                keyboardShortcuts: local.keyboardShortcuts.merging(shortcuts) { _, new in new }
+            )
+            try PreferencesVM.encodeSettingsBackup(remote).write(to: url, options: .atomic)
+        }
+
+        try writeRemote([firstID: original], owners: [firstID])
+        try sync.link(url: url, resolution: .loadFromFile)
+        XCTAssertEqual(KeyboardShortcuts.getShortcut(for: .init(firstID)), original)
+
+        vm.update { $0.isEnableURLSwitchForSafari = true }
+        try writeRemote([firstID: replacement], owners: [firstID])
+        sync.syncNow()
+        XCTAssertEqual(KeyboardShortcuts.getShortcut(for: .init(firstID)), replacement)
+        let changed = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(changed.keyboardShortcuts[firstID], replacement)
+        XCTAssertEqual(changed.preferences.isEnableURLSwitchForSafari, true)
+
+        vm.update { $0.isEnableURLSwitchForSafari = false }
+        try writeRemote([firstID: replacement, secondID: original], owners: [secondID])
+        sync.performIncomingSync()
+        XCTAssertEqual(KeyboardShortcuts.getShortcut(for: .init(secondID)), original)
+        let added = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(added.keyboardShortcuts[secondID], original)
+        XCTAssertEqual(added.preferences.shortcutOwnerIDs, [secondID])
+        XCTAssertEqual(added.preferences.isEnableURLSwitchForSafari, false)
+    }
 }
