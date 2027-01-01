@@ -2462,6 +2462,9 @@ final class SettingsSyncTests: XCTestCase {
         let name = KeyboardShortcuts.Name(id)
         let shortcut = KeyboardShortcuts.Shortcut(.j, modifiers: [.command, .option])
         KeyboardShortcuts.setShortcut(shortcut, for: name)
+        vm.update(undoable: false) {
+            $0.terminalRules = [TerminalRule(program: "nvim", createdAt: Date(timeIntervalSince1970: 1_700_000_000.5))]
+        }
         try sync.link(url: url, resolution: .createNew)
         let original = try Data(contentsOf: url)
         let app = AppKind.normal(app: .current, info: (focusedElement: nil, isFocusOnInputContainer: true))
@@ -2485,5 +2488,26 @@ final class SettingsSyncTests: XCTestCase {
         try PreferencesVM.encodeSettingsBackup(remote).write(to: url, options: .atomic)
         sync.performIncomingSync()
         XCTAssertNil(vm.appKeyboardCache.retrieve(app))
+    }
+
+    func testPendingEditWinsConflictAfterWriteAccessReturns() throws {
+        guard geteuid() != 0 else { throw XCTSkip("Root can write to a read-only directory") }
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) { $0.indicatorOpacity = 0.8 }
+        try sync.link(url: url, resolution: .createNew)
+        vm.update { $0.indicatorOpacity = 0.4 }
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: tempDirectory.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tempDirectory.path) }
+        XCTAssertEqual(sync.flushOutgoingSync(), .failed)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tempDirectory.path)
+        var remote = try vm.readSettingsBackup(from: url)
+        remote.preferences.indicatorOpacity = 0.6
+        try PreferencesVM.encodeSettingsBackup(remote).write(to: url, options: .atomic)
+        sync.performIncomingSync()
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.4)
+        XCTAssertEqual(try vm.readSettingsBackup(from: url).preferences.indicatorOpacity, 0.4)
     }
 }
