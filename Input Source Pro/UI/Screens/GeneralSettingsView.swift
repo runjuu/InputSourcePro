@@ -811,7 +811,8 @@ private struct SettingsSyncAndBackupSection: View {
                     )
                     .fixedSize()
                 }
-                .frame(width: max(actionColumnWidth, 118))
+                .frame(minWidth: max(actionColumnWidth, 118))
+                .fixedSize(horizontal: true, vertical: false)
             }
         }
         .padding(.horizontal, 14)
