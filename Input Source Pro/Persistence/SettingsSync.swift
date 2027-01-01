@@ -1242,6 +1242,7 @@ final class SettingsSyncManager: ObservableObject {
         }
 
         var prefs = candidate.preferences
+        prefs.shortcutOwnerIDs?.formIntersection(controllable)
         if let existingOwners = existing.preferences.shortcutOwnerIDs {
             let foreignOwners = existingOwners.subtracting(controllable)
             if !foreignOwners.isEmpty {
@@ -1309,7 +1310,10 @@ final class SettingsSyncManager: ObservableObject {
                 onto: merged,
                 local: local
             )
-            if !syncedShortcutIDs.isSubset(of: merged.keyboardShortcuts.keys) {
+            let changedForeignShortcut = merged.keyboardShortcuts.contains { id, shortcut in
+                local.keyboardShortcuts[id] == nil && lastSyncedBackup?.keyboardShortcuts[id] != shortcut
+            }
+            if changedForeignShortcut || !syncedShortcutIDs.isSubset(of: merged.keyboardShortcuts.keys) {
                 scopesToApply.insert(.rulesAndShortcuts)
             }
         }
