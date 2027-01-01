@@ -1477,4 +1477,104 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(sync.syncNow(), .failed)
         XCTAssertNotNil(sync.status.errorMessage)
     }
+
+    func testEnablingScopeDuringDebouncePullsItsValuesAndKeepsPendingEdits() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) {
+            $0.isShowIconInMenuBar = false
+            $0.indicatorOpacity = 0.8
+        }
+        try vm.exportSettingsBackupData().write(to: url)
+        vm.update(undoable: false) { $0.isShowIconInMenuBar = true }
+        try sync.link(url: url, resolution: .loadFromFile)
+
+        vm.update { $0.indicatorOpacity = 0.4 }
+        sync.setScope(.generalAndSystem, enabled: true)
+        sync.syncNow()
+
+        XCTAssertFalse(vm.preferences.isShowIconInMenuBar)
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(saved.preferences.isShowIconInMenuBar, false)
+        XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
+    }
+
+    func testIncomingRuleChangePreservesPendingAppearanceEdit() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) {
+            $0.isEnableURLSwitchForSafari = true
+            $0.indicatorOpacity = 0.8
+        }
+        let remote = try vm.exportSettingsBackupData()
+        vm.update(undoable: false) { $0.isEnableURLSwitchForSafari = false }
+        try sync.link(url: url, resolution: .createNew)
+
+        vm.update { $0.indicatorOpacity = 0.4 }
+        try remote.write(to: url, options: .atomic)
+        sync.performIncomingSync()
+        sync.syncNow()
+
+        XCTAssertTrue(vm.preferences.isEnableURLSwitchForSafari)
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.4)
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
+        XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
+    }
+
+    func testPendingPushWaitsForFirstCloudImportEvenIfDownloadFinishesBeforeFlush() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        let placeholder = SettingsSyncManager.iCloudPlaceholderURL(for: url)
+        vm.update(undoable: false) { $0.indicatorOpacity = 0.8 }
+        let remote = try vm.exportSettingsBackupData()
+        try Data().write(to: placeholder)
+        try sync.link(url: url, resolution: .loadFromFile)
+
+        vm.update { $0.indicatorOpacity = 0.4 }
+        try FileManager.default.removeItem(at: placeholder)
+        try remote.write(to: url, options: .atomic)
+        sync.syncNow()
+
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.8)
+        XCTAssertEqual(try Data(contentsOf: url), remote)
+    }
+
+    func testLinkThroughSymlinkRecognizesCloudPlaceholderAtTarget() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        let target = tempDirectory.appendingPathComponent("cloud.json")
+        let placeholder = SettingsSyncManager.iCloudPlaceholderURL(for: target)
+        try Data().write(to: placeholder)
+        try FileManager.default.createSymbolicLink(at: url, withDestinationURL: target)
+
+        XCTAssertTrue(sync.configFileOrCloudPlaceholderExists(at: url))
+        try sync.link(url: url, resolution: .loadFromFile)
+        XCTAssertEqual(sync.status, .syncing)
+        vm.update { $0.indicatorOpacity = 0.4 }
+        sync.syncNow()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+    }
+
+    func testCreateNewDoesNotReplaceAFileThatAppearedAfterSelection() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        XCTAssertFalse(sync.configFileOrCloudPlaceholderExists(at: url))
+        let existing = Data("existing settings".utf8)
+        try existing.write(to: url)
+
+        XCTAssertThrowsError(try sync.link(url: url, resolution: .createNew))
+        XCTAssertEqual(try Data(contentsOf: url), existing)
+        XCTAssertNil(sync.fileURL)
+    }
 }
