@@ -2641,4 +2641,58 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(saved.preferences.isEnhancedModeEnabled, false)
         XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
     }
+
+    func testRuleEditsCannotReplaceAFileWithInvalidRules() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) { $0.isEnableURLSwitchForSafari = false }
+        try sync.link(url: url, resolution: .createNew)
+        let original = try Data(contentsOf: url)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: original) as? [String: Any])
+        json["appRules"] = [[:]]
+        let invalid = try JSONSerialization.data(withJSONObject: json)
+        try invalid.write(to: url, options: .atomic)
+        XCTAssertEqual(sync.performIncomingSync(), .failed)
+        vm.update { $0.isEnableURLSwitchForSafari = true }
+        XCTAssertEqual(sync.syncNow(), .failed)
+        XCTAssertEqual(try Data(contentsOf: url), invalid)
+
+        try original.write(to: url, options: .atomic)
+        sync.performIncomingSync()
+        XCTAssertEqual(try vm.readSettingsBackup(from: url).preferences.isEnableURLSwitchForSafari, true)
+
+        vm.update { $0.isEnableURLSwitchForSafari = false }
+        try invalid.write(to: url, options: .atomic)
+        XCTAssertEqual(sync.syncNow(), .failed)
+        XCTAssertEqual(try Data(contentsOf: url), invalid)
+    }
+
+    func testOlderBackupOmittingDelayDoesNotHidePendingDelayEdit() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) {
+            $0.indicatorHideDelay = 1
+            $0.isEnableURLSwitchForSafari = false
+        }
+        var modern = try vm.makeSettingsBackup()
+        var legacy = modern
+        legacy.preferences.indicatorHideDelay = nil
+        try PreferencesVM.encodeSettingsBackup(legacy).write(to: url)
+        try sync.link(url: url, resolution: .loadFromFile)
+
+        vm.update { $0.indicatorHideDelay = 2 }
+        modern.preferences.isEnableURLSwitchForSafari = true
+        try PreferencesVM.encodeSettingsBackup(modern).write(to: url, options: .atomic)
+        sync.syncNow()
+
+        XCTAssertEqual(vm.preferences.indicatorHideDelay, 2)
+        XCTAssertTrue(vm.preferences.isEnableURLSwitchForSafari)
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(saved.preferences.indicatorHideDelay, 2)
+        XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
+    }
 }
