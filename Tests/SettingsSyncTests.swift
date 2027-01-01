@@ -2510,4 +2510,87 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(vm.preferences.indicatorOpacity, 0.4)
         XCTAssertEqual(try vm.readSettingsBackup(from: url).preferences.indicatorOpacity, 0.4)
     }
+
+    func testColorAndGroupUpdatesPreserveRulesAndRememberedKeyboards() throws {
+        let vm = try makePreferencesVM()
+        let context = vm.container.viewContext
+        let browser = BrowserRule(context: context)
+        browser.value = "example.com"
+        browser.type = .domainSuffix
+        browser.createdAt = Date(timeIntervalSince1970: 1_700_000_000)
+        let rule = AppRule(context: context)
+        rule.bundleId = "com.example.editor"
+        rule.bundleName = "Editor"
+        rule.url = URL(fileURLWithPath: "/Applications/Editor.app")
+        rule.createdAt = browser.createdAt
+        try context.save()
+        let browserID = browser.objectID
+        let appID = rule.objectID
+
+        let sync = makeSyncManager(for: vm)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        try sync.link(url: url, resolution: .createNew)
+        let app = AppKind.normal(app: .current, info: (focusedElement: nil, isFocusOnInputContainer: true))
+        let keyboard = InputSource.getCurrentInputSource()
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let updates = [
+            ("keyboardConfigs", ["id": "test-layout", "textColorHex": "#FFFFFF"]),
+            ("hotKeyGroups", ["id": "test-group", "inputSourceIds": "test-layout", "createdAt": "2024-01-01T00:00:00Z"]),
+        ]
+        for (key, record) in updates {
+            vm.appKeyboardCache.save(app, keyboard: keyboard)
+            json[key] = [record]
+            try JSONSerialization.data(withJSONObject: json).write(to: url, options: .atomic)
+            XCTAssertEqual(sync.performIncomingSync(), .synced)
+            XCTAssertEqual(vm.appKeyboardCache.retrieve(app), keyboard)
+            XCTAssertEqual(try context.fetch(BrowserRule.fetchRequest()).first?.objectID, browserID)
+            XCTAssertEqual(try context.fetch(AppRule.fetchRequest()).first?.objectID, appID)
+        }
+        let local = try vm.makeSettingsBackup()
+        XCTAssertEqual(local.keyboardConfigs.first?.textColorHex, "#FFFFFF")
+        XCTAssertEqual(local.hotKeyGroups.first?.id, "test-group")
+    }
+
+    func testIncomingShortcutRefreshesRecorderAndPreservesLegacyTerminalIdentity() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        let id = PreferencesVM.showCurrentInputSourceShortcutId
+        let name = KeyboardShortcuts.Name(id)
+        let first = KeyboardShortcuts.Shortcut(.j, modifiers: [.command, .option])
+        let second = KeyboardShortcuts.Shortcut(.k, modifiers: [.command, .option])
+        KeyboardShortcuts.setShortcut(first, for: name)
+        let data = try vm.exportSettingsBackupData()
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var prefs = try XCTUnwrap(json["preferences"] as? [String: Any])
+        prefs["terminalRules"] = [["program": "nvim"]]
+        json["preferences"] = prefs
+        try JSONSerialization.data(withJSONObject: json).write(to: url)
+        try sync.link(url: url, resolution: .loadFromFile)
+        let terminalID = try XCTUnwrap(vm.preferences.terminalRules?.first?.id)
+        var accepted = KeyboardShortcuts.getShortcut(for: name)
+        let observer = vm.runtimeRuleChanges.sink {
+            accepted = KeyboardShortcuts.getShortcut(for: name)
+        }
+        defer { observer.cancel() }
+
+        let shortcuts = try JSONEncoder().encode([id: second])
+        json["keyboardShortcuts"] = try JSONSerialization.jsonObject(with: shortcuts)
+        try JSONSerialization.data(withJSONObject: json).write(to: url, options: .atomic)
+        sync.performIncomingSync()
+        XCTAssertEqual(vm.preferences.terminalRules?.first?.id, terminalID)
+        XCTAssertEqual(accepted, second)
+
+        let next = try vm.makeSettingsBackup()
+        let restored = SettingsBackup(
+            app: .current, preferences: next.preferences,
+            appRules: [], browserRules: [], keyboardConfigs: [], hotKeyGroups: [],
+            keyboardShortcuts: [id: first]
+        )
+        try PreferencesVM.encodeSettingsBackup(restored).write(to: url, options: .atomic)
+        sync.performIncomingSync()
+        XCTAssertEqual(accepted, first)
+    }
 }
