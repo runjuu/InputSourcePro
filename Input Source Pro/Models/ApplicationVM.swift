@@ -617,7 +617,8 @@ extension ApplicationVM {
                     // On departure its fallback context is the only one we saw.
                     if pending.phase == .timedOut, pending.checkingPane, !pending.checkingPanel,
                        let choice = pending.newKeyboard, choice.context.getApp().processIdentifier == pending.saved.pid,
-                       choice.context.isSameAppOrWebsite(with: self.appKind) {
+                       choice.context.isSameAppOrWebsite(with: self.appKind),
+                       self.updateFocus(for: choice.context) == pending.saved {
                         preferencesVM.cacheKeyboardFor(choice.context, keyboard: choice.source)
                     }
                     // If the panel closed before its pane answered, the window
@@ -1490,7 +1491,7 @@ extension ApplicationVM {
             // A multiplexer can name its outer tty without answering the
             // inner lookup. A second outer tty is already a different tab.
             var resolved = self.focusBeforeUpdate?.checkingPane == true && published.hasResolvedPane
-            if self.focusBeforeUpdate?.checkingPane == true, !resolved, let pane = published.pane {
+            if self.focusBeforeUpdate?.checkingPane == true, !resolved, let pane = published.outerTTY ?? published.pane {
                 if let first = self.focusBeforeUpdate?.outerPane { resolved = first != pane }
                 self.focusBeforeUpdate?.outerPane = pane
             }

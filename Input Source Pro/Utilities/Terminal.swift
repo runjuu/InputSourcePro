@@ -120,6 +120,8 @@ struct TerminalReading: Equatable {
     let program: TerminalProgram?
     let pane: String?
     var trail = TerminalTrail()
+    // Stable across retries that reach a deeper multiplexer on the same tab.
+    var outerTTY: String? = nil
     var tty: String? = nil
     /// The terminal identified a configuration without pane control. An
     /// unanswered lookup also lacks a tty, but a pending command can retry it.
@@ -260,6 +262,7 @@ extension TerminalProcess {
         var trail = TerminalTrail()
         var reading = foregroundProgram(onTTY: path, pane: pane, depth: 0, watchHerdrJobs: watchHerdrJobs, trail: &trail)
         reading.trail = trail
+        reading.outerTTY = path
         return reading
     }
 
