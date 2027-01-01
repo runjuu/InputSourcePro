@@ -1577,4 +1577,100 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), existing)
         XCTAssertNil(sync.fileURL)
     }
+
+    func testFailedRuleImportDoesNotAdvanceSyncOrOverwriteTheFile() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) { $0.indicatorOpacity = 0.8 }
+        try sync.link(url: url, resolution: .createNew)
+        let lastSync = sync.lastSyncedAt
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        json["appRules"] = [[:]]
+        let invalid = try JSONSerialization.data(withJSONObject: json)
+
+        vm.update { $0.indicatorOpacity = 0.4 }
+        try invalid.write(to: url, options: .atomic)
+        XCTAssertEqual(sync.syncNow(), .failed)
+        XCTAssertNotNil(sync.status.errorMessage)
+        XCTAssertEqual(sync.lastSyncedAt, lastSync)
+        XCTAssertEqual(sync.syncNow(), .failed)
+        XCTAssertEqual(try Data(contentsOf: url), invalid)
+    }
+
+    func testPermissionFallbackIsNotALocalEditWhenMergingSystemChanges() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10, isAccessibilityGrantedProvider: { false })
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        sync.setScope(.generalAndSystem, enabled: true)
+        vm.update(undoable: false) {
+            $0.indicatorOpacity = 0.8
+            $0.isShowIconInMenuBar = true
+            $0.isEnhancedModeEnabled = true
+        }
+        let remote = try vm.exportSettingsBackupData()
+        vm.update(undoable: false) { $0.isShowIconInMenuBar = false }
+        try vm.exportSettingsBackupData().write(to: url)
+        try sync.link(url: url, resolution: .loadFromFile)
+        XCTAssertFalse(vm.preferences.isEnhancedModeEnabled)
+
+        vm.update { $0.indicatorOpacity = 0.4 }
+        try remote.write(to: url, options: .atomic)
+        sync.syncNow()
+
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertTrue(vm.preferences.isShowIconInMenuBar)
+        XCTAssertFalse(vm.preferences.isEnhancedModeEnabled)
+        XCTAssertEqual(saved.preferences.isShowIconInMenuBar, true)
+        XCTAssertEqual(saved.preferences.isEnhancedModeEnabled, true)
+        XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
+    }
+
+    func testRecreatingFileKeepsDisabledAndPermissionGatedValues() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, isAccessibilityGrantedProvider: { false })
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        sync.setScope(.generalAndSystem, enabled: true)
+        sync.setScope(.rulesAndShortcuts, enabled: false)
+        vm.update(undoable: false) {
+            $0.isEnableURLSwitchForSafari = true
+            $0.isEnhancedModeEnabled = true
+        }
+        try vm.exportSettingsBackupData().write(to: url)
+        vm.update(undoable: false) { $0.isEnableURLSwitchForSafari = false }
+        try sync.link(url: url, resolution: .loadFromFile)
+        try FileManager.default.removeItem(at: url)
+        XCTAssertEqual(sync.syncNow(), .synced)
+
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
+        XCTAssertEqual(saved.preferences.isEnhancedModeEnabled, true)
+        XCTAssertTrue(sync.syncedRequiresAccessibilityPermission)
+    }
+
+    func testRemovingForeignShortcutClearsPreviouslyImportedBinding() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        let id = "unavailable-layout"
+        let shortcut = KeyboardShortcuts.Shortcut(.j, modifiers: [.command, .option])
+        let local = try vm.makeSettingsBackup()
+        let withShortcut = SettingsBackup(
+            app: .current,
+            preferences: local.preferences,
+            appRules: [], browserRules: [], keyboardConfigs: [], hotKeyGroups: [],
+            keyboardShortcuts: local.keyboardShortcuts.merging([id: shortcut]) { _, new in new }
+        )
+        try PreferencesVM.encodeSettingsBackup(withShortcut).write(to: url)
+        try sync.link(url: url, resolution: .loadFromFile)
+        XCTAssertEqual(KeyboardShortcuts.getShortcut(for: .init(id)), shortcut)
+
+        try PreferencesVM.encodeSettingsBackup(local).write(to: url, options: .atomic)
+        sync.performIncomingSync()
+        XCTAssertNil(KeyboardShortcuts.getShortcut(for: .init(id)))
+    }
 }
