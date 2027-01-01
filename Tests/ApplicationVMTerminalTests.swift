@@ -1116,15 +1116,23 @@ final class ApplicationVMTerminalTests: XCTestCase {
     }
 
     func testGhosttyOrdinaryWindowsKeepFieldHintsWithoutAPaneReading() throws {
+        restoreDefaultsAfterTest(["enabledTerminals"])
         let app = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_239)
         let preferences = try Self.inMemoryPreferencesVM()
+        preferences.update { $0.enabledTerminals = [Terminal.ghostty.rawValue] }
+        let panel = TerminalPanelFocus.Attributes(isFrontmost: true, focusedWindowSubrole: "AXFloatingWindow")
+        var answer: ((TerminalPanelFocus.Attributes?) -> Void)?
         let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
-            frontmostApplication: { app }, focusedApplication: { app },
-            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: { $0 == .ghostty },
+            frontmostApplication: { app }, focusedApplication: { nil },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
             probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) },
-            terminalPanelFocus: Self.standardTerminalWindow
+            terminalPanelFocus: .init(
+                read: { _, reply in answer = reply; return AnyCancellable {} },
+                controlAttributes: { _ in panel }
+            )
         ))
-        Self.waitUntil("The terminal cannot identify a pane") { !vm.isResolvingTerminal(app) }
+        defer { TerminalProcess.queue.sync { Terminal.ghostty.setPanelFocused(false) } }
+        Self.waitUntil("The terminal cannot identify a pane") { answer != nil && !vm.isResolvingTerminal(app) }
         typealias Field = IndicatorWindowController.FocusedField<Int>
         let fields = PassthroughSubject<Field, Never>()
         var hints = 0
@@ -1132,12 +1140,27 @@ final class ApplicationVMTerminalTests: XCTestCase {
             apps: Just(Optional<NSRunningApplication>(app)).eraseToAnyPublisher(),
             watch: { _ in fields.eraseToAnyPublisher() }, shouldShow: vm.shouldShowFieldImmediately
         ).sink { hints += 1 }
-        defer { watch.cancel() }
+        let resolved = vm.resolvedTerminalFocus.sink { focus in
+            if focus.fieldChanged || focus.paneChanged { hints += 1 }
+        }
+        defer { watch.cancel(); resolved.cancel() }
         fields.send(.init(element: 1, isInput: true, secondary: false, attached: true, inTerminalPanel: false))
         fields.send(.init(element: 2, isInput: true, secondary: false, attached: false, inTerminalPanel: false))
         XCTAssertEqual(hints, 1)
         fields.send(.init(element: 3, isInput: true, secondary: false, attached: false, inTerminalPanel: true))
-        XCTAssertEqual(hints, 1, "The panel transition gets its own hint")
+        XCTAssertEqual(hints, 1, "Wait for panel confirmation")
+        try XCTUnwrap(answer)(panel)
+        Self.waitUntil("Panel lookup finished") { preferences.terminalPanel == app && !vm.isResolvingTerminal(app) }
+        XCTAssertEqual(hints, 2, "Opening the panel shows once without Automation")
+
+        NSWorkspace.shared.notificationCenter.post(
+            name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared,
+            userInfo: [NSWorkspace.applicationUserInfoKey: app]
+        )
+        try XCTUnwrap(answer)(.init(isFrontmost: true, focusedWindowSubrole: "AXStandardWindow"))
+        Self.waitUntil("Window lookup finished") { preferences.terminalPanel == nil && !vm.isResolvingTerminal(app) }
+        fields.send(.init(element: 2, isInput: true, secondary: false, attached: false, inTerminalPanel: false))
+        XCTAssertEqual(hints, 3, "Dismissal and the late window field produce a single hint")
     }
 
     func testSplitGhosttyPanelKeepsFieldHintsAfterAKnownPane() throws {
