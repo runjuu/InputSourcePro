@@ -2141,4 +2141,113 @@ final class SettingsSyncTests: XCTestCase {
         try sync.link(url: url, resolution: .overwriteWithCurrent)
         XCTAssertEqual(try vm.readSettingsBackup(from: url).preferences.indicatorOpacity, 0.4)
     }
+
+    func testCompletedScopeImportIsNotRepeatedAfterWriteFailure() throws {
+        guard geteuid() != 0 else { throw XCTSkip("Root can write to a read-only directory") }
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) {
+            $0.indicatorOpacity = 0.8
+            $0.isEnableURLSwitchForSafari = false
+        }
+        try sync.link(url: url, resolution: .createNew)
+        sync.setScope(.rulesAndShortcuts, enabled: false)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: tempDirectory.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tempDirectory.path) }
+        vm.update {
+            $0.indicatorOpacity = 0.4
+            $0.isEnableURLSwitchForSafari = true
+        }
+        sync.setScope(.rulesAndShortcuts, enabled: true)
+        XCTAssertNotNil(sync.status.errorMessage)
+        XCTAssertFalse(vm.preferences.isEnableURLSwitchForSafari)
+
+        vm.update { $0.isEnableURLSwitchForSafari = true }
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tempDirectory.path)
+        XCTAssertEqual(sync.syncNow(), .synced)
+        XCTAssertTrue(vm.preferences.isEnableURLSwitchForSafari)
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
+        XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
+    }
+
+    func testEditAfterFailedManualRecreationSurvivesRestart() throws {
+        guard geteuid() != 0 else { throw XCTSkip("Root can write to a read-only directory") }
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) { $0.indicatorOpacity = 0.8 }
+        try sync.link(url: url, resolution: .createNew)
+        let original = try Data(contentsOf: url)
+        try FileManager.default.removeItem(at: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: tempDirectory.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tempDirectory.path) }
+
+        XCTAssertEqual(sync.syncNow(), .failed)
+        vm.update { $0.indicatorOpacity = 0.4 }
+        sync.flushPendingAndStop()
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tempDirectory.path)
+        try original.write(to: url)
+
+        let reopened = makeSyncManager(for: vm)
+        defer { reopened.stopSyncing() }
+        reopened.start()
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.4)
+        XCTAssertEqual(try vm.readSettingsBackup(from: url).preferences.indicatorOpacity, 0.4)
+    }
+
+    func testLegacyRecordOrderDoesNotOverwriteRemoteRulesDuringLocalAppearanceEdit() throws {
+        let source = try makePreferencesVM()
+        source.update(undoable: false) {
+            $0.indicatorOpacity = 0.8
+            $0.isEnableURLSwitchForSafari = false
+        }
+        let context = source.container.viewContext
+        for (id, fraction) in [("z", 0.1), ("a", 0.2)] {
+            let timestamp = Date(timeIntervalSince1970: 1_700_000_000 + fraction)
+            let rule = AppRule(context: context)
+            rule.bundleId = "com.example.\(id)"
+            rule.bundleName = id
+            rule.createdAt = timestamp
+            rule.url = URL(fileURLWithPath: "/Applications/\(id).app")
+            let browser = BrowserRule(context: context)
+            browser.createdAt = timestamp
+            browser.type = .domainSuffix
+            browser.value = "\(id).example.com"
+            let group = HotKeyGroup(context: context)
+            group.id = "group-\(id)"
+            group.inputSourceIds = "com.apple.keylayout.ABC"
+            group.createdAt = timestamp
+        }
+        try context.save()
+        let data = try source.exportSettingsBackupData()
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        for key in ["appRules", "browserRules", "hotKeyGroups"] {
+            var records = try XCTUnwrap(json[key] as? [[String: Any]])
+            for index in records.indices {
+                records[index].removeValue(forKey: "createdAtFraction")
+            }
+            json[key] = records
+        }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        try JSONSerialization.data(withJSONObject: json).write(to: url)
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        try sync.link(url: url, resolution: .loadFromFile)
+
+        vm.update { $0.indicatorOpacity = 0.4 }
+        var remote = try vm.readSettingsBackup(from: url)
+        remote.preferences.isEnableURLSwitchForSafari = true
+        try PreferencesVM.encodeSettingsBackup(remote).write(to: url, options: .atomic)
+        sync.syncNow()
+
+        XCTAssertTrue(vm.preferences.isEnableURLSwitchForSafari)
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
+        XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
+    }
 }
