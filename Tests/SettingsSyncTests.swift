@@ -1772,4 +1772,104 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
         XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
     }
+
+    func testFailedRelinkDoesNotCancelPendingChangesToTheOriginalFile() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        let original = tempDirectory.appendingPathComponent("original.json")
+        let replacement = tempDirectory.appendingPathComponent("replacement.json")
+        vm.update(undoable: false) { $0.indicatorOpacity = 0.8 }
+        try sync.link(url: original, resolution: .createNew)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: original)) as? [String: Any])
+        json["appRules"] = [[:]]
+        try JSONSerialization.data(withJSONObject: json).write(to: replacement)
+
+        vm.update { $0.indicatorOpacity = 0.4 }
+        XCTAssertThrowsError(try sync.link(url: replacement, resolution: .loadFromFile))
+        sync.flushPendingAndStop()
+        XCTAssertEqual(sync.fileURL, original)
+        XCTAssertEqual(try vm.readSettingsBackup(from: original).preferences.indicatorOpacity, 0.4)
+    }
+
+    func testAutomaticPreviewDoesNotOverwriteAConcurrentIndicatorEdit() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) {
+            $0.isAutoAppearanceMode = true
+            $0.appearanceMode = .dark
+            $0.indicatorOpacity = 0.8
+            $0.isEnableURLSwitchForSafari = false
+        }
+        var remote = try vm.makeSettingsBackup()
+        remote.preferences.indicatorOpacity = 0.4
+        try sync.link(url: url, resolution: .createNew)
+
+        vm.syncPreviewAppearance(with: .light)
+        vm.update { $0.isEnableURLSwitchForSafari = true }
+        try PreferencesVM.encodeSettingsBackup(remote).write(to: url, options: .atomic)
+        sync.syncNow()
+
+        XCTAssertEqual(vm.preferences.appearanceMode, .light)
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.4)
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
+        XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
+        XCTAssertEqual(saved.preferences.appearanceMode, .dark)
+    }
+
+    func testRevokingAccessibilityDuringDebounceOnlyDisablesEnhancedModeLocally() throws {
+        let vm = try makePreferencesVM()
+        vm.permissionsVM.isAccessibilityEnabled = true
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        sync.setScope(.generalAndSystem, enabled: true)
+        vm.update(undoable: false) {
+            $0.isEnhancedModeEnabled = true
+            $0.indicatorOpacity = 0.8
+        }
+        try sync.link(url: url, resolution: .createNew)
+        vm.update { $0.indicatorOpacity = 0.4 }
+        vm.permissionsVM.isAccessibilityEnabled = false
+        waitUntil { sync.syncedRequiresAccessibilityPermission }
+
+        XCTAssertFalse(vm.preferences.isEnhancedModeEnabled)
+        XCTAssertTrue(sync.syncedRequiresAccessibilityPermission)
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(saved.preferences.isEnhancedModeEnabled, true)
+        XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
+    }
+
+    func testImportKeepsOrderingOfRulesAndGroupsCreatedWithinOneSecond() throws {
+        let source = try makePreferencesVM()
+        let context = source.container.viewContext
+        for (id, fraction) in [("z", 0.1), ("a", 0.2)] {
+            let timestamp = Date(timeIntervalSince1970: 1_700_000_000 + fraction)
+            let rule = AppRule(context: context)
+            rule.bundleId = "com.example.\(id)"
+            rule.bundleName = id
+            rule.createdAt = timestamp
+            rule.url = URL(fileURLWithPath: "/Applications/\(id).app")
+            let group = HotKeyGroup(context: context)
+            group.id = "group-\(id)"
+            group.inputSourceIds = "com.apple.keylayout.ABC"
+            group.createdAt = timestamp
+        }
+        try context.save()
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        let exported = try source.exportSettingsBackupData()
+        try exported.write(to: url)
+
+        let destination = try makePreferencesVM()
+        let sync = makeSyncManager(for: destination)
+        defer { sync.stopSyncing() }
+        try sync.link(url: url, resolution: .loadFromFile)
+        let imported = try destination.makeSettingsBackup()
+        XCTAssertEqual(imported.appRules.map(\.bundleId), ["com.example.z", "com.example.a"])
+        XCTAssertEqual(imported.hotKeyGroups.map(\.id), ["group-z", "group-a"])
+        XCTAssertEqual(sync.syncNow(), .noChanges)
+        XCTAssertEqual(try Data(contentsOf: url), exported)
+    }
 }
