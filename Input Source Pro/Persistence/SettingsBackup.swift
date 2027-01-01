@@ -350,11 +350,6 @@ struct SettingsBackupPreferences: Codable, Equatable {
     fileprivate var inputSourceRules: Self {
         var rules = Self()
         rules.copyFields(for: .rulesAndShortcuts, from: self, includingNil: true, includingShortcuts: false)
-        rules.terminalRules = terminalRules?.map { rule in
-            var comparable = rule
-            comparable.createdAt = Date(timeIntervalSinceReferenceDate: 0)
-            return comparable
-        }
         return rules
     }
 
@@ -585,7 +580,7 @@ private func backupTimestamp(_ date: Date?) -> (Date?, TimeInterval?) {
     return (Date(timeIntervalSinceReferenceDate: seconds), timestamp == seconds ? nil : timestamp - seconds)
 }
 
-struct SettingsBackupAppRule: Codable {
+struct SettingsBackupAppRule: Codable, Equatable {
     let bundleId: String?
     let bundleName: String?
     let createdAt: Date?
@@ -715,7 +710,7 @@ struct SettingsBackupAppRule: Codable {
     }
 }
 
-struct SettingsBackupBrowserRule: Codable {
+struct SettingsBackupBrowserRule: Codable, Equatable {
     let createdAt: Date?
     private var createdAtFraction: TimeInterval?
     private(set) var disabled: Bool?
@@ -779,7 +774,7 @@ struct SettingsBackupBrowserRule: Codable {
     }
 }
 
-struct SettingsBackupKeyboardConfig: Codable {
+struct SettingsBackupKeyboardConfig: Codable, Equatable {
     let id: String?
     let textColorHex: String?
     let bgColorHex: String?
@@ -800,7 +795,7 @@ struct SettingsBackupKeyboardConfig: Codable {
     }
 }
 
-struct SettingsBackupHotKeyGroup: Codable {
+struct SettingsBackupHotKeyGroup: Codable, Equatable {
     let createdAt: Date?
     private let createdAtFraction: TimeInterval?
     let id: String?
@@ -903,21 +898,14 @@ extension PreferencesVM {
         }
 
         if includesRulesAndShortcuts {
-            let shouldReplaceRecords: Bool
-            if onlyReplaceChangedRecords {
-                let currentRecordsHash = try makeSettingsBackup().persistedRecordsHash()
-                let incomingRecordsHash = try backup.persistedRecordsHash()
-                shouldReplaceRecords = currentRecordsHash != incomingRecordsHash
-            } else {
-                shouldReplaceRecords = true
-            }
-
+            let current = onlyReplaceChangedRecords ? try makeSettingsBackup() : nil
+            let changes = SettingsRecordChanges(from: current, to: backup.inExportOrder)
             let shortcutNamesToReset = currentSettingsBackupShortcutNames()
                 .union(backup.settingsBackupShortcutNames)
                 .union(previouslySyncedShortcutIDs)
 
-            if shouldReplaceRecords {
-                try replacePersistedRecords(with: backup)
+            if changes.hasChanges {
+                try replacePersistedRecords(with: backup, changes: changes)
                 didReplaceRecords = true
             }
 
@@ -931,10 +919,10 @@ extension PreferencesVM {
             if didReplaceRecords {
                 mainStorage.refresh()
             }
-            if didReplaceRecords || previousRules != SettingsBackupPreferences(preferences).inputSourceRules {
+            if changes.appRules || changes.browserRules || previousRules != SettingsBackupPreferences(preferences).inputSourceRules {
                 clearKeyboardCache()
-                notifyRuntimeRulesChanged()
             }
+            notifyRuntimeRulesChanged()
         } else {
             update { backup.preferences.apply(to: &$0, scopes: scopes, allowEnhancedMode: allowEnhancedMode) }
         }
@@ -1067,45 +1055,49 @@ extension SettingsBackup {
         )
         return canonicalData.sha256()
     }
+}
 
-    func persistedRecordsHash() throws -> String {
-        struct PersistedRecordsPayload: Encodable {
-            let appRules: [SettingsBackupAppRule]
-            let browserRules: [SettingsBackupBrowserRule]
-            let keyboardConfigs: [SettingsBackupKeyboardConfig]
-            let hotKeyGroups: [SettingsBackupHotKeyGroup]
-        }
+private struct SettingsRecordChanges {
+    let appRules: Bool
+    let browserRules: Bool
+    let keyboardConfigs: Bool
+    let hotKeyGroups: Bool
 
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        let records = inExportOrder
-        let payload = PersistedRecordsPayload(
-            appRules: records.appRules,
-            browserRules: records.browserRules,
-            keyboardConfigs: records.keyboardConfigs,
-            hotKeyGroups: records.hotKeyGroups
-        )
-        return try encoder.encode(payload).sha256()
+    var hasChanges: Bool {
+        appRules || browserRules || keyboardConfigs || hotKeyGroups
+    }
+
+    init(from current: SettingsBackup?, to incoming: SettingsBackup) {
+        appRules = current?.appRules != incoming.appRules
+        browserRules = current?.browserRules != incoming.browserRules
+        keyboardConfigs = current?.keyboardConfigs != incoming.keyboardConfigs
+        hotKeyGroups = current?.hotKeyGroups != incoming.hotKeyGroups
     }
 }
 
 private extension PreferencesVM {
-    func replacePersistedRecords(with backup: SettingsBackup) throws {
+    func replacePersistedRecords(with backup: SettingsBackup, changes: SettingsRecordChanges) throws {
         let context = container.viewContext
         var result: Result<Void, Error> = .success(())
 
         context.performAndWait {
             do {
-                try deleteSettingsBackupObjects(AppRule.fetchRequest(), in: context)
-                try deleteSettingsBackupObjects(BrowserRule.fetchRequest(), in: context)
-                try deleteSettingsBackupObjects(KeyboardConfig.fetchRequest(), in: context)
-                try deleteSettingsBackupObjects(HotKeyGroup.fetchRequest(), in: context)
-
-                backup.appRules.forEach { $0.insert(in: context) }
-                backup.browserRules.forEach { $0.insert(in: context) }
-                backup.keyboardConfigs.forEach { $0.insert(in: context) }
-                backup.hotKeyGroups.forEach { $0.insert(in: context) }
+                if changes.appRules {
+                    try deleteSettingsBackupObjects(AppRule.fetchRequest(), in: context)
+                    backup.appRules.forEach { $0.insert(in: context) }
+                }
+                if changes.browserRules {
+                    try deleteSettingsBackupObjects(BrowserRule.fetchRequest(), in: context)
+                    backup.browserRules.forEach { $0.insert(in: context) }
+                }
+                if changes.keyboardConfigs {
+                    try deleteSettingsBackupObjects(KeyboardConfig.fetchRequest(), in: context)
+                    backup.keyboardConfigs.forEach { $0.insert(in: context) }
+                }
+                if changes.hotKeyGroups {
+                    try deleteSettingsBackupObjects(HotKeyGroup.fetchRequest(), in: context)
+                    backup.hotKeyGroups.forEach { $0.insert(in: context) }
+                }
 
                 try context.save()
             } catch {

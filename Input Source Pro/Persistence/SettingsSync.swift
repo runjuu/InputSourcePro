@@ -1166,6 +1166,17 @@ final class SettingsSyncManager: ObservableObject {
         if backup.preferences.isAutoAppearanceMode == true {
             backup.preferences.appearanceMode = nil
         }
+        if let current = preferencesVM.preferences.terminalRules,
+           var rules = backup.preferences.terminalRules, rules.count == current.count
+        {
+            for index in rules.indices {
+                rules[index].id = current[index].id
+                rules[index].createdAt = current[index].createdAt
+            }
+            if rules == current {
+                backup.preferences.terminalRules = current
+            }
+        }
         try preferencesVM.importSettingsBackup(
             backup,
             scopes: scopes,
