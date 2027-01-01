@@ -2452,4 +2452,38 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(try vm.readSettingsBackup(from: url).preferences.isShowIconInMenuBar, true)
         XCTAssertEqual(sync.syncNow(), .noChanges)
     }
+
+    func testShortcutOnlyChangesPreserveRememberedKeyboards() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        let id = PreferencesVM.showCurrentInputSourceShortcutId
+        let name = KeyboardShortcuts.Name(id)
+        let shortcut = KeyboardShortcuts.Shortcut(.j, modifiers: [.command, .option])
+        KeyboardShortcuts.setShortcut(shortcut, for: name)
+        try sync.link(url: url, resolution: .createNew)
+        let original = try Data(contentsOf: url)
+        let app = AppKind.normal(app: .current, info: (focusedElement: nil, isFocusOnInputContainer: true))
+        let keyboard = InputSource.getCurrentInputSource()
+        vm.appKeyboardCache.save(app, keyboard: keyboard)
+
+        KeyboardShortcuts.setShortcut(nil, for: name)
+        vm.registerKeyboardShortcutUndo(for: name, restoring: shortcut)
+        XCTAssertEqual(sync.syncNow(), .synced)
+        XCTAssertNil(try vm.readSettingsBackup(from: url).keyboardShortcuts[id])
+        XCTAssertEqual(vm.appKeyboardCache.retrieve(app), keyboard)
+
+        vm.appKeyboardCache.save(app, keyboard: keyboard)
+        try original.write(to: url, options: .atomic)
+        sync.performIncomingSync()
+        XCTAssertEqual(KeyboardShortcuts.getShortcut(for: name), shortcut)
+        XCTAssertEqual(vm.appKeyboardCache.retrieve(app), keyboard)
+
+        var remote = try vm.readSettingsBackup(from: url)
+        remote.preferences.isEnableURLSwitchForSafari = !vm.preferences.isEnableURLSwitchForSafari
+        try PreferencesVM.encodeSettingsBackup(remote).write(to: url, options: .atomic)
+        sync.performIncomingSync()
+        XCTAssertNil(vm.appKeyboardCache.retrieve(app))
+    }
 }
