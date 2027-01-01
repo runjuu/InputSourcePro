@@ -1383,12 +1383,17 @@ final class ApplicationVMTerminalTests: XCTestCase {
     }
 
     func testSilentRestartEndsWhenAnUnresolvedClientChangesTabs() async throws {
+        try await checkUnresolvedClientChange(sibling: true)
+        try await checkUnresolvedClientChange(sibling: false)
+    }
+
+    private func checkUnresolvedClientChange(sibling: Bool) async throws {
         let preferences = try Self.inMemoryPreferencesVM()
         let restore = Self.setTerminalPreferences(preferences, enabled: .iterm, rules: ["tmux", "zellij"])
         defer { restore() }
         let app = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_164)
         let first = TerminalProgram(key: "tmux", pane: "outer1")
-        let second = TerminalProgram(key: "tmux", pane: "outer2")
+        let second = sibling ? TerminalProgram(key: "zellij", pane: "inner2") : TerminalProgram(key: "tmux", pane: "outer2")
         let timeout = PassthroughSubject<Void, Never>()
         let changes = PassthroughSubject<NSRunningApplication.WatchAXOutput, Never>()
         let lock = NSLock()
@@ -1399,7 +1404,8 @@ final class ApplicationVMTerminalTests: XCTestCase {
             runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
             probedProgram: { _, _ in
                 lock.withLock {
-                    TerminalReading(program: client, pane: client.pane, outerTTY: client == second ? second.pane : first.pane)
+                    let path = (client.key == "zellij" ? ["outer1"] : []) + [client.pane].compactMap { $0 }
+                    return TerminalReading(program: client, pane: client.pane, clientTTYs: path)
                 }
             },
             terminalPanelFocus: Self.standardTerminalWindow, terminalChanges: { _, _ in changes.eraseToAnyPublisher() },
@@ -1427,11 +1433,13 @@ final class ApplicationVMTerminalTests: XCTestCase {
     }
 
     func testSilentRestartCachesTheFallbackChoiceWhenAnUnansweredTerminalLosesFocus() async throws {
-        try await checkFallbackCache(savedEditor: false)
-        try await checkFallbackCache(savedEditor: true)
+        for timedOut in [true, false] {
+            try await checkFallbackCache(savedEditor: false, timedOut: timedOut)
+            try await checkFallbackCache(savedEditor: true, timedOut: timedOut)
+        }
     }
 
-    private func checkFallbackCache(savedEditor: Bool) async throws {
+    private func checkFallbackCache(savedEditor: Bool, timedOut: Bool) async throws {
         restoreDefaultsAfterTest(["isRestorePreviouslyUsedInputSource", "systemWideDefaultKeyboardId"])
         let preferences = try Self.inMemoryPreferencesVM()
         preferences.update {
@@ -1454,7 +1462,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
         vm.preserveKeyboardAfterUpdate(vm.updateFocus(for: saved))
         let manual = try XCTUnwrap(InputSource.sources.first)
         let keyboard = RestartKeyboard(vm, app: app, initial: OtherInputSource(tisInputSource: manual.tisInputSource))
-        timeout.send(())
+        if timedOut { timeout.send(()) }
         keyboard.actual = manual
         keyboard.send(.inputSourceChanged(manual))
         front = other
@@ -1464,6 +1472,29 @@ final class ApplicationVMTerminalTests: XCTestCase {
         )
         try await Self.waitFor("switching away from iTerm") { vm.appKind?.getApp() == other }
         XCTAssertEqual(preferences.getAppCachedKeyboard(shell), savedEditor ? nil : manual)
+    }
+
+    func testSilentRestartDoesNotPublishAProvisionalShellAsTheShortcutOwner() throws {
+        let app = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_167)
+        let preferences = try Self.inMemoryPreferencesVM()
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { app }, focusedApplication: { app },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: { $0 == .iterm },
+            probedProgram: { _, _ in
+                _ = release.wait(timeout: .now() + 3)
+                return TerminalReading(program: nil, pane: nil)
+            }, terminalPanelFocus: Self.standardTerminalWindow
+        ))
+        let shell = try XCTUnwrap(vm.appKind)
+        let editor = TerminalProgram(key: "vim", pane: "inner")
+        vm.preserveKeyboardAfterUpdate(vm.updateFocus(for: .terminal(app: app, info: (nil, true, editor, nil))))
+        RunLoop.main.run(until: Date().addingTimeInterval(ApplicationVM.terminalProbeGrace + 0.1))
+        XCTAssertTrue(vm.isResolvingTerminal(app))
+        XCTAssertFalse(vm.isPublishedContext(shell))
+        vm.preserveKeyboardAfterUpdate(vm.updateFocus(for: shell))
+        XCTAssertTrue(vm.isPublishedContext(shell))
     }
 
     func testSilentRestartComparesTheOuterPaneWhenTheMultiplexerNeverAnswers() async throws {

@@ -120,8 +120,8 @@ struct TerminalReading: Equatable {
     let program: TerminalProgram?
     let pane: String?
     var trail = TerminalTrail()
-    // Stable across retries that reach a deeper multiplexer on the same tab.
-    var outerTTY: String? = nil
+    // Outer to inner. A retry may reach more clients in the same tab.
+    var clientTTYs: [String] = []
     var tty: String? = nil
     /// The terminal identified a configuration without pane control. An
     /// unanswered lookup also lacks a tty, but a pending command can retry it.
@@ -262,7 +262,6 @@ extension TerminalProcess {
         var trail = TerminalTrail()
         var reading = foregroundProgram(onTTY: path, pane: pane, depth: 0, watchHerdrJobs: watchHerdrJobs, trail: &trail)
         reading.trail = trail
-        reading.outerTTY = path
         return reading
     }
 
@@ -306,10 +305,12 @@ extension TerminalProcess {
         // Only that inner pane can identify the tty for program control.
         let tty = multiplexer == nil ? path : nil
         let program = TerminalProgram(key: found.key, name: found.name, pane: pane, tty: tty)
-        let reading = TerminalReading(program: program, pane: pane, tty: tty)
-        guard let multiplexer, depth < Multiplexer.maxDepth else { return reading }
+        var reading = TerminalReading(program: program, pane: pane, tty: tty)
+        guard let multiplexer else { return reading }
+        reading.clientTTYs = [path]
+        guard depth < Multiplexer.maxDepth else { return reading }
 
-        let inner: TerminalReading
+        var inner: TerminalReading
         var paneTTY: String?
         switch focusedPane(multiplexer, &trail) {
         case nil:
@@ -319,6 +320,7 @@ extension TerminalProcess {
         case let .tty(tty, label)?:
             paneTTY = tty
             inner = foregroundProgram(onTTY: tty, pane: label, depth: depth + 1, watchHerdrJobs: watchHerdrJobs || multiplexer == .herdr, trail: &trail)
+            inner.clientTTYs.insert(path, at: 0)
         case let .program(paneProgram, label)?:
             inner = TerminalReading(program: paneProgram, pane: label, paneControlUnavailable: true)
         }

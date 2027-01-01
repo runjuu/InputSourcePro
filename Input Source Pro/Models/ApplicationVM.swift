@@ -46,10 +46,23 @@ final class ApplicationVM: ObservableObject {
         var checkingPane = false
         var checkingWebsite = false
         var newKeyboard: (context: AppKind, source: InputSource)?
-        var outerPane: String?
+        private(set) var clientTTYs: [String] = []
         var phase: Phase = .resolving
 
         var isWaiting: Bool { checkingPanel || checkingPane || checkingWebsite }
+
+        mutating func resolvePane(_ reading: TerminalReading) -> Bool {
+            guard checkingPane else { return false }
+            if !reading.hasResolvedPane {
+                // A shorter or longer prefix is a retry of the same lookup.
+                // A different tty at a known depth identifies a new pane.
+                let path = reading.clientTTYs.isEmpty ? [reading.pane].compactMap { $0 } : reading.clientTTYs
+                if path.starts(with: clientTTYs) { clientTTYs = path }
+                if clientTTYs.starts(with: path) { return false }
+            }
+            checkingPane = false
+            return true
+        }
     }
     private var focusBeforeUpdate: RestartFocus?
     private var pendingFunctionKeyToggle: (focus: SilentUpdateFocus, mode: FKeyMode)?
@@ -128,7 +141,11 @@ final class ApplicationVM: ObservableObject {
     private var earlyShortcut: (pid: pid_t, commands: Set<String>)?
 
     func isPublishedContext(_ context: AppKind) -> Bool {
-        pickedApplication.value?.context?.isSameAppOrWebsite(with: context, detectAddressBar: true) == true
+        // The shortcut reducer can cache its owner on departure, after the
+        // restart marker is gone. Only confirm a matching fallback here.
+        if let pending = focusBeforeUpdate, pending.checkingPane,
+           updateFocus(for: context) != pending.saved { return false }
+        return pickedApplication.value?.context?.isSameAppOrWebsite(with: context, detectAddressBar: true) == true
     }
 
     func isResolvingTerminal(_ app: NSRunningApplication) -> Bool {
@@ -601,7 +618,7 @@ extension ApplicationVM {
                 if let pending = self.focusBeforeUpdate, app.processIdentifier != pending.saved.pid {
                     // A terminal without Automation permission may never answer.
                     // On departure its fallback context is the only one we saw.
-                    if pending.phase == .timedOut, pending.checkingPane, !pending.checkingPanel,
+                    if pending.checkingPane, !pending.checkingPanel,
                        let choice = pending.newKeyboard, choice.context.getApp().processIdentifier == pending.saved.pid,
                        choice.context.isSameAppOrWebsite(with: self.appKind),
                        self.updateFocus(for: choice.context) == pending.saved {
@@ -1357,14 +1374,7 @@ extension ApplicationVM {
             let owed = self.terminalRepublishes.removeValue(forKey: terminal) != nil
             // Search fields and remote sessions positively report no local
             // pane. An unanswered probe must still allow a later one to win.
-            // A multiplexer can name its outer tty without answering the
-            // inner lookup. A second outer tty is already a different tab.
-            var resolved = self.focusBeforeUpdate?.checkingPane == true && published.hasResolvedPane
-            if self.focusBeforeUpdate?.checkingPane == true, !resolved, let pane = published.outerTTY ?? published.pane {
-                if let first = self.focusBeforeUpdate?.outerPane { resolved = first != pane }
-                self.focusBeforeUpdate?.outerPane = pane
-            }
-            if resolved { self.focusBeforeUpdate?.checkingPane = false }
+            let resolved = self.focusBeforeUpdate?.resolvePane(published) == true
             if changed || owed || resolved || resolving && self.appKindNeedsRuleRefresh {
                 let previous = self.appKind
                 self.terminalProgramChanges.send(terminal)
