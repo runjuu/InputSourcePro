@@ -2433,4 +2433,23 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
         XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
     }
+
+    func testSyncNowRecreatesMissingFileWhenAScopeIsWaitingToImport() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) { $0.isShowIconInMenuBar = true }
+        try sync.link(url: url, resolution: .createNew)
+        vm.update { $0.isShowIconInMenuBar = false }
+        XCTAssertEqual(sync.flushOutgoingSync(), .noChanges)
+        try FileManager.default.removeItem(at: url)
+        sync.setScope(.generalAndSystem, enabled: true)
+        XCTAssertNotNil(sync.status.errorMessage)
+
+        XCTAssertEqual(sync.syncNow(), .synced)
+        XCTAssertTrue(vm.preferences.isShowIconInMenuBar)
+        XCTAssertEqual(try vm.readSettingsBackup(from: url).preferences.isShowIconInMenuBar, true)
+        XCTAssertEqual(sync.syncNow(), .noChanges)
+    }
 }
