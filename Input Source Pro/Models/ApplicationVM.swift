@@ -1368,8 +1368,17 @@ extension ApplicationVM {
     /// Check the program even when returning from Find to the very same shell.
     func shouldShowFieldImmediately(in app: NSRunningApplication, secondary: Bool, returning: Bool) -> Bool {
         guard watchedTerminalApp == app, let terminal = Terminal(app) else { return true }
+        if isResolvingTerminal(app) {
+            // A split quick terminal and its window share an app. AX can
+            // report their field change before the lookup identifies either
+            // side, and the split has no pane ID of its own.
+            if terminal == .ghostty, appKind?.getApp() == app, terminalPanes[terminal] != nil,
+               pendingTerminalField == nil {
+                pendingTerminalField = (.pane, true)
+            }
+            return false
+        }
         pendingTerminalField = nil
-        guard !isResolvingTerminal(app) else { return false }
         // Rex can start in its palette and report no pane until it closes.
         guard terminalPanes[terminal] != nil || terminal == .rex && (secondary || returning) else { return true }
         guard secondary || returning else {

@@ -1147,13 +1147,6 @@ final class ApplicationVMTerminalTests: XCTestCase {
         Self.waitUntil("The window has identified pane A") {
             answer != nil && preferences.terminalTTYs[.ghostty] == "A" && lock.withLock { probes >= 2 }
         }
-        lock.withLock { reading = split }
-        let openPanel = try XCTUnwrap(answer)
-        openPanel(panel)
-        Self.waitUntil("The split panel has no focused tty") {
-            preferences.terminalPanel == app && !vm.isResolvingTerminal(app) && preferences.terminalTTYs[.ghostty] == nil
-        }
-
         typealias Field = IndicatorWindowController.FocusedField<Int>
         let fields = PassthroughSubject<Field, Never>()
         var hints = 0
@@ -1167,6 +1160,17 @@ final class ApplicationVMTerminalTests: XCTestCase {
         }
         defer { watch.cancel(); resolved.cancel() }
         fields.send(.init(element: 1, isInput: true, secondary: false, attached: true))
+        lock.withLock { reading = split }
+        let openPanel = try XCTUnwrap(answer)
+        openPanel(panel)
+        XCTAssertTrue(vm.isResolvingTerminal(app))
+        fields.send(.init(element: 4, isInput: true, secondary: false, attached: false))
+        Self.waitUntil("The split panel has no focused tty") {
+            preferences.terminalPanel == app && !vm.isResolvingTerminal(app) && preferences.terminalTTYs[.ghostty] == nil
+        }
+
+        XCTAssertEqual(hints, 1, "Opening the split panel is a focus change")
+        hints = 0
         let other = Field(element: 2, isInput: true, secondary: false, attached: false)
         fields.send(other)
         fields.send(other)
@@ -1180,9 +1184,16 @@ final class ApplicationVMTerminalTests: XCTestCase {
             hints == 3 && lock.withLock { probes >= beforeReturn + 2 }
         }
         lock.withLock { reading = shell }
-        changes.send((app, .focusedUIElementChanged))
+        NSWorkspace.shared.notificationCenter.post(
+            name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared,
+            userInfo: [NSWorkspace.applicationUserInfoKey: app]
+        )
+        let dismiss = try XCTUnwrap(answer)
+        dismiss(.init(isFrontmost: true, focusedWindowSubrole: "AXStandardWindow"))
+        XCTAssertTrue(vm.isResolvingTerminal(app))
+        fields.send(.init(element: 1, isInput: true, secondary: false, attached: false))
         Self.waitUntil("The original pane can be identified again") { preferences.terminalTTYs[.ghostty] == "A" }
-        XCTAssertEqual(hints, 3)
+        XCTAssertEqual(hints, 4, "Returning to the original window also changes focus")
     }
 
     func testRexPaletteReturnAfterLosingAutomationWaitsForSettledFocus() throws {
