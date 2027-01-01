@@ -2055,6 +2055,49 @@ final class ApplicationVMTerminalTests: XCTestCase {
         XCTAssertEqual(vm.keyboardRule(for: page)?.inputSource, original, "A later activation should apply normally")
     }
 
+    func testSilentRestartStartsANewClientPathWhenThePanelIsConfirmed() async throws {
+        let app = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_168)
+        let preferences = try Self.inMemoryPreferencesVM()
+        let restore = Self.setTerminalPreferences(preferences, enabled: .ghostty, rules: ["tmux", "vim"])
+        defer {
+            restore()
+            TerminalProcess.queue.sync { Terminal.ghostty.setPanelFocused(false) }
+        }
+        let window = TerminalProgram(key: "tmux", pane: "window")
+        let panel = TerminalProgram(key: "tmux", pane: "panel")
+        let editor = TerminalProgram(key: "vim", pane: "inner", tty: "inner")
+        let floating = TerminalPanelFocus.Attributes(isFrontmost: true, focusedWindowSubrole: "AXFloatingWindow")
+        let changes = PassthroughSubject<NSRunningApplication.WatchAXOutput, Never>()
+        var answer: ((TerminalPanelFocus.Attributes?) -> Void)?
+        let lock = NSLock()
+        var current = window
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { app }, focusedApplication: { app },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+            probedProgram: { _, _ in
+                lock.withLock { TerminalReading(program: current, pane: current.pane, tty: current.tty) }
+            },
+            terminalPanelFocus: .init(
+                read: { _, reply in answer = reply; return AnyCancellable {} },
+                controlAttributes: { _ in floating }
+            ),
+            terminalChanges: { _, _ in changes.eraseToAnyPublisher() }
+        ))
+        let rule = try XCTUnwrap(preferences.getTerminalRule(program: editor))
+        vm.preserveKeyboardAfterUpdate(vm.updateFocus(for: .terminal(app: app, info: (nil, true, editor, rule))))
+        let initial = OtherInputSource(tisInputSource: InputSource.getCurrentInputSource().tisInputSource)
+        let keyboard = RestartKeyboard(vm, app: app, initial: initial)
+        try await Self.waitFor("the window client") { answer != nil && vm.appKind?.getTerminalInfo()?.program == window }
+        lock.withLock { current = panel }
+        try XCTUnwrap(answer)(floating)
+        try await Self.waitFor("the panel client") { vm.appKind?.getTerminalInfo()?.program == panel }
+        XCTAssertTrue(vm.isResolvingUpdateFocus(for: try XCTUnwrap(vm.appKind)))
+        lock.withLock { current = editor }
+        changes.send((app, .focusedUIElementChanged))
+        try await Self.waitFor("the saved panel editor") { vm.appKind?.getTerminalInfo()?.program == editor }
+        XCTAssertTrue(keyboard.selections.isEmpty)
+    }
+
     func testSilentRestartKeepsEarlyShortcutThroughGhosttyWindowConfirmation() async throws {
         restoreDefaultsAfterTest(["isRestorePreviouslyUsedInputSource", "systemWideDefaultKeyboardId"])
         let requested = try XCTUnwrap(InputSource.sources.first)
