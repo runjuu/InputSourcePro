@@ -1128,7 +1128,21 @@ extension ApplicationVM {
     /// Panel polls report transitions only. If AX misses the pane validation,
     /// repeat the whole lookup while this panel still needs its first reading.
     /// A replacement lookup cancels the timer and any queued read together.
-    private func resolvingPanel(for app: NSRunningApplication, lookup: @escaping TerminalLookup) -> AnyPublisher<TerminalReading, Never> {
+    private func resolvingPanel(for app: NSRunningApplication, lookup probe: @escaping TerminalLookup) -> AnyPublisher<TerminalReading, Never> {
+        let lookup: TerminalLookup = { [weak self] in
+            guard self?.pendingTerminalField?.phase == .panel else { return probe() }
+            // During the panel animation a missing tty can briefly look like a
+            // shell. Recheck before publishing a generic app over a hidden rule.
+            return probe().flatMap { reading -> AnyPublisher<TerminalReading, Never> in
+                guard reading.pane == nil, reading.program == nil,
+                      !reading.paneControlUnavailable, !reading.automationDenied else {
+                    return Just(reading).eraseToAnyPublisher()
+                }
+                return Timer.delay(seconds: Double(Self.terminalFocusSettleMilliseconds) / 1000)
+                    .flatMap { _ in probe() }
+                    .eraseToAnyPublisher()
+            }.eraseToAnyPublisher()
+        }
         guard preferencesVM.terminalPanel == app, let pending = pendingTerminalLookup else { return lookup() }
         var retryAt: TimeInterval = 0
         var delay = Self.terminalLookupRetryDelay

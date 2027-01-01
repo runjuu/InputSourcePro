@@ -1115,6 +1115,49 @@ final class ApplicationVMTerminalTests: XCTestCase {
         }
     }
 
+    func testTransientQuickTerminalMissDoesNotPublishAnUnruledShellOverVim() throws {
+        restoreDefaultsAfterTest(["enabledTerminals", "terminalRules"])
+        let app = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_240)
+        let preferences = try Self.inMemoryPreferencesVM()
+        preferences.update {
+            $0.enabledTerminals = [Terminal.ghostty.rawValue]
+            $0.terminalRules = [TerminalRule(program: "vim", hideIndicator: true)]
+        }
+        let panel = TerminalPanelFocus.Attributes(isFrontmost: true, focusedWindowSubrole: "AXFloatingWindow")
+        var answer: ((TerminalPanelFocus.Attributes?) -> Void)?
+        let lock = NSLock()
+        var opening = false
+        var missed = false
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { app }, focusedApplication: { nil },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+            probedProgram: { _, _ in
+                lock.withLock {
+                    if opening && !missed {
+                        missed = true
+                        return TerminalReading(program: nil, pane: nil)
+                    }
+                    let tty = opening ? "panel" : "window"
+                    return TerminalReading(program: TerminalProgram(key: "vim", pane: tty, tty: tty), pane: tty, tty: tty)
+                }
+            },
+            terminalPanelFocus: .init(
+                read: { _, reply in answer = reply; return AnyCancellable {} },
+                controlAttributes: { _ in panel }
+            )
+        ))
+        defer { TerminalProcess.queue.sync { Terminal.ghostty.setPanelFocused(false) } }
+        Self.waitUntil("Vim owns the window") { vm.appKind?.getTerminalInfo()?.program.pane == "window" && answer != nil }
+        let contexts = vm.$appKind.compactMap { $0 }.sink { context in
+            XCTAssertTrue(preferences.isHideIndicator(context), "A transient miss must not publish the generic app")
+        }
+        defer { contexts.cancel() }
+        lock.withLock { opening = true }
+        try XCTUnwrap(answer)(panel)
+        Self.waitUntil("Vim owns the panel") { vm.appKind?.getTerminalInfo()?.program.pane == "panel" }
+        XCTAssertTrue(lock.withLock { missed })
+    }
+
     func testGhosttyOrdinaryWindowsKeepFieldHintsWithoutAPaneReading() throws {
         try checkGhosttyPanelLookup(denied: true)
         try checkGhosttyPanelLookup(denied: false)
