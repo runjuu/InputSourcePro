@@ -1076,9 +1076,9 @@ final class SettingsSyncManager: ObservableObject {
 
             let localBackup = try preferencesVM.makeSettingsBackup()
             let localComparable: SettingsBackup
-            if incomingHash == lastSyncedSemanticHash, !scopesAwaitingImport.contains(.rulesAndShortcuts) {
+            if let lastSyncedBackup, !scopesAwaitingImport.contains(.rulesAndShortcuts) {
                 localComparable = Self.preservingForeignShortcutState(
-                    from: incoming,
+                    from: lastSyncedBackup,
                     onto: localBackup,
                     local: localBackup
                 )
@@ -1092,12 +1092,15 @@ final class SettingsSyncManager: ObservableObject {
                 allowEnhancedMode: allowEnhancedMode
             )
 
-            let localHash = try localComparable.semanticHash()
-            let effectiveHash = try effectiveIncoming.semanticHash()
-
-            let removedShortcuts = enabledScopes.contains(.rulesAndShortcuts)
-                && !syncedShortcutIDs.isSubset(of: incoming.keyboardShortcuts.keys)
-            if effectiveHash == localHash, !removedShortcuts {
+            var changedScopes = try enabledScopes.filter { scope in
+                try effectiveIncoming.semanticHash(scopes: [scope]) != localComparable.semanticHash(scopes: [scope])
+            }
+            if enabledScopes.contains(.rulesAndShortcuts),
+               !syncedShortcutIDs.isSubset(of: incoming.keyboardShortcuts.keys)
+            {
+                changedScopes.insert(.rulesAndShortcuts)
+            }
+            if changedScopes.isEmpty {
                 lastProcessedDataHash = dataHash
                 lastObservedFileFingerprint = fingerprint
                 lastSyncedSemanticHash = incomingHash
@@ -1115,7 +1118,7 @@ final class SettingsSyncManager: ObservableObject {
                 wasInError = false
             }
 
-            try applyIncomingBackupLocally(incoming, scopes: enabledScopes, from: fileURL)
+            try applyIncomingBackupLocally(incoming, scopes: changedScopes, from: fileURL)
 
             if wasInError {
                 attachFileWatchers(for: fileURL)
