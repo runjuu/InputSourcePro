@@ -140,6 +140,9 @@ enum InputSourceSwitcher {
             // the bounce. Keep their original deadlines and protect that choice.
             carryBounce(bounce)
             guard isWaitingForEarlierSelection(otherThan: current, pid: pid) else { return nil }
+            // The temporary layout can land before the older group request.
+            // Neither delivery confirms that the other one has completed.
+            preserveOutstandingSelections()
             bounce.cancel()
             return waitForFallback(
                 target: current, baseline: current, pid: pid,
