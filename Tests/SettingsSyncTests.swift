@@ -1747,4 +1747,32 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertNil(KeyboardShortcuts.getShortcut(for: .init("synced-layout")))
         XCTAssertEqual(KeyboardShortcuts.getShortcut(for: .init("unrelated-layout")), shortcut)
     }
+
+    func testFailedQuitFlushRecoversLocalEditAlongsideNewRemoteRules() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) {
+            $0.indicatorOpacity = 0.8
+            $0.isEnableURLSwitchForSafari = true
+        }
+        let remote = try vm.exportSettingsBackupData()
+        vm.update(undoable: false) { $0.isEnableURLSwitchForSafari = false }
+        try sync.link(url: url, resolution: .createNew)
+
+        vm.update { $0.indicatorOpacity = 0.4 }
+        try Data("incomplete".utf8).write(to: url, options: .atomic)
+        sync.flushPendingAndStop()
+        XCTAssertNotNil(sync.status.errorMessage)
+        try remote.write(to: url, options: .atomic)
+
+        let reopened = makeSyncManager(for: vm)
+        defer { reopened.stopSyncing() }
+        reopened.start()
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.4)
+        XCTAssertTrue(vm.preferences.isEnableURLSwitchForSafari)
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
+        XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
+    }
 }
