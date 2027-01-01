@@ -107,7 +107,6 @@ final class SettingsSyncTests: XCTestCase {
         debounceInterval: TimeInterval = 0.05,
         incomingDebounceInterval: TimeInterval = 0.05,
         isAccessibilityGrantedProvider: (() -> Bool)? = nil,
-        applyLaunchAtLogin: @escaping (Bool) -> Void = { _ in },
         onAfterImport: (() -> Void)? = nil
     ) -> SettingsSyncManager {
         SettingsSyncManager(
@@ -119,7 +118,6 @@ final class SettingsSyncTests: XCTestCase {
             incomingDebounceInterval: incomingDebounceInterval,
             fallbackCheckInterval: nil,
             isAccessibilityGrantedProvider: isAccessibilityGrantedProvider,
-            applyLaunchAtLogin: applyLaunchAtLogin,
             onAfterImport: onAfterImport
         )
     }
@@ -912,12 +910,7 @@ final class SettingsSyncTests: XCTestCase {
     func testPermissionGatedEnhancedModeDoesNotClobberRemoteAndPreservesDependentRules() throws {
         let vm = try makePreferencesVM()
         vm.permissionsVM.isAccessibilityEnabled = false
-        var appliedLaunchAtLoginValues: [Bool] = []
-
-        let sync = makeSyncManager(
-            for: vm,
-            applyLaunchAtLogin: { appliedLaunchAtLoginValues.append($0) }
-        )
+        let sync = makeSyncManager(for: vm)
         defer { sync.stopSyncing() }
         sync.setScope(.generalAndSystem, enabled: true)
 
@@ -967,6 +960,10 @@ final class SettingsSyncTests: XCTestCase {
         vm.container.viewContext.delete(unavailableKeyboardConfig)
         try vm.container.viewContext.save()
 
+        var appliedLaunchAtLoginValues: [Bool] = []
+        vm.observeLaunchAtLogin { appliedLaunchAtLoginValues.append($0) }
+        XCTAssertEqual(appliedLaunchAtLoginValues, [false])
+        appliedLaunchAtLoginValues.removeAll()
         try sync.link(url: targetURL, resolution: .loadFromFile)
 
         XCTAssertFalse(vm.preferences.isEnhancedModeEnabled)
@@ -1312,11 +1309,7 @@ final class SettingsSyncTests: XCTestCase {
 
     func testEnablingPreviouslyDisabledScopePullsRemoteSettingsWithoutClobbering() throws {
         let vm = try makePreferencesVM()
-        var launchAtLoginCalls: [Bool] = []
-        let sync = makeSyncManager(
-            for: vm,
-            applyLaunchAtLogin: { launchAtLoginCalls.append($0) }
-        )
+        let sync = makeSyncManager(for: vm)
         defer { sync.stopSyncing() }
 
         vm.update(undoable: false) {
@@ -1343,6 +1336,10 @@ final class SettingsSyncTests: XCTestCase {
         let targetURL = tempDirectory.appendingPathComponent("settings.json")
         try PreferencesVM.encodeSettingsBackup(remote).write(to: targetURL, options: .atomic)
 
+        var launchAtLoginCalls: [Bool] = []
+        vm.observeLaunchAtLogin { launchAtLoginCalls.append($0) }
+        XCTAssertEqual(launchAtLoginCalls, [false])
+        launchAtLoginCalls.removeAll()
         try sync.link(url: targetURL, resolution: .loadFromFile)
         XCTAssertEqual(vm.preferences.indicatorOpacity, 0.9, accuracy: 0.0001)
         XCTAssertTrue(vm.preferences.isShowIconInMenuBar)
