@@ -701,13 +701,52 @@ final class PunctuationServiceTests: XCTestCase {
         _ = InputSourceSwitcher.temporarySelection.sourceForReconciliation(target)
         service.refreshInputSource()
         XCTAssertEqual(reads, 0, "The first selection is still part of the bounce")
-        InputSourceSwitcher.temporarySelection.beginReturn(id)
+        InputSourceSwitcher.temporarySelection.beginReturn(id, postingShortcut: true)
         _ = InputSourceSwitcher.temporarySelection.sourceForReconciliation(temporary)
         service.refreshInputSource()
         XCTAssertEqual(reads, 0)
         _ = InputSourceSwitcher.temporarySelection.sourceForReconciliation(target)
         service.refreshInputSource()
         XCTAssertEqual(reads, 1)
+    }
+
+    func testReplacingAShortcutDefersTheLayoutReadUntilTheDecision() throws {
+        let fake = makeTapSystem()
+        let source = InputSource.getCurrentInputSource()
+        var reads = 0
+        let service = PunctuationService(
+            preferencesVM: try ApplicationVMTerminalTests.inMemoryPreferencesVM(),
+            tapSystem: fake.system,
+            readCJKVRSource: {
+                reads += 1
+                fake.advanceTime(by: 0.35)
+                return nil
+            }
+        )
+        service.enable(for: 42)
+        defer { service.disable() }
+        for accept in [false, true] {
+            let id = InputSourceSwitcher.temporarySelection.begin(target: source, temporary: source)
+            reads = 0
+            let accepted = InputSourceSwitcher.replacePendingSelection(origin: .shortcut) {
+                service.refreshInputSource()
+                if accept {
+                    InputSourceSwitcher.selectInputSource(source.tisInputSource, reason: "test", select: { _ in noErr })
+                } else {
+                    let result = InputSourceSwitcher.beginShortcutBounce(
+                        target: source.tisInputSource, temporary: source.tisInputSource,
+                        select: { _, _ in -1 }, current: { source }
+                    )
+                    XCTAssertEqual(result, .rejected)
+                }
+                XCTAssertEqual(reads, 0, "A read here can delay the first return past its deadline")
+                return accept
+            }
+            XCTAssertEqual(accepted, accept)
+            XCTAssertEqual(reads, accept ? 1 : 0)
+            if !accept { InputSourceSwitcher.cancelShortcutBounce(id) }
+            XCTAssertEqual(reads, 1)
+        }
     }
 
     func testShortcutChecksFocusAndFinishesBothSelectionsBeforeReadingTheLayout() throws {

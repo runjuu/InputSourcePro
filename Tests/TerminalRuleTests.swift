@@ -190,10 +190,21 @@ final class TerminalProcessTests: XCTestCase {
 
     func testGhosttyPanelIsTheOnlyTerminalOutsideEveryWindow() {
         let windows = ["/dev/ttys001", "/dev/ttys002"]
-        XCTAssertEqual(TerminalProbe.panelTTY(all: windows + ["/dev/ttys009"], inWindows: windows), "/dev/ttys009")
-        XCTAssertEqual(TerminalProbe.panelTTY(all: ["/dev/ttys009"], inWindows: []), "/dev/ttys009")
-        XCTAssertNil(TerminalProbe.panelTTY(all: windows, inWindows: windows), "No panel")
-        XCTAssertNil(TerminalProbe.panelTTY(all: windows + ["/dev/ttys008", "/dev/ttys009"], inWindows: windows), "A split panel: focus unknown")
+        let single = TerminalProbe.ghosttyPanel((windows + ["/dev/ttys009"], windows))
+        XCTAssertEqual(single.tty, "/dev/ttys009")
+        XCTAssertFalse(single.split)
+        XCTAssertEqual(TerminalProbe.ghosttyPanel((["/dev/ttys009"], [])).tty, "/dev/ttys009")
+        let split = TerminalProbe.ghosttyPanel((windows + ["/dev/ttys008", "/dev/ttys009"], windows))
+        XCTAssertNil(split.tty, "The focused split is unknown")
+        XCTAssertTrue(split.split)
+        let unresolved: [(all: [String], inWindows: [String])?] = [
+            nil, (windows, windows), (windows + ["/dev/ttys009", ""], windows), (windows, ["/dev/ttys003"])
+        ]
+        for reply in unresolved {
+            let panel = TerminalProbe.ghosttyPanel(reply)
+            XCTAssertNil(panel.tty)
+            XCTAssertFalse(panel.split, "An unanswered probe or opening panel is still retryable")
+        }
     }
 }
 
@@ -747,6 +758,7 @@ final class TerminalProbeTests: XCTestCase {
                     return nil
                 }
                 XCTAssertNil(reading.tty)
+                XCTAssertNil(reading.pane)
                 XCTAssertNil(Terminal.rex.focusedTTY)
                 XCTAssertFalse(reading.paneControlUnavailable)
             }
@@ -780,6 +792,11 @@ final class TerminalProbeTests: XCTestCase {
                 XCTAssertEqual(reading.tty, reply.booleanValue ? nil : "/dev/null")
                 XCTAssertEqual(Terminal.rex.focusedTTY, reading.tty)
                 XCTAssertEqual(reading.paneControlUnavailable, reply.booleanValue)
+                if reply.booleanValue {
+                    XCTAssertNil(reading.program)
+                    XCTAssertNotNil(reading.pane)
+                    XCTAssertFalse(reading.pane?.contains("host") == true, "Diagnostics must not expose remote hosts")
+                }
             }
         }
     }

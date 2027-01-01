@@ -31,6 +31,8 @@ final class CaretHelperConnection {
 
 @objc(CaretProbeController)
 final class CaretProbeController: IMKInputController {
+    /// Shared, because each input session gets its own controller.
+    private static var backoff = CaretQueryBackoff()
     private var timer: Timer?
     private let session = UUID().uuidString
     private var isActive = false
@@ -43,6 +45,7 @@ final class CaretProbeController: IMKInputController {
     private var lastPublishedPID: pid_t = 0
     private var lastPublishedAt: TimeInterval = 0
     private var lastPublishedPending = false
+    private var lastPublishedPaused = false
     private var lastActivityAt: TimeInterval = 0
     private var focusID = ""
 
@@ -140,11 +143,24 @@ final class CaretProbeController: IMKInputController {
               let bundleIdentifier = app.bundleIdentifier,
               client.bundleIdentifier() == bundleIdentifier
         else { return }
+        let startedAt = ProcessInfo.processInfo.systemUptime
+        guard Self.backoff.allowsQuery(to: app.processIdentifier, at: startedAt) else {
+            publish(rect: nil, pid: app.processIdentifier, paused: true)
+            return
+        }
 
         var rect = NSRect.zero
         // This index is relative to the inline session, not the document.
         // The auxiliary palette owns no inline text; zero queries the current selection.
         _ = client.attributes(forCharacterIndex: 0, lineHeightRectangle: &rect)
+        Self.backoff.noteAnswer(from: app.processIdentifier, startedAt: startedAt,
+                                endedAt: ProcessInfo.processInfo.systemUptime)
+        // A slow sample would flash for one poll before the pause cleared it.
+        guard Self.backoff.pauseEnd(for: app.processIdentifier) == nil else {
+            geometryFilter = CaretGeometryFilter()
+            publish(rect: nil, pid: app.processIdentifier, paused: true)
+            return
+        }
         if rect != lastPublishedRect || app.processIdentifier != lastPublishedPID {
             // Follow ongoing programmatic movement after the idle poll discovers it.
             polling.noteActivity(at: ProcessInfo.processInfo.systemUptime)
@@ -158,28 +174,32 @@ final class CaretProbeController: IMKInputController {
             // Codex can briefly return wrong geometry even within one character's width.
             confirmEveryChange: bundleIdentifier == "com.openai.codex", activityAt: lastActivityAt
         ) {
-            publish(rect: position, pid: app.processIdentifier)
+            publish(rect: position, pid: app.processIdentifier, sampledAt: startedAt)
         } else {
-            publish(rect: nil, pid: app.processIdentifier, pending: true)
+            publish(rect: nil, pid: app.processIdentifier, sampledAt: startedAt, pending: true)
         }
     }
 
-    private func publish(rect: NSRect?, pid: pid_t, pending: Bool = false) {
+    private func publish(
+        rect: NSRect?, pid: pid_t, sampledAt: TimeInterval? = nil, pending: Bool = false, paused: Bool = false
+    ) {
         guard helperConnection.connected else { return }
         let rect = IsSecureEventInputEnabled() ? nil : rect
         let pending = IsSecureEventInputEnabled() ? false : pending
         let now = ProcessInfo.processInfo.systemUptime
         // Send movement immediately; unchanged geometry only needs a freshness heartbeat.
-        guard (rect == nil && !pending) || rect != lastPublishedRect || pid != lastPublishedPID ||
-            pending != lastPublishedPending || now - lastPublishedAt >= 0.25
+        guard (rect == nil && !pending && !paused) || rect != lastPublishedRect || pid != lastPublishedPID ||
+            pending != lastPublishedPending || paused != lastPublishedPaused || now - lastPublishedAt >= 0.25
         else { return }
         lastPublishedRect = rect
         lastPublishedPID = pid
         lastPublishedAt = now
         lastPublishedPending = pending
-        helperConnection.publish(CaretPosition(session: session, pid: pid, uptime: now,
+        lastPublishedPaused = paused
+        // A terminal pane can change while the client is resolving the previous caret.
+        helperConnection.publish(CaretPosition(session: session, pid: pid, uptime: sampledAt ?? now,
                                                 rect: rect.map(NSStringFromRect) ?? "",
-                                                pending: pending, focusID: focusID))
+                                                pending: pending, focusID: focusID, paused: paused))
     }
 }
 

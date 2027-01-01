@@ -34,8 +34,21 @@ final class ApplicationVM: ObservableObject {
     typealias TerminalLookup = () -> AnyPublisher<TerminalReading, Never>
 
     private let terminalProgramChanges = PassthroughSubject<Terminal, Never>()
-    /// The terminal in front whose focused pane changed, once per new pane.
-    let terminalPaneFocusChanges = PassthroughSubject<Terminal, Never>()
+    private let terminalPaneFocus = PassthroughSubject<pid_t, Never>()
+    private let terminalFieldChanges = PassthroughSubject<Void, Never>()
+    private enum TerminalField { case secondary, settlingPane, pane, checkingSession, settledSession }
+    private var pendingTerminalField: (phase: TerminalField, showHint: Bool)?
+
+    struct TerminalFocus {
+        let app: NSRunningApplication
+        let paneChanged: Bool
+        let resolvedShortcut: Bool
+        var fieldChanged = false
+    }
+
+    let resolvedTerminalFocus = PassthroughSubject<TerminalFocus, Never>()
+    let terminalFocusInvalidated = PassthroughSubject<Void, Never>()
+
     /// Per terminal, the last focused pane read.
     private var terminalPanes: [Terminal: String] = [:]
     private weak var watchedTerminalApp: NSRunningApplication?
@@ -589,6 +602,7 @@ extension ApplicationVM {
                     self.shortcutContextRevision &+= 1
                 }
                 self.pendingTerminalLookup = nil
+                self.pendingTerminalField = nil
                 if app.processIdentifier != self.pendingFunctionKeyToggle?.focus.pid {
                     self.pendingFunctionKeyToggle = nil
                 }
@@ -707,6 +721,12 @@ extension ApplicationVM {
         // already identified by the shortcut over a different front app.
         let initialPanel = preferencesVM.terminalPanel == nil && panel != nil &&
             panel?.processIdentifier != environment.frontmostApplication()?.processIdentifier
+        // A delayed placement still belongs to the side we just left. A
+        // shortcut sent to a newly discovered panel already belongs there.
+        if !initialPanel || earlyShortcut?.pid != pid, pickedApplication.value?.app.processIdentifier != getpid() {
+            terminalFocusInvalidated.send(())
+        }
+        pendingTerminalField = nil
         terminalFocusDidChange(paneMayHaveChanged: !initialPanel)
         for (app, isFocused) in [(preferencesVM.terminalPanel, false), (panel, true)] {
             guard let app, let terminal = Terminal(app) else { continue }
@@ -926,7 +946,10 @@ extension ApplicationVM {
     private func terminalFocusDidChange(paneMayHaveChanged: Bool = false) {
         if paneMayHaveChanged {
             shortcutContextRevision &+= 1
-            if pendingTerminalLookup != nil { pendingTerminalLookup = PendingTerminalLookup() }
+            if pendingTerminalLookup != nil {
+                pendingTerminalLookup = PendingTerminalLookup()
+                pendingTerminalField = nil
+            }
         }
         terminalFocusRevision &+= 1
         terminalFocusSettleUntil = ProcessInfo.processInfo.systemUptime + Double(Self.terminalFocusSettleMilliseconds) / 1000
@@ -1057,6 +1080,30 @@ extension ApplicationVM {
             .eraseToAnyPublisher()
     }
 
+    /// Panel polls report transitions only. If AX misses the pane validation,
+    /// repeat the whole lookup while this panel still needs its first reading.
+    /// A replacement lookup cancels the timer and any queued read together.
+    private func resolvingPanel(for app: NSRunningApplication, lookup: @escaping TerminalLookup) -> AnyPublisher<TerminalReading, Never> {
+        guard preferencesVM.terminalPanel == app, let pending = pendingTerminalLookup else { return lookup() }
+        var retryAt: TimeInterval = 0
+        var delay = Self.terminalLookupRetryDelay
+        return Timer.interval(seconds: Self.terminalLookupRetryDelay)
+            .prepend(Date())
+            .prefix(while: { [weak self] _ in
+                self?.pendingTerminalLookup === pending && self?.preferencesVM.terminalPanel == app
+            })
+            .flatMapFirst { _ -> AnyPublisher<TerminalReading, Never> in
+                let now = ProcessInfo.processInfo.systemUptime
+                guard now >= retryAt else { return Empty().eraseToAnyPublisher() }
+                retryAt = now + delay
+                delay = min(10, delay * 2)
+                return lookup()
+            }
+            .filter { [weak self] _ in self?.pendingTerminalLookup === pending }
+            .first()
+            .eraseToAnyPublisher()
+    }
+
     private func validatingPanel(
         for app: NSRunningApplication, terminal: Terminal, forControl: Bool, lookup: @escaping TerminalLookup
     ) -> TerminalLookup {
@@ -1086,8 +1133,9 @@ extension ApplicationVM {
                     if !panel, terminal == .ghostty, panelEnvironment.ghosttyHasOnlyWindowSurfaces(pid) { return .window }
                     return nil
                 }
-                    .compactMap { [weak self] focus in
-                        guard let self, let focus, revision == self.terminalFocusRevision, self.currentTerminalForControl() == app else { return nil }
+                    .compactMap { [weak self] focus -> TerminalReading? in
+                        guard let self, let focus, revision == self.terminalFocusRevision,
+                              self.currentTerminalForControl() == app else { return nil }
                         let focused = focus == .panel
                         if focused != panel {
                             self.terminalPanelFocus.reconcile(pid, isFocused: focused)
@@ -1209,7 +1257,8 @@ extension ApplicationVM {
         }
         // A focus-gained hook may repeat its selection when ISP's temporary
         // window hands focus back. Opening that window again would retrigger the hook.
-        if let target, target != environment.inputSourceForReconciliation() || environment.privateSelection().needsReapplication {
+        if let target, target != environment.inputSourceForReconciliation()
+            || environment.privateSelection().needsReapplication(of: target, in: focusedApp.processIdentifier) {
             terminalSwitches.send(target)
         }
         return nil
@@ -1274,16 +1323,74 @@ extension ApplicationVM {
                         .sink { [weak self] _ in
                             guard let self, self.pendingTerminalLookup?.hasStarted == false else { return }
                             self.terminalRepublishes[terminal] = nil
-                            if self.resolveEarlyShortcut(TerminalReading(program: nil, pane: nil), for: terminal) {
-                                self.terminalProgramChanges.send(terminal)
-                            }
+                            self.finishSilentTerminal(terminal, alreadyPublished: true)
                         }
                 } else {
-                    _ = self.resolveEarlyShortcut(TerminalReading(program: nil, pane: nil), for: terminal)
+                    self.finishSilentTerminal(terminal, alreadyPublished: false)
+                    return
                 }
             }
             self.terminalProgramChanges.send(terminal)
         }
+    }
+
+    private func finishSilentTerminal(_ terminal: Terminal, alreadyPublished: Bool) {
+        guard watchedTerminalApp.flatMap(Terminal.init) == terminal else { return }
+        let previous = appKind
+        let shortcut = resolveEarlyShortcut(TerminalReading(program: nil, pane: nil), for: terminal)
+        if !alreadyPublished || shortcut { terminalProgramChanges.send(terminal) }
+        pendingTerminalField = nil
+        publishTerminalFocus(after: previous, paneChanged: false, resolvedShortcut: shortcut)
+    }
+
+    /// The always-on tracker must invalidate the old caret before a rule lookup.
+    func terminalPaneFocusChanges(for app: NSRunningApplication) -> AnyPublisher<Void, Never> {
+        let pid = app.processIdentifier
+        return terminalPaneFocus.filter { $0 == pid }.mapToVoid().eraseToAnyPublisher()
+    }
+
+    func cancelTerminalFieldHint() {
+        // The first pane can still be pending after the generic app is published
+        // or a panel hands focus back to its own window. A badge for the app
+        // we just left must not suppress the incoming terminal's hint.
+        if pendingTerminalLookup != nil, appKind?.getApp() == watchedTerminalApp {
+            pendingTerminalField = (.pane, false)
+        } else {
+            pendingTerminalField?.showHint = false
+        }
+    }
+
+    var supersededTerminalFieldApp: NSRunningApplication? {
+        pendingTerminalField?.showHint == false ? watchedTerminalApp : nil
+    }
+
+    /// A terminal can report a field change before it names the new pane.
+    /// Check the program even when returning from Find to the very same shell.
+    func shouldShowFieldImmediately(in app: NSRunningApplication, secondary: Bool, returning: Bool) -> Bool {
+        guard watchedTerminalApp == app, let terminal = Terminal(app) else { return true }
+        pendingTerminalField = nil
+        guard !isResolvingTerminal(app) else { return false }
+        // Rex can start in its palette and report no pane until it closes.
+        guard terminalPanes[terminal] != nil || terminal == .rex && (secondary || returning) else { return true }
+        guard secondary || returning else {
+            // The pane observer probes Rex. In a split quick terminal the
+            // field notification can be the only way to tell the panes apart.
+            if terminal == .rex {
+                pendingTerminalField = (.checkingSession, true)
+            } else if terminal == .ghostty, preferencesVM.terminalPanel == app {
+                pendingTerminalField = (.checkingSession, true)
+                terminalFieldChanges.send(())
+            }
+            return false
+        }
+        if secondary {
+            pendingTerminalField = (.secondary, true)
+        } else {
+            let needsSettling = terminal == .ghostty || terminal == .rex
+            pendingTerminalField = (needsSettling ? .settlingPane : .pane, true)
+        }
+        terminalFieldChanges.send(())
+        return false
     }
 
     private func resolveEarlyShortcut(_ reading: TerminalReading, for terminal: Terminal) -> Bool {
@@ -1315,13 +1422,24 @@ extension ApplicationVM {
         _ reading: TerminalReading, for terminal: Terminal, recheck: @escaping TerminalLookup,
         settlesControl: @escaping () -> Bool = { false }
     ) {
+        // While Find closes, a missing tty can look like the previous program
+        // exited. Keep its rules until the scheduled pane read confirms focus.
+        if pendingTerminalField?.phase == .settlingPane, reading.pane == nil { return }
         terminalWatcher.follow(reading.trail, for: terminal)
+        let previous = appKind
+        let paneChanged = reading.pane.map { terminalPanes[terminal] != $0 } ?? false
         // Before the gate: a held shell is always in the same pane, so this fires once, right away.
-        if let pane = reading.pane, terminalPanes[terminal] != pane {
+        if let pane = reading.pane, paneChanged {
             terminalPanes[terminal] = pane
-            if appKind.flatMap({ Terminal($0.getApp()) }) == terminal {
+            // Until the first probe finishes, appKind may still name a
+            // different process with the same terminal bundle identifier.
+            if let app = watchedTerminalApp, Terminal(app) == terminal,
+               appKind?.getApp().processIdentifier == app.processIdentifier {
                 IndicatorDiagnostics.record("terminal.paneFocus bundle=\(terminal.rawValue) pane=\(pane)")
-                terminalPaneFocusChanges.send(terminal)
+                // A title probe can be the only signal. Invalidate the old pane
+                // before either subscriber starts reading the new one.
+                CaretPalette.shared.markSampleStale(in: app.processIdentifier)
+                terminalPaneFocus.send(app.processIdentifier)
             }
         }
         terminalProgramGate.receive(
@@ -1332,7 +1450,8 @@ extension ApplicationVM {
             // A held shell's recheck is a lookup of its own: what it went through, and the
             // program it found, are what to watch from here on.
             if published.trail != reading.trail { self.terminalWatcher.follow(published.trail, for: terminal) }
-            let resolving = self.resolveEarlyShortcut(published, for: terminal)
+            let wasPending = self.pendingTerminalLookup != nil
+            let resolvedShortcut = self.resolveEarlyShortcut(published, for: terminal)
             let settle = settlesControl()
             defer { if settle { self.terminalControlPendingTTYs.removeAll() } }
             let reapply = settle && published.tty.flatMap { self.terminalControlPendingTTYs[$0] } == .reapply
@@ -1342,7 +1461,7 @@ extension ApplicationVM {
             // pane. An unanswered probe must still allow a later one to win.
             let resolved = self.focusBeforeUpdate?.checkingPane == true && published.hasResolvedPane
             if resolved { self.focusBeforeUpdate?.checkingPane = false }
-            if changed || owed || resolved || resolving && self.appKindNeedsRuleRefresh {
+            if changed || owed || resolved || resolvedShortcut && self.appKindNeedsRuleRefresh {
                 let previous = self.appKind
                 self.terminalProgramChanges.send(terminal)
                 // The watcher can replace a held shell before the writer's retry.
@@ -1353,7 +1472,53 @@ extension ApplicationVM {
                     self.terminalControlPendingTTYs[tty] = .verifyOnly
                 }
             }
+            let field = self.pendingTerminalField
+            let fieldChanged: Bool
+            switch field?.phase {
+            case .secondary:
+                fieldChanged = true
+            case .settlingPane:
+                // Ghostty can still name the split that owned Find. Rex may
+                // need another read to identify the pane under its palette.
+                fieldChanged = paneChanged || changed
+            case .pane:
+                // Rex can lose Automation after identifying a previous pane.
+                // Its settled palette return can still rely on AX focus.
+                fieldChanged = published.pane != nil || published.paneControlUnavailable || terminal == .rex
+            case .checkingSession, .settledSession:
+                // A confirmed split cannot identify a pane. Keep the last
+                // known pane for deduplication when it becomes readable again.
+                fieldChanged = terminal == .ghostty && published.pane == nil && published.paneControlUnavailable
+                if paneChanged || field?.phase == .settledSession { self.pendingTerminalField = nil }
+            case nil:
+                fieldChanged = false
+            }
+            if fieldChanged || field?.phase == .pane && field?.showHint == false {
+                self.pendingTerminalField = nil
+            }
+            // A newer badge supersedes the focus hint. Still finish the first
+            // lookup so a subsequent keyboard change can release its own hint.
+            let showHint = field?.showHint != false
+            if wasPending || showHint && (paneChanged || fieldChanged), published.pane == reading.pane {
+                self.publishTerminalFocus(
+                    after: previous, paneChanged: showHint && paneChanged,
+                    resolvedShortcut: resolvedShortcut, fieldChanged: showHint && fieldChanged
+                )
+            }
         }
+    }
+
+    /// A changed context gets its own activation. For an unchanged shell,
+    /// wait until its rules and keyboard have settled before signaling focus.
+    private func publishTerminalFocus(
+        after previous: AppKind?, paneChanged: Bool, resolvedShortcut: Bool, fieldChanged: Bool = false
+    ) {
+        guard let current = appKind, current.isSameAppOrWebsite(with: previous, detectAddressBar: true),
+              watchedTerminalApp == current.getApp(), !isResolvingTerminal(current.getApp()),
+              !preferencesVM.isHideIndicator(current) else { return }
+        resolvedTerminalFocus.send(.init(
+            app: current.getApp(), paneChanged: paneChanged, resolvedShortcut: resolvedShortcut, fieldChanged: fieldChanged
+        ))
     }
 
     /// Records a terminal's program; true when it changed.
@@ -1420,12 +1585,29 @@ extension ApplicationVM {
         let settledFocusChanges = focusChanges
             .delay(for: settle, scheduler: DispatchQueue.main)
             .throttle(for: .milliseconds(300), scheduler: DispatchQueue.main, latest: true)
+            .handleEvents(receiveOutput: { [weak self] _ in
+                if terminal == .rex, self?.pendingTerminalField?.phase == .checkingSession {
+                    self?.pendingTerminalField?.phase = .settledSession
+                }
+            })
+        // The field observer can fire independently of the AX pane observer.
+        // Only a later field change should restart this wait.
+        let settledFields = terminalFieldChanges
+            .debounce(for: settle, scheduler: DispatchQueue.main)
+            .compactMap { [weak self] _ -> Void? in
+                switch self?.pendingTerminalField?.phase {
+                case .settlingPane: self?.pendingTerminalField?.phase = .pane
+                case .checkingSession where terminal == .ghostty: self?.pendingTerminalField?.phase = .settledSession
+                default: return nil
+                }
+                return ()
+            }
         return focusChanges
             .throttle(for: .milliseconds(300), scheduler: DispatchQueue.main, latest: true)
             .merge(with: settledFocusChanges)
             .merge(with: titleChanges)
             // The terminal in front can gain or lose its panel without being picked again.
-            .merge(with: terminalPanelChanges)
+            .merge(with: terminalPanelChanges, terminalFieldChanges, settledFields)
             // Picking the terminal asks at once and, as after a focus change, once more:
             // a click on another split is what brought it to the front.
             .merge(with: Just(()).delay(for: settle, scheduler: DispatchQueue.main))
@@ -1469,7 +1651,7 @@ extension ApplicationVM {
                 self?.pendingTerminalLookup?.startProbe()
                 CaretPalette.shared.markSampleStale()
             })
-            lookups = changes.merge(with: refreshes.compactMap { focused })
+            lookups = changes.merge(with: refreshes.merge(with: terminalFieldChanges).compactMap { focused })
                 .map { focus -> TerminalLookup in
                     { Self.retriedLookup { last in terminal.herdrReading(focus, pid: pid, lastTry: last) } }
                 }.eraseToAnyPublisher()
@@ -1482,7 +1664,8 @@ extension ApplicationVM {
         let lookedUp = lookups
             .map { [weak self] lookup in
                 let checked = self?.validatingPanel(for: app, terminal: terminal, forControl: false, lookup: lookup) ?? lookup
-                return checked().map { ($0, checked) }
+                let reading = self?.resolvingPanel(for: app, lookup: checked) ?? checked()
+                return reading.map { ($0, checked) }
             }
             .switchToLatest()
             .compactMap { [weak self] reading, lookup -> Void? in

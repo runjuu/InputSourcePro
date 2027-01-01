@@ -12,6 +12,390 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
         .normal(app: app, info: (focusedElement: nil, isFocusOnInputContainer: true))
     }
 
+    func testEarlyShortcutPlacesTheHintInTheKeyboardOwner() {
+        typealias Core = SourceReconciliationCore
+        let editor = appKind()
+        let terminal = ApplicationVMTerminalTests.FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_788)
+        let owner = AppKind.normal(app: terminal, info: (nil, true))
+        let other = AppKind.normal(
+            app: ApplicationVMTerminalTests.FakeApp(bundleIdentifier: "test.other", pid: 999_789), info: (nil, true)
+        )
+        let previous = IndicatorVM.State(appKind: editor, inputSource: TestInputSource("A"), inputSourceChangeReason: .system)
+        let next = TestInputSource("B")
+        for panel in [false, true] {
+            let deps = Core.Dependencies<AppKind, InputSource, IndicatorVM.InputSourceChangeReason>(
+                readActual: { next }, rule: { _ in nil }, select: { _, _, _ in true },
+                cache: { _, _, _ in XCTFail("The previous app cannot own this shortcut") },
+                noChanges: .noChanges, system: .system, shortcut: .shortcut,
+                keyboardOwner: { _ in panel ? .panel(owner) : .otherApp(owner) }
+            )
+            let snapshot = Core.reduce(
+                .init(appKind: editor, inputSource: previous.inputSource, inputSourceChangeReason: .system),
+                .switchInputSourceByShortcut(next), deps: deps
+            )
+            let current = IndicatorVM.State.from(snapshot)
+            let event = activationEvent(previous: previous, current: current)
+            XCTAssertEqual(current.appKind?.getApp(), app)
+            XCTAssertEqual(current.appForIndicator(event, published: editor)?.getApp(), terminal)
+            XCTAssertEqual(current.appForIndicator(event, published: other)?.getApp(), other.getApp())
+            XCTAssertEqual(current.appForIndicator(.showCurrentInputSource, published: editor)?.getApp(), app)
+
+            let resolved = IndicatorVM.State(appKind: owner, inputSource: next, inputSourceChangeReason: .shortcut)
+            XCTAssertTrue(resolved.confirmsEarlyShortcut(from: current))
+            let unrelated = IndicatorVM.State(appKind: other, inputSource: next, inputSourceChangeReason: .system)
+            XCTAssertFalse(unrelated.confirmsEarlyShortcut(from: current))
+            let replacement = IndicatorVM.State(appKind: owner, inputSource: previous.inputSource, inputSourceChangeReason: .system)
+            XCTAssertFalse(replacement.confirmsEarlyShortcut(from: current))
+        }
+    }
+
+    func testPanelShortcutWatchesTheEditorWhilePlacingTheHintInThePanel() {
+        let editor = appKind()
+        let terminal = ApplicationVMTerminalTests.FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_791)
+        let owner = AppKind.normal(app: terminal, info: (nil, true))
+        let source = TestInputSource("B")
+        let early = IndicatorVM.State(
+            appKind: editor, inputSource: source, inputSourceChangeReason: .shortcut, shortcutOwner: owner
+        )
+
+        for excluded in [false, true] {
+            let targets = IndicatorWindowController.ActivationTargets(
+                event: .inputSourceChanges(source, .shortcut), state: early, published: editor,
+                hidden: { $0.getApp() == terminal && excluded }, observe: { _ in true }
+            )
+            XCTAssertEqual(targets.initial?.getApp(), excluded ? nil : terminal)
+            XCTAssertEqual(targets.focus?.getApp(), app)
+        }
+    }
+
+    func testEarlyShortcutRebindsToTheLateShellWithoutReplayingTheHint() {
+        typealias Field = IndicatorWindowController.FocusedField<Int>
+        let terminal = ApplicationVMTerminalTests.FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_795)
+        let owner = AppKind.normal(app: terminal, info: (nil, true))
+        let source = TestInputSource("B")
+        let apps = CurrentValueSubject<NSRunningApplication?, Never>(app)
+        let editorFields = PassthroughSubject<Field, Never>()
+        let terminalFields = PassthroughSubject<Field, Never>()
+        let activations = PassthroughSubject<IndicatorVM.ActivateEvent, Never>()
+        var watched: [pid_t] = []
+        let fields = IndicatorWindowController.focusedInputChanges(apps: apps.eraseToAnyPublisher()) { app in
+            watched.append(app.processIdentifier)
+            return (app == terminal ? terminalFields : editorFields).eraseToAnyPublisher()
+        } shouldShow: { _, _, _ in true }
+        var shows: [String] = []
+        let subscription = IndicatorWindowController.focusTriggeredIndicatorPublisher(
+            activations: activations.eraseToAnyPublisher(), inputSource: source, focusedInputs: fields
+        ) { event in
+            if case .inputSourceChanges(_, .shortcut) = event { shows.append("shortcut") }
+            if case .inputSourceChanges(_, .noChanges) = event { shows.append("field") }
+            return Just(()).eraseToAnyPublisher()
+        }.sink { _ in }
+        defer { subscription.cancel() }
+
+        var feedback = IndicatorVM.ActivationFeedback()
+        var state = IndicatorVM.State(appKind: appKind(), inputSource: TestInputSource("A"), inputSourceChangeReason: .system)
+        func publish(_ context: AppKind, resolving: Bool) {
+            let previous = state
+            state = .init(appKind: context, inputSource: source, inputSourceChangeReason: .shortcut, shortcutOwner: resolving ? owner : nil)
+            apps.send(context.getApp())
+            if let event = feedback.route(
+                activationEvent(previous: previous, current: state, onInputFocus: true),
+                previous: previous, current: state, resolving: resolving && context.getApp() == terminal,
+                onSourceChange: true, onFocus: true, needsContext: { _ in false }, hidden: { _ in false }
+            ) { activations.send(event) }
+        }
+        publish(appKind(), resolving: true)
+        publish(owner, resolving: true)
+        terminalFields.send(.init(element: 1, isInput: true, secondary: false, attached: true))
+        publish(owner, resolving: false)
+        XCTAssertNil(feedback.resolve(
+            .init(app: terminal, paneChanged: true, resolvedShortcut: true),
+            state: state, onFocus: true, focusedPID: terminal.processIdentifier
+        ))
+        XCTAssertEqual(watched, [app.processIdentifier, terminal.processIdentifier])
+        editorFields.send(.init(element: 2, isInput: true, secondary: false, attached: false))
+        XCTAssertEqual(shows, ["shortcut"])
+        terminalFields.send(.init(element: 2, isInput: true, secondary: true, attached: false))
+        XCTAssertEqual(shows, ["shortcut", "field"])
+    }
+
+    func testHideKeepsTheLiveFieldObserverAndTabUsesTheNewKeyboard() {
+        typealias Field = IndicatorWindowController.FocusedField<Int>
+        let apps = CurrentValueSubject<NSRunningApplication?, Never>(app)
+        let changes = PassthroughSubject<Field, Never>()
+        let activations = PassthroughSubject<IndicatorVM.ActivateEvent, Never>()
+        var attachments = 0
+        let fields = IndicatorWindowController.focusedInputChanges(apps: apps.eraseToAnyPublisher()) { _ in
+            attachments += 1
+            return changes.eraseToAnyPublisher()
+        } shouldShow: { _, _, _ in true }
+        var source = TestInputSource("A")
+        var shows: [String] = []
+        let subscription = IndicatorWindowController.focusTriggeredIndicatorPublisher(
+            activations: activations.eraseToAnyPublisher(), inputSource: source, focusedInputs: fields
+        ) { event in
+            if case let .inputSourceChanges(keyboard, .noChanges) = event { shows.append(keyboard.persistentIdentifier) }
+            return Just(()).eraseToAnyPublisher()
+        }.sink { _ in }
+        defer { subscription.cancel() }
+
+        changes.send(.init(element: 1, isInput: true, secondary: false, attached: true))
+        changes.send(.init(element: 1, isInput: true, secondary: false, attached: false))
+        XCTAssertTrue(shows.isEmpty)
+        source = TestInputSource("B")
+        activations.send(.justHide)
+        changes.send(.init(element: 2, isInput: true, secondary: false, attached: false))
+        XCTAssertEqual(shows, ["B"])
+        XCTAssertEqual(attachments, 1)
+        apps.send(nil)
+        changes.send(.init(element: 3, isInput: true, secondary: false, attached: false))
+        XCTAssertEqual(shows, ["B"])
+    }
+
+    func testShortcutWaitsForProgramExclusionsAndOnlyKeepsItsOwnActivation() {
+        let editor = appKind()
+        let terminal = ApplicationVMTerminalTests.FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_791)
+        let owner = AppKind.normal(app: terminal, info: (nil, true))
+        let source = TestInputSource("B")
+        let previous = IndicatorVM.State(appKind: editor, inputSource: TestInputSource("A"), inputSourceChangeReason: .system)
+        let early = IndicatorVM.State(
+            appKind: editor, inputSource: source, inputSourceChangeReason: .shortcut, shortcutOwner: owner
+        )
+        let generic = IndicatorVM.State(
+            appKind: owner, inputSource: source, inputSourceChangeReason: .shortcut, shortcutOwner: owner
+        )
+        let settled = IndicatorVM.State(appKind: owner, inputSource: source, inputSourceChangeReason: .shortcut)
+
+        let pending = IndicatorWindowController.ActivationTargets(
+            event: .justHide, state: generic, published: owner, hidden: { _ in false }, observe: { _ in true }
+        )
+        XCTAssertNil(pending.initial)
+        XCTAssertEqual(pending.focus?.getApp(), terminal)
+        XCTAssertFalse(generic.canShowFocusHint(in: terminal, focusedPID: terminal.processIdentifier, resolving: false))
+
+        for excluded in [false, true] {
+            var feedback = IndicatorVM.ShortcutFeedback.idle
+            func deliver(_ old: IndicatorVM.State, _ next: IndicatorVM.State) -> IndicatorVM.ActivateEvent? {
+                feedback.route(
+                    activationEvent(previous: old, current: next), previous: old, current: next,
+                    onSourceChange: true, onFocus: false, needsContext: { _ in true },
+                    hidden: { _ in next.shortcutOwner == nil && excluded }
+                )
+            }
+            XCTAssertEqual(deliver(previous, early)?.isJustHide, true)
+            XCTAssertEqual(deliver(early, generic)?.isJustHide, true)
+            let resolved = deliver(generic, settled)
+            if excluded {
+                XCTAssertEqual(resolved?.isJustHide, true)
+            } else {
+                guard case .inputSourceChanges(_, .shortcut) = resolved else {
+                    return XCTFail("The first visible program should receive the delayed shortcut hint")
+                }
+            }
+        }
+
+        for interveningBadge in [false, true] {
+            var feedback = IndicatorVM.ShortcutFeedback.idle
+            _ = feedback.route(
+                .inputSourceChanges(source, .shortcut), previous: previous, current: early,
+                onSourceChange: true, onFocus: false, needsContext: { _ in false }, hidden: { _ in false }
+            )
+            if interveningBadge { feedback = .idle }
+            let result = feedback.route(
+                .justHide, previous: early, current: settled,
+                onSourceChange: true, onFocus: false, needsContext: { _ in false }, hidden: { _ in false }
+            )
+            XCTAssertEqual(result?.isJustHide, interveningBadge ? true : nil)
+        }
+    }
+
+    func testDiscardedPanelShortcutCannotReplayForTheSameTerminalProcess() {
+        typealias Core = SourceReconciliationCore
+        let terminal = ApplicationVMTerminalTests.FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_792)
+        let owner = AppKind.normal(app: terminal, info: (nil, true))
+        let source = TestInputSource("B")
+        let initial = Core.Snapshot<AppKind, InputSource, IndicatorVM.InputSourceChangeReason>(
+            appKind: owner, inputSource: TestInputSource("A"), inputSourceChangeReason: .system
+        )
+        for dismissed in [true, false] {
+            var revision: UInt64 = 0
+            var inPanel = true
+            let deps = Core.Dependencies<AppKind, InputSource, IndicatorVM.InputSourceChangeReason>(
+                readActual: { source }, rule: { _ in nil }, select: { _, _, _ in true }, cache: { _, _, _ in },
+                noChanges: .noChanges, system: .system, shortcut: .shortcut,
+                keyboardOwner: { _ in inPanel ? .panel(owner) : .current },
+                sameApplication: { $0.getApp() == $1.getApp() }, shortcutContextRevision: { revision }
+            )
+            let pending = Core.reduce(initial, .switchInputSourceByShortcut(source), deps: deps)
+            inPanel = false
+            if dismissed { revision += 1 }
+            let settled = Core.reduce(pending, .appChanged(owner), deps: deps)
+            var feedback = IndicatorVM.ShortcutFeedback.idle
+            func deliver(_ old: IndicatorVM.State, _ next: IndicatorVM.State) -> IndicatorVM.ActivateEvent? {
+                feedback.route(
+                    activationEvent(previous: old, current: next), previous: old, current: next,
+                    onSourceChange: true, onFocus: false, needsContext: { _ in true }, hidden: { _ in false }
+                )
+            }
+            XCTAssertEqual(deliver(.from(initial), .from(pending))?.isJustHide, true)
+            let event = deliver(.from(pending), .from(settled))
+            if dismissed {
+                XCTAssertNil(event)
+            } else {
+                guard case .inputSourceChanges(_, .shortcut) = event else {
+                    return XCTFail("The panel's confirmed choice should still be shown")
+                }
+            }
+        }
+    }
+
+    func testDismissingASameProcessPanelKeepsFocusTrackingWithoutReplayingTheHint() {
+        let terminal = ApplicationVMTerminalTests.FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_793)
+        let app = AppKind.normal(app: terminal, info: (nil, true))
+        let source = TestInputSource("B")
+        var state = IndicatorVM.State(
+            appKind: app, inputSource: source, inputSourceChangeReason: .shortcut, shortcutOwner: app
+        )
+        let targets = IndicatorWindowController.ActivationTargets(
+            event: .justHide, state: state, published: app, hidden: { _ in false }, observe: { _ in true }
+        )
+        XCTAssertNil(targets.initial)
+        guard let editor = targets.focus?.getApp() else { return XCTFail("Handback can keep the same app and layout") }
+        let changes = PassthroughSubject<Void, Never>()
+        var resolving = true
+        var shows = 0
+        let subscription = IndicatorWindowController.focusTriggeredIndicatorPublisher(
+            inputSource: source, focusedInputs: changes.eraseToAnyPublisher(),
+            hasKeyboardFocus: {
+                state.canShowFocusHint(in: editor, focusedPID: terminal.processIdentifier, resolving: resolving)
+            },
+            show: { _ in
+                shows += 1
+                return Just(()).eraseToAnyPublisher()
+            }
+        ).sink { _ in }
+        defer { subscription.cancel() }
+        changes.send(())
+        state = .init(appKind: app, inputSource: source, inputSourceChangeReason: .noChanges)
+        changes.send(())
+        XCTAssertEqual(shows, 0)
+        resolving = false
+        changes.send(())
+        XCTAssertEqual(shows, 1)
+    }
+
+    func testHidingAnUnannouncedKeyboardChangeKeepsTheNextFieldArmed() {
+        let kind = appKind()
+        let state = IndicatorVM.State(appKind: kind, inputSource: TestInputSource("B"), inputSourceChangeReason: .system)
+        let targets = IndicatorWindowController.ActivationTargets(
+            event: .justHide, state: state, published: kind, hidden: { _ in false }, observe: { _ in true }
+        )
+        XCTAssertNil(targets.initial)
+        XCTAssertEqual(targets.focus?.getApp(), app)
+    }
+
+    func testEarlyPanelShortcutOnlyReplacesFocusFeedbackWhenItsHintIsEnabledAndChanged() {
+        let ghostty = ApplicationVMTerminalTests.FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_794)
+        let shell = AppKind.normal(app: ghostty, info: (nil, true))
+        let a = TestInputSource("A")
+        let b = TestInputSource("B")
+        for (source, enabled, waitForRules) in [(a, true, false), (b, false, false), (b, true, false), (b, true, true)] {
+            var feedback = IndicatorVM.ActivationFeedback()
+            let previous = IndicatorVM.State(appKind: shell, inputSource: a, inputSourceChangeReason: .system)
+            let early = IndicatorVM.State(appKind: shell, inputSource: source, inputSourceChangeReason: .shortcut, shortcutOwner: shell)
+            let settled = IndicatorVM.State(appKind: shell, inputSource: source, inputSourceChangeReason: .shortcut)
+            func route(_ old: IndicatorVM.State, _ new: IndicatorVM.State, resolving: Bool) -> IndicatorVM.ActivateEvent? {
+                let event = activationEvent(previous: old, current: new, onInputFocus: true, onInputSourceChange: enabled)
+                return feedback.route(
+                    event, previous: old, current: new, resolving: resolving, onSourceChange: enabled, onFocus: true,
+                    needsContext: { _ in waitForRules }, hidden: { _ in false }
+                )
+            }
+            let first = route(previous, early, resolving: true)
+            let last = route(early, settled, resolving: false)
+            let pane = feedback.resolve(
+                .init(app: ghostty, paneChanged: true, resolvedShortcut: true),
+                state: settled, onFocus: true, focusedPID: ghostty.processIdentifier
+            )
+            let hints = [first, last, pane].compactMap { $0 }.filter { !$0.isJustHide }
+            XCTAssertEqual(hints.count, 1)
+            if enabled && source == b {
+                guard case .inputSourceChanges(_, .shortcut) = hints.first else { return XCTFail("Missing shortcut feedback") }
+                XCTAssertEqual(first?.isJustHide, waitForRules)
+            } else {
+                guard case .inputSourceChanges(_, .noChanges) = pane else { return XCTFail("Missing field feedback") }
+            }
+        }
+    }
+
+    func testDelayedEditorFocusWaitsUntilThePanelReturnsTheKeyboard() {
+        let focusedInputs = PassthroughSubject<Void, Never>()
+        var editorHasFocus = false
+        var shows = 0
+        let observation = IndicatorWindowController.focusTriggeredIndicatorPublisher(
+            inputSource: TestInputSource("A"), focusedInputs: focusedInputs.eraseToAnyPublisher(),
+            hasKeyboardFocus: { editorHasFocus },
+            show: { _ in
+                shows += 1
+                return Just(()).eraseToAnyPublisher()
+            }
+        ).sink { _ in }
+        defer { observation.cancel() }
+
+        focusedInputs.send(())
+        XCTAssertEqual(shows, 0)
+        editorHasFocus = true
+        focusedInputs.send(())
+        XCTAssertEqual(shows, 1)
+    }
+
+    func testSameLayoutPanelHandbackPublishesTheEndOfTheShortcutOnce() {
+        typealias Core = SourceReconciliationCore
+        let actions = PassthroughSubject<Core.Action<Int, String>, Never>()
+        var panelFocused = true
+        let deps = Core.Dependencies<Int, String, String>(
+            readActual: { "B" }, rule: { _ in nil }, select: { _, _, _ in true }, cache: { _, _, _ in },
+            noChanges: "none", system: "system", shortcut: "shortcut",
+            isPanelFocused: { $0 == 2 && panelFocused },
+            keyboardOwner: { _ in panelFocused ? .panel(2) : .current }, sameApplication: ==
+        )
+        var owners: [Int?] = []
+        let observation = Core.states(
+            actions: actions.eraseToAnyPublisher(),
+            initial: .init(appKind: 1, inputSource: "A", inputSourceChangeReason: "system"),
+            dependencies: { deps }, sameContext: ==
+        ).sink { owners.append($0.shortcutOwner?.context) }
+        defer { observation.cancel() }
+
+        actions.send(.switchInputSourceByShortcut("B"))
+        panelFocused = false
+        actions.send(.inputSourceChanged("B"))
+        actions.send(.inputSourceChanged("B"))
+        XCTAssertEqual(owners, [2, nil])
+    }
+
+    func testKeyboardRefreshPreservesPinnedFeedbackUntilTheDisplayContextChanges() {
+        let apps = PassthroughSubject<AppKind?, Never>()
+        var hidden = false
+        var subscriptions: [Bool] = []
+        let observation = IndicatorWindowController.pinnedContexts(
+            apps: apps.eraseToAnyPublisher(), isHidden: { _ in hidden }
+        ).sink { subscriptions.append($0.hidden) }
+        defer { observation.cancel() }
+        apps.send(appKind())
+        // A second publication can settle a keyboard while a manual badge
+        // is waiting for the caret. It must keep the placement subscription.
+        apps.send(appKind())
+        XCTAssertEqual(subscriptions, [false])
+        hidden = true
+        apps.send(appKind())
+        hidden = false
+        apps.send(appKind())
+        let other = ApplicationVMTerminalTests.FakeApp(bundleIdentifier: "test.other", pid: 999_790)
+        apps.send(.normal(app: other, info: (nil, true)))
+        XCTAssertEqual(subscriptions, [false, true, false, false])
+    }
+
     func testAppChangesWithUnchangedInputSourceIsFlagged() {
         let event = IndicatorVM.ActivateEvent.appChanges(
             current: appKind(),
@@ -173,13 +557,14 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
                 var results: [IndicatorActuallyPositionKind?] = []
                 controller.preferencesVM.getIndicatorPositionPublisher(
                     appSize: CGSize(width: 67, height: 30), app: app, event: event,
-                    alwaysOnHeight: { controller.standaloneCaretHeight }
-                ) { layout in
-                    let point = field.indicatorPoint(
-                        on: [screen], caretPosition: layout.position, indicatorHeight: layout.height
-                    )
-                    return Just(point.map { ($0, true) }).eraseToAnyPublisher()
-                }.sink { results.append($0?.kind) }.cancel()
+                    alwaysOnHeight: { controller.standaloneCaretHeight },
+                    query: { layout in
+                        let point = field.indicatorPoint(
+                            on: [screen], caretPosition: layout.position, indicatorHeight: layout.height
+                        )
+                        return Just(point.map { ($0, true) }).eraseToAnyPublisher()
+                    }
+                ).sink { results.append($0?.kind) }.cancel()
                 return results
             }
 
@@ -652,9 +1037,9 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
             var showCount = 0
             var completed = false
             let subscription = IndicatorWindowController.focusTriggeredIndicatorPublisher(
-                initialEvent: event.shouldActivateInitially(
-                    onAppSwitch: false, onInputFocus: true, isInputFocused: false
-                ) ? event : nil,
+                activations: Just(event).filter {
+                    $0.shouldActivateInitially(onAppSwitch: false, onInputFocus: true, isInputFocused: false)
+                }.eraseToAnyPublisher(),
                 inputSource: InputSource.getCurrentInputSource(),
                 focusedInputs: focusedInputs.eraseToAnyPublisher(),
                 show: { _ in
@@ -695,7 +1080,7 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
                 var completed = false
                 var badgeCancelled = false
                 let subscription = IndicatorWindowController.focusTriggeredIndicatorPublisher(
-                    initialEvent: event,
+                    activations: Just(event).eraseToAnyPublisher(),
                     inputSource: inputSource,
                     focusedInputs: focusedInputs.eraseToAnyPublisher()
                 ) { shownEvent in
@@ -737,7 +1122,6 @@ final class ActivateEventInputSourceChangeTests: XCTestCase {
         let focusedInputs = PassthroughSubject<Void, Never>()
         var showCount = 0
         let subscription = IndicatorWindowController.focusTriggeredIndicatorPublisher(
-            initialEvent: nil,
             inputSource: InputSource.getCurrentInputSource(),
             focusedInputs: focusedInputs.eraseToAnyPublisher(),
             show: { _ in

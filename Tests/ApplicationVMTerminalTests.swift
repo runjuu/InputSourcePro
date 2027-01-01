@@ -566,6 +566,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
     /// through the same path as a newly focused field; the same pane read
     /// again and a read without a pane don't.
     func testANewPaneOfTheFrontTerminalShowsTheIndicatorOnce() throws {
+        restoreDefaultsAfterTest(["enabledTerminals", "terminalRules"])
         let ghostty = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_003)
         final class State: @unchecked Sendable {
             let lock = NSLock()
@@ -589,18 +590,27 @@ final class ApplicationVMTerminalTests: XCTestCase {
             terminalPanelFocus: Self.standardTerminalWindow
         )
         let preferencesVM = try Self.inMemoryPreferencesVM()
+        preferencesVM.update {
+            $0.enabledTerminals = [Terminal.ghostty.rawValue]
+            $0.terminalRules = []
+        }
         let applicationVM = ApplicationVM(preferencesVM: preferencesVM, environment: environment)
         var shows = 0
-        let subscription = IndicatorWindowController.focusTriggeredIndicatorPublisher(
-            initialEvent: nil,
-            inputSource: InputSource.getCurrentInputSource(),
-            focusedInputs: applicationVM.terminalPaneFocusChanges.filter { $0 == .ghostty }.mapToVoid().eraseToAnyPublisher()
-        ) { _ in
-            shows += 1
-            return Just(()).eraseToAnyPublisher()
+        var feedback = IndicatorVM.ActivationFeedback()
+        let current = IndicatorVM.State(
+            appKind: applicationVM.appKind, inputSource: InputSource.getCurrentInputSource(), inputSourceChangeReason: .system
+        )
+        let subscription = applicationVM.resolvedTerminalFocus.sink { focus in
+            if feedback.resolve(focus, state: current, onFocus: true, focusedPID: ghostty.processIdentifier) != nil {
+                shows += 1
+            }
         }
-        .sink { _ in }
         defer { subscription.cancel() }
+
+        let other = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_004)
+        let unrelated = applicationVM.terminalPaneFocusChanges(for: other)
+            .sink { XCTFail("A different process must not lose its tracked position") }
+        defer { unrelated.cancel() }
 
         // Each read is waited on. Flipping Ghostty's switch off and on rebuilds its watch, which probes at once.
         func read(_ key: String?, pane: String?) {
@@ -637,6 +647,878 @@ final class ApplicationVMTerminalTests: XCTestCase {
         read(nil, pane: nil)
         read("vim", pane: "B")
         XCTAssertEqual(shows, 2, "A read without a pane neither shows nor forgets the pane")
+
+        read(nil, pane: "C")
+        read(nil, pane: "D")
+        XCTAssertEqual(shows, 4, "Two shell prompts are distinct fields even with identical rules")
+    }
+
+    func testSameProcessShellPanelShowsItsPaneAfterTheLookupResolves() throws {
+        restoreDefaultsAfterTest(["enabledTerminals"])
+        let ghostty = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_222)
+        let preferences = try Self.inMemoryPreferencesVM()
+        preferences.update { $0.enabledTerminals = [Terminal.ghostty.rawValue] }
+        let panel = TerminalPanelFocus.Attributes(isFrontmost: true, focusedWindowSubrole: "AXFloatingWindow")
+        var answer: ((TerminalPanelFocus.Attributes?) -> Void)?
+        let lock = NSLock()
+        var pane = "window"
+        var windowReads = 0
+        var panelReads = 0
+        var validations = 0
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { ghostty }, focusedApplication: { nil },
+            runningApplications: Just([ghostty]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+            probedProgram: { _, _ in
+                lock.withLock {
+                    if pane == "window" { windowReads += 1 } else { panelReads += 1 }
+                    return TerminalReading(program: nil, pane: pane)
+                }
+            },
+            terminalPanelFocus: .init(
+                read: { _, reply in
+                    answer = reply
+                    return AnyCancellable {}
+                },
+                controlAttributes: { _ in
+                    lock.withLock {
+                        validations += 1
+                        return validations <= 2 ? nil : panel
+                    }
+                }
+            ),
+            terminalChanges: { _, _ in Empty().eraseToAnyPublisher() }
+        ))
+        Self.waitUntil("The main window's initial and settled reads have run") {
+            !vm.isResolvingTerminal(ghostty) && answer != nil && lock.withLock { windowReads >= 2 }
+        }
+        let state = IndicatorVM.State(
+            appKind: vm.appKind, inputSource: InputSource.getCurrentInputSource(), inputSourceChangeReason: .system
+        )
+        var feedback = IndicatorVM.ActivationFeedback()
+        let hints = vm.resolvedTerminalFocus.compactMap {
+            feedback.resolve($0, state: state, onFocus: true, focusedPID: ghostty.processIdentifier)
+        }
+        var shows = 0
+        var cancellations = 0
+        var placements = 0
+        let delayed = PassthroughSubject<Void, Never>()
+        let subscription = IndicatorWindowController.scheduledActivations(
+            hints.eraseToAnyPublisher(), invalidations: vm.terminalFocusInvalidated.eraseToAnyPublisher()
+        )
+        .map { event -> AnyPublisher<Void, Never> in
+            guard !event.isJustHide else { return Empty().eraseToAnyPublisher() }
+            XCTAssertFalse(vm.isResolvingTerminal(ghostty))
+            shows += 1
+            return delayed.handleEvents(receiveCancel: { cancellations += 1 }).eraseToAnyPublisher()
+        }
+        .switchToLatest()
+        .sink { placements += 1 }
+        defer { subscription.cancel() }
+
+        lock.withLock { pane = "panel" }
+        let showPanel = try XCTUnwrap(answer)
+        answer = nil
+        showPanel(panel)
+        Self.waitUntil("AX could not confirm the panel twice") { lock.withLock { validations == 2 } }
+        XCTAssertTrue(vm.isResolvingTerminal(ghostty))
+        XCTAssertEqual(shows, 0)
+        Self.waitUntil("The next regular poll still sees the same panel") { answer != nil }
+        let samePanel = try XCTUnwrap(answer)
+        answer = nil
+        samePanel(panel)
+        Self.waitUntil("The stable panel is re-probed without another focus notification") { shows == 1 }
+        XCTAssertEqual(lock.withLock { panelReads }, 3)
+        XCTAssertEqual(lock.withLock { validations }, 3)
+
+        NSWorkspace.shared.notificationCenter.post(
+            name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared,
+            userInfo: [NSWorkspace.applicationUserInfoKey: ghostty]
+        )
+        let dismiss = try XCTUnwrap(answer)
+        lock.withLock { pane = "window" }
+        dismiss(.init(isFrontmost: true, focusedWindowSubrole: "AXStandardWindow"))
+        XCTAssertTrue(vm.isResolvingTerminal(ghostty))
+        XCTAssertEqual(cancellations, 1)
+        delayed.send(())
+        XCTAssertEqual(placements, 0, "The old panel's AX reply cannot place a hint on the window")
+        Self.waitUntil("The window gets its own placement after handback") { shows == 2 }
+        delayed.send(())
+        XCTAssertEqual(placements, 1)
+    }
+
+    func testUnansweredPanelStopsRetryingWhenTheWindowTakesFocus() throws {
+        restoreDefaultsAfterTest(["enabledTerminals"])
+        let app = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_227)
+        let preferences = try Self.inMemoryPreferencesVM()
+        preferences.update { $0.enabledTerminals = [Terminal.ghostty.rawValue] }
+        var answer: ((TerminalPanelFocus.Attributes?) -> Void)?
+        let lock = NSLock()
+        var probes = 0
+        var checks = 0
+        var pane = "A"
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { app }, focusedApplication: { nil },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+            probedProgram: { _, _ in
+                lock.withLock {
+                    probes += 1
+                    return TerminalReading(program: nil, pane: pane)
+                }
+            },
+            terminalPanelFocus: .init(
+                read: { _, reply in
+                    answer = reply
+                    return AnyCancellable {}
+                },
+                controlAttributes: { _ in
+                    lock.withLock { checks += 1 }
+                    return nil
+                }
+            ),
+            terminalChanges: { _, _ in Empty().eraseToAnyPublisher() }
+        ))
+        Self.waitUntil("Both window probes have run") {
+            answer != nil && !vm.isResolvingTerminal(app) && lock.withLock { probes >= 2 }
+        }
+        let show = try XCTUnwrap(answer)
+        answer = nil
+        show(.init(isFrontmost: true, focusedWindowSubrole: "AXFloatingWindow"))
+        Self.waitUntil("The panel remains unresolved across retries") {
+            answer != nil && lock.withLock { checks >= 2 }
+        }
+        XCTAssertTrue(vm.isResolvingTerminal(app))
+        let dismiss = try XCTUnwrap(answer)
+        lock.withLock { pane = "B" }
+        dismiss(.init(isFrontmost: true, focusedWindowSubrole: "AXStandardWindow"))
+        XCTAssertTrue(vm.isResolvingTerminal(app))
+        var feedback = IndicatorVM.ActivationFeedback()
+        feedback.supersedePendingHints(with: .capsLockChanges(true), in: vm)
+        let state = IndicatorVM.State(
+            appKind: vm.appKind, inputSource: InputSource.getCurrentInputSource(), inputSourceChangeReason: .system
+        )
+        let hints = vm.resolvedTerminalFocus.sink { focus in
+            let hint = feedback.resolve(focus, state: state, onFocus: true, focusedPID: app.processIdentifier)
+            XCTAssertNil(hint, "Handback must not overwrite the newer Caps Lock badge")
+        }
+        defer { hints.cancel() }
+        Self.waitUntil("The window has its own validated reading") { !vm.isResolvingTerminal(app) }
+        let settled = lock.withLock { probes }
+        RunLoop.main.run(until: Date().addingTimeInterval(ApplicationVM.terminalLookupRetryDelay * 4))
+        XCTAssertEqual(lock.withLock { probes }, settled, "An old retry must not probe the underlying window")
+    }
+
+    func testSlowTerminalProbeHoldsTheGenericHintUntilTheProgramIsKnown() throws {
+        restoreDefaultsAfterTest(["enabledTerminals", "terminalRules"])
+        enum Feedback { case none, appSwitch, keyboard, badge, badgeThenKeyboard }
+        let cases: [(String?, Feedback)] = [
+            (nil, .none), ("less", .none), ("vim", .none),
+            ("less", .appSwitch), ("vim", .appSwitch), ("less", .keyboard), ("vim", .keyboard),
+            (nil, .badge), ("less", .badge), ("vim", .badge),
+            (nil, .badgeThenKeyboard), ("less", .badgeThenKeyboard), ("vim", .badgeThenKeyboard)
+        ]
+        for (program, intervening) in cases {
+            let hidden = program == "vim"
+            let onAppSwitch = intervening == .appSwitch
+            let onSourceChange = intervening == .keyboard || intervening == .badgeThenKeyboard
+            let onFocus = !onAppSwitch && intervening != .keyboard
+            let badge = intervening == .badge || intervening == .badgeThenKeyboard
+            let ghostty = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_223)
+            let editor = FakeApp(bundleIdentifier: "example.editor", pid: 999_224)
+            let preferences = try Self.inMemoryPreferencesVM()
+            preferences.update {
+                $0.enabledTerminals = [Terminal.ghostty.rawValue]
+                $0.terminalRules = [
+                    TerminalRule(program: "vim", hideIndicator: true),
+                    TerminalRule(program: "less", functionKeyModeRaw: FKeyMode.functionKeys.rawValue),
+                ]
+            }
+            let release = DispatchSemaphore(value: 0)
+            defer { release.signal() }
+            var first = true
+            var front = editor
+            let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+                frontmostApplication: { front }, focusedApplication: { nil },
+                runningApplications: Just([ghostty, editor]).eraseToAnyPublisher(),
+                isTerminalEnabled: preferences.isTerminalEnabled,
+                probedProgram: { _, _ in
+                    if first {
+                        first = false
+                        _ = release.wait(timeout: .now() + 5)
+                    }
+                    return TerminalReading(program: program.map { TerminalProgram(key: $0, pane: "A") }, pane: "A")
+                },
+                terminalPanelFocus: Self.standardTerminalWindow
+            ))
+            let source = InputSource.getCurrentInputSource()
+            let other = OtherInputSource(tisInputSource: source.tisInputSource)
+            var state = IndicatorVM.State(appKind: vm.appKind, inputSource: source, inputSourceChangeReason: .system)
+            var feedback = IndicatorVM.ActivationFeedback()
+            var shows = 0
+            var hides = 0
+            var shownKeyboard: InputSource?
+            let activations = vm.$appKind.dropFirst().sink { context in
+                let previous = state
+                if onAppSwitch, previous.appKind?.getApp() === editor {
+                    // The generic terminal rule already selected the program's final keyboard.
+                    state = .init(appKind: context, inputSource: other, inputSourceChangeReason: .appSpecified(.specified(other)))
+                } else {
+                    state = .init(appKind: context, inputSource: previous.inputSource, inputSourceChangeReason: .noChanges)
+                }
+                let event = IndicatorVM.activationEvent(
+                    previous: previous, current: state, onAppSwitch: onAppSwitch, onInputFocus: onFocus,
+                    onInputSourceChange: onSourceChange, hideWhenSwitchAppWithForceKeyboard: false
+                )
+                guard let routed = feedback.route(
+                    event, previous: previous, current: state, resolving: vm.isResolvingTerminal(ghostty),
+                    supersededFieldApp: vm.supersededTerminalFieldApp, functionKeys: preferences.functionKeyMode,
+                    onSourceChange: onSourceChange, onFocus: onFocus, needsContext: { _ in false }, hidden: preferences.isHideIndicator
+                ) else { return }
+                if routed.isJustHide { hides += 1 }
+                if case let .inputSourceChanges(keyboard, .system) = routed { shownKeyboard = keyboard }
+                let targets = IndicatorWindowController.ActivationTargets(
+                    event: routed, state: state, published: context, hidden: preferences.isHideIndicator, observe: { _ in onFocus }
+                )
+                guard targets.initial != nil else { return }
+                if onAppSwitch {
+                    guard case .appChanges(_, _, true) = routed else { return XCTFail("Missing app-switch keyboard change") }
+                }
+                if IndicatorWindowController.activationMode(event: routed, focusedField: targets.focus != nil) != .hide {
+                    shows += 1
+                }
+            }
+            let resolved = vm.resolvedTerminalFocus.sink { focus in
+                guard let event = feedback.resolve(
+                    focus, state: state, onFocus: onFocus, focusedPID: ghostty.processIdentifier
+                ) else { return }
+                if case let .inputSourceChanges(keyboard, .system) = event { shownKeyboard = keyboard }
+                shows += 1
+            }
+            defer {
+                activations.cancel()
+                resolved.cancel()
+            }
+            front = ghostty
+            NSWorkspace.shared.notificationCenter.post(
+                name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared,
+                userInfo: [NSWorkspace.applicationUserInfoKey: ghostty]
+            )
+            Self.waitUntil("The grace timer publishes the generic app") { vm.appKind?.getApp() === ghostty }
+            XCTAssertTrue(vm.isResolvingTerminal(ghostty))
+            XCTAssertEqual(shows, 0)
+            if badge {
+                feedback.supersedePendingHints(with: .functionKeyModeChanges(.functionKeys), in: vm)
+            }
+            if onSourceChange {
+                let previous = state
+                state = .init(appKind: vm.appKind, inputSource: other, inputSourceChangeReason: .system)
+                let routed = feedback.route(
+                    .inputSourceChanges(other, .system), previous: previous, current: state, resolving: true,
+                    onSourceChange: true, onFocus: onFocus, needsContext: { _ in false }, hidden: preferences.isHideIndicator
+                )
+                XCTAssertEqual(routed?.isJustHide, true)
+            }
+            hides = 0
+            release.signal()
+            Self.waitUntil("The probe applies the program's rules") { !vm.isResolvingTerminal(ghostty) }
+            XCTAssertEqual(preferences.isHideIndicator(try XCTUnwrap(vm.appKind)), hidden)
+            XCTAssertEqual(vm.appKind?.getTerminalInfo()?.program.key, program)
+            XCTAssertEqual(
+                shows, hidden || intervening == .badge ? 0 : 1, "program=\(program ?? "shell") feedback=\(intervening)"
+            )
+            if badge { XCTAssertEqual(hides, hidden ? 1 : 0, "Only an exclusion dismisses this badge") }
+            XCTAssertEqual(shownKeyboard, onSourceChange && !hidden ? other : nil)
+        }
+    }
+
+    func testRexRemoteSessionChangesShowOnceAndRespectLocalExclusions() throws {
+        restoreDefaultsAfterTest(["enabledTerminals", "terminalRules"])
+        let app = FakeApp(bundleIdentifier: Terminal.rex.rawValue, pid: 999_233)
+        let preferences = try Self.inMemoryPreferencesVM()
+        preferences.update {
+            $0.enabledTerminals = [Terminal.rex.rawValue]
+            $0.terminalRules = [TerminalRule(program: "vim", hideIndicator: true)]
+        }
+        func remote(_ host: String) -> TerminalReading {
+            TerminalProcess.queue.sync {
+                var asksForID = true
+                return TerminalProbe.rexReading(pid: app.processIdentifier, role: .textArea, description: "Terminal", ask: { _ in
+                    defer { asksForID = false }
+                    return asksForID ? .init(string: "\(host)/session:1") : .init(boolean: true)
+                }) { _ in
+                    XCTFail("A remote session cannot use the local CLI")
+                    return nil
+                }
+            }
+        }
+        let shell = TerminalReading(program: nil, pane: "A", tty: "A")
+        let lock = NSLock()
+        var reading = shell
+        var stale: TerminalReading?
+        let changes = PassthroughSubject<NSRunningApplication.WatchAXOutput, Never>()
+        let delivered = DispatchSemaphore(value: 0)
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { app }, focusedApplication: { nil },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+            probedProgram: { _, _ in
+                // Queue behind delivery so even an unchanged shell can be checked.
+                TerminalProcess.queue.async { DispatchQueue.main.async { delivered.signal() } }
+                return lock.withLock {
+                    defer { stale = nil }
+                    return stale ?? reading
+                }
+            },
+            terminalPanelFocus: Self.standardTerminalWindow, terminalChanges: { _, _ in changes.eraseToAnyPublisher() }
+        ))
+        func waitForProbes() {
+            for phase in ["initial", "settled"] {
+                Self.waitUntil("The \(phase) probe is delivered") { delivered.wait(timeout: .now()) == .success }
+            }
+        }
+        waitForProbes()
+        let initial = vm.updateFocus(for: try XCTUnwrap(vm.appKind))
+        var feedback = IndicatorVM.ActivationFeedback()
+        var invalidations = 0
+        let panes = vm.terminalPaneFocusChanges(for: app).sink { invalidations += 1 }
+        var hints = 0
+        let subscription = vm.resolvedTerminalFocus.sink { focus in
+            XCTAssertTrue(focus.paneChanged)
+            hints += 1
+        }
+        defer {
+            panes.cancel()
+            subscription.cancel()
+        }
+        func focus(
+            _ next: TerminalReading, badge: Bool = false, staleFirst: Bool = false, expectedHints: Int, line: UInt = #line
+        ) {
+            lock.withLock {
+                stale = staleFirst ? reading : nil
+                reading = next
+            }
+            XCTAssertFalse(vm.shouldShowFieldImmediately(in: app, secondary: false, returning: false), line: line)
+            changes.send((app, .focusedUIElementChanged))
+            if badge {
+                feedback.supersedePendingHints(with: .functionKeyModeChanges(.functionKeys), in: vm)
+            }
+            waitForProbes()
+            XCTAssertEqual(hints, expectedHints, line: line)
+            XCTAssertNil(vm.supersededTerminalFieldApp, line: line)
+        }
+        focus(TerminalReading(program: nil, pane: nil), expectedHints: 0)
+        focus(shell, expectedHints: 0)
+        focus(remote("first"), expectedHints: 1)
+        XCTAssertNil(preferences.terminalTTYs[.rex])
+        XCTAssertNil(vm.appKind?.getTerminalInfo())
+        XCTAssertNotEqual(vm.updateFocus(for: try XCTUnwrap(vm.appKind)), initial)
+        focus(remote("second"), expectedHints: 2)
+        focus(remote("third"), badge: true, expectedHints: 2)
+        focus(remote("fourth"), badge: true, staleFirst: true, expectedHints: 2)
+        XCTAssertEqual(invalidations, 4, "The new pane still invalidates the old caret behind the badge")
+        focus(shell, expectedHints: 3)
+        XCTAssertEqual(vm.updateFocus(for: try XCTUnwrap(vm.appKind)), initial)
+        focus(remote("first"), expectedHints: 4)
+        focus(TerminalReading(program: TerminalProgram(key: "vim", pane: "B"), pane: "B"), expectedHints: 4)
+        XCTAssertTrue(preferences.isHideIndicator(try XCTUnwrap(vm.appKind)))
+    }
+
+    func testFindAndRexPaletteShowOnEntryAndReturnOnlyAfterProgramRules() throws {
+        restoreDefaultsAfterTest(["enabledTerminals", "terminalRules"])
+        typealias Field = IndicatorWindowController.FocusedField<Int>
+        for (terminal, hasPane) in [(Terminal.ghostty, true), (.rex, true), (.rex, false)] {
+            let app = FakeApp(bundleIdentifier: terminal.rawValue, pid: 999_226)
+            let preferences = try Self.inMemoryPreferencesVM()
+            preferences.update {
+                $0.enabledTerminals = [terminal.rawValue]
+                $0.terminalRules = [TerminalRule(program: "vim", hideIndicator: true)]
+            }
+            let lock = NSLock()
+            // Rex without Automation never identifies the shell's pane.
+            let shell = TerminalReading(program: nil, pane: hasPane ? "A" : nil)
+            var reading = shell
+            var stale: TerminalReading?
+            var probes = 0
+            let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+                frontmostApplication: { app }, focusedApplication: { nil },
+                runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+                probedProgram: { _, _ in
+                    lock.withLock {
+                        probes += 1
+                        defer { stale = nil }
+                        return stale ?? reading
+                    }
+                },
+                terminalPanelFocus: Self.standardTerminalWindow, terminalChanges: { _, _ in Empty().eraseToAnyPublisher() }
+            ))
+            Self.waitUntil("The shell's initial and settled probes have run") {
+                !vm.isResolvingTerminal(app) && lock.withLock { probes >= 2 }
+            }
+            let state = IndicatorVM.State(
+                appKind: vm.appKind, inputSource: InputSource.getCurrentInputSource(), inputSourceChangeReason: .system
+            )
+            var feedback = IndicatorVM.ActivationFeedback()
+            var shows = 0
+            let hints = vm.resolvedTerminalFocus.sink { focus in
+                XCTAssertFalse(focus.paneChanged)
+                if feedback.resolve(focus, state: state, onFocus: true, focusedPID: app.processIdentifier) != nil {
+                    shows += 1
+                }
+            }
+            let changes = PassthroughSubject<Field, Never>()
+            let watch = IndicatorWindowController.focusedInputChanges(
+                apps: Just(Optional<NSRunningApplication>(app)).eraseToAnyPublisher(),
+                watch: { _ in changes.eraseToAnyPublisher() }, shouldShow: vm.shouldShowFieldImmediately
+            ).sink { XCTFail("A raw AX event cannot show the previous program's keyboard") }
+            defer {
+                hints.cancel()
+                watch.cancel()
+            }
+            let secondary = IndicatorWindowController.isSecondaryTerminalField(
+                terminal: terminal, role: terminal == .rex ? .textArea : .textField,
+                subrole: terminal == .rex ? nil : .searchField,
+                description: terminal == .rex ? "Command Palette Search" : nil
+            )
+            XCTAssertTrue(secondary)
+            XCTAssertFalse(IndicatorWindowController.isSecondaryTerminalField(
+                terminal: terminal, role: .textArea, subrole: nil, description: "Terminal"
+            ))
+            let field = Field(element: 2, isInput: true, secondary: secondary, attached: false)
+            let pane = Field(element: 1, isInput: true, secondary: false, attached: false)
+            changes.send(.init(element: 1, isInput: true, secondary: false, attached: true))
+            func enterField() {
+                if terminal == .rex, hasPane {
+                    lock.withLock { reading = TerminalReading(program: nil, pane: nil, paneControlUnavailable: true) }
+                }
+                changes.send(field)
+                changes.send(field)
+            }
+            enterField()
+            Self.waitUntil("Entering the secondary input shows once") { shows == 1 }
+            let beforeReturn = lock.withLock {
+                reading = shell
+                return probes
+            }
+            changes.send(pane)
+            Self.waitUntil("Returning to the same pane shows once") { shows == 2 }
+            if !hasPane {
+                XCTAssertEqual(lock.withLock { probes }, beforeReturn + 2, "Rex falls back to AX after both queries fail")
+            }
+            enterField()
+            Self.waitUntil("The field can be entered again") { shows == 3 }
+            lock.withLock {
+                // Clicking B from Find in A can still return A on the first read.
+                if terminal == .ghostty { stale = shell }
+                reading = TerminalReading(program: TerminalProgram(key: "vim", pane: "B"), pane: "B")
+            }
+            changes.send(pane)
+            Self.waitUntil("The return to a different pane applies its exclusion") { vm.appKind.map(preferences.isHideIndicator) == true }
+            XCTAssertEqual(shows, 3)
+        }
+    }
+
+    func testSplitGhosttyPanelKeepsFieldHintsAfterAKnownPane() throws {
+        restoreDefaultsAfterTest(["enabledTerminals"])
+        let app = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_234)
+        let preferences = try Self.inMemoryPreferencesVM()
+        preferences.update { $0.enabledTerminals = [Terminal.ghostty.rawValue] }
+        let panel = TerminalPanelFocus.Attributes(isFrontmost: true, focusedWindowSubrole: "AXFloatingWindow")
+        var answer: ((TerminalPanelFocus.Attributes?) -> Void)?
+        let lock = NSLock()
+        let shell = TerminalReading(program: nil, pane: "A", tty: "A")
+        let split = TerminalReading(program: nil, pane: nil, paneControlUnavailable: true)
+        var reading = shell
+        var probes = 0
+        let changes = PassthroughSubject<NSRunningApplication.WatchAXOutput, Never>()
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { app }, focusedApplication: { nil },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+            probedProgram: { _, _ in
+                lock.withLock {
+                    probes += 1
+                    return reading
+                }
+            },
+            terminalPanelFocus: .init(
+                read: { _, reply in answer = reply; return AnyCancellable {} },
+                controlAttributes: { _ in panel }
+            ),
+            terminalChanges: { _, _ in changes.eraseToAnyPublisher() }
+        ))
+        defer { TerminalProcess.queue.sync { Terminal.ghostty.setPanelFocused(false) } }
+        Self.waitUntil("The window has identified pane A") {
+            answer != nil && preferences.terminalTTYs[.ghostty] == "A" && lock.withLock { probes >= 2 }
+        }
+        lock.withLock { reading = split }
+        let openPanel = try XCTUnwrap(answer)
+        openPanel(panel)
+        Self.waitUntil("The split panel has no focused tty") {
+            preferences.terminalPanel == app && !vm.isResolvingTerminal(app) && preferences.terminalTTYs[.ghostty] == nil
+        }
+
+        typealias Field = IndicatorWindowController.FocusedField<Int>
+        let fields = PassthroughSubject<Field, Never>()
+        var hints = 0
+        let watch = IndicatorWindowController.focusedInputChanges(
+            apps: Just(Optional<NSRunningApplication>(app)).eraseToAnyPublisher(),
+            watch: { _ in fields.eraseToAnyPublisher() }, shouldShow: vm.shouldShowFieldImmediately
+        ).sink { hints += 1 }
+        let resolved = vm.resolvedTerminalFocus.sink { focus in
+            XCTAssertFalse(focus.paneChanged, "The split must not erase the last identified pane")
+            if focus.fieldChanged { hints += 1 }
+        }
+        defer { watch.cancel(); resolved.cancel() }
+        fields.send(.init(element: 1, isInput: true, secondary: false, attached: true))
+        let other = Field(element: 2, isInput: true, secondary: false, attached: false)
+        fields.send(other)
+        fields.send(other)
+        changes.send((app, .focusedUIElementChanged))
+        Self.waitUntil("Moving between splits shows one field hint") { hints == 1 }
+        fields.send(.init(element: 3, isInput: true, secondary: true, attached: false))
+        Self.waitUntil("Find shows once") { hints == 2 }
+        let beforeReturn = lock.withLock { probes }
+        fields.send(other)
+        Self.waitUntil("Returning from Find settles before showing") {
+            hints == 3 && lock.withLock { probes >= beforeReturn + 2 }
+        }
+        lock.withLock { reading = shell }
+        changes.send((app, .focusedUIElementChanged))
+        Self.waitUntil("The original pane can be identified again") { preferences.terminalTTYs[.ghostty] == "A" }
+        XCTAssertEqual(hints, 3)
+    }
+
+    func testRexPaletteReturnAfterLosingAutomationWaitsForSettledFocus() throws {
+        restoreDefaultsAfterTest(["enabledTerminals"])
+        let app = FakeApp(bundleIdentifier: Terminal.rex.rawValue, pid: 999_235)
+        let preferences = try Self.inMemoryPreferencesVM()
+        preferences.update { $0.enabledTerminals = [Terminal.rex.rawValue] }
+        let lock = NSLock()
+        var reading = TerminalReading(program: nil, pane: "A", tty: "A")
+        var probes = 0
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { app }, focusedApplication: { nil },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+            probedProgram: { _, _ in
+                lock.withLock {
+                    probes += 1
+                    return reading
+                }
+            },
+            terminalPanelFocus: Self.standardTerminalWindow, terminalChanges: { _, _ in Empty().eraseToAnyPublisher() }
+        ))
+        Self.waitUntil("Rex initially has Automation access") {
+            preferences.terminalTTYs[.rex] == "A" && lock.withLock { probes >= 2 }
+        }
+        var hints: [Int] = []
+        let fields = vm.resolvedTerminalFocus.sink { focus in
+            XCTAssertFalse(focus.paneChanged)
+            if focus.fieldChanged { hints.append(lock.withLock { probes }) }
+        }
+        defer { fields.cancel() }
+        lock.withLock { reading = TerminalReading(program: nil, pane: nil, paneControlUnavailable: true) }
+        XCTAssertFalse(vm.shouldShowFieldImmediately(in: app, secondary: true, returning: false))
+        Self.waitUntil("The palette gets its own field hint") { hints.count == 1 }
+        let beforeReturn = lock.withLock {
+            reading = TerminalReading(program: nil, pane: nil)
+            return probes
+        }
+        XCTAssertFalse(vm.shouldShowFieldImmediately(in: app, secondary: false, returning: true))
+        Self.waitUntil("The shell still gets a hint without Automation") { hints.count == 2 }
+        XCTAssertEqual(hints.last, beforeReturn + 2, "One unanswered probe may still precede an excluded pane")
+    }
+
+    func testNewerFunctionKeyBadgeSupersedesAnUnfinishedFindHint() throws {
+        restoreDefaultsAfterTest(["enabledTerminals"])
+        let app = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_229)
+        let preferences = try Self.inMemoryPreferencesVM()
+        preferences.update { $0.enabledTerminals = [Terminal.ghostty.rawValue] }
+        let lock = NSLock()
+        var tty = "shell"
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { app }, focusedApplication: { nil },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+            probedProgram: { _, _ in TerminalReading(program: nil, pane: "A", tty: lock.withLock { tty }) },
+            terminalPanelFocus: Self.standardTerminalWindow, terminalChanges: { _, _ in Empty().eraseToAnyPublisher() }
+        ))
+        Self.waitUntil("The shell is active") { !vm.isResolvingTerminal(app) }
+        let state = IndicatorVM.State(
+            appKind: vm.appKind, inputSource: InputSource.getCurrentInputSource(), inputSourceChangeReason: .system
+        )
+        var feedback = IndicatorVM.ActivationFeedback()
+        var hints = 0
+        let fields = vm.resolvedTerminalFocus.sink { focus in
+            if feedback.resolve(focus, state: state, onFocus: true, focusedPID: app.processIdentifier) != nil {
+                hints += 1
+            }
+        }
+        defer { fields.cancel() }
+
+        lock.withLock { tty = "find" }
+        XCTAssertFalse(vm.shouldShowFieldImmediately(in: app, secondary: true, returning: false))
+        feedback.supersedePendingHints(with: .functionKeyModeChanges(.functionKeys), in: vm)
+        Self.waitUntil("The Find probe still applies its result") { preferences.terminalTTYs[.ghostty] == "find" }
+        XCTAssertEqual(hints, 0, "The old Find hint must not overwrite the badge")
+        XCTAssertFalse(vm.shouldShowFieldImmediately(in: app, secondary: false, returning: true))
+        Self.waitUntil("The next field change still shows") { hints == 1 }
+    }
+
+    func testSettledFindAndPaletteProbesApplyPaneRulesAndRespectNewerBadges() throws {
+        restoreDefaultsAfterTest(["enabledTerminals", "terminalRules"])
+        enum Badge { case beforeProbe, duringProbe, none }
+        for (terminal, hidden, badge) in [
+            (Terminal.ghostty, true, Badge.beforeProbe), (.ghostty, false, .duringProbe),
+            (.rex, true, .none), (.rex, false, .none), (.rex, false, .duringProbe)
+        ] {
+            let app = FakeApp(bundleIdentifier: terminal.rawValue, pid: 999_230)
+            let preferences = try Self.inMemoryPreferencesVM()
+            preferences.update {
+                $0.enabledTerminals = [terminal.rawValue]
+                $0.terminalRules = [TerminalRule(program: "vim", hideIndicator: true)]
+            }
+            let lock = NSLock()
+            var probes = 0
+            // Rex starts in its palette, so there is no previous pane to identify.
+            var reading = terminal == .ghostty
+                ? TerminalReading(program: nil, pane: "A", tty: "A")
+                : TerminalReading(program: nil, pane: nil, paneControlUnavailable: true)
+            var stale: TerminalReading?
+            let probing = DispatchSemaphore(value: 0)
+            let release = DispatchSemaphore(value: 0)
+            defer { release.signal() }
+            let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+                frontmostApplication: { app }, focusedApplication: { nil },
+                runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+                probedProgram: { _, _ in
+                    let result = lock.withLock {
+                        probes += 1
+                        defer { stale = nil }
+                        return stale ?? reading
+                    }
+                    if badge == .duringProbe, result.pane == "B" {
+                        probing.signal()
+                        _ = release.wait(timeout: .now() + 5)
+                    }
+                    return result
+                },
+                terminalPanelFocus: Self.standardTerminalWindow, terminalChanges: { _, _ in Empty().eraseToAnyPublisher() }
+            ))
+            Self.waitUntil("Both activation probes have run") {
+                !vm.isResolvingTerminal(app) && lock.withLock { probes >= 2 }
+            }
+            var feedback = IndicatorVM.ActivationFeedback()
+            var hints: [Bool] = []
+            let fields = vm.resolvedTerminalFocus.sink { hints.append($0.paneChanged) }
+            defer { fields.cancel() }
+            if terminal == .ghostty {
+                XCTAssertFalse(vm.shouldShowFieldImmediately(in: app, secondary: true, returning: false))
+                Self.waitUntil("Find shows in shell A") { hints == [false] }
+                hints.removeAll()
+            }
+            lock.withLock {
+                // Ghostty still names A. Rex doesn't answer its first query.
+                stale = terminal == .ghostty ? reading : TerminalReading(program: nil, pane: nil)
+                let program = hidden ? TerminalProgram(key: "vim", pane: "B") : nil
+                reading = TerminalReading(program: program, pane: "B", tty: "B")
+            }
+            XCTAssertFalse(vm.shouldShowFieldImmediately(in: app, secondary: false, returning: true))
+            if badge == .duringProbe {
+                Self.waitUntil("The settled shell B probe is in flight") { probing.wait(timeout: .now()) == .success }
+            }
+            if badge != .none {
+                feedback.supersedePendingHints(with: .functionKeyModeChanges(.functionKeys), in: vm)
+            }
+            release.signal()
+            Self.waitUntil("The settled probe applies pane B") { preferences.terminalTTYs[terminal] == "B" }
+            XCTAssertEqual(preferences.isHideIndicator(try XCTUnwrap(vm.appKind)), hidden)
+            XCTAssertEqual(hints, hidden || badge != .none ? [] : [true], "\(terminal) badge=\(badge)")
+        }
+    }
+
+    func testSettledProgramChangePreservesANewerBadgeOnlyForTheSameVisibleKeyboard() throws {
+        restoreDefaultsAfterTest(["enabledTerminals", "terminalRules"])
+        let app = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_231)
+        let preferences = try Self.inMemoryPreferencesVM()
+        preferences.update {
+            $0.enabledTerminals = [Terminal.ghostty.rawValue]
+            $0.terminalRules = [
+                TerminalRule(program: "vim", forceEnglishPunctuation: true, functionKeyModeRaw: FKeyMode.functionKeys.rawValue),
+                TerminalRule(program: "less", functionKeyModeRaw: FKeyMode.mediaKeys.rawValue),
+                TerminalRule(program: "nano", hideIndicator: true),
+            ]
+        }
+        let lock = NSLock()
+        var probes = 0
+        var reading = TerminalReading(program: TerminalProgram(key: "vim", pane: "A"), pane: "A")
+        var stale: TerminalReading?
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { app }, focusedApplication: { nil },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+            probedProgram: { _, _ in
+                lock.withLock {
+                    probes += 1
+                    defer { stale = nil }
+                    return stale ?? reading
+                }
+            },
+            terminalPanelFocus: Self.standardTerminalWindow, terminalChanges: { _, _ in Empty().eraseToAnyPublisher() }
+        ))
+        Self.waitUntil("Both activation probes have run") {
+            vm.appKind?.getTerminalInfo()?.program.pane == "A" && lock.withLock { probes >= 2 }
+        }
+        let source = InputSource.getCurrentInputSource()
+        let other = OtherInputSource(tisInputSource: source.tisInputSource)
+        var state = IndicatorVM.State(appKind: vm.appKind, inputSource: source, inputSourceChangeReason: .system)
+        var feedback = IndicatorVM.ActivationFeedback()
+        var events: [IndicatorVM.ActivateEvent] = []
+        // Ruled panes publish appKind even if the keyboard and program name are unchanged.
+        let changes = vm.$appKind.dropFirst().sink { context in
+            let previous = state
+            let keyboard = context?.getTerminalInfo()?.program.pane == "B" ? source : other
+            state = .init(
+                appKind: context, inputSource: keyboard,
+                inputSourceChangeReason: keyboard == previous.inputSource ? .noChanges : .system
+            )
+            let event = IndicatorVM.activationEvent(
+                previous: previous, current: state, onAppSwitch: false, onInputFocus: true,
+                onInputSourceChange: true, hideWhenSwitchAppWithForceKeyboard: context?.getTerminalInfo()?.program.pane == "F"
+            )
+            if let routed = feedback.route(
+                event, previous: previous, current: state, resolving: vm.isResolvingTerminal(app),
+                supersededFieldApp: vm.supersededTerminalFieldApp, functionKeys: preferences.functionKeyMode,
+                onSourceChange: true, onFocus: true,
+                needsContext: { _ in false }, hidden: preferences.isHideIndicator
+            ) { events.append(routed) }
+        }
+        defer { changes.cancel() }
+        func returnFromFind(to pane: String, program: String, badge: Bool = true) {
+            events.removeAll()
+            lock.withLock {
+                stale = reading
+                reading = TerminalReading(program: TerminalProgram(key: program, pane: pane), pane: pane)
+            }
+            XCTAssertFalse(vm.shouldShowFieldImmediately(in: app, secondary: false, returning: true))
+            if badge {
+                let event: IndicatorVM.ActivateEvent = pane == "F" ? .showCurrentInputSource : .functionKeyModeChanges(.functionKeys)
+                feedback.supersedePendingHints(with: event, in: vm)
+            }
+            Self.waitUntil("The destination program is published") { vm.appKind?.getTerminalInfo()?.program.pane == pane }
+        }
+        returnFromFind(to: "B", program: "vim")
+        XCTAssertTrue(events.isEmpty, "A late focus hint must not replace the badge")
+        returnFromFind(to: "C", program: "vim")
+        guard case let .inputSourceChanges(keyboard, _)? = events.first else { return XCTFail("Missing keyboard change") }
+        XCTAssertEqual(keyboard, other)
+        returnFromFind(to: "D", program: "vim", badge: false)
+        XCTAssertEqual(events.first?.isAppChangesWithUnchangedInputSource, true)
+        returnFromFind(to: "F", program: "less")
+        XCTAssertTrue(events.isEmpty, "Hiding automatic hints must not cancel Display Current Input Source")
+        returnFromFind(to: "G", program: "less")
+        XCTAssertEqual(events.first?.isJustHide, true, "The program changes the function keys back to media keys")
+        returnFromFind(to: "E", program: "nano")
+        XCTAssertEqual(events.first?.isJustHide, true, "An excluded destination must dismiss the badge")
+    }
+
+    func testMissingFirstGhosttyReadAfterFindStillChecksTheDestinationExclusion() throws {
+        restoreDefaultsAfterTest(["enabledTerminals", "terminalRules"])
+        let app = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_232)
+        let preferences = try Self.inMemoryPreferencesVM()
+        preferences.update {
+            $0.enabledTerminals = [Terminal.ghostty.rawValue]
+            $0.terminalRules = [TerminalRule(program: "vim", hideIndicator: true)]
+        }
+        let lock = NSLock()
+        var probes = 0
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { app }, focusedApplication: { nil },
+            runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+            probedProgram: { _, _ in
+                lock.withLock {
+                    probes += 1
+                    switch probes {
+                    case 1, 2: return TerminalReading(program: TerminalProgram(key: "less", pane: "A"), pane: "A")
+                    case 3: return TerminalReading(program: nil, pane: nil)
+                    default: return TerminalReading(program: TerminalProgram(key: "vim", pane: "B"), pane: "B")
+                    }
+                }
+            },
+            terminalPanelFocus: Self.standardTerminalWindow, terminalChanges: { _, _ in Empty().eraseToAnyPublisher() }
+        ))
+        Self.waitUntil("The unruled program is active") {
+            preferences.terminalPrograms[.ghostty]?.key == "less" && lock.withLock { probes >= 2 }
+        }
+        let hints = vm.resolvedTerminalFocus.sink { _ in XCTFail("A missing pane cannot confirm a visible field") }
+        defer { hints.cancel() }
+        XCTAssertFalse(vm.shouldShowFieldImmediately(in: app, secondary: false, returning: true))
+        Self.waitUntil("The settled read finds the excluded program") { vm.appKind.map(preferences.isHideIndicator) == true }
+    }
+
+    func testOrdinaryPaneChangeInvalidatesTheCaretBeforeCheckingTheNewExclusion() throws {
+        restoreDefaultsAfterTest(["enabledTerminals", "terminalRules"])
+        let ghostty = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_225)
+        let preferences = try Self.inMemoryPreferencesVM()
+        preferences.update {
+            $0.enabledTerminals = [Terminal.ghostty.rawValue]
+            $0.terminalRules = [TerminalRule(program: "vim", hideIndicator: true)]
+        }
+        let lock = NSLock()
+        var pane = "A"
+        let changes = PassthroughSubject<NSRunningApplication.WatchAXOutput, Never>()
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { ghostty }, focusedApplication: { nil },
+            runningApplications: Just([ghostty]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
+            probedProgram: { _, _ in
+                let focused = lock.withLock { pane }
+                return TerminalReading(program: focused == "B" ? TerminalProgram(key: "vim", pane: "B") : nil, pane: focused)
+            },
+            terminalPanelFocus: Self.standardTerminalWindow, terminalChanges: { _, _ in changes.eraseToAnyPublisher() }
+        ))
+        Self.waitUntil("The first shell is active") { !vm.isResolvingTerminal(ghostty) }
+        var invalidations = 0
+        let raw = vm.terminalPaneFocusChanges(for: ghostty).sink {
+            XCTAssertNil(preferences.terminalPrograms[.ghostty])
+            invalidations += 1
+        }
+        let hints = vm.resolvedTerminalFocus.sink { _ in XCTFail("The previous shell must not show for hidden Vim") }
+        defer {
+            raw.cancel()
+            hints.cancel()
+        }
+        lock.withLock { pane = "B" }
+        changes.send((ghostty, .focusedUIElementChanged))
+        Self.waitUntil("Vim's exclusion is active") { vm.appKind.map(preferences.isHideIndicator) == true }
+        XCTAssertEqual(invalidations, 1)
+    }
+
+    func testSwitchingTerminalProcessesCannotSendPaneFocusToThePreviousProcess() async throws {
+        let first = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_204)
+        let second = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_205)
+        var front = first
+        let preferences = try Self.inMemoryPreferencesVM()
+        let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
+            frontmostApplication: { front },
+            focusedApplication: { nil },
+            runningApplications: Just([first, second]).eraseToAnyPublisher(),
+            isTerminalEnabled: { $0 == .ghostty },
+            probedProgram: { _, pid in
+                let pane = String(pid)
+                return TerminalReading(program: TerminalProgram(key: "vim", pane: pane), pane: pane)
+            },
+            terminalPanelFocus: Self.standardTerminalWindow
+        ))
+        try await Self.waitFor("first pane") {
+            preferences.terminalPrograms[.ghostty]?.pane == String(first.processIdentifier)
+        }
+        let previous = vm.terminalPaneFocusChanges(for: first)
+            .sink { XCTFail("The previous process must not receive the new process's pane") }
+        defer { previous.cancel() }
+
+        front = second
+        NSWorkspace.shared.notificationCenter.post(
+            name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared,
+            userInfo: [NSWorkspace.applicationUserInfoKey: second]
+        )
+        try await Self.waitFor("second process and pane") {
+            vm.appKind?.getApp() === second
+                && preferences.terminalPrograms[.ghostty]?.pane == String(second.processIdentifier)
+        }
     }
 
     // MARK: Herdr lookups
@@ -2305,6 +3187,14 @@ final class ApplicationVMTerminalTests: XCTestCase {
         var program: TerminalProgram? = editor
         var writerAlive = true
         var controlAttempts = 0
+        // This case needs the watcher to win the race with the shell recheck.
+        // Deliver its first change on the next turn, independent of libproc timing.
+        var watcher = TerminalWatcher.Environment.live()
+        watcher.poll = { _, _, fire in
+            let change = DispatchWorkItem { fire("foreground group changed") }
+            DispatchQueue.main.async(execute: change)
+            return AnyCancellable { change.cancel() }
+        }
         let vm = ApplicationVM(preferencesVM: prefs, environment: .init(
             frontmostApplication: { app }, focusedApplication: { app },
             runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: prefs.isTerminalEnabled,
@@ -2320,6 +3210,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
                 return reading
             },
             terminalPanelFocus: Self.standardTerminalWindow,
+            terminalChanges: { _, _ in Empty().eraseToAnyPublisher() }, terminalWatcher: watcher,
             ttyOwner: { writerAlive ? ($0, tty, 0) : nil }, jobState: { _, _ in .foreground },
             temporaryInputWindowInProgress: { controlAttempts += 1; return false },
             inputSourceForReconciliation: { live }, privateSelection: { .init() },

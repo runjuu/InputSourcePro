@@ -44,15 +44,9 @@ final class IndicatorVM: ObservableObject {
         }
     )
 
-    private(set) lazy var activateEventPublisher = Publishers.MergeMany([
-        longMouseDownPublisher(),
-        showCurrentInputSourcePublisher(),
-        stateChangesPublisher(),
-        functionKeyModeChangesPublisher(),
-        capsLockChangesPublisher(),
-    ])
-    .handleEvents(receiveOutput: { IndicatorDiagnostics.record("activation.emitted event=\($0.diagnosticDescription)") })
-    .share()
+    private(set) lazy var activateEventPublisher = activationEvents()
+        .handleEvents(receiveOutput: { IndicatorDiagnostics.record("activation.emitted event=\($0.diagnosticDescription)") })
+        .share()
 
     private(set) lazy var indicatorIsSuspendedPublisher = Self.indicatorSuspensionPublisher(
         lockNotificationCenter: DistributedNotificationCenter.default(),
@@ -280,6 +274,35 @@ extension IndicatorVM {
         let appKind: AppKind?
         let inputSource: InputSource
         let inputSourceChangeReason: InputSourceChangeReason
+        private(set) var shortcutOwner: AppKind? = nil
+
+        static func from(_ snapshot: SourceReconciliationCore.Snapshot<AppKind, InputSource, InputSourceChangeReason>) -> State {
+            State(
+                appKind: snapshot.appKind, inputSource: snapshot.inputSource,
+                inputSourceChangeReason: snapshot.inputSourceChangeReason,
+                shortcutOwner: snapshot.shortcutOwner?.context
+            )
+        }
+
+        func appForIndicator(_ event: ActivateEvent, published: AppKind?) -> AppKind? {
+            // A focused panel or a slow terminal can receive the shortcut
+            // before its app is published. A subsequent app switch wins.
+            guard case .inputSourceChanges(_, .shortcut) = event,
+                  let shortcutOwner, published?.getApp() == appKind?.getApp(),
+                  shortcutOwner.getApp() != published?.getApp() else { return published }
+            return shortcutOwner
+        }
+
+        func canShowFocusHint(in app: NSRunningApplication, focusedPID: pid_t?, resolving: Bool) -> Bool {
+            focusedPID == app.processIdentifier && !resolving && shortcutOwner?.getApp() != app
+        }
+
+        func confirmsEarlyShortcut(from previous: State?) -> Bool {
+            // A dismissed panel can share both the process and layout with the underlying window.
+            guard let previous, case .shortcut = previous.inputSourceChangeReason,
+                  case .shortcut = inputSourceChangeReason, let owner = previous.shortcutOwner else { return false }
+            return owner.getApp() == appKind?.getApp() && previous.inputSource == inputSource
+        }
 
         func isSame(with other: State) -> Bool {
             return State.isSame(self, other)
@@ -407,13 +430,7 @@ extension IndicatorVM {
             dependencies: dependencies,
             sameContext: { $0.isSameAppOrWebsite(with: $1, detectAddressBar: true) }
         )
-        .map { snapshot in
-            State(
-                appKind: snapshot.appKind,
-                inputSource: snapshot.inputSource,
-                inputSourceChangeReason: snapshot.inputSourceChangeReason
-            )
-        }
+        .map { State.from($0) }
             .handleEvents(receiveOutput: {
                 IndicatorDiagnostics.record("state.published source=\($0.inputSource.persistentIdentifier) reason=\($0.inputSourceChangeReason.diagnosticDescription) pid=\($0.appKind?.getApp().processIdentifier ?? 0)")
             })

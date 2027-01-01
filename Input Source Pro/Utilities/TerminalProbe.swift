@@ -27,10 +27,12 @@ enum TerminalProbe {
         case .ghostty:
             // The quick terminal belongs to no window; the front window is the one behind it.
             if terminal.isPanelFocused {
-                tty = ghosttyPanelTTY(pid: pid)
-            } else {
-                tty = askTTY(terminal, pid: pid, property("Gtty", of: property("GTfT", of: property("GWsT", of: property("GFWn")))))
+                let panel = ghosttyPanel(ghosttySurfaceProperties("Gtty", pid: pid))
+                var reading = terminal.focusedProgram(onTTY: panel.tty, pid: pid)
+                if panel.split { reading.paneControlUnavailable = true }
+                return reading
             }
+            tty = askTTY(terminal, pid: pid, property("Gtty", of: property("GTfT", of: property("GWsT", of: property("GFWn")))))
         case .iterm:
             // tty of current session of current tab of current window
             tty = askTTY(terminal, pid: pid, property("Stty", of: property("Wcsn", of: property("Crtb", of: property("Crwn")))))
@@ -67,12 +69,6 @@ enum TerminalProbe {
         return tty
     }
 
-    /// The quick terminal's tty: Ghostty's one terminal outside every window.
-    private static func ghosttyPanelTTY(pid: pid_t) -> String? {
-        guard let ttys = ghosttySurfaceProperties("Gtty", pid: pid) else { return nil }
-        return panelTTY(all: ttys.all, inWindows: ttys.inWindows)
-    }
-
     /// Without an AX answer, the regular window is unambiguous only if no
     /// quick-terminal surface exists. Surface IDs also cover a tty still opening.
     static func ghosttyHasOnlyWindowSurfaces(pid: pid_t) -> Bool {
@@ -90,12 +86,16 @@ enum TerminalProbe {
         return (all, windows)
     }
 
-    /// The only tty in `all` that no window holds; nil when there is none, or
-    /// several (a split quick terminal), since which one has focus is unknown.
-    static func panelTTY(all: [String], inWindows: [String]) -> String? {
-        let outside = all.filter { !inWindows.contains($0) }
-        guard outside.count == 1, outside[0].hasPrefix("/dev/") else { return nil }
-        return outside[0]
+    /// Several ttys outside every window confirm a split quick terminal.
+    /// Ghostty cannot say which has focus. A missing or incomplete reply is retryable.
+    static func ghosttyPanel(_ ttys: (all: [String], inWindows: [String])?) -> (tty: String?, split: Bool) {
+        guard let ttys else { return (nil, false) }
+        let all = Set(ttys.all)
+        let windows = Set(ttys.inWindows)
+        guard windows.isSubset(of: all) else { return (nil, false) }
+        let outside = all.subtracting(windows)
+        guard let tty = outside.first, outside.allSatisfy({ $0.hasPrefix("/dev/") }) else { return (nil, false) }
+        return outside.count == 1 ? (tty, false) : (nil, true)
     }
 
     /// `specifier`'s value, asked of the running `terminal` (never launched)
@@ -215,7 +215,9 @@ enum TerminalProbe {
             return Terminal.rex.focusedProgram(onTTY: tty((fullID as NSString).lastPathComponent), pid: pid)
         case (typeBoolean, Data([1])), (typeTrue, _):
             _ = Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
-            return TerminalReading(program: nil, pane: nil, paneControlUnavailable: true)
+            // Remote sessions still identify a focused pane. Keep the host
+            // in the comparison without writing its name to diagnostics.
+            return TerminalReading(program: nil, pane: "remote:\(fullID.sha256())", paneControlUnavailable: true)
         default:
             return Terminal.rex.focusedProgram(onTTY: nil, pid: pid)
         }

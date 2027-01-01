@@ -195,7 +195,17 @@ class IndicatorWindowController: FloatWindowController {
         return transform
     }
 
-    var pendingPinnedPlacement: Future<Void, Never>.Promise?
+    struct PinnedPlacementRequest {
+        let placed: Future<Void, Never>.Promise
+        private(set) var needsLookup = true
+
+        mutating func takeLookup() -> Bool {
+            defer { needsLookup = false }
+            return needsLookup
+        }
+    }
+
+    var pendingPinnedPlacement: PinnedPlacementRequest?
     var mouseSmoother = AlwaysNearMouse.MouseFollowSmoother()
     var mouseFollowTimer: Foundation.Timer?
     var lastMouseSmoothTimestamp: CFTimeInterval = 0
@@ -232,18 +242,27 @@ class IndicatorWindowController: FloatWindowController {
         IndicatorDiagnostics.record("indicator.init screens=\(NSScreen.screens.map { "frame=\($0.frame) visible=\($0.visibleFrame) scale=\($0.backingScaleFactor)" })")
 
         let indicatorVM = self.indicatorVM
-        let indicatorPublisher = indicatorVM.activateEventPublisher
-            .receive(on: DispatchQueue.main)
-            .map { (event: $0, inputSource: indicatorVM.state.inputSource) }
-            .flatMapLatest { [weak self] params -> AnyPublisher<Void, Never> in
-                let event = params.event
-                let inputSource = params.inputSource
-                IndicatorDiagnostics.record("activation.received event=\(event.diagnosticDescription) renderedSource=\(inputSource.persistentIdentifier) frontPID=\(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0)")
-
-                guard let self = self else { return Empty().eraseToAnyPublisher() }
-                return self.activationPublisher(event: event, inputSource: inputSource)
+        let activations = Self.scheduledActivations(
+            indicatorVM.activateEventPublisher.eraseToAnyPublisher(),
+            invalidations: applicationVM.terminalFocusInvalidated.eraseToAnyPublisher()
+        )
+        // The published app can change without an activation, e.g. when a
+        // shortcut has already shown the newly focused terminal's keyboard.
+        let indicatorPublisher = Self.focusTriggeredIndicatorPublisher(
+            activations: activations, inputSource: indicatorVM.state.inputSource,
+            focusedInputs: focusedInputChanges(),
+            hasKeyboardFocus: {
+                guard let app = applicationVM.appKind?.getApp() else { return false }
+                return indicatorVM.state.canShowFocusHint(
+                    in: app, focusedPID: InputSourceSwitcher.groupFocus(expectedPID: app.processIdentifier).pid,
+                    resolving: applicationVM.isResolvingTerminal(app)
+                )
             }
-            .eraseToAnyPublisher()
+        ) { [weak self] event in
+            let inputSource = indicatorVM.state.inputSource
+            IndicatorDiagnostics.record("activation.received event=\(event.diagnosticDescription) renderedSource=\(inputSource.persistentIdentifier) frontPID=\(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0)")
+            return self?.activationPublisher(event: event, inputSource: inputSource) ?? Empty().eraseToAnyPublisher()
+        }
 
         // While the indicator is pinned to the mouse (see watchAlwaysNearMouse),
         // that pipeline owns visibility and position, so this one stays idle.
@@ -280,23 +299,57 @@ class IndicatorWindowController: FloatWindowController {
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// Published state settles on the next main queue turn. A panel handoff
+    /// must cancel both queued activations and in-flight placements immediately.
+    static func scheduledActivations(
+        _ events: AnyPublisher<IndicatorVM.ActivateEvent, Never>,
+        invalidations: AnyPublisher<Void, Never>
+    ) -> AnyPublisher<IndicatorVM.ActivateEvent, Never> {
+        events.map { Just($0).receive(on: DispatchQueue.main).eraseToAnyPublisher() }
+            .merge(with: invalidations.map { Just(IndicatorVM.ActivateEvent.justHide).eraseToAnyPublisher() })
+            .switchToLatest()
+            .eraseToAnyPublisher()
+    }
+
+    struct ActivationTargets {
+        let initial: AppKind?
+        let focus: AppKind?
+
+        @MainActor
+        init(
+            event: IndicatorVM.ActivateEvent,
+            state: IndicatorVM.State,
+            published: AppKind?,
+            hidden: (AppKind) -> Bool,
+            observe: (NSRunningApplication) -> Bool
+        ) {
+            let owner = state.appForIndicator(event, published: published)
+            initial = event.isJustHide ? nil : owner.flatMap { hidden($0) ? nil : $0 }
+            // A panel can own this hint without becoming the published app.
+            // Keep watching the editor so returning the same layout needs no new event.
+            if let published, !hidden(published), observe(published.getApp()) {
+                focus = published
+            } else {
+                focus = nil
+            }
+        }
+    }
+
     private func activationPublisher(
         event: IndicatorVM.ActivateEvent,
         inputSource: InputSource
     ) -> AnyPublisher<Void, Never> {
-        guard let appKind = applicationVM.appKind,
-              !preferencesVM.isHideIndicator(appKind)
-        else {
+        let targets = ActivationTargets(
+            event: event, state: indicatorVM.state, published: applicationVM.appKind,
+            hidden: preferencesVM.isHideIndicator, observe: preferencesVM.needDetectFocusedFieldChanges
+        )
+        guard let appKind = targets.initial else {
             IndicatorDiagnostics.record("activation.hide reason=missing-or-excluded-app")
             return justHidePublisher()
         }
 
         let app = appKind.getApp()
-
-        let mode = Self.activationMode(
-            event: event,
-            focusedField: preferencesVM.needDetectFocusedFieldChanges(app: app)
-        )
+        let mode = Self.activationMode(event: event, focusedField: targets.focus != nil)
         IndicatorDiagnostics.record("activation.mode mode=\(mode) app=\(app.bundleIdentifier ?? "?") pid=\(app.processIdentifier)")
         // A caret lookup now would target the temporary input window, not the app it took focus from.
         // Mouse and screen positions don't look one up; the always-on indicator's suppression check does.
@@ -318,7 +371,13 @@ class IndicatorWindowController: FloatWindowController {
         case .hide:
             return justHidePublisher()
         case .autoShow:
-            return autoShowPublisher(event: event, inputSource: inputSource, appKind: appKind)
+            guard event.shouldActivateInitially(
+                onAppSwitch: preferencesVM.preferences.isActiveWhenSwitchApp,
+                onInputFocus: preferencesVM.preferences.isActiveWhenFocusedElementChangesEnabled,
+                isInputFocused: Terminal(app).map(preferencesVM.isTerminalEnabled) == true
+                    || UIElement.isInputContainer(app.focusedUIElement(preferencesVM: preferencesVM))
+            ) else { return justHidePublisher() }
+            fallthrough
         case .autoHide:
             return autoHidePublisher(event: event, inputSource: inputSource, appKind: appKind)
         }
