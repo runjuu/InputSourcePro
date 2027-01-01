@@ -22,7 +22,7 @@ struct SettingsBackup: Codable {
     let schemaVersion: Int
     let app: SettingsBackupApp
     let exportedAt: Date
-    let preferences: SettingsBackupPreferences
+    var preferences: SettingsBackupPreferences
     let appRules: [SettingsBackupAppRule]
     let browserRules: [SettingsBackupBrowserRule]
     let keyboardConfigs: [SettingsBackupKeyboardConfig]
