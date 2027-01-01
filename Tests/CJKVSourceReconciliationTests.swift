@@ -2387,6 +2387,26 @@ final class CJKVSourceReconciliationTests: XCTestCase {
         XCTAssertTrue(queue.needsReturn(retry, current: "B"))
     }
 
+    func testManualChoiceSurvivesBothOrdersOfOutstandingBounceCalls() throws {
+        for order in [["A", "B"], ["B", "A"]] {
+            var queue = InputSourceSwitcher.PrivateSelectionQueue<String>()
+            let deadline = ProcessInfo.processInfo.systemUptime + 10
+            let first = queue.waitForFallback(target: "B", baseline: "A", pid: 1, deadline: deadline)
+            var bounce = InputSourceSwitcher.TemporarySelection<String>()
+            let id = bounce.begin(target: "C", temporary: "A", baseline: "A", pid: 1, earlier: queue.delayedSelections)
+            _ = queue.finishFallback(first)
+            bounce.reachedTarget(id)
+            let retry = try XCTUnwrap(queue.protectManualBounceChoice(&bounce, current: "D", pid: 1))
+            for actual in order {
+                XCTAssertFalse(queue.isUnexpectedSource(actual))
+                XCTAssertEqual(queue.sourceForReconciliation(actual), "D")
+                XCTAssertTrue(queue.needsReturn(retry, current: actual))
+            }
+            XCTAssertFalse(queue.isUnexpectedSource("E"))
+            XCTAssertFalse(queue.needsReturn(retry, current: "E"))
+        }
+    }
+
     func testAnEarlierDuplicateTargetCannotUndoAManualChoiceAfterThePostedReturn() {
         var previous = InputSourceSwitcher.TemporarySelection<String>()
         _ = previous.begin(target: "B", temporary: "A", baseline: "C", pid: 1)
