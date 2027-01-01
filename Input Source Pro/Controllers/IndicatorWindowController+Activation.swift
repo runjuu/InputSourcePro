@@ -140,15 +140,17 @@ extension IndicatorWindowController {
                         terminal: terminal, role: role, subrole: try? element.subrole(),
                         description: try? element.attribute(.description)
                     )
-                    let window: UIElement?
-                    if terminal == .ghostty, preferencesVM.isTerminalEnabled(.ghostty) {
-                        window = try? element.attribute(.window)
-                    } else {
-                        window = nil
+                    var inTerminalPanel: Bool?
+                    if terminal == .ghostty, preferencesVM.isTerminalEnabled(.ghostty),
+                       let window: UIElement = try? element.attribute(.window) {
+                        let subrole: String? = try? window.attribute(.subrole)
+                        inTerminalPanel = TerminalPanelFocus.Attributes(
+                            isFrontmost: true, focusedWindowSubrole: subrole
+                        ).focus.map { $0 == .panel }
                     }
                     return FocusedField(
                         element: element, isInput: role == .textArea || role == .textField || role == .comboBox,
-                        secondary: secondary, attached: event.notification == nil, terminalWindow: window
+                        secondary: secondary, attached: event.notification == nil, inTerminalPanel: inTerminalPanel
                     )
                 }
                 .eraseToAnyPublisher()
@@ -162,7 +164,7 @@ extension IndicatorWindowController {
         let isInput: Bool
         let secondary: Bool
         let attached: Bool
-        var terminalWindow: Element? = nil
+        var inTerminalPanel: Bool? = nil
     }
 
     static func isSecondaryTerminalField(
@@ -190,10 +192,10 @@ extension IndicatorWindowController {
                         // Immediate attachment samples the current field. Only a
                         // subsequent focus change should produce a hint.
                         guard !current.attached else { return false }
-                        // Ghostty's panel and pane observers already handle window
-                        // transitions. Only compare fields within the same window,
-                        // even if AX delivers this event after the pane lookup.
-                        if let old = previous?.terminalWindow, let new = current.terminalWindow, old != new {
+                        // Ghostty's panel observer already handles the transition
+                        // between a window and its panel. Ordinary windows still
+                        // need field hints when Automation cannot read the pane.
+                        if let old = previous?.inTerminalPanel, let new = current.inTerminalPanel, old != new {
                             return false
                         }
                         return shouldShow(app, current.secondary, previous?.secondary == true)
