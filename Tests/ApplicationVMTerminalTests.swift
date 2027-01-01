@@ -1384,7 +1384,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
 
     func testSilentRestartEndsWhenAnUnresolvedClientChangesTabs() async throws {
         let preferences = try Self.inMemoryPreferencesVM()
-        let restore = Self.setTerminalPreferences(preferences, enabled: .iterm, rules: ["tmux"])
+        let restore = Self.setTerminalPreferences(preferences, enabled: .iterm, rules: ["tmux", "zellij"])
         defer { restore() }
         let app = FakeApp(bundleIdentifier: Terminal.iterm.rawValue, pid: 999_164)
         let first = TerminalProgram(key: "tmux", pane: "outer1")
@@ -1393,10 +1393,15 @@ final class ApplicationVMTerminalTests: XCTestCase {
         let changes = PassthroughSubject<NSRunningApplication.WatchAXOutput, Never>()
         let lock = NSLock()
         var client = first
+        let nested = TerminalProgram(key: "zellij", pane: "inner")
         let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
             frontmostApplication: { app }, focusedApplication: { app },
             runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
-            probedProgram: { _, _ in lock.withLock { TerminalReading(program: client, pane: client.pane) } },
+            probedProgram: { _, _ in
+                lock.withLock {
+                    TerminalReading(program: client, pane: client.pane, outerTTY: client == second ? second.pane : first.pane)
+                }
+            },
             terminalPanelFocus: Self.standardTerminalWindow, terminalChanges: { _, _ in changes.eraseToAnyPublisher() },
             restartFocusTimeout: { timeout.eraseToAnyPublisher() }
         ))
@@ -1409,6 +1414,11 @@ final class ApplicationVMTerminalTests: XCTestCase {
         vm.noteFunctionKeyToggle(.mediaKeys)
         keyboard.actual = OtherInputSource(tisInputSource: original.tisInputSource)
         keyboard.send(.inputSourceChanged(keyboard.actual))
+        lock.withLock { client = nested }
+        changes.send((app, .focusedUIElementChanged))
+        try await Self.waitFor("the nested client") { vm.appKind?.getTerminalInfo()?.program == nested }
+        XCTAssertTrue(vm.continuesFunctionKeyToggle(for: try XCTUnwrap(vm.appKind), defaultMode: .mediaKeys))
+        XCTAssertTrue(keyboard.selections.isEmpty)
         lock.withLock { client = second }
         changes.send((app, .focusedUIElementChanged))
         try await Self.waitFor("the second client") { vm.appKind?.getTerminalInfo()?.program == second }
@@ -1417,6 +1427,11 @@ final class ApplicationVMTerminalTests: XCTestCase {
     }
 
     func testSilentRestartCachesTheFallbackChoiceWhenAnUnansweredTerminalLosesFocus() async throws {
+        try await checkFallbackCache(savedEditor: false)
+        try await checkFallbackCache(savedEditor: true)
+    }
+
+    private func checkFallbackCache(savedEditor: Bool) async throws {
         restoreDefaultsAfterTest(["isRestorePreviouslyUsedInputSource", "systemWideDefaultKeyboardId"])
         let preferences = try Self.inMemoryPreferencesVM()
         preferences.update {
@@ -1434,7 +1449,9 @@ final class ApplicationVMTerminalTests: XCTestCase {
             terminalPanelFocus: Self.standardTerminalWindow, restartFocusTimeout: { timeout.eraseToAnyPublisher() }
         ))
         let shell = try XCTUnwrap(vm.appKind)
-        vm.preserveKeyboardAfterUpdate(vm.updateFocus(for: shell))
+        let editor = TerminalProgram(key: "vim", pane: "inner")
+        let saved = savedEditor ? AppKind.terminal(app: app, info: (nil, true, editor, nil)) : shell
+        vm.preserveKeyboardAfterUpdate(vm.updateFocus(for: saved))
         let manual = try XCTUnwrap(InputSource.sources.first)
         let keyboard = RestartKeyboard(vm, app: app, initial: OtherInputSource(tisInputSource: manual.tisInputSource))
         timeout.send(())
@@ -1446,7 +1463,7 @@ final class ApplicationVMTerminalTests: XCTestCase {
             userInfo: [NSWorkspace.applicationUserInfoKey: other]
         )
         try await Self.waitFor("switching away from iTerm") { vm.appKind?.getApp() == other }
-        XCTAssertEqual(preferences.getAppCachedKeyboard(shell), manual)
+        XCTAssertEqual(preferences.getAppCachedKeyboard(shell), savedEditor ? nil : manual)
     }
 
     func testSilentRestartComparesTheOuterPaneWhenTheMultiplexerNeverAnswers() async throws {
