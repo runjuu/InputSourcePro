@@ -260,8 +260,26 @@ final class SettingsSyncManager: ObservableObject {
     private var needsWatcherRefresh = false
 
     private var isApplyingIncoming = false
-    private(set) var pendingLocalPush = false
-    private var scopesAwaitingImport = Set<SettingsSyncScope>()
+    private(set) var pendingLocalPush = false {
+        didSet {
+            guard pendingLocalPush != oldValue else { return }
+            if pendingLocalPush {
+                userDefaults.set(true, forKey: Self.pendingPushDefaultsKey)
+            } else {
+                userDefaults.removeObject(forKey: Self.pendingPushDefaultsKey)
+            }
+        }
+    }
+    private var scopesAwaitingImport = Set<SettingsSyncScope>() {
+        didSet {
+            guard scopesAwaitingImport != oldValue else { return }
+            if scopesAwaitingImport.isEmpty {
+                userDefaults.removeObject(forKey: Self.pendingImportsDefaultsKey)
+            } else {
+                userDefaults.set(scopesAwaitingImport.map(\.rawValue).sorted(), forKey: Self.pendingImportsDefaultsKey)
+            }
+        }
+    }
     private var deferredOutgoingWaitingForCloud = false
     private var outgoingWorkItem: DispatchWorkItem?
     private var incomingWorkItem: DispatchWorkItem?
@@ -706,8 +724,6 @@ final class SettingsSyncManager: ObservableObject {
 
         userDefaults.removeObject(forKey: Self.syncedShortcutIDsDefaultsKey)
         userDefaults.removeObject(forKey: Self.lastBackupDefaultsKey)
-        userDefaults.removeObject(forKey: Self.pendingImportsDefaultsKey)
-        userDefaults.removeObject(forKey: Self.pendingPushDefaultsKey)
         userDefaults.removeObject(forKey: Self.filePathDefaultsKey)
         userDefaults.removeObject(forKey: Self.lastSyncedAtDefaultsKey)
         userDefaults.removeObject(forKey: Self.lastSyncedSemanticHashDefaultsKey)
@@ -731,7 +747,6 @@ final class SettingsSyncManager: ObservableObject {
             }
         }
         Self.saveEnabledScopes(enabledScopes, to: userDefaults)
-        userDefaults.set(scopesAwaitingImport.map(\.rawValue).sorted(), forKey: Self.pendingImportsDefaultsKey)
 
         if enabled, fileURL != nil {
             lastProcessedDataHash = nil
@@ -821,10 +836,7 @@ final class SettingsSyncManager: ObservableObject {
         else { return }
 
         rememberAccessibilityFallback()
-        if !pendingLocalPush {
-            userDefaults.set(true, forKey: Self.pendingPushDefaultsKey)
-            pendingLocalPush = true
-        }
+        pendingLocalPush = true
         outgoingWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in
             Task { @MainActor [weak self] in
@@ -860,7 +872,6 @@ final class SettingsSyncManager: ObservableObject {
         if lastSyncedSemanticHash == nil {
             return performIncomingSync()
         }
-        pendingLocalPush = false
         status = .syncing
 
         do {
@@ -1144,7 +1155,7 @@ final class SettingsSyncManager: ObservableObject {
             onlyReplaceChangedRecords: true,
             previouslySyncedShortcutIDs: url == fileURL ? syncedShortcutIDs : []
         )
-        pendingLocalPush = false
+        scopesAwaitingImport.subtract(scopes)
         outgoingWorkItem?.cancel()
         outgoingWorkItem = nil
         if scopes.contains(.rulesAndShortcuts) {
@@ -1371,8 +1382,7 @@ final class SettingsSyncManager: ObservableObject {
     }
 
     private func persistSyncMetadata() {
-        userDefaults.removeObject(forKey: Self.pendingPushDefaultsKey)
-        userDefaults.removeObject(forKey: Self.pendingImportsDefaultsKey)
+        pendingLocalPush = false
         if let lastSyncedBackup {
             let data = try? PreferencesVM.encodeSettingsBackup(lastSyncedBackup)
             userDefaults.set(data, forKey: Self.lastBackupDefaultsKey)
