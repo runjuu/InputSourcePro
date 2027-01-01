@@ -210,6 +210,7 @@ final class SettingsSyncManager: ObservableObject {
     static let syncedRequiresAccessibilityDefaultsKey = "settingsSyncRequiresAccessibility"
     private static let syncedShortcutIDsDefaultsKey = "settingsSyncShortcutIDs"
     private static let lastBackupDefaultsKey = "settingsSyncLastBackup"
+    private static let lastLocalPreferencesDefaultsKey = "settingsSyncLastLocalPreferences"
     private static let pendingImportsDefaultsKey = "settingsSyncPendingImports"
     private static let pendingPushDefaultsKey = "settingsSyncPendingPush"
     private static let awaitingRepairDefaultsKey = "settingsSyncAwaitingFileRepair"
@@ -670,7 +671,7 @@ final class SettingsSyncManager: ObservableObject {
             } catch {
                 throw Self.userFacingError(error, for: normalizedURL, homeDirectory: homeDirectory)
             }
-            let incoming = try PreferencesVM.decodeSettingsBackup(from: data)
+            let incoming = try validatedBackupForSync(from: data)
             let scopes = enabledScopes
             let allowEnhancedMode = isAccessibilityGranted
             let requiresAccessibility = scopes.contains(.generalAndSystem)
@@ -738,6 +739,7 @@ final class SettingsSyncManager: ObservableObject {
 
         userDefaults.removeObject(forKey: Self.syncedShortcutIDsDefaultsKey)
         userDefaults.removeObject(forKey: Self.lastBackupDefaultsKey)
+        userDefaults.removeObject(forKey: Self.lastLocalPreferencesDefaultsKey)
         userDefaults.removeObject(forKey: Self.filePathDefaultsKey)
         userDefaults.removeObject(forKey: Self.lastSyncedAtDefaultsKey)
         userDefaults.removeObject(forKey: Self.lastSyncedSemanticHashDefaultsKey)
@@ -1153,9 +1155,21 @@ final class SettingsSyncManager: ObservableObject {
         }
     }
 
+    private func validatedBackupForSync(from data: Data) throws -> SettingsBackup {
+        let backup = try PreferencesVM.decodeSettingsBackup(from: data)
+        if enabledScopes.contains(.rulesAndShortcuts) {
+            guard backup.appRules.allSatisfy({
+                $0.bundleId != nil && $0.bundleName != nil && $0.createdAt != nil && $0.url != nil
+            }), backup.keyboardConfigs.allSatisfy({ $0.id != nil }) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+        }
+        return backup
+    }
+
     private func decodeLinkedBackup(_ data: Data) throws -> SettingsBackup {
         do {
-            return try PreferencesVM.decodeSettingsBackup(from: data)
+            return try validatedBackupForSync(from: data)
         } catch {
             if !pendingLocalPush {
                 awaitingFileRepair = true
@@ -1327,8 +1341,14 @@ final class SettingsSyncManager: ObservableObject {
                 onto: local,
                 local: local
             )
+            var previousLocal = localWithForeign
+            if let data = userDefaults.data(forKey: Self.lastLocalPreferencesDefaultsKey),
+               let previous = try? JSONDecoder().decode(SettingsBackupPreferences.self, from: data)
+            {
+                previousLocal.preferences = previous
+            }
             var effectiveBase = base.effectiveImport(
-                onto: localWithForeign,
+                onto: previousLocal,
                 scopes: scopesToWriteFromLocal,
                 allowEnhancedMode: true
             )
@@ -1434,6 +1454,12 @@ final class SettingsSyncManager: ObservableObject {
         if let lastSyncedBackup {
             let data = try? PreferencesVM.encodeSettingsBackup(lastSyncedBackup)
             userDefaults.set(data, forKey: Self.lastBackupDefaultsKey)
+            if !pendingWrite, let preferencesVM {
+                let local = SettingsBackupPreferences().merging(
+                    from: SettingsBackupPreferences(preferencesVM.preferences), scopes: enabledScopes
+                )
+                userDefaults.set(try? JSONEncoder().encode(local), forKey: Self.lastLocalPreferencesDefaultsKey)
+            }
             if enabledScopes.contains(.rulesAndShortcuts) {
                 let ids = lastSyncedBackup.keyboardShortcuts.keys.filter { !$0.isEmpty }
                 userDefaults.set(ids.sorted(), forKey: Self.syncedShortcutIDsDefaultsKey)
@@ -1441,6 +1467,7 @@ final class SettingsSyncManager: ObservableObject {
             scopesAwaitingImport.removeAll()
         } else {
             userDefaults.removeObject(forKey: Self.lastBackupDefaultsKey)
+            userDefaults.removeObject(forKey: Self.lastLocalPreferencesDefaultsKey)
         }
         if let lastSyncedAt {
             userDefaults.set(lastSyncedAt, forKey: Self.lastSyncedAtDefaultsKey)
