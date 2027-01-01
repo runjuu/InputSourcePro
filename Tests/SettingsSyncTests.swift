@@ -1673,4 +1673,78 @@ final class SettingsSyncTests: XCTestCase {
         sync.performIncomingSync()
         XCTAssertNil(KeyboardShortcuts.getShortcut(for: .init(id)))
     }
+
+    func testGrantingAccessibilityDoesNotPushTheTemporaryDowngradeWithAPendingEdit() throws {
+        let vm = try makePreferencesVM()
+        vm.permissionsVM.isAccessibilityEnabled = false
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        sync.setScope(.generalAndSystem, enabled: true)
+        vm.update(undoable: false) {
+            $0.isEnhancedModeEnabled = true
+            $0.indicatorOpacity = 0.8
+        }
+        try vm.exportSettingsBackupData().write(to: url)
+        try sync.link(url: url, resolution: .loadFromFile)
+        XCTAssertFalse(vm.preferences.isEnhancedModeEnabled)
+
+        vm.update { $0.indicatorOpacity = 0.4 }
+        vm.permissionsVM.isAccessibilityEnabled = true
+        sync.syncNow()
+        waitUntil { !sync.syncedRequiresAccessibilityPermission }
+
+        XCTAssertTrue(vm.preferences.isEnhancedModeEnabled)
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(saved.preferences.isEnhancedModeEnabled, true)
+        XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
+    }
+
+    func testIncomingCoreDataSaveDoesNotQueueAnEcho() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        let remote = try vm.exportSettingsBackupData()
+        let rule = AppRule(context: vm.container.viewContext)
+        rule.bundleId = "com.example.removed"
+        rule.bundleName = "Removed"
+        rule.createdAt = Date()
+        rule.url = URL(fileURLWithPath: "/Applications/Removed.app")
+        try vm.container.viewContext.save()
+        try sync.link(url: url, resolution: .createNew)
+
+        try remote.write(to: url, options: .atomic)
+        XCTAssertEqual(sync.performIncomingSync(), .synced)
+        let drained = expectation(description: "Process save notifications")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 1)
+        XCTAssertFalse(sync.pendingLocalPush)
+        XCTAssertTrue(try vm.makeSettingsBackup().appRules.isEmpty)
+    }
+
+    func testReopeningLinkClearsOnlyPreviouslySyncedShortcuts() throws {
+        let vm = try makePreferencesVM()
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        let sync = makeSyncManager(for: vm)
+        let shortcut = KeyboardShortcuts.Shortcut(.j, modifiers: [.command, .option])
+        let local = try vm.makeSettingsBackup()
+        let withShortcut = SettingsBackup(
+            app: .current,
+            preferences: local.preferences,
+            appRules: [], browserRules: [], keyboardConfigs: [], hotKeyGroups: [],
+            keyboardShortcuts: ["synced-layout": shortcut]
+        )
+        try PreferencesVM.encodeSettingsBackup(withShortcut).write(to: url)
+        try sync.link(url: url, resolution: .loadFromFile)
+        sync.flushPendingAndStop()
+        KeyboardShortcuts.setShortcut(shortcut, for: .init("unrelated-layout"))
+        try PreferencesVM.encodeSettingsBackup(local).write(to: url, options: .atomic)
+
+        let reopened = makeSyncManager(for: vm)
+        defer { reopened.stopSyncing() }
+        reopened.start()
+        XCTAssertNil(KeyboardShortcuts.getShortcut(for: .init("synced-layout")))
+        XCTAssertEqual(KeyboardShortcuts.getShortcut(for: .init("unrelated-layout")), shortcut)
+    }
 }
