@@ -2379,4 +2379,56 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, false)
         XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
     }
+
+    func testIncomingOpacityChangePreservesRememberedKeyboards() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) { $0.indicatorOpacity = 0.8 }
+        try sync.link(url: url, resolution: .createNew)
+        let app = AppKind.normal(app: .current, info: (focusedElement: nil, isFocusOnInputContainer: true))
+        let keyboard = InputSource.getCurrentInputSource()
+        vm.appKeyboardCache.save(app, keyboard: keyboard)
+        XCTAssertEqual(vm.appKeyboardCache.retrieve(app), keyboard)
+
+        var remote = try vm.readSettingsBackup(from: url)
+        remote.preferences.indicatorOpacity = 0.4
+        try PreferencesVM.encodeSettingsBackup(remote).write(to: url, options: .atomic)
+        sync.performIncomingSync()
+
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.4)
+        XCTAssertEqual(vm.appKeyboardCache.retrieve(app), keyboard)
+    }
+
+    func testComputedOwnersOfLegacyShortcutsDoNotMaskRemoteRuleChanges() throws {
+        let vm = try makePreferencesVM()
+        let id = PreferencesVM.functionKeysToggleShortcutId
+        let sync = makeSyncManager(for: vm, debounceInterval: 10, onAfterImport: {
+            vm.update(undoable: false) { $0.shortcutOwnerIDs = [id] }
+        })
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) {
+            $0.indicatorOpacity = 0.8
+            $0.isEnableURLSwitchForSafari = false
+            $0.shortcutOwnerIDs = nil
+        }
+        var remote = SettingsBackup(
+            app: .current, preferences: try vm.makeSettingsBackup().preferences,
+            appRules: [], browserRules: [], keyboardConfigs: [], hotKeyGroups: [],
+            keyboardShortcuts: [id: .init(.j, modifiers: [.command, .option])]
+        )
+        try PreferencesVM.encodeSettingsBackup(remote).write(to: url)
+        try sync.link(url: url, resolution: .loadFromFile)
+        vm.update { $0.indicatorOpacity = 0.4 }
+        remote.preferences.isEnableURLSwitchForSafari = true
+        try PreferencesVM.encodeSettingsBackup(remote).write(to: url, options: .atomic)
+        sync.syncNow()
+
+        XCTAssertTrue(vm.preferences.isEnableURLSwitchForSafari)
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
+        XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
+    }
 }
