@@ -597,6 +597,7 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         defer { KeyboardShortcuts.removeAllHandlers() }
         let view = GeneralSettingsView()
             .environment(\.managedObjectContext, vm.container.viewContext)
+            .environmentObject(NavigationVM())
             .environmentObject(vm)
             .environmentObject(vm.permissionsVM)
             .environmentObject(indicator)
