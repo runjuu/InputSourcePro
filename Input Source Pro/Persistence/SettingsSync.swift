@@ -1325,7 +1325,7 @@ final class SettingsSyncManager: ObservableObject {
             let changedForeignShortcut = merged.keyboardShortcuts.contains { id, shortcut in
                 local.keyboardShortcuts[id] == nil && lastSyncedBackup?.keyboardShortcuts[id] != shortcut
             }
-            if changedForeignShortcut || !syncedShortcutIDs.isSubset(of: merged.keyboardShortcuts.keys) {
+            if changedForeignShortcut || !syncedShortcutIDs.isSubset(of: existing.keyboardShortcuts.keys) {
                 scopesToApply.insert(.rulesAndShortcuts)
             }
         }
