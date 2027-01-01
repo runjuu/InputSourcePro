@@ -45,7 +45,8 @@ final class ApplicationVM: ObservableObject {
         var checkingPanel = false
         var checkingPane = false
         var checkingWebsite = false
-        var hasNewKeyboard = false
+        var newKeyboard: (context: AppKind, source: InputSource)?
+        var outerPane: String?
         var phase: Phase = .resolving
 
         var isWaiting: Bool { checkingPanel || checkingPane || checkingWebsite }
@@ -454,7 +455,7 @@ extension ApplicationVM {
     }
 
     private func hasNewKeyboardChoice(_ pending: RestartFocus) -> Bool {
-        pending.hasNewKeyboard || environment.hasPendingShortcut() || environment.privateSelection().inFlightShortcut != nil
+        pending.newKeyboard != nil || environment.hasPendingShortcut() || environment.privateSelection().inFlightShortcut != nil
     }
 
     private func shouldRepublishRestartFocus(unchanged: AppKind?) -> Bool {
@@ -485,7 +486,7 @@ extension ApplicationVM {
     func continuesKeyboardChoiceAfterUpdate(for kind: AppKind, awaitingShortcut: Bool) -> Bool {
         // Replaying the focus of a shortcut still in flight would cancel it
         // and select the previous source even when there is no keyboard rule.
-        (awaitingShortcut || focusBeforeUpdate?.hasNewKeyboard == true) && shouldPreserveKeyboardAfterUpdate(for: kind)
+        (awaitingShortcut || focusBeforeUpdate?.newKeyboard != nil) && shouldPreserveKeyboardAfterUpdate(for: kind)
     }
 
     func isResolvingUpdateFocus(for kind: AppKind) -> Bool {
@@ -598,6 +599,13 @@ extension ApplicationVM {
                     self.pendingFunctionKeyToggle = nil
                 }
                 if let pending = self.focusBeforeUpdate, app.processIdentifier != pending.saved.pid {
+                    // A terminal without Automation permission may never answer.
+                    // On departure its fallback context is the only one we saw.
+                    if pending.phase == .timedOut, pending.checkingPane, !pending.checkingPanel,
+                       let choice = pending.newKeyboard, choice.context.getApp().processIdentifier == pending.saved.pid,
+                       choice.context.isSameAppOrWebsite(with: self.appKind) {
+                        preferencesVM.cacheKeyboardFor(choice.context, keyboard: choice.source)
+                    }
                     // If the panel closed before its pane answered, the window
                     // underneath is still published but its rule never ran.
                     self.focusBeforeUpdate = app == self.appKind?.getApp() ? RestartFocus(saved: pending.saved) : nil
@@ -753,7 +761,7 @@ extension ApplicationVM {
             // Keep the identity until the page or pane answers. Only a real
             // context change should apply another rule over this choice.
             if isWaitingForKeyboardContext(for: context) {
-                focusBeforeUpdate?.hasNewKeyboard = true
+                focusBeforeUpdate?.newKeyboard = (context, keyboard)
                 // Reconciliation caches the choice when the saved context
                 // is confirmed. The provisional shell may have its own rule.
                 return
@@ -1347,7 +1355,13 @@ extension ApplicationVM {
             let owed = self.terminalRepublishes.removeValue(forKey: terminal) != nil
             // Search fields and remote sessions positively report no local
             // pane. An unanswered probe must still allow a later one to win.
-            let resolved = self.focusBeforeUpdate?.checkingPane == true && published.hasResolvedPane
+            // A multiplexer can name its outer tty without answering the
+            // inner lookup. A second outer tty is already a different tab.
+            var resolved = self.focusBeforeUpdate?.checkingPane == true && published.hasResolvedPane
+            if self.focusBeforeUpdate?.checkingPane == true, !resolved, let pane = published.pane {
+                if let first = self.focusBeforeUpdate?.outerPane { resolved = first != pane }
+                self.focusBeforeUpdate?.outerPane = pane
+            }
             if resolved { self.focusBeforeUpdate?.checkingPane = false }
             if changed || owed || resolved || resolving && self.appKindNeedsRuleRefresh {
                 let previous = self.appKind
