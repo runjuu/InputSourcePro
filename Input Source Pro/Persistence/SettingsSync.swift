@@ -779,7 +779,7 @@ final class SettingsSyncManager: ObservableObject {
         if pendingLocalPush {
             return flushOutgoingSync()
         }
-        if !scopesAwaitingImport.isEmpty || lastSyncedSemanticHash == nil {
+        if lastSyncedSemanticHash == nil {
             return performIncomingSync()
         }
 
@@ -790,6 +790,10 @@ final class SettingsSyncManager: ObservableObject {
                 return .failed
             }
             return flushOutgoingSync()
+        }
+
+        if !scopesAwaitingImport.isEmpty {
+            return performIncomingSync()
         }
 
         guard !enabledScopes.isEmpty else {
