@@ -2,7 +2,6 @@ import AppKit
 import Combine
 import CoreData
 import Foundation
-import LaunchAtLogin
 
 enum SettingsSyncScope: String, CaseIterable, Codable, Hashable, Identifiable {
     case rulesAndShortcuts
@@ -225,7 +224,6 @@ final class SettingsSyncManager: ObservableObject {
     private let incomingDebounceInterval: TimeInterval
     private let fallbackCheckInterval: TimeInterval?
     private let isAccessibilityGrantedProvider: (() -> Bool)?
-    private let applyLaunchAtLogin: (Bool) -> Void
     private var onAfterImport: (() -> Void)?
 
     private let presenterQueue: OperationQueue = {
@@ -273,11 +271,6 @@ final class SettingsSyncManager: ObservableObject {
         incomingDebounceInterval: TimeInterval = 0.15,
         fallbackCheckInterval: TimeInterval? = 300,
         isAccessibilityGrantedProvider: (() -> Bool)? = nil,
-        applyLaunchAtLogin: @escaping (Bool) -> Void = { enabled in
-            if LaunchAtLogin.isEnabled != enabled {
-                LaunchAtLogin.isEnabled = enabled
-            }
-        },
         onAfterImport: (() -> Void)? = nil
     ) {
         self.preferencesVM = preferencesVM
@@ -289,7 +282,6 @@ final class SettingsSyncManager: ObservableObject {
         self.incomingDebounceInterval = incomingDebounceInterval
         self.fallbackCheckInterval = fallbackCheckInterval
         self.isAccessibilityGrantedProvider = isAccessibilityGrantedProvider
-        self.applyLaunchAtLogin = applyLaunchAtLogin
         self.onAfterImport = onAfterImport
 
         enabledScopes = Self.loadEnabledScopes(from: userDefaults)
@@ -647,7 +639,6 @@ final class SettingsSyncManager: ObservableObject {
             let requiresAccessibility = scopes.contains(.generalAndSystem)
                 && incoming.preferences.isEnhancedModeEnabled == true
                 && !allowEnhancedMode
-            let previousLaunchAtLogin = preferencesVM.preferences.isLaunchAtLogin
 
             isApplyingIncoming = true
             pendingLocalPush = false
@@ -663,11 +654,6 @@ final class SettingsSyncManager: ObservableObject {
                     allowEnhancedMode: allowEnhancedMode,
                     onlyReplaceChangedRecords: true,
                     previouslySyncedShortcutIDs: normalizedURL == fileURL ? syncedShortcutIDs : []
-                )
-                applySyncedLaunchAtLoginIfNeeded(
-                    from: incoming,
-                    previousValue: previousLaunchAtLogin,
-                    scopes: scopes
                 )
                 onAfterImport?()
             }
@@ -1140,7 +1126,6 @@ final class SettingsSyncManager: ObservableObject {
         guard let preferencesVM else { return false }
         guard !scopes.isEmpty else { return true }
         let allowEnhancedMode = isAccessibilityGranted
-        let previousLaunchAtLogin = preferencesVM.preferences.isLaunchAtLogin
 
         isApplyingIncoming = true
         pendingLocalPush = false
@@ -1156,11 +1141,6 @@ final class SettingsSyncManager: ObservableObject {
                 allowEnhancedMode: allowEnhancedMode,
                 onlyReplaceChangedRecords: true,
                 previouslySyncedShortcutIDs: syncedShortcutIDs
-            )
-            applySyncedLaunchAtLoginIfNeeded(
-                from: incoming,
-                previousValue: previousLaunchAtLogin,
-                scopes: scopes
             )
             onAfterImport?()
             return true
@@ -1333,18 +1313,6 @@ final class SettingsSyncManager: ObservableObject {
             }
         }
         return (merged, scopesToApply)
-    }
-
-    private func applySyncedLaunchAtLoginIfNeeded(
-        from incoming: SettingsBackup,
-        previousValue: Bool,
-        scopes: Set<SettingsSyncScope>
-    ) {
-        guard scopes.contains(.generalAndSystem),
-              let isLaunchAtLogin = incoming.preferences.isLaunchAtLogin,
-              isLaunchAtLogin != previousValue
-        else { return }
-        applyLaunchAtLogin(isLaunchAtLogin)
     }
 
     private func setRequiresAccessibilityPermission(_ required: Bool) {

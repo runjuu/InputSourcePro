@@ -206,15 +206,11 @@ final class PreferencesVM: ObservableObject {
             }
         }
 
-        $preferences
-            .map(\.isLaunchAtLogin)
-            .removeDuplicates()
-            .sink { enabled in
-                if LaunchAtLogin.isEnabled != enabled {
-                    LaunchAtLogin.isEnabled = enabled
-                }
+        observeLaunchAtLogin { enabled in
+            if LaunchAtLogin.isEnabled != enabled {
+                LaunchAtLogin.isEnabled = enabled
             }
-            .store(in: cancelBag)
+        }
 
         undoManager.disableUndoRegistration()
         if preferences.prevInstalledBuildVersion == 0 {
@@ -228,6 +224,14 @@ final class PreferencesVM: ObservableObject {
         migrateShortcutPreferencesIfNeed()
         undoManager.enableUndoRegistration()
         resetUndoHistory()
+    }
+
+    func observeLaunchAtLogin(_ apply: @escaping (Bool) -> Void) {
+        $preferences
+            .map(\.isLaunchAtLogin)
+            .removeDuplicates()
+            .sink(receiveValue: apply)
+            .store(in: cancelBag)
     }
 
     func retryAppIconUpdate() {
