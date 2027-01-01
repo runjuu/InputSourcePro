@@ -1116,20 +1116,29 @@ final class ApplicationVMTerminalTests: XCTestCase {
     }
 
     func testGhosttyOrdinaryWindowsKeepFieldHintsWithoutAPaneReading() throws {
+        try checkGhosttyPanelLookup(denied: true)
+        try checkGhosttyPanelLookup(denied: false)
+    }
+
+    private func checkGhosttyPanelLookup(denied: Bool) throws {
         restoreDefaultsAfterTest(["enabledTerminals"])
         let app = FakeApp(bundleIdentifier: Terminal.ghostty.rawValue, pid: 999_239)
         let preferences = try Self.inMemoryPreferencesVM()
         preferences.update { $0.enabledTerminals = [Terminal.ghostty.rawValue] }
         let panel = TerminalPanelFocus.Attributes(isFrontmost: true, focusedWindowSubrole: "AXFloatingWindow")
         var answer: ((TerminalPanelFocus.Attributes?) -> Void)?
+        let changes = PassthroughSubject<NSRunningApplication.WatchAXOutput, Never>()
+        let lock = NSLock()
+        var reading = TerminalReading(program: nil, pane: nil, automationDenied: denied)
         let vm = ApplicationVM(preferencesVM: preferences, environment: .init(
             frontmostApplication: { app }, focusedApplication: { nil },
             runningApplications: Just([app]).eraseToAnyPublisher(), isTerminalEnabled: preferences.isTerminalEnabled,
-            probedProgram: { _, _ in TerminalReading(program: nil, pane: nil) },
+            probedProgram: { _, _ in lock.withLock { reading } },
             terminalPanelFocus: .init(
                 read: { _, reply in answer = reply; return AnyCancellable {} },
                 controlAttributes: { _ in panel }
-            )
+            ),
+            terminalChanges: { _, _ in changes.eraseToAnyPublisher() }
         ))
         defer { TerminalProcess.queue.sync { Terminal.ghostty.setPanelFocused(false) } }
         Self.waitUntil("The terminal cannot identify a pane") { answer != nil && !vm.isResolvingTerminal(app) }
@@ -1151,6 +1160,14 @@ final class ApplicationVMTerminalTests: XCTestCase {
         XCTAssertEqual(hints, 1, "Wait for panel confirmation")
         try XCTUnwrap(answer)(panel)
         Self.waitUntil("Panel lookup finished") { preferences.terminalPanel == app && !vm.isResolvingTerminal(app) }
+        if !denied {
+            XCTAssertEqual(hints, 1, "An unanswered probe cannot confirm a visible program")
+            lock.withLock { reading = TerminalReading(program: nil, pane: "B", tty: "B") }
+            changes.send((app, .focusedUIElementChanged))
+            Self.waitUntil("The settled pane supplies the only panel hint") { preferences.terminalTTYs[.ghostty] == "B" }
+            XCTAssertEqual(hints, 2)
+            return
+        }
         XCTAssertEqual(hints, 2, "Opening the panel shows once without Automation")
 
         NSWorkspace.shared.notificationCenter.post(

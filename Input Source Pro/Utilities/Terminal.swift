@@ -126,6 +126,9 @@ struct TerminalReading: Equatable {
     /// The terminal identified a configuration without pane control. An
     /// unanswered lookup also lacks a tty, but a pending command can retry it.
     var paneControlUnavailable = false
+    // A denied probe can still use AX focus for a hint. It does not
+    // establish a pane identity for keyboard rules.
+    var automationDenied = false
 
     var hasResolvedPane: Bool {
         if tty != nil || paneControlUnavailable { return true }

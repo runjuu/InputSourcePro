@@ -30,6 +30,7 @@ enum TerminalProbe {
                 let panel = ghosttyPanel(ghosttySurfaceProperties("Gtty", pid: pid))
                 var reading = terminal.focusedProgram(onTTY: panel.tty, pid: pid)
                 if panel.split { reading.paneControlUnavailable = true }
+                reading.automationDenied = isAutomationDenied(terminal)
                 return reading
             }
             tty = askTTY(terminal, pid: pid, property("Gtty", of: property("GTfT", of: property("GWsT", of: property("GFWn")))))
@@ -58,10 +59,17 @@ enum TerminalProbe {
                 return rexTTY(pids: rexTTYCandidatePIDs(session: session, executable: executable))
             }
         }
-        return terminal.focusedProgram(onTTY: tty, pid: pid)
+        var reading = terminal.focusedProgram(onTTY: tty, pid: pid)
+        reading.automationDenied = isAutomationDenied(terminal)
+        return reading
     }
 
     // MARK: - Apple Events
+
+    private static func isAutomationDenied(_ terminal: Terminal) -> Bool {
+        guard let denied = automationDenied[terminal] else { return false }
+        return ProcessInfo.processInfo.systemUptime - denied < automationRetryInterval
+    }
 
     /// `specifier`'s value in `terminal`, if it is a tty path.
     private static func askTTY(_ terminal: Terminal, pid: pid_t, _ specifier: NSAppleEventDescriptor) -> String? {
@@ -104,7 +112,7 @@ enum TerminalProbe {
     /// run costs about 300 ms, the event about 10.
     private static func ask(_ terminal: Terminal, pid: pid_t, _ specifier: NSAppleEventDescriptor) -> NSAppleEventDescriptor? {
         let now = ProcessInfo.processInfo.systemUptime
-        guard automationDenied[terminal].map({ now - $0 >= automationRetryInterval }) ?? true else { return nil }
+        guard !isAutomationDenied(terminal) else { return nil }
 
         let event = NSAppleEventDescriptor(
             eventClass: AEEventClass(kAECoreSuite),

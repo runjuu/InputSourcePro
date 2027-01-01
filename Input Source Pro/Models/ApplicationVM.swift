@@ -1520,10 +1520,10 @@ extension ApplicationVM {
             let fieldChanged: Bool
             switch field?.phase {
             case .panel:
-                // AX has confirmed the panel transition even when Automation
-                // cannot identify a pane on either side.
-                fieldChanged = !paneChanged
-                self.pendingTerminalField = nil
+                // A temporary miss can still resolve to an excluded program.
+                // With Automation denied, AX is the only focus signal.
+                fieldChanged = !paneChanged && (published.pane != nil || published.paneControlUnavailable || published.automationDenied)
+                if paneChanged || field?.showHint == false { self.pendingTerminalField = nil }
             case .secondary:
                 fieldChanged = true
             case .settlingPane:
