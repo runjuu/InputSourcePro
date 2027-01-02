@@ -3160,4 +3160,65 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
         XCTAssertEqual(saved.preferences.isEnableURLSwitchForChrome, false)
     }
+
+    func testFallbackDetectsReplacementDuringFirstImport() throws {
+        let vm = try makePreferencesVM()
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        var remote = try vm.makeSettingsBackup()
+        remote.preferences.indicatorOpacity = 0.8
+        try PreferencesVM.encodeSettingsBackup(remote).write(to: url)
+        remote.preferences.indicatorOpacity = 0.4
+        let newerData = try PreferencesVM.encodeSettingsBackup(remote)
+        var replaced = false
+        let sync = makeSyncManager(for: vm, debounceInterval: 10, onAfterImport: {
+            guard !replaced else { return }
+            replaced = true
+            do {
+                try newerData.write(to: url, options: .atomic)
+            } catch {
+                XCTFail("Could not simulate an external save: \(error)")
+            }
+        })
+        defer { sync.stopSyncing() }
+        try sync.link(url: url, resolution: .loadFromFile)
+        XCTAssertTrue(replaced)
+        sync.performFallbackCheckIfNeeded()
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.4)
+        XCTAssertEqual(try Data(contentsOf: url), newerData)
+    }
+
+    func testLegacyShortcutForModeAwareSourceSurvivesAppearanceEdit() throws {
+        let sources = InputSource.sources
+        let installedKeys = Set(sources.map(\.persistentIdentifier))
+        guard let source = sources.first(where: { !installedKeys.contains($0.id) }) else {
+            throw XCTSkip("Requires an input source with a separate mode identifier")
+        }
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) { $0.indicatorOpacity = 0.8 }
+        let original = try vm.makeSettingsBackup()
+        let shortcut = KeyboardShortcuts.Shortcut(.j, modifiers: [.command, .option])
+        let legacy = SettingsBackup(
+            app: original.app,
+            preferences: original.preferences,
+            appRules: original.appRules,
+            browserRules: original.browserRules,
+            keyboardConfigs: original.keyboardConfigs,
+            hotKeyGroups: original.hotKeyGroups,
+            keyboardShortcuts: [source.id: shortcut]
+        )
+        try PreferencesVM.encodeSettingsBackup(legacy).write(to: url)
+        try sync.link(url: url, resolution: .loadFromFile)
+        let name = KeyboardShortcuts.Name(source.persistentIdentifier)
+        XCTAssertEqual(KeyboardShortcuts.getShortcut(for: name), shortcut)
+        vm.update { $0.indicatorOpacity = 0.4 }
+        XCTAssertEqual(sync.syncNow(), .synced)
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
+        XCTAssertEqual(saved.keyboardShortcuts[source.persistentIdentifier], shortcut)
+        XCTAssertNil(saved.keyboardShortcuts[source.id])
+        XCTAssertEqual(KeyboardShortcuts.getShortcut(for: name), shortcut)
+    }
 }
