@@ -3262,14 +3262,22 @@ final class SettingsSyncTests: XCTestCase {
     }
 
     func testRestoringSharedShortcutOwnerDoesNotRecreateDeletedFile() throws {
-        try checkRestoringSharedShortcutOwner(deleteFile: true)
+        try checkRestoringSharedShortcutOwner(deleteFile: true, owners: { [$0] })
     }
 
     func testRestoringSharedShortcutOwnerDoesNotMaskRemoteRuleChange() throws {
-        try checkRestoringSharedShortcutOwner(deleteFile: false)
+        try checkRestoringSharedShortcutOwner(deleteFile: false, owners: { [$0] })
     }
 
-    private func checkRestoringSharedShortcutOwner(deleteFile: Bool) throws {
+    func testComputedOwnerForLegacyFileDoesNotRecreateDeletedFile() throws {
+        try checkRestoringSharedShortcutOwner(deleteFile: true, owners: { _ in nil })
+    }
+
+    func testComputedOwnerForEmptyOwnerListDoesNotMaskRemoteRuleChange() throws {
+        try checkRestoringSharedShortcutOwner(deleteFile: false, owners: { _ in [] })
+    }
+
+    private func checkRestoringSharedShortcutOwner(deleteFile: Bool, owners: (String) -> Set<String>?) throws {
         let vm = try makePreferencesVM()
         let id = try XCTUnwrap(InputSource.sources.first?.persistentIdentifier)
         var available = false
@@ -3280,7 +3288,7 @@ final class SettingsSyncTests: XCTestCase {
         let url = tempDirectory.appendingPathComponent("settings.json")
         var preferences = SettingsBackupPreferences(vm.preferences)
         preferences.isEnableURLSwitchForSafari = false
-        preferences.shortcutOwnerIDs = [id]
+        preferences.shortcutOwnerIDs = owners(id)
         var remote = SettingsBackup(
             app: .current, preferences: preferences,
             appRules: [], browserRules: [], keyboardConfigs: [], hotKeyGroups: [],
@@ -3307,5 +3315,68 @@ final class SettingsSyncTests: XCTestCase {
             XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
             XCTAssertEqual(saved.preferences.shortcutOwnerIDs, [id])
         }
+    }
+
+    func testLegacyModifierMigrationDoesNotMaskRemoteRuleChange() throws {
+        let sources = InputSource.sources
+        let persistentKeys = Set(sources.map(\.persistentIdentifier))
+        guard let source = sources.first(where: { !persistentKeys.contains($0.id) }) else {
+            throw XCTSkip("Requires an input source with a separate mode identifier")
+        }
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) {
+            $0.isEnableURLSwitchForSafari = false
+            $0.indicatorOpacity = 0.8
+            $0.shortcutModeInputSourceMapping = [source.id: .singleModifier]
+            $0.singleModifierTriggerInputSourceMapping = [source.id: .doublePress]
+            $0.singleModifierInputSourceMapping = [source.id: ModifierCombo(keys: [.leftOption])]
+        }
+        try sync.link(url: url, resolution: .createNew)
+        var remote = try vm.readSettingsBackup(from: url)
+        vm.migrateShortcutPreferencesIfNeed()
+        vm.update { $0.indicatorOpacity = 0.4 }
+        remote.preferences.isEnableURLSwitchForSafari = true
+        try PreferencesVM.encodeSettingsBackup(remote).write(to: url, options: .atomic)
+        XCTAssertEqual(sync.syncNow(), .synced)
+        XCTAssertTrue(vm.preferences.isEnableURLSwitchForSafari)
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
+        XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
+        XCTAssertEqual(saved.preferences.shortcutModeInputSourceMapping?[source.persistentIdentifier], .singleModifier)
+        XCTAssertEqual(saved.preferences.singleModifierTriggerInputSourceMapping?[source.persistentIdentifier], .doublePress)
+        XCTAssertEqual(saved.preferences.singleModifierInputSourceMapping?[source.persistentIdentifier], ModifierCombo(keys: [.leftOption]))
+    }
+
+    func testEnabledSourceRestoresModifierBindingsBeforeObserversRefresh() throws {
+        let center = NotificationCenter()
+        let vm = try ApplicationVMTerminalTests.inMemoryPreferencesVM(inputSourceNotificationCenter: center)
+        let sources = InputSource.sources
+        let persistentKeys = Set(sources.map(\.persistentIdentifier))
+        guard let source = sources.first(where: { !persistentKeys.contains($0.id) }),
+              let mode = source.inputModeID else {
+            throw XCTSkip("Requires an input source with a separate mode identifier")
+        }
+        let combo = ModifierCombo(keys: [.leftOption])
+        vm.update(undoable: false) {
+            $0.shortcutModeInputSourceMapping = [mode: .singleModifier]
+            $0.singleModifierTriggerInputSourceMapping = [mode: .doublePress]
+            $0.singleModifierInputSourceMapping = [mode: combo]
+        }
+        var received = false
+        let observation = vm.enabledInputSourceChanges.sink {
+            received = true
+            XCTAssertEqual(vm.shortcutMode(for: source), .singleModifier)
+            XCTAssertEqual(vm.singleModifierTrigger(for: source), .doublePress)
+            XCTAssertEqual(vm.modifierCombo(for: source), combo)
+            XCTAssertEqual(vm.preferences.singleModifierInputSourceMapping?[source.persistentIdentifier], combo)
+        }
+        defer { observation.cancel() }
+        center.post(name: Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String), object: nil)
+        waitUntil { received }
+        XCTAssertTrue(received)
+        XCTAssertFalse(vm.undoManager.canUndo)
     }
 }
