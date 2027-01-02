@@ -765,7 +765,7 @@ final class SettingsSyncManager: ObservableObject {
         }
         Self.saveEnabledScopes(enabledScopes, to: userDefaults)
 
-        if enabled, fileURL != nil {
+        if fileURL != nil, enabled || status.errorMessage != nil {
             lastProcessedDataHash = nil
             performIncomingSync()
         }
@@ -1014,10 +1014,7 @@ final class SettingsSyncManager: ObservableObject {
             return
         }
         let fingerprint = currentFileFingerprint(for: fileURL)
-        if let fingerprint, fingerprint == lastObservedFileFingerprint {
-            if pendingLocalPush, status.errorMessage != nil {
-                flushOutgoingSync()
-            }
+        if let fingerprint, fingerprint == lastObservedFileFingerprint, status.errorMessage == nil {
             return
         }
         performIncomingSync()
