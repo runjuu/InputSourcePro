@@ -3100,4 +3100,64 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: target.path))
         XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: link.path), "linked/settings.json")
     }
+
+    func testLocalOnlyEditDoesNotOverrideARepairAfterFailedOutgoingSync() throws {
+        try checkRepairAfterLocalOnlyEdit(duringOutgoingSync: true)
+    }
+
+    func testLocalOnlyEditDoesNotOverrideARepairAfterFailedIncomingSync() throws {
+        try checkRepairAfterLocalOnlyEdit(duringOutgoingSync: false)
+    }
+
+    private func checkRepairAfterLocalOnlyEdit(duringOutgoingSync: Bool) throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) { $0.indicatorOpacity = 0.8 }
+        try sync.link(url: url, resolution: .createNew)
+        var repaired = try vm.readSettingsBackup(from: url)
+        vm.update { $0.isShowIconInMenuBar.toggle() }
+        try Data("broken".utf8).write(to: url, options: .atomic)
+        XCTAssertEqual(duringOutgoingSync ? sync.flushOutgoingSync() : sync.performIncomingSync(), .failed)
+
+        vm.update { $0.indicatorOpacity = 0.4 }
+        repaired.preferences.indicatorOpacity = 0.6
+        let data = try PreferencesVM.encodeSettingsBackup(repaired)
+        try data.write(to: url, options: .atomic)
+        XCTAssertEqual(sync.syncNow(), .synced)
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.6)
+        XCTAssertEqual(try Data(contentsOf: url), data)
+    }
+
+    func testRepairRespectsWhichScopesWereEditedBeforeCorruptionAcrossRestart() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) {
+            $0.indicatorOpacity = 0.8
+            $0.isEnableURLSwitchForSafari = false
+            $0.isEnableURLSwitchForChrome = false
+        }
+        try sync.link(url: url, resolution: .createNew)
+        var repaired = try vm.readSettingsBackup(from: url)
+        vm.update { $0.isEnableURLSwitchForSafari = true }
+        try Data("broken".utf8).write(to: url, options: .atomic)
+        XCTAssertEqual(sync.performIncomingSync(), .failed)
+        vm.update { $0.indicatorOpacity = 0.4 }
+        sync.flushPendingAndStop()
+
+        repaired.preferences.isEnableURLSwitchForChrome = true
+        repaired.preferences.indicatorOpacity = 0.6
+        try PreferencesVM.encodeSettingsBackup(repaired).write(to: url, options: .atomic)
+        let reopened = makeSyncManager(for: vm)
+        defer { reopened.stopSyncing() }
+        reopened.start()
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(vm.preferences.indicatorOpacity, 0.6)
+        XCTAssertEqual(saved.preferences.indicatorOpacity, 0.6)
+        XCTAssertTrue(vm.preferences.isEnableURLSwitchForSafari)
+        XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
+        XCTAssertEqual(saved.preferences.isEnableURLSwitchForChrome, false)
+    }
 }
