@@ -106,6 +106,7 @@ extension PreferencesVM {
 
             if KeyboardShortcuts.getShortcut(for: targetName) == nil {
                 KeyboardShortcuts.setShortcut(legacyShortcut, for: targetName)
+                settingsSync.didMigrateShortcut(from: legacyKey, to: targetKey)
             }
             KeyboardShortcuts.setShortcut(nil, for: legacyName)
         }

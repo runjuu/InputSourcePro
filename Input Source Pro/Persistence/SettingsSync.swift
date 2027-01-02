@@ -255,7 +255,8 @@ final class SettingsSyncManager: ObservableObject {
     private var lastProcessedDataHash: String?
     private var lastObservedFileFingerprint: FileFingerprint?
     private var syncedShortcutIDs: Set<String> {
-        Set(userDefaults.stringArray(forKey: Self.syncedShortcutIDsDefaultsKey) ?? [])
+        get { Set(userDefaults.stringArray(forKey: Self.syncedShortcutIDsDefaultsKey) ?? []) }
+        set { userDefaults.set(newValue.sorted(), forKey: Self.syncedShortcutIDsDefaultsKey) }
     }
 
     private var lastShortcutDefaultsSnapshot: [String: Data] = [:]
@@ -753,6 +754,13 @@ final class SettingsSyncManager: ObservableObject {
         userDefaults.removeObject(forKey: Self.lastSyncedAtDefaultsKey)
         userDefaults.removeObject(forKey: Self.lastSyncedSemanticHashDefaultsKey)
         userDefaults.removeObject(forKey: Self.syncedRequiresAccessibilityDefaultsKey)
+    }
+
+    func didMigrateShortcut(from legacyID: String, to persistentID: String) {
+        var ids = syncedShortcutIDs
+        guard ids.remove(legacyID) != nil else { return }
+        ids.insert(persistentID)
+        syncedShortcutIDs = ids
     }
 
     func setScope(_ scope: SettingsSyncScope, enabled: Bool) {
@@ -1485,8 +1493,7 @@ final class SettingsSyncManager: ObservableObject {
                 userDefaults.set(try? JSONEncoder().encode(local), forKey: Self.lastLocalPreferencesDefaultsKey)
             }
             if enabledScopes.contains(.rulesAndShortcuts) {
-                let ids = lastSyncedBackup.keyboardShortcuts.keys.filter { !$0.isEmpty }
-                userDefaults.set(ids.sorted(), forKey: Self.syncedShortcutIDsDefaultsKey)
+                syncedShortcutIDs = Set(lastSyncedBackup.keyboardShortcuts.keys.filter { !$0.isEmpty })
             }
             scopesAwaitingImport.removeAll()
         } else {
