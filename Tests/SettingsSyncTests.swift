@@ -2858,4 +2858,96 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertFalse(vm.preferences.isShowIconInMenuBar)
         XCTAssertEqual(try vm.readSettingsBackup(from: url).preferences.isShowIconInMenuBar, false)
     }
+
+    func testSyncRejectsBlankTerminalProgramsAndShortcutNamesBeforeApplyingRules() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        let id = PreferencesVM.showCurrentInputSourceShortcutId
+        let name = KeyboardShortcuts.Name(id)
+        let shortcut = KeyboardShortcuts.Shortcut(.j, modifiers: [.command, .option])
+        KeyboardShortcuts.setShortcut(shortcut, for: name)
+        vm.update(undoable: false) { $0.terminalRules = [TerminalRule(program: "nvim")] }
+        try sync.link(url: url, resolution: .createNew)
+        let original = try vm.readSettingsBackup(from: url)
+        var invalidRule = original
+        invalidRule.preferences.terminalRules = [TerminalRule(program: "  ")]
+        let invalidShortcut = SettingsBackup(
+            app: original.app,
+            exportedAt: original.exportedAt,
+            preferences: original.preferences,
+            appRules: original.appRules,
+            browserRules: original.browserRules,
+            keyboardConfigs: original.keyboardConfigs,
+            hotKeyGroups: original.hotKeyGroups,
+            keyboardShortcuts: ["": shortcut]
+        )
+        for invalid in [invalidRule, invalidShortcut] {
+            let data = try PreferencesVM.encodeSettingsBackup(invalid)
+            try data.write(to: url, options: .atomic)
+            XCTAssertEqual(sync.performIncomingSync(), .failed)
+            XCTAssertEqual(vm.preferences.terminalRules?.first?.program, "nvim")
+            XCTAssertEqual(KeyboardShortcuts.getShortcut(for: name), shortcut)
+            XCTAssertEqual(try Data(contentsOf: url), data)
+        }
+    }
+
+    func testAddingBrowserAndTerminalRulesKeepsDraftsLocalUntilCompleted() throws {
+        let vm = try makePreferencesVM()
+        vm.update(undoable: false) {
+            $0.terminalRules = []
+            $0.isEnableURLSwitchForSafari = false
+        }
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        try sync.link(url: url, resolution: .createNew)
+
+        let selection = RulesSelectionState()
+        BrowserRulesListColumn.addNewRule(preferencesVM: vm, rulesSelection: selection)
+        TerminalRulesListColumn.addNewRule(preferencesVM: vm, rulesSelection: selection)
+        let browser = try XCTUnwrap(vm.container.viewContext.fetch(BrowserRule.fetchRequest()).first)
+        var terminal = try XCTUnwrap(vm.terminalRules.first)
+        XCTAssertEqual(sync.flushOutgoingSync(), .noChanges)
+        var remote = try vm.readSettingsBackup(from: url)
+        XCTAssertTrue(remote.browserRules.isEmpty)
+        XCTAssertEqual(remote.preferences.terminalRules, [])
+
+        remote.preferences.isEnableURLSwitchForSafari = true
+        try PreferencesVM.encodeSettingsBackup(remote).write(to: url, options: .atomic)
+        XCTAssertEqual(sync.performIncomingSync(), .synced)
+        XCTAssertTrue(vm.preferences.isEnableURLSwitchForSafari)
+        XCTAssertNotNil(browser.managedObjectContext)
+        XCTAssertEqual(vm.terminalRules.first?.id, terminal.id)
+
+        vm.updateBrowserRule(
+            browser, type: .domain, value: "example.com", sample: "", inputSourceId: "",
+            hideIndicator: true, keyboardRestoreStrategy: nil
+        )
+        terminal.program = "nvim"
+        vm.saveTerminalRule(terminal)
+        XCTAssertEqual(sync.syncNow(), .synced)
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(saved.browserRules.map(\.value), ["example.com"])
+        XCTAssertEqual(saved.preferences.terminalRules?.map(\.program), ["nvim"])
+    }
+
+    func testDraftRulesAreNotWrittenWhenCreatingOrReplacingASyncFile() throws {
+        let vm = try makePreferencesVM()
+        let selection = RulesSelectionState()
+        BrowserRulesListColumn.addNewRule(preferencesVM: vm, rulesSelection: selection)
+        TerminalRulesListColumn.addNewRule(preferencesVM: vm, rulesSelection: selection)
+        let sync = makeSyncManager(for: vm)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        try sync.link(url: url, resolution: .createNew)
+        try sync.link(url: url, resolution: .overwriteWithCurrent)
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertTrue(saved.browserRules.isEmpty)
+        XCTAssertFalse(saved.preferences.terminalRules?.contains { $0.program.isEmpty } == true)
+        XCTAssertEqual(sync.syncNow(), .noChanges)
+        XCTAssertEqual(try vm.makeSettingsBackup().browserRules.first?.value, "")
+        XCTAssertTrue(vm.terminalRules.contains { $0.program.isEmpty })
+    }
 }
