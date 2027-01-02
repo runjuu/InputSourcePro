@@ -1347,17 +1347,16 @@ final class SettingsSyncManager: ObservableObject {
         let writableScopes = enabledScopes.subtracting(scopesAwaitingImport)
         var base = snapshot
         try base.prepareForSync(scopes: writableScopes)
-        let current = Self.preservingForeignShortcutState(from: base, onto: local, local: local)
+        var current = Self.preservingForeignShortcutState(from: base, onto: local, local: local)
         var previous = base
         if let lastLocalPreferences {
             previous.preferences = lastLocalPreferences
-            previous = Self.preservingForeignShortcutState(from: base, onto: previous, local: local)
         }
-        if let owners = current.preferences.shortcutOwnerIDs, let sharedOwners = base.preferences.shortcutOwnerIDs {
-            let changedOwners = owners.symmetricDifference(previous.preferences.shortcutOwnerIDs ?? [])
-            if changedOwners.isDisjoint(with: owners.symmetricDifference(sharedOwners)) {
-                previous.preferences.shortcutOwnerIDs = owners
-            }
+        if writableScopes.contains(.rulesAndShortcuts) {
+            let normalize = PreferencesVM.inputSourceShortcutPreferenceKeyNormalizer()
+            previous.preferences.normalizeInputSourceMappings(using: normalize)
+            current.preferences.normalizeInputSourceMappings(using: normalize)
+            previous.preferences.shortcutOwnerIDs = current.preferences.shortcutOwnerIDs
         }
         if preserveEnhancedMode {
             previous.preferences.isEnhancedModeEnabled = current.preferences.isEnhancedModeEnabled

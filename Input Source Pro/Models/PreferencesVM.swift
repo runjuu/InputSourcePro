@@ -86,7 +86,14 @@ final class PreferencesVM: ObservableObject {
     let undoManager = UndoManager()
     let undoRedoChanges = PassthroughSubject<Void, Never>()
     let localSettingsDidChange = PassthroughSubject<Void, Never>()
-    let enabledInputSourceChanges: AnyPublisher<Void, Never>
+    private let inputSourceNotificationCenter: NotificationCenter
+    private(set) lazy var enabledInputSourceChanges = inputSourceNotificationCenter
+        .publisher(for: Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String))
+        .mapToVoid()
+        .receive(on: DispatchQueue.main)
+        .handleEvents(receiveOutput: { [weak self] in self?.migrateShortcutPreferencesIfNeed() })
+        .share()
+        .eraseToAnyPublisher()
 
     lazy var settingsSync = SettingsSyncManager(preferencesVM: self)
 
@@ -137,15 +144,7 @@ final class PreferencesVM: ObservableObject {
         self.container = container
         self.appIconController = appIconController
         mainStorage = MainStorage(container: container)
-        enabledInputSourceChanges = inputSourceNotificationCenter
-            .publisher(for: Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String))
-            .mapToVoid()
-            .receive(on: DispatchQueue.main)
-            .handleEvents(receiveOutput: {
-                Self.migrateKeyboardShortcutNames(normalizeKey: Self.inputSourceShortcutPreferenceKeyNormalizer())
-            })
-            .share()
-            .eraseToAnyPublisher()
+        self.inputSourceNotificationCenter = inputSourceNotificationCenter
 
         container.viewContext.undoManager = undoManager
         terminalControl.setEnabledTerminals(preferences.enabledTerminals.compactMap(Terminal.init(rawValue:)))

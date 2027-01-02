@@ -91,12 +91,11 @@ struct SettingsBackup: Codable {
             try hotKeyGroups[index].normalizeForSync(occurrences: &occurrences)
         }
 
-        if !keyboardShortcuts.isEmpty || preferences.shortcutOwnerIDs?.isEmpty == false {
-            let normalize = PreferencesVM.inputSourceShortcutPreferenceKeyNormalizer()
-            keyboardShortcuts = PreferencesVM.normalizedInputSourceShortcutMapping(keyboardShortcuts, normalizeKey: normalize)
-            if let owners = preferences.shortcutOwnerIDs {
-                preferences.shortcutOwnerIDs = Set(owners.map(normalize))
-            }
+        let normalize = PreferencesVM.inputSourceShortcutPreferenceKeyNormalizer()
+        preferences.normalizeInputSourceMappings(using: normalize)
+        keyboardShortcuts = PreferencesVM.normalizedInputSourceShortcutMapping(keyboardShortcuts, normalizeKey: normalize)
+        if let owners = preferences.shortcutOwnerIDs {
+            preferences.shortcutOwnerIDs = Set(owners.map(normalize))
         }
     }
 
@@ -310,6 +309,16 @@ struct SettingsBackupPreferences: Codable, Equatable {
         indicatorPositionSpacing = preferences.indicatorPositionSpacing
         indicatorCustomSpacing = preferences.indicatorCustomSpacing
         indicatorCaretPosition = preferences.indicatorCaretPosition
+    }
+
+    @MainActor
+    mutating func normalizeInputSourceMappings(using normalize: (String) -> String) {
+        func normalized<Value>(_ mapping: [String: Value]?) -> [String: Value]? {
+            mapping.map { PreferencesVM.normalizedInputSourceShortcutMapping($0, normalizeKey: normalize) }
+        }
+        shortcutModeInputSourceMapping = normalized(shortcutModeInputSourceMapping)
+        singleModifierTriggerInputSourceMapping = normalized(singleModifierTriggerInputSourceMapping)
+        singleModifierInputSourceMapping = normalized(singleModifierInputSourceMapping)
     }
 
     func apply(to preferences: inout Preferences) {
