@@ -1679,6 +1679,47 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertNil(KeyboardShortcuts.getShortcut(for: .init(id)))
     }
 
+    func testLoadingAnotherFileRetiresShortcutsImportedForUnavailableLayouts() throws {
+        try checkUnavailableShortcutAfterRelinking(deferRules: false)
+    }
+
+    func testLoadingAnotherFileKeepsUnavailableShortcutsUntilRulesAreEnabled() throws {
+        try checkUnavailableShortcutAfterRelinking(deferRules: true)
+    }
+
+    private func checkUnavailableShortcutAfterRelinking(deferRules: Bool) throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm)
+        defer { sync.stopSyncing() }
+        let first = tempDirectory.appendingPathComponent("first.json")
+        let second = tempDirectory.appendingPathComponent("second.json")
+        let imported = "unavailable-imported-layout"
+        let unrelated = KeyboardShortcuts.Name("unavailable-local-layout")
+        let shortcut = KeyboardShortcuts.Shortcut(.j, modifiers: [.command, .option])
+        let localShortcut = KeyboardShortcuts.Shortcut(.k, modifiers: [.command, .option])
+        KeyboardShortcuts.setShortcut(localShortcut, for: unrelated)
+        let local = try vm.makeSettingsBackup()
+        let withShortcut = SettingsBackup(
+            app: .current,
+            preferences: local.preferences,
+            appRules: [], browserRules: [], keyboardConfigs: [], hotKeyGroups: [],
+            keyboardShortcuts: local.keyboardShortcuts.merging([imported: shortcut]) { _, new in new }
+        )
+        try PreferencesVM.encodeSettingsBackup(withShortcut).write(to: first)
+        try PreferencesVM.encodeSettingsBackup(local).write(to: second)
+        try sync.link(url: first, resolution: .loadFromFile)
+        XCTAssertEqual(KeyboardShortcuts.getShortcut(for: .init(imported)), shortcut)
+
+        if deferRules { sync.setScope(.rulesAndShortcuts, enabled: false) }
+        try sync.link(url: second, resolution: .loadFromFile)
+        if deferRules {
+            XCTAssertEqual(KeyboardShortcuts.getShortcut(for: .init(imported)), shortcut)
+            sync.setScope(.rulesAndShortcuts, enabled: true)
+        }
+        XCTAssertNil(KeyboardShortcuts.getShortcut(for: .init(imported)))
+        XCTAssertEqual(KeyboardShortcuts.getShortcut(for: unrelated), localShortcut)
+    }
+
     func testGrantingAccessibilityDoesNotPushTheTemporaryDowngradeWithAPendingEdit() throws {
         let vm = try makePreferencesVM()
         vm.permissionsVM.isAccessibilityEnabled = false
