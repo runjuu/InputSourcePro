@@ -2950,4 +2950,34 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(try vm.makeSettingsBackup().browserRules.first?.value, "")
         XCTAssertTrue(vm.terminalRules.contains { $0.program.isEmpty })
     }
+
+    func testReturningEmptyDirectoryRetriesOnlyPendingChanges() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let folder = tempDirectory.appendingPathComponent("linked", isDirectory: true)
+        let url = folder.appendingPathComponent("settings.json")
+        vm.update(undoable: false) { $0.indicatorOpacity = 0.8 }
+        try sync.link(url: url, resolution: .createNew)
+
+        for (index, opacity) in [0.4, 0.6].enumerated() {
+            try FileManager.default.removeItem(at: folder)
+            XCTAssertEqual(sync.performIncomingSync(), .failed)
+            vm.update { $0.indicatorOpacity = opacity }
+            XCTAssertEqual(sync.flushOutgoingSync(), .failed)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            if index == 0 {
+                sync.performFallbackCheckIfNeeded()
+            } else {
+                XCTAssertEqual(sync.performIncomingSync(), .synced)
+            }
+            XCTAssertNil(sync.status.errorMessage)
+            XCTAssertEqual(try vm.readSettingsBackup(from: url).preferences.indicatorOpacity, opacity)
+        }
+
+        try FileManager.default.removeItem(at: url)
+        sync.performFallbackCheckIfNeeded()
+        XCTAssertEqual(sync.status.errorMessage, SettingsSyncError.fileNotFound.localizedDescription)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
 }
