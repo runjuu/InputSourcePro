@@ -1010,15 +1010,7 @@ final class SettingsSyncManager: ObservableObject {
         }
 
         if !fileManager.fileExists(atPath: fileURL.path) {
-            if lastObservedFileFingerprint != nil {
-                performIncomingSync()
-            } else {
-                let parent = fileURL.deletingLastPathComponent()
-                let missingError: SettingsSyncError = fileManager.fileExists(atPath: parent.path)
-                    ? .fileNotFound
-                    : .parentDirectoryMissing
-                status = .error(missingError.localizedDescription)
-            }
+            performIncomingSync()
             return
         }
         let fingerprint = currentFileFingerprint(for: fileURL)
@@ -1056,10 +1048,14 @@ final class SettingsSyncManager: ObservableObject {
 
         guard fileManager.fileExists(atPath: fileURL.path) else {
             lastObservedFileFingerprint = nil
-            let parent = fileURL.deletingLastPathComponent()
-            let missingError: SettingsSyncError = fileManager.fileExists(atPath: parent.path)
-                ? .fileNotFound
-                : .parentDirectoryMissing
+            let parent = resolveSymlinkTarget(for: fileURL).deletingLastPathComponent()
+            let parentExists = fileManager.fileExists(atPath: parent.path)
+            if parentExists, pendingLocalPush, outgoingWorkItem == nil,
+               lastSyncedBackup != nil, lastSyncedSemanticHash != nil
+            {
+                return flushOutgoingSync()
+            }
+            let missingError: SettingsSyncError = parentExists ? .fileNotFound : .parentDirectoryMissing
             status = .error(missingError.localizedDescription)
             return .failed
         }
