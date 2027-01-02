@@ -3313,7 +3313,9 @@ final class SettingsSyncTests: XCTestCase {
             XCTAssertTrue(vm.preferences.isEnableURLSwitchForSafari)
             let saved = try vm.readSettingsBackup(from: url)
             XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
-            XCTAssertEqual(saved.preferences.shortcutOwnerIDs, [id])
+            XCTAssertEqual(vm.preferences.shortcutOwnerIDs, [id])
+            XCTAssertEqual(saved.preferences.shortcutOwnerIDs, remote.preferences.shortcutOwnerIDs)
+            XCTAssertEqual(try Data(contentsOf: url), try PreferencesVM.encodeSettingsBackup(remote))
         }
     }
 

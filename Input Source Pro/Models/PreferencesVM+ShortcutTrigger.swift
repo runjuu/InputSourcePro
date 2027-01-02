@@ -76,23 +76,18 @@ extension PreferencesVM {
         let normalizeKey = Self.inputSourceShortcutPreferenceKeyNormalizer()
         Self.migrateKeyboardShortcutNames(normalizeKey: normalizeKey)
 
-        update { preferences in
-            preferences.shortcutModeInputSourceMapping = Self.normalizedInputSourceShortcutMapping(
-                preferences.shortcutModeInputSourceMapping ?? [:],
-                normalizeKey: normalizeKey
-            )
-            preferences.singleModifierTriggerInputSourceMapping = Self.normalizedInputSourceShortcutMapping(
-                preferences.singleModifierTriggerInputSourceMapping ?? [:],
-                normalizeKey: normalizeKey
-            )
-            preferences.singleModifierInputSourceMapping = Self.normalizedInputSourceShortcutMapping(
-                preferences.singleModifierInputSourceMapping ?? [:],
-                normalizeKey: normalizeKey
-            )
+        let current = SettingsBackupPreferences(preferences)
+        var migrated = current
+        migrated.normalizeInputSourceMappings(using: normalizeKey)
+        guard migrated != current else { return }
+        update(undoable: false) { preferences in
+            preferences.shortcutModeInputSourceMapping = migrated.shortcutModeInputSourceMapping
+            preferences.singleModifierTriggerInputSourceMapping = migrated.singleModifierTriggerInputSourceMapping
+            preferences.singleModifierInputSourceMapping = migrated.singleModifierInputSourceMapping
         }
     }
 
-    static func migrateKeyboardShortcutNames(normalizeKey: (String) -> String) {
+    private static func migrateKeyboardShortcutNames(normalizeKey: (String) -> String) {
         let inputSources = InputSource.sources
         let persistentKeys = Set(inputSources.map(\.persistentIdentifier))
         let legacyKeys = Set(inputSources.map(\.id) + inputSources.compactMap(\.inputModeID)).subtracting(persistentKeys)
