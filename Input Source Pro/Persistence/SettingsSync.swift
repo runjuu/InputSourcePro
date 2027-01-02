@@ -683,7 +683,7 @@ final class SettingsSyncManager: ObservableObject {
                 && incoming.preferences.isEnhancedModeEnabled == true
                 && !allowEnhancedMode
 
-            try applyIncomingBackupLocally(incoming, scopes: scopes, from: normalizedURL)
+            try applyIncomingBackupLocally(incoming, scopes: scopes)
 
             let now = Date()
             let semanticHash = try incoming.semanticHash()
@@ -935,7 +935,7 @@ final class SettingsSyncManager: ObservableObject {
                 && !isAccessibilityGranted
 
             if !scopesToApply.isEmpty {
-                try applyIncomingBackupLocally(merged, scopes: scopesToApply, from: fileURL)
+                try applyIncomingBackupLocally(merged, scopes: scopesToApply)
                 lastShortcutDefaultsSnapshot = currentShortcutDefaultsSnapshot()
             }
 
@@ -1140,7 +1140,7 @@ final class SettingsSyncManager: ObservableObject {
                 wasInError = false
             }
 
-            try applyIncomingBackupLocally(incoming, scopes: changedScopes, from: fileURL)
+            try applyIncomingBackupLocally(incoming, scopes: changedScopes)
 
             if wasInError {
                 attachFileWatchers(for: fileURL)
@@ -1186,11 +1186,7 @@ final class SettingsSyncManager: ObservableObject {
         }
     }
 
-    private func applyIncomingBackupLocally(
-        _ incoming: SettingsBackup,
-        scopes: Set<SettingsSyncScope>,
-        from url: URL
-    ) throws {
+    private func applyIncomingBackupLocally(_ incoming: SettingsBackup, scopes: Set<SettingsSyncScope>) throws {
         guard let preferencesVM, !scopes.isEmpty else { return }
         isApplyingIncoming = true
         defer { isApplyingIncoming = false }
@@ -1222,7 +1218,7 @@ final class SettingsSyncManager: ObservableObject {
             resetUndoHistory: scopes.contains(.rulesAndShortcuts),
             allowEnhancedMode: isAccessibilityGranted,
             onlyReplaceChangedRecords: true,
-            previouslySyncedShortcutIDs: url == fileURL ? syncedShortcutIDs : []
+            previouslySyncedShortcutIDs: syncedShortcutIDs
         )
         scopesAwaitingImport.subtract(scopes)
         outgoingWorkItem?.cancel()
@@ -1452,9 +1448,6 @@ final class SettingsSyncManager: ObservableObject {
         scopesAwaitingImport.removeAll()
         needsWatcherRefresh = false
 
-        if url != fileURL {
-            userDefaults.removeObject(forKey: Self.syncedShortcutIDsDefaultsKey)
-        }
         fileURL = url
         self.lastSyncedAt = lastSyncedAt
         self.lastSyncedSemanticHash = lastSyncedSemanticHash
