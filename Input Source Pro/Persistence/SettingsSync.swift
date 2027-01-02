@@ -669,6 +669,7 @@ final class SettingsSyncManager: ObservableObject {
                 return
             }
 
+            let fingerprint = currentFileFingerprint(for: normalizedURL)
             let data: Data
             do {
                 data = try coordinatedReadData(from: normalizedURL, presenter: activePresenter)
@@ -692,6 +693,7 @@ final class SettingsSyncManager: ObservableObject {
                 lastSyncedSemanticHash: semanticHash,
                 lastSyncedBackup: incoming,
                 lastProcessedDataHash: data.sha256(),
+                fingerprint: fingerprint,
                 requiresAccessibility: requiresAccessibility
             )
 
@@ -702,8 +704,9 @@ final class SettingsSyncManager: ObservableObject {
             var backup = try preferencesVM.makeSettingsBackup(forSync: true)
             try backup.prepareForSync(scopes: Set(SettingsSyncScope.allCases))
             let data = try PreferencesVM.encodeSettingsBackup(backup)
+            let fingerprint: FileFingerprint?
             do {
-                try coordinatedWriteData(
+                fingerprint = try coordinatedWriteData(
                     data,
                     to: normalizedURL,
                     presenter: activePresenter,
@@ -722,6 +725,7 @@ final class SettingsSyncManager: ObservableObject {
                 lastSyncedSemanticHash: semanticHash,
                 lastSyncedBackup: backup,
                 lastProcessedDataHash: data.sha256(),
+                fingerprint: fingerprint,
                 requiresAccessibility: false
             )
         }
@@ -815,6 +819,7 @@ final class SettingsSyncManager: ObservableObject {
         }
 
         do {
+            let fingerprint = currentFileFingerprint(for: fileURL)
             let data = try coordinatedReadData(from: fileURL, presenter: filePresenter)
             let incoming = try decodeLinkedBackup(data)
             let incomingHash = try incoming.semanticHash()
@@ -826,7 +831,7 @@ final class SettingsSyncManager: ObservableObject {
                     return flushOutgoingSync()
                 } else {
                     lastProcessedDataHash = data.sha256()
-                    lastObservedFileFingerprint = currentFileFingerprint(for: fileURL)
+                    lastObservedFileFingerprint = fingerprint
                     lastSyncedBackup = incoming
                     scopesAwaitingRepair.removeAll()
                     setRequiresAccessibilityPermission(
@@ -896,6 +901,7 @@ final class SettingsSyncManager: ObservableObject {
             let localBackup = try preferencesVM.makeSettingsBackup(forSync: true)
             let existing: SettingsBackup
             let existingData: Data?
+            let fingerprint = currentFileFingerprint(for: fileURL)
             if fileManager.fileExists(atPath: fileURL.path) {
                 let data = try coordinatedReadData(from: fileURL, presenter: filePresenter)
                 existing = try decodeLinkedBackup(data)
@@ -937,7 +943,7 @@ final class SettingsSyncManager: ObservableObject {
             let existingHash = try existing.semanticHash()
             if let existingData, existingHash == mergedHash {
                 lastProcessedDataHash = existingData.sha256()
-                lastObservedFileFingerprint = currentFileFingerprint(for: fileURL)
+                lastObservedFileFingerprint = fingerprint
                 lastSyncedSemanticHash = mergedHash
                 lastSyncedBackup = merged
                 if !scopesToApply.isEmpty {
@@ -961,7 +967,7 @@ final class SettingsSyncManager: ObservableObject {
             }
 
             let data = try PreferencesVM.encodeSettingsBackup(merged)
-            try coordinatedWriteData(
+            let writtenFingerprint = try coordinatedWriteData(
                 data,
                 to: fileURL,
                 presenter: filePresenter,
@@ -971,7 +977,7 @@ final class SettingsSyncManager: ObservableObject {
 
             let now = Date()
             lastProcessedDataHash = data.sha256()
-            lastObservedFileFingerprint = currentFileFingerprint(for: fileURL)
+            lastObservedFileFingerprint = writtenFingerprint
             lastSyncedSemanticHash = mergedHash
             lastSyncedBackup = merged
             lastSyncedAt = now
@@ -1062,8 +1068,8 @@ final class SettingsSyncManager: ObservableObject {
         }
 
         do {
-            let data = try coordinatedReadData(from: fileURL, presenter: filePresenter)
             let fingerprint = currentFileFingerprint(for: fileURL)
+            let data = try coordinatedReadData(from: fileURL, presenter: filePresenter)
             let dataHash = data.sha256()
             let retryPending = pendingLocalPush && (lastObservedFileFingerprint == nil || status.errorMessage != nil)
             if !retryPending, dataHash == lastProcessedDataHash,
@@ -1142,7 +1148,7 @@ final class SettingsSyncManager: ObservableObject {
 
             let now = Date()
             lastProcessedDataHash = dataHash
-            lastObservedFileFingerprint = currentFileFingerprint(for: fileURL) ?? fingerprint
+            lastObservedFileFingerprint = fingerprint
             lastSyncedSemanticHash = incomingHash
             lastSyncedBackup = incoming
             lastSyncedAt = now
@@ -1426,6 +1432,7 @@ final class SettingsSyncManager: ObservableObject {
         lastSyncedSemanticHash: String?,
         lastSyncedBackup: SettingsBackup?,
         lastProcessedDataHash: String?,
+        fingerprint: FileFingerprint? = nil,
         requiresAccessibility: Bool,
         initialStatus: SettingsSyncStatus? = nil
     ) {
@@ -1445,7 +1452,7 @@ final class SettingsSyncManager: ObservableObject {
         self.lastSyncedSemanticHash = lastSyncedSemanticHash
         self.lastSyncedBackup = lastSyncedBackup
         self.lastProcessedDataHash = lastProcessedDataHash
-        lastObservedFileFingerprint = currentFileFingerprint(for: url)
+        lastObservedFileFingerprint = fingerprint
         lastShortcutDefaultsSnapshot = currentShortcutDefaultsSnapshot()
         setRequiresAccessibilityPermission(requiresAccessibility)
         status = initialStatus ?? .synced(lastSyncedAt)
@@ -1694,7 +1701,7 @@ final class SettingsSyncManager: ObservableObject {
         presenter: NSFilePresenter?,
         condition: WriteCondition,
         createParentDirectory: Bool
-    ) throws {
+    ) throws -> FileFingerprint? {
         let writeTarget = resolveSymlinkTarget(for: url)
         let parent = writeTarget.deletingLastPathComponent()
         if createParentDirectory, !fileManager.fileExists(atPath: parent.path) {
@@ -1703,6 +1710,7 @@ final class SettingsSyncManager: ObservableObject {
 
         var coordinationError: NSError?
         var writeError: Error?
+        var writtenFingerprint: FileFingerprint?
         let coordinator = NSFileCoordinator(filePresenter: presenter)
         coordinator.coordinate(writingItemAt: writeTarget, options: .forReplacing, error: &coordinationError) { coordinatedURL in
             do {
@@ -1727,6 +1735,10 @@ final class SettingsSyncManager: ObservableObject {
                 case .overwrite:
                     try data.write(to: coordinatedURL, options: .atomic)
                 }
+                let fingerprint = self.currentFileFingerprint(for: url)
+                if (try? Data(contentsOf: url)) == data {
+                    writtenFingerprint = fingerprint
+                }
             } catch {
                 writeError = error
             }
@@ -1737,6 +1749,7 @@ final class SettingsSyncManager: ObservableObject {
         if let writeError {
             throw writeError
         }
+        return writtenFingerprint
     }
 
     private func currentShortcutDefaultsSnapshot() -> [String: Data] {
