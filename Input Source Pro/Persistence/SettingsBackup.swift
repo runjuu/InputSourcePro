@@ -68,10 +68,10 @@ struct SettingsBackup: Codable {
         )
     }
 
-    mutating func normalizeSyncedGroups() {
+    mutating func normalizeSyncedGroups() throws {
         var occurrences: [String: Int] = [:]
         for index in hotKeyGroups.indices {
-            hotKeyGroups[index].normalizeForSync(occurrences: &occurrences)
+            try hotKeyGroups[index].normalizeForSync(occurrences: &occurrences)
         }
     }
 
@@ -818,8 +818,8 @@ struct SettingsBackupHotKeyGroup: Codable, Equatable {
         inputSourceIds = group.inputSourceIds
     }
 
-    fileprivate mutating func normalizeForSync(occurrences: inout [String: Int]) {
-        guard let identifiers = normalizedInputSourceIds else { return }
+    fileprivate mutating func normalizeForSync(occurrences: inout [String: Int]) throws {
+        guard let identifiers = normalizedInputSourceIds else { throw CocoaError(.fileReadCorruptFile) }
         inputSourceIds = identifiers
         guard normalizedID == nil else { return }
         let occurrence = occurrences[identifiers, default: 0]

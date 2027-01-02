@@ -943,11 +943,14 @@ final class SettingsSyncManager: ObservableObject {
             }
 
             if !scopesToApply.isEmpty, let existingData {
+                let importedScopes = try scopesToApply.filter { scope in
+                    try merged.semanticHash(scopes: [scope]) == existing.semanticHash(scopes: [scope])
+                }
                 lastSyncedBackup = existing
                 lastSyncedSemanticHash = existingHash
                 lastProcessedDataHash = existingData.sha256()
                 setRequiresAccessibilityPermission(requiresAccessibility)
-                persistSyncMetadata(pendingWrite: true)
+                persistSyncMetadata(importedBeforeWrite: importedScopes)
             }
 
             let data = try PreferencesVM.encodeSettingsBackup(merged)
@@ -1163,7 +1166,7 @@ final class SettingsSyncManager: ObservableObject {
             }), backup.keyboardConfigs.allSatisfy({ $0.id != nil }) else {
                 throw CocoaError(.fileReadCorruptFile)
             }
-            backup.normalizeSyncedGroups()
+            try backup.normalizeSyncedGroups()
         }
         return backup
     }
@@ -1343,9 +1346,7 @@ final class SettingsSyncManager: ObservableObject {
                 local: local
             )
             var effectiveBase = base
-            if let data = userDefaults.data(forKey: Self.lastLocalPreferencesDefaultsKey),
-               let previous = try? JSONDecoder().decode(SettingsBackupPreferences.self, from: data)
-            {
+            if let previous = lastLocalPreferences {
                 effectiveBase.preferences = previous
                 effectiveBase = Self.preservingForeignShortcutState(from: base, onto: effectiveBase, local: local)
             }
@@ -1445,15 +1446,21 @@ final class SettingsSyncManager: ObservableObject {
         attachFileWatchers(for: url)
     }
 
-    private func persistSyncMetadata(pendingWrite: Bool = false) {
+    private var lastLocalPreferences: SettingsBackupPreferences? {
+        guard let data = userDefaults.data(forKey: Self.lastLocalPreferencesDefaultsKey) else { return nil }
+        return try? JSONDecoder().decode(SettingsBackupPreferences.self, from: data)
+    }
+
+    private func persistSyncMetadata(importedBeforeWrite: Set<SettingsSyncScope>? = nil) {
         awaitingFileRepair = false
-        pendingLocalPush = pendingWrite
+        pendingLocalPush = importedBeforeWrite != nil
         if let lastSyncedBackup {
             let data = try? PreferencesVM.encodeSettingsBackup(lastSyncedBackup)
             userDefaults.set(data, forKey: Self.lastBackupDefaultsKey)
-            if !pendingWrite, let preferencesVM {
-                let local = SettingsBackupPreferences().merging(
-                    from: SettingsBackupPreferences(preferencesVM.preferences), scopes: enabledScopes
+            if let preferencesVM {
+                let previous = importedBeforeWrite == nil ? nil : lastLocalPreferences
+                let local = (previous ?? SettingsBackupPreferences()).merging(
+                    from: SettingsBackupPreferences(preferencesVM.preferences), scopes: importedBeforeWrite ?? enabledScopes
                 )
                 userDefaults.set(try? JSONEncoder().encode(local), forKey: Self.lastLocalPreferencesDefaultsKey)
             }
