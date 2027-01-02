@@ -792,20 +792,12 @@ final class SettingsSyncManager: ObservableObject {
             return .syncing
         }
 
-        if pendingLocalPush {
-            return flushOutgoingSync()
-        }
         if lastSyncedSemanticHash == nil {
             return performIncomingSync()
         }
 
-        guard fileManager.fileExists(atPath: fileURL.path) else {
-            let parent = fileURL.deletingLastPathComponent()
-            guard fileManager.fileExists(atPath: parent.path) else {
-                status = .error(SettingsSyncError.parentDirectoryMissing.localizedDescription)
-                return .failed
-            }
-            return flushOutgoingSync()
+        if pendingLocalPush || !fileManager.fileExists(atPath: fileURL.path) {
+            return flushOutgoingSync(recreateMissingFile: true)
         }
 
         if !scopesAwaitingImport.isEmpty {
@@ -870,7 +862,7 @@ final class SettingsSyncManager: ObservableObject {
     }
 
     @discardableResult
-    func flushOutgoingSync() -> SettingsSyncManualResult {
+    func flushOutgoingSync(recreateMissingFile: Bool = false) -> SettingsSyncManualResult {
         outgoingWorkItem?.cancel()
         outgoingWorkItem = nil
 
@@ -894,6 +886,7 @@ final class SettingsSyncManager: ObservableObject {
         }
         status = .syncing
 
+        var retryOnFailure = true
         do {
             let localBackup = try preferencesVM.makeSettingsBackup(forSync: true)
             let existing: SettingsBackup
@@ -903,12 +896,21 @@ final class SettingsSyncManager: ObservableObject {
                 existing = try decodeLinkedBackup(data)
                 existingData = data
             } else {
+                guard var previous = lastSyncedBackup else {
+                    throw SettingsSyncError.fileNotFound
+                }
+                let writableScopes = enabledScopes.subtracting(scopesAwaitingImport)
+                let comparison = localComparison(localBackup, against: previous)
+                retryOnFailure = try comparison.current.semanticHash(scopes: writableScopes)
+                    != comparison.previous.semanticHash(scopes: writableScopes)
                 let parent = resolveSymlinkTarget(for: fileURL).deletingLastPathComponent()
                 guard fileManager.fileExists(atPath: parent.path) else {
                     throw SettingsSyncError.parentDirectoryMissing
                 }
-                guard var previous = lastSyncedBackup else {
-                    throw SettingsSyncError.fileNotFound
+                guard recreateMissingFile || retryOnFailure else {
+                    pendingLocalPush = false
+                    status = .error(SettingsSyncError.fileNotFound.localizedDescription)
+                    return .noChanges
                 }
                 try previous.prepareForSync(scopes: enabledScopes)
                 if syncedRequiresAccessibilityPermission {
@@ -977,7 +979,7 @@ final class SettingsSyncManager: ObservableObject {
             status = .synced(now)
             return .synced
         } catch {
-            pendingLocalPush = true
+            pendingLocalPush = retryOnFailure
             let friendlyError = Self.userFacingError(error, for: fileURL, homeDirectory: homeDirectory)
             status = .error(friendlyError.localizedDescription)
             return .failed
@@ -1322,35 +1324,42 @@ final class SettingsSyncManager: ObservableObject {
         )
     }
 
+    private var preserveEnhancedMode: Bool {
+        !isAccessibilityGranted || syncedRequiresAccessibilityPermission
+    }
+
+    private func localComparison(
+        _ local: SettingsBackup,
+        against base: SettingsBackup
+    ) -> (current: SettingsBackup, previous: SettingsBackup) {
+        let current = Self.preservingForeignShortcutState(from: base, onto: local, local: local)
+        var previous = base
+        if let lastLocalPreferences {
+            previous.preferences = lastLocalPreferences
+            previous = Self.preservingForeignShortcutState(from: base, onto: previous, local: local)
+        }
+        if preserveEnhancedMode {
+            previous.preferences.isEnhancedModeEnabled = current.preferences.isEnhancedModeEnabled
+        }
+        return (current, previous)
+    }
+
     private func mergeForOutgoing(
         existing: SettingsBackup,
         local: SettingsBackup
     ) throws -> (merged: SettingsBackup, scopesToApply: Set<SettingsSyncScope>) {
         var scopesToWriteFromLocal = enabledScopes.subtracting(scopesAwaitingImport)
         var scopesToApply = scopesAwaitingImport
-        let preserveEnhancedMode = !isAccessibilityGranted || syncedRequiresAccessibilityPermission
 
         if lastSyncedBackup == nil, try existing.semanticHash() != lastSyncedSemanticHash {
             return (existing, enabledScopes)
         }
 
         if let base = lastSyncedBackup, try existing.semanticHash() != lastSyncedSemanticHash {
-            let localWithForeign = Self.preservingForeignShortcutState(
-                from: base,
-                onto: local,
-                local: local
-            )
-            var effectiveBase = base
-            if let previous = lastLocalPreferences {
-                effectiveBase.preferences = previous
-                effectiveBase = Self.preservingForeignShortcutState(from: base, onto: effectiveBase, local: local)
-            }
-            if preserveEnhancedMode {
-                effectiveBase.preferences.isEnhancedModeEnabled = localWithForeign.preferences.isEnhancedModeEnabled
-            }
+            let comparison = localComparison(local, against: base)
             for scope in scopesToWriteFromLocal {
                 let remoteChanged = try existing.semanticHash(scopes: [scope]) != base.semanticHash(scopes: [scope])
-                let localChanged = try localWithForeign.semanticHash(scopes: [scope]) != effectiveBase.semanticHash(scopes: [scope])
+                let localChanged = try comparison.current.semanticHash(scopes: [scope]) != comparison.previous.semanticHash(scopes: [scope])
                 if remoteChanged && (!localChanged || awaitingFileRepair) {
                     scopesToWriteFromLocal.remove(scope)
                     scopesToApply.insert(scope)
