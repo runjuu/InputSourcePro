@@ -68,7 +68,21 @@ struct SettingsBackup: Codable {
         )
     }
 
-    mutating func normalizeSyncedGroups() throws {
+    mutating func prepareForSync(scopes: Set<SettingsSyncScope>) throws {
+        guard scopes.contains(.rulesAndShortcuts) else { return }
+
+        func hasValue(_ value: String?) -> Bool {
+            value?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+        }
+
+        guard appRules.allSatisfy({
+            hasValue($0.bundleId) && $0.bundleName != nil && $0.createdAt != nil && $0.url != nil
+        }), browserRules.allSatisfy({ hasValue($0.value) }),
+            keyboardConfigs.allSatisfy({ hasValue($0.id) })
+        else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+
         var occurrences: [String: Int] = [:]
         for index in hotKeyGroups.indices {
             try hotKeyGroups[index].normalizeForSync(occurrences: &occurrences)
