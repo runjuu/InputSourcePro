@@ -182,6 +182,9 @@ final class PreferencesVM: ObservableObject {
             .publisher(for: Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String))
             .mapToVoid()
             .receive(on: DispatchQueue.main)
+            .handleEvents(receiveOutput: {
+                Self.migrateKeyboardShortcutNames(normalizeKey: Self.inputSourceShortcutPreferenceKeyNormalizer())
+            })
             .share()
             .eraseToAnyPublisher()
 

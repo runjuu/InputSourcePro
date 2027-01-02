@@ -74,7 +74,7 @@ extension PreferencesVM {
 
     func migrateShortcutPreferencesIfNeed() {
         let normalizeKey = Self.inputSourceShortcutPreferenceKeyNormalizer()
-        migrateKeyboardShortcutNames(normalizeKey: normalizeKey)
+        Self.migrateKeyboardShortcutNames(normalizeKey: normalizeKey)
 
         update { preferences in
             preferences.shortcutModeInputSourceMapping = Self.normalizedInputSourceShortcutMapping(
@@ -92,10 +92,10 @@ extension PreferencesVM {
         }
     }
 
-    private func migrateKeyboardShortcutNames(normalizeKey: (String) -> String) {
+    static func migrateKeyboardShortcutNames(normalizeKey: (String) -> String) {
         let inputSources = InputSource.sources
         let persistentKeys = Set(inputSources.map(\.persistentIdentifier))
-        let legacyKeys = Set(inputSources.map(\.id)).subtracting(persistentKeys)
+        let legacyKeys = Set(inputSources.map(\.id) + inputSources.compactMap(\.inputModeID)).subtracting(persistentKeys)
 
         for legacyKey in legacyKeys {
             let targetKey = normalizeKey(legacyKey)
