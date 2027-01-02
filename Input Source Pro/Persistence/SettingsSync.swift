@@ -1156,13 +1156,14 @@ final class SettingsSyncManager: ObservableObject {
     }
 
     private func validatedBackupForSync(from data: Data) throws -> SettingsBackup {
-        let backup = try PreferencesVM.decodeSettingsBackup(from: data)
+        var backup = try PreferencesVM.decodeSettingsBackup(from: data)
         if enabledScopes.contains(.rulesAndShortcuts) {
             guard backup.appRules.allSatisfy({
                 $0.bundleId != nil && $0.bundleName != nil && $0.createdAt != nil && $0.url != nil
             }), backup.keyboardConfigs.allSatisfy({ $0.id != nil }) else {
                 throw CocoaError(.fileReadCorruptFile)
             }
+            backup.normalizeSyncedGroups()
         }
         return backup
     }
@@ -1341,17 +1342,13 @@ final class SettingsSyncManager: ObservableObject {
                 onto: local,
                 local: local
             )
-            var previousLocal = localWithForeign
+            var effectiveBase = base
             if let data = userDefaults.data(forKey: Self.lastLocalPreferencesDefaultsKey),
                let previous = try? JSONDecoder().decode(SettingsBackupPreferences.self, from: data)
             {
-                previousLocal.preferences = previous
+                effectiveBase.preferences = previous
+                effectiveBase = Self.preservingForeignShortcutState(from: base, onto: effectiveBase, local: local)
             }
-            var effectiveBase = base.effectiveImport(
-                onto: previousLocal,
-                scopes: scopesToWriteFromLocal,
-                allowEnhancedMode: true
-            )
             if preserveEnhancedMode {
                 effectiveBase.preferences.isEnhancedModeEnabled = localWithForeign.preferences.isEnhancedModeEnabled
             }
