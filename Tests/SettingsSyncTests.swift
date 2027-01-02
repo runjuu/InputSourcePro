@@ -710,6 +710,10 @@ final class SettingsSyncTests: XCTestCase {
         sync.performIncomingSync()
         XCTAssertNotNil(sync.status.errorMessage)
         XCTAssertEqual(vm.preferences.indicatorOpacity, 0.61, accuracy: 0.0001)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: targetURL.path)
+        sync.performFallbackCheckIfNeeded()
+        XCTAssertNil(sync.status.errorMessage)
     }
 
     func testCoreDataSaveAndShortcutUndoTriggerDebouncedOutgoingSync() throws {
@@ -2979,5 +2983,37 @@ final class SettingsSyncTests: XCTestCase {
         sync.performFallbackCheckIfNeeded()
         XCTAssertEqual(sync.status.errorMessage, SettingsSyncError.fileNotFound.localizedDescription)
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testDisablingInvalidRulesClearsErrorForRemainingScopes() throws {
+        let vm = try makePreferencesVM()
+        vm.update(undoable: false) { $0.indicatorOpacity = 0.8 }
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        sync.setScope(.rulesAndShortcuts, enabled: false)
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: vm.exportSettingsBackupData()) as? [String: Any])
+        json["appRules"] = [[:]]
+        let original = try JSONSerialization.data(withJSONObject: json)
+        try original.write(to: url)
+        try sync.link(url: url, resolution: .loadFromFile)
+        sync.setScope(.rulesAndShortcuts, enabled: true)
+        XCTAssertNotNil(sync.status.errorMessage)
+
+        sync.setScope(.rulesAndShortcuts, enabled: false)
+        XCTAssertNil(sync.status.errorMessage)
+        sync.performFallbackCheckIfNeeded()
+        XCTAssertNil(sync.status.errorMessage)
+        XCTAssertEqual(try Data(contentsOf: url), original)
+
+        vm.update { $0.indicatorOpacity = 0.4 }
+        var remote = try vm.readSettingsBackup(from: url)
+        remote.preferences.indicatorOpacity = 0.6
+        try PreferencesVM.encodeSettingsBackup(remote).write(to: url, options: .atomic)
+        XCTAssertEqual(sync.syncNow(), .synced)
+        XCTAssertEqual(try vm.readSettingsBackup(from: url).preferences.indicatorOpacity, 0.4)
+
+        sync.setScope(.rulesAndShortcuts, enabled: true)
+        XCTAssertNotNil(sync.status.errorMessage)
     }
 }
