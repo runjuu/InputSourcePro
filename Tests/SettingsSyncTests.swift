@@ -2760,7 +2760,11 @@ final class SettingsSyncTests: XCTestCase {
         let url = tempDirectory.appendingPathComponent("settings.json")
         try sync.link(url: url, resolution: .createNew)
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        for invalidGroup in [["id": "group-a"], ["id": "group-a", "inputSourceIds": "∆"]] {
+        for invalidGroup in [
+            ["id": "group-a"],
+            ["id": "group-a", "inputSourceIds": "∆"],
+            ["id": "group-a", "inputSourceIds": " ∆ "],
+        ] {
             json["hotKeyGroups"] = [invalidGroup]
             let invalid = try JSONSerialization.data(withJSONObject: json)
             try invalid.write(to: url, options: .atomic)
