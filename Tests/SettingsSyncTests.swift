@@ -3422,4 +3422,47 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertTrue(received)
         XCTAssertFalse(vm.undoManager.canUndo)
     }
+
+    func testRemovingLegacyShortcutAfterTemporaryEnablementClearsMigratedBinding() throws {
+        try checkShortcutAfterTemporaryEnablement(existingShortcut: nil)
+    }
+
+    func testRemovingLegacyShortcutAfterTemporaryEnablementPreservesExistingBinding() throws {
+        try checkShortcutAfterTemporaryEnablement(existingShortcut: .init(.k, modifiers: [.command, .option]))
+    }
+
+    private func checkShortcutAfterTemporaryEnablement(existingShortcut: KeyboardShortcuts.Shortcut?) throws {
+        final class TemporarySource: InputSource {
+            override var id: String { "temporary-layout" }
+            override var inputModeID: String? { "temporary-mode" }
+        }
+
+        let source = TemporarySource(tisInputSource: InputSource.getCurrentInputSource().tisInputSource)
+        let mode = try XCTUnwrap(source.inputModeID)
+        let name = KeyboardShortcuts.Name(source.persistentIdentifier)
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm)
+        vm.settingsSync = sync
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        let shortcut = KeyboardShortcuts.Shortcut(.j, modifiers: [.command, .option])
+        let local = try vm.makeSettingsBackup()
+        let remote = SettingsBackup(
+            app: .current,
+            preferences: local.preferences,
+            appRules: [], browserRules: [], keyboardConfigs: [], hotKeyGroups: [],
+            keyboardShortcuts: local.keyboardShortcuts.merging([mode: shortcut]) { _, new in new }
+        )
+        try PreferencesVM.encodeSettingsBackup(remote).write(to: url)
+        try sync.link(url: url, resolution: .loadFromFile)
+        sync.setScope(.rulesAndShortcuts, enabled: false)
+        KeyboardShortcuts.setShortcut(existingShortcut, for: name)
+        vm.migrateShortcutPreferencesIfNeed(inputSources: [source])
+        XCTAssertEqual(KeyboardShortcuts.getShortcut(for: name), existingShortcut ?? shortcut)
+        XCTAssertNil(KeyboardShortcuts.getShortcut(for: .init(mode)))
+
+        try PreferencesVM.encodeSettingsBackup(local).write(to: url, options: .atomic)
+        sync.setScope(.rulesAndShortcuts, enabled: true)
+        XCTAssertEqual(KeyboardShortcuts.getShortcut(for: name), existingShortcut)
+    }
 }
