@@ -1,3 +1,5 @@
+import Carbon
+import Combine
 import CoreData
 import KeyboardShortcuts
 import XCTest
@@ -3220,5 +3222,42 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(saved.keyboardShortcuts[source.persistentIdentifier], shortcut)
         XCTAssertNil(saved.keyboardShortcuts[source.id])
         XCTAssertEqual(KeyboardShortcuts.getShortcut(for: name), shortcut)
+    }
+
+    func testEnabledSourceMigratesPreviouslyUnavailableShortcutBeforeSync() throws {
+        let center = NotificationCenter()
+        let vm = try ApplicationVMTerminalTests.inMemoryPreferencesVM(inputSourceNotificationCenter: center)
+        let sources = InputSource.sources
+        let persistentKeys = Set(sources.map(\.persistentIdentifier))
+        guard let source = sources.first(where: { !persistentKeys.contains($0.id) }) else {
+            throw XCTSkip("Requires an input source with a separate mode identifier")
+        }
+        let oldName = KeyboardShortcuts.Name(source.id)
+        let name = KeyboardShortcuts.Name(source.persistentIdentifier)
+        let shortcut = try unusedTestShortcut()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) { $0.indicatorOpacity = 0.8 }
+        KeyboardShortcuts.setShortcut(shortcut, for: name)
+        try sync.link(url: url, resolution: .createNew)
+        KeyboardShortcuts.setShortcut(nil, for: name)
+        KeyboardShortcuts.setShortcut(shortcut, for: oldName)
+
+        var received = false
+        let observation = vm.enabledInputSourceChanges.sink {
+            received = true
+            XCTAssertEqual(KeyboardShortcuts.getShortcut(for: name), shortcut)
+        }
+        defer { observation.cancel() }
+        center.post(name: Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String), object: nil)
+        waitUntil { received }
+        XCTAssertTrue(received)
+        XCTAssertNil(KeyboardShortcuts.getShortcut(for: oldName))
+        vm.update { $0.indicatorOpacity = 0.4 }
+        XCTAssertEqual(sync.syncNow(), .synced)
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(saved.keyboardShortcuts[source.persistentIdentifier], shortcut)
+        XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
     }
 }
