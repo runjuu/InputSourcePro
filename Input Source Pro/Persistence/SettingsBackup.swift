@@ -78,7 +78,9 @@ struct SettingsBackup: Codable {
         guard appRules.allSatisfy({
             hasValue($0.bundleId) && $0.bundleName != nil && $0.createdAt != nil && $0.url != nil
         }), browserRules.allSatisfy({ hasValue($0.value) }),
-            keyboardConfigs.allSatisfy({ hasValue($0.id) })
+            preferences.terminalRules?.allSatisfy({ !$0.normalizedProgram.isEmpty }) != false,
+            keyboardConfigs.allSatisfy({ hasValue($0.id) }),
+            keyboardShortcuts.keys.allSatisfy({ hasValue($0) })
         else {
             throw CocoaError(.fileReadCorruptFile)
         }
@@ -214,7 +216,7 @@ struct SettingsBackupPreferences: Codable, Equatable {
 
     init() {}
 
-    init(_ preferences: Preferences) {
+    init(_ preferences: Preferences, forSync: Bool = false) {
         isLaunchAtLogin = preferences.isLaunchAtLogin
         isShowIconInMenuBar = preferences.isShowIconInMenuBar
         appIconChoice = preferences.appIconChoice
@@ -268,6 +270,9 @@ struct SettingsBackupPreferences: Codable, Equatable {
         isEnableURLSwitchForWhale = preferences.isEnableURLSwitchForWhale
         isEnableURLSwitchForEgoLite = preferences.isEnableURLSwitchForEgoLite
         terminalRules = preferences.terminalRules
+        if forSync {
+            terminalRules?.removeAll { $0.normalizedProgram.isEmpty }
+        }
         enabledTerminals = preferences.enabledTerminals
         isShowCapsLockStatus = preferences.isShowCapsLockStatus
         isKeepCapsLockIndicatorVisible = preferences.isKeepCapsLockIndicatorVisible
@@ -930,14 +935,14 @@ extension PreferencesVM {
         }
 
         if includesRulesAndShortcuts {
-            let current = onlyReplaceChangedRecords ? try makeSettingsBackup() : nil
+            let current = onlyReplaceChangedRecords ? try makeSettingsBackup(forSync: true) : nil
             let changes = SettingsRecordChanges(from: current, to: backup.inExportOrder)
             let shortcutNamesToReset = currentSettingsBackupShortcutNames()
                 .union(backup.settingsBackupShortcutNames)
                 .union(previouslySyncedShortcutIDs)
 
             if changes.hasChanges {
-                try replacePersistedRecords(with: backup, changes: changes)
+                try replacePersistedRecords(with: backup, changes: changes, keepingDrafts: onlyReplaceChangedRecords)
                 didReplaceRecords = true
             }
 
@@ -960,15 +965,17 @@ extension PreferencesVM {
         }
     }
 
-    func makeSettingsBackup() throws -> SettingsBackup {
+    func makeSettingsBackup(forSync: Bool = false) throws -> SettingsBackup {
         let context = container.viewContext
         let hotKeyGroups = try context.fetch(HotKeyGroup.fetchRequest())
+        let browserRules = try context.fetch(BrowserRule.fetchRequest())
+            .filter { !forSync || !$0.isDraft }
 
         return try SettingsBackup(
             app: .current,
-            preferences: SettingsBackupPreferences(preferences),
+            preferences: SettingsBackupPreferences(preferences, forSync: forSync),
             appRules: context.fetch(AppRule.fetchRequest()).map(SettingsBackupAppRule.init),
-            browserRules: context.fetch(BrowserRule.fetchRequest()).map(SettingsBackupBrowserRule.init),
+            browserRules: browserRules.map(SettingsBackupBrowserRule.init),
             keyboardConfigs: context.fetch(KeyboardConfig.fetchRequest()).map(SettingsBackupKeyboardConfig.init),
             hotKeyGroups: hotKeyGroups.map(SettingsBackupHotKeyGroup.init),
             keyboardShortcuts: keyboardShortcuts(for: hotKeyGroups)
@@ -1107,8 +1114,14 @@ private struct SettingsRecordChanges {
     }
 }
 
+private extension BrowserRule {
+    var isDraft: Bool {
+        value?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true
+    }
+}
+
 private extension PreferencesVM {
-    func replacePersistedRecords(with backup: SettingsBackup, changes: SettingsRecordChanges) throws {
+    func replacePersistedRecords(with backup: SettingsBackup, changes: SettingsRecordChanges, keepingDrafts: Bool) throws {
         let context = container.viewContext
         var result: Result<Void, Error> = .success(())
 
@@ -1119,7 +1132,9 @@ private extension PreferencesVM {
                     backup.appRules.forEach { $0.insert(in: context) }
                 }
                 if changes.browserRules {
-                    try deleteSettingsBackupObjects(BrowserRule.fetchRequest(), in: context)
+                    for rule in try context.fetch(BrowserRule.fetchRequest()) where !keepingDrafts || !rule.isDraft {
+                        context.delete(rule)
+                    }
                     backup.browserRules.forEach { $0.insert(in: context) }
                 }
                 if changes.keyboardConfigs {
