@@ -3260,4 +3260,52 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(saved.keyboardShortcuts[source.persistentIdentifier], shortcut)
         XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
     }
+
+    func testRestoringSharedShortcutOwnerDoesNotRecreateDeletedFile() throws {
+        try checkRestoringSharedShortcutOwner(deleteFile: true)
+    }
+
+    func testRestoringSharedShortcutOwnerDoesNotMaskRemoteRuleChange() throws {
+        try checkRestoringSharedShortcutOwner(deleteFile: false)
+    }
+
+    private func checkRestoringSharedShortcutOwner(deleteFile: Bool) throws {
+        let vm = try makePreferencesVM()
+        let id = try XCTUnwrap(InputSource.sources.first?.persistentIdentifier)
+        var available = false
+        let sync = makeSyncManager(for: vm, debounceInterval: 10, onAfterImport: {
+            vm.update(undoable: false) { $0.shortcutOwnerIDs = available ? [id] : [] }
+        })
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        var preferences = SettingsBackupPreferences(vm.preferences)
+        preferences.isEnableURLSwitchForSafari = false
+        preferences.shortcutOwnerIDs = [id]
+        var remote = SettingsBackup(
+            app: .current, preferences: preferences,
+            appRules: [], browserRules: [], keyboardConfigs: [], hotKeyGroups: [],
+            keyboardShortcuts: [id: try unusedTestShortcut()]
+        )
+        try PreferencesVM.encodeSettingsBackup(remote).write(to: url)
+        try sync.link(url: url, resolution: .loadFromFile)
+        XCTAssertEqual(vm.preferences.shortcutOwnerIDs, [])
+        if deleteFile {
+            try FileManager.default.removeItem(at: url)
+        } else {
+            remote.preferences.isEnableURLSwitchForSafari = true
+            try PreferencesVM.encodeSettingsBackup(remote).write(to: url, options: .atomic)
+        }
+
+        available = true
+        vm.update(undoable: false) { $0.shortcutOwnerIDs = [id] }
+        sync.flushOutgoingSync()
+        if deleteFile {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        } else {
+            XCTAssertTrue(vm.preferences.isEnableURLSwitchForSafari)
+            let saved = try vm.readSettingsBackup(from: url)
+            XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
+            XCTAssertEqual(saved.preferences.shortcutOwnerIDs, [id])
+        }
+    }
 }
