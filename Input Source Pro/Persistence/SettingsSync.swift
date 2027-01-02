@@ -1342,18 +1342,27 @@ final class SettingsSyncManager: ObservableObject {
 
     private func locallyChangedScopes(
         _ local: SettingsBackup,
-        since base: SettingsBackup
+        since snapshot: SettingsBackup
     ) throws -> Set<SettingsSyncScope> {
+        let writableScopes = enabledScopes.subtracting(scopesAwaitingImport)
+        var base = snapshot
+        try base.prepareForSync(scopes: writableScopes)
         let current = Self.preservingForeignShortcutState(from: base, onto: local, local: local)
         var previous = base
         if let lastLocalPreferences {
             previous.preferences = lastLocalPreferences
             previous = Self.preservingForeignShortcutState(from: base, onto: previous, local: local)
         }
+        if let owners = current.preferences.shortcutOwnerIDs, let sharedOwners = base.preferences.shortcutOwnerIDs {
+            let changedOwners = owners.symmetricDifference(previous.preferences.shortcutOwnerIDs ?? [])
+            if changedOwners.isDisjoint(with: owners.symmetricDifference(sharedOwners)) {
+                previous.preferences.shortcutOwnerIDs = owners
+            }
+        }
         if preserveEnhancedMode {
             previous.preferences.isEnhancedModeEnabled = current.preferences.isEnhancedModeEnabled
         }
-        return try enabledScopes.subtracting(scopesAwaitingImport).filter { scope in
+        return try writableScopes.filter { scope in
             try current.semanticHash(scopes: [scope]) != previous.semanticHash(scopes: [scope])
         }
     }
