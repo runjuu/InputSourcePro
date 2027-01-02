@@ -833,7 +833,11 @@ struct SettingsBackupHotKeyGroup: Codable, Equatable {
     }
 
     fileprivate mutating func normalizeForSync(occurrences: inout [String: Int]) throws {
-        guard let identifiers = normalizedInputSourceIds else { throw CocoaError(.fileReadCorruptFile) }
+        let sources = inputSourceIdentifiers
+        guard !sources.isEmpty, sources.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let identifiers = sources.joined(separator: HotKeyGroup.persistedIdentifierSeparator)
         inputSourceIds = identifiers
         guard normalizedID == nil else { return }
         let occurrence = occurrences[identifiers, default: 0]
@@ -842,12 +846,13 @@ struct SettingsBackupHotKeyGroup: Codable, Equatable {
     }
 
     func insert(in context: NSManagedObjectContext) {
-        guard let inputSourceIds = normalizedInputSourceIds else { return }
+        let sources = inputSourceIdentifiers
+        guard !sources.isEmpty else { return }
 
         let group = HotKeyGroup(context: context)
         group.createdAt = createdAt?.addingTimeInterval(createdAtFraction ?? 0)
         group.id = normalizedID ?? UUID().uuidString
-        group.inputSourceIds = inputSourceIds
+        group.updatePersistedInputSourceIdentifiers(sources)
     }
 
     private var normalizedID: String? {
@@ -855,13 +860,10 @@ struct SettingsBackupHotKeyGroup: Codable, Equatable {
         return id
     }
 
-    private var normalizedInputSourceIds: String? {
-        let identifiers = inputSourceIds?
+    private var inputSourceIdentifiers: [String] {
+        inputSourceIds?
             .components(separatedBy: HotKeyGroup.persistedIdentifierSeparator)
             .filter { !$0.isEmpty } ?? []
-
-        guard !identifiers.isEmpty else { return nil }
-        return identifiers.joined(separator: HotKeyGroup.persistedIdentifierSeparator)
     }
 }
 
