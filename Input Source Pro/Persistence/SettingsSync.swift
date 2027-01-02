@@ -695,7 +695,8 @@ final class SettingsSyncManager: ObservableObject {
             if resolution == .overwriteWithCurrent, requestCloudDownloadIfNeeded(for: normalizedURL) {
                 throw SettingsSyncError.cloudFilePending
             }
-            let backup = try preferencesVM.makeSettingsBackup()
+            var backup = try preferencesVM.makeSettingsBackup(forSync: true)
+            try backup.prepareForSync(scopes: Set(SettingsSyncScope.allCases))
             let data = try PreferencesVM.encodeSettingsBackup(backup)
             do {
                 try coordinatedWriteData(
@@ -822,7 +823,7 @@ final class SettingsSyncManager: ObservableObject {
             let incomingHash = try incoming.semanticHash()
 
             if incomingHash == lastSyncedSemanticHash {
-                let localBackup = try preferencesVM.makeSettingsBackup()
+                let localBackup = try preferencesVM.makeSettingsBackup(forSync: true)
                 let (effectiveLocal, scopesToApply) = try mergeForOutgoing(existing: incoming, local: localBackup)
                 if try !scopesToApply.isEmpty || effectiveLocal.semanticHash() != incomingHash {
                     return flushOutgoingSync()
@@ -894,7 +895,7 @@ final class SettingsSyncManager: ObservableObject {
         status = .syncing
 
         do {
-            let localBackup = try preferencesVM.makeSettingsBackup()
+            let localBackup = try preferencesVM.makeSettingsBackup(forSync: true)
             let existing: SettingsBackup
             let existingData: Data?
             if fileManager.fileExists(atPath: fileURL.path) {
@@ -917,7 +918,8 @@ final class SettingsSyncManager: ObservableObject {
                 existingData = nil
             }
 
-            let (merged, scopesToApply) = try mergeForOutgoing(existing: existing, local: localBackup)
+            var (merged, scopesToApply) = try mergeForOutgoing(existing: existing, local: localBackup)
+            try merged.prepareForSync(scopes: enabledScopes)
             let requiresAccessibility = enabledScopes.contains(.generalAndSystem)
                 && merged.preferences.isEnhancedModeEnabled == true
                 && !isAccessibilityGranted
@@ -1091,7 +1093,7 @@ final class SettingsSyncManager: ObservableObject {
                 && incoming.preferences.isEnhancedModeEnabled == true
                 && !allowEnhancedMode
 
-            let localBackup = try preferencesVM.makeSettingsBackup()
+            let localBackup = try preferencesVM.makeSettingsBackup(forSync: true)
             let localComparable: SettingsBackup
             if let lastSyncedBackup, !scopesAwaitingImport.contains(.rulesAndShortcuts) {
                 localComparable = Self.preservingForeignShortcutState(
@@ -1190,15 +1192,21 @@ final class SettingsSyncManager: ObservableObject {
         if backup.preferences.isAutoAppearanceMode == true {
             backup.preferences.appearanceMode = nil
         }
-        if let current = preferencesVM.preferences.terminalRules,
-           var rules = backup.preferences.terminalRules, rules.count == current.count
-        {
-            for index in rules.indices {
-                rules[index].id = current[index].id
-                rules[index].createdAt = current[index].createdAt
+        if let current = preferencesVM.preferences.terminalRules, let incomingRules = backup.preferences.terminalRules {
+            let completed = current.filter { !$0.normalizedProgram.isEmpty }
+            var rules = incomingRules
+            if rules.count == completed.count {
+                for index in rules.indices {
+                    rules[index].id = completed[index].id
+                    rules[index].createdAt = completed[index].createdAt
+                }
             }
-            if rules == current {
+            if rules == completed {
                 backup.preferences.terminalRules = current
+            } else {
+                let incomingIDs = Set(incomingRules.map(\.id))
+                let drafts = current.filter { $0.normalizedProgram.isEmpty && !incomingIDs.contains($0.id) }
+                backup.preferences.terminalRules = incomingRules + drafts
             }
         }
         try preferencesVM.importSettingsBackup(
@@ -1454,7 +1462,8 @@ final class SettingsSyncManager: ObservableObject {
             if let preferencesVM {
                 let previous = importedBeforeWrite == nil ? nil : lastLocalPreferences
                 let local = (previous ?? SettingsBackupPreferences()).merging(
-                    from: SettingsBackupPreferences(preferencesVM.preferences), scopes: importedBeforeWrite ?? enabledScopes
+                    from: SettingsBackupPreferences(preferencesVM.preferences, forSync: true),
+                    scopes: importedBeforeWrite ?? enabledScopes
                 )
                 userDefaults.set(try? JSONEncoder().encode(local), forKey: Self.lastLocalPreferencesDefaultsKey)
             }
