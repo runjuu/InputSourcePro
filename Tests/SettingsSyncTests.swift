@@ -3016,4 +3016,88 @@ final class SettingsSyncTests: XCTestCase {
         sync.setScope(.rulesAndShortcuts, enabled: true)
         XCTAssertNotNil(sync.status.errorMessage)
     }
+
+    func testLocalOnlyEditsLeaveDeletedFileMissingUntilManualSync() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) {
+            $0.isAutoAppearanceMode = true
+            $0.appearanceMode = .dark
+            $0.isShowIconInMenuBar = true
+            $0.terminalRules = []
+        }
+        try sync.link(url: url, resolution: .createNew)
+        try FileManager.default.removeItem(at: url)
+        XCTAssertEqual(sync.performIncomingSync(), .failed)
+
+        func checkFileIsStillMissing() {
+            sync.flushOutgoingSync()
+            XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+            XCTAssertEqual(sync.status.errorMessage, SettingsSyncError.fileNotFound.localizedDescription)
+        }
+        vm.update { $0.isShowIconInMenuBar = false }
+        checkFileIsStillMissing()
+        BrowserRulesListColumn.addNewRule(preferencesVM: vm, rulesSelection: RulesSelectionState())
+        checkFileIsStillMissing()
+        TerminalRulesListColumn.addNewRule(preferencesVM: vm, rulesSelection: RulesSelectionState())
+        checkFileIsStillMissing()
+        AppearanceSettingsView.appearanceModeBinding(for: vm).wrappedValue = .light
+        checkFileIsStillMissing()
+
+        XCTAssertEqual(sync.syncNow(), .synced)
+        let restored = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(restored.preferences.isShowIconInMenuBar, true)
+        XCTAssertTrue(restored.browserRules.isEmpty)
+        XCTAssertEqual(restored.preferences.terminalRules, [])
+    }
+
+    func testDisabledScopeEditDoesNotRecreateFileWhenFolderReturns() throws {
+        let vm = try makePreferencesVM()
+        vm.update(undoable: false) { $0.indicatorOpacity = 0.8 }
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let folder = tempDirectory.appendingPathComponent("linked", isDirectory: true)
+        let url = folder.appendingPathComponent("settings.json")
+        var legacy = try vm.makeSettingsBackup()
+        legacy.preferences.indicatorHideDelay = nil
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        try PreferencesVM.encodeSettingsBackup(legacy).write(to: url)
+        try sync.link(url: url, resolution: .loadFromFile)
+        try FileManager.default.removeItem(at: folder)
+        vm.update { $0.isShowIconInMenuBar.toggle() }
+        sync.flushOutgoingSync()
+        XCTAssertEqual(sync.status.errorMessage, SettingsSyncError.parentDirectoryMissing.localizedDescription)
+        XCTAssertFalse(sync.pendingLocalPush)
+
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        sync.performFallbackCheckIfNeeded()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        vm.update { $0.indicatorOpacity = 0.55 }
+        XCTAssertEqual(sync.flushOutgoingSync(), .synced)
+        XCTAssertEqual(try vm.readSettingsBackup(from: url).preferences.indicatorOpacity, 0.55)
+    }
+
+    func testManualSyncDoesNotScheduleRecreationForDanglingSymlink() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let folder = tempDirectory.appendingPathComponent("linked", isDirectory: true)
+        let target = folder.appendingPathComponent("settings.json")
+        let link = tempDirectory.appendingPathComponent("settings.json")
+        try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "linked/settings.json")
+        try sync.link(url: link, resolution: .createNew)
+        try FileManager.default.removeItem(at: folder)
+        XCTAssertEqual(sync.syncNow(), .failed)
+        XCTAssertEqual(sync.status.errorMessage, SettingsSyncError.parentDirectoryMissing.localizedDescription)
+        XCTAssertFalse(sync.pendingLocalPush)
+
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        sync.performFallbackCheckIfNeeded()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+        XCTAssertEqual(sync.syncNow(), .synced)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: target.path))
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: link.path), "linked/settings.json")
+    }
 }
