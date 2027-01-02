@@ -27,7 +27,7 @@ struct SettingsBackup: Codable {
     let browserRules: [SettingsBackupBrowserRule]
     let keyboardConfigs: [SettingsBackupKeyboardConfig]
     private(set) var hotKeyGroups: [SettingsBackupHotKeyGroup]
-    let keyboardShortcuts: [String: KeyboardShortcuts.Shortcut]
+    private(set) var keyboardShortcuts: [String: KeyboardShortcuts.Shortcut]
 
     init(
         schemaVersion: Int = Self.currentSchemaVersion,
@@ -68,6 +68,7 @@ struct SettingsBackup: Codable {
         )
     }
 
+    @MainActor
     mutating func prepareForSync(scopes: Set<SettingsSyncScope>) throws {
         guard scopes.contains(.rulesAndShortcuts) else { return }
 
@@ -88,6 +89,14 @@ struct SettingsBackup: Codable {
         var occurrences: [String: Int] = [:]
         for index in hotKeyGroups.indices {
             try hotKeyGroups[index].normalizeForSync(occurrences: &occurrences)
+        }
+
+        if !keyboardShortcuts.isEmpty || preferences.shortcutOwnerIDs?.isEmpty == false {
+            let normalize = PreferencesVM.inputSourceShortcutPreferenceKeyNormalizer()
+            keyboardShortcuts = PreferencesVM.normalizedInputSourceShortcutMapping(keyboardShortcuts, normalizeKey: normalize)
+            if let owners = preferences.shortcutOwnerIDs {
+                preferences.shortcutOwnerIDs = Set(owners.map(normalize))
+            }
         }
     }
 

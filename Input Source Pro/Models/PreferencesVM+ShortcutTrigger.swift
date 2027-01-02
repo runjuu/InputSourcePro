@@ -28,7 +28,7 @@ extension PreferencesVM {
         return key == inputSource.id ? nil : inputSource.id
     }
 
-    private func inputSourceShortcutPreferenceKeyNormalizer() -> (String) -> String {
+    static func inputSourceShortcutPreferenceKeyNormalizer() -> (String) -> String {
         let inputSources = InputSource.sources
         let persistentKeys = Set(inputSources.map(\.persistentIdentifier))
         var targetByLegacyKey = [String: String]()
@@ -59,7 +59,7 @@ extension PreferencesVM {
         }
     }
 
-    private func normalizedInputSourceShortcutMapping<Value>(
+    static func normalizedInputSourceShortcutMapping<Value>(
         _ mapping: [String: Value],
         normalizeKey: (String) -> String
     ) -> [String: Value] {
@@ -73,19 +73,19 @@ extension PreferencesVM {
     }
 
     func migrateShortcutPreferencesIfNeed() {
-        let normalizeKey = inputSourceShortcutPreferenceKeyNormalizer()
+        let normalizeKey = Self.inputSourceShortcutPreferenceKeyNormalizer()
         migrateKeyboardShortcutNames(normalizeKey: normalizeKey)
 
         update { preferences in
-            preferences.shortcutModeInputSourceMapping = normalizedInputSourceShortcutMapping(
+            preferences.shortcutModeInputSourceMapping = Self.normalizedInputSourceShortcutMapping(
                 preferences.shortcutModeInputSourceMapping ?? [:],
                 normalizeKey: normalizeKey
             )
-            preferences.singleModifierTriggerInputSourceMapping = normalizedInputSourceShortcutMapping(
+            preferences.singleModifierTriggerInputSourceMapping = Self.normalizedInputSourceShortcutMapping(
                 preferences.singleModifierTriggerInputSourceMapping ?? [:],
                 normalizeKey: normalizeKey
             )
-            preferences.singleModifierInputSourceMapping = normalizedInputSourceShortcutMapping(
+            preferences.singleModifierInputSourceMapping = Self.normalizedInputSourceShortcutMapping(
                 preferences.singleModifierInputSourceMapping ?? [:],
                 normalizeKey: normalizeKey
             )
@@ -240,13 +240,13 @@ extension PreferencesVM {
     func updateModifierCombo(_ combo: ModifierCombo?, for inputSource: InputSource) {
         let key = shortcutPreferenceKey(for: inputSource)
         let legacyKey = legacyShortcutPreferenceKey(for: inputSource)
-        let normalizeInputSourceKey = inputSourceShortcutPreferenceKeyNormalizer()
+        let normalizeInputSourceKey = Self.inputSourceShortcutPreferenceKeyNormalizer()
 
         update { preferences in
             var inputSourceMapping = preferences.singleModifierInputSourceMapping ?? [:]
             var groupMapping = preferences.singleModifierGroupMapping ?? [:]
             let inputSourceModes = preferences.shortcutModeInputSourceMapping ?? [:]
-            let normalizedInputSourceModes = normalizedInputSourceShortcutMapping(
+            let normalizedInputSourceModes = Self.normalizedInputSourceShortcutMapping(
                 inputSourceModes,
                 normalizeKey: normalizeInputSourceKey
             )
@@ -302,13 +302,13 @@ extension PreferencesVM {
 
     func updateModifierCombo(_ combo: ModifierCombo?, for group: HotKeyGroup) {
         guard let id = group.id else { return }
-        let normalizeInputSourceKey = inputSourceShortcutPreferenceKeyNormalizer()
+        let normalizeInputSourceKey = Self.inputSourceShortcutPreferenceKeyNormalizer()
 
         update { preferences in
             var inputSourceMapping = preferences.singleModifierInputSourceMapping ?? [:]
             var groupMapping = preferences.singleModifierGroupMapping ?? [:]
             let inputSourceModes = preferences.shortcutModeInputSourceMapping ?? [:]
-            let normalizedInputSourceModes = normalizedInputSourceShortcutMapping(
+            let normalizedInputSourceModes = Self.normalizedInputSourceShortcutMapping(
                 inputSourceModes,
                 normalizeKey: normalizeInputSourceKey
             )
