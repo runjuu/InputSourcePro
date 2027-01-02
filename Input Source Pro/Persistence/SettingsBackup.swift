@@ -26,7 +26,7 @@ struct SettingsBackup: Codable {
     let appRules: [SettingsBackupAppRule]
     let browserRules: [SettingsBackupBrowserRule]
     let keyboardConfigs: [SettingsBackupKeyboardConfig]
-    let hotKeyGroups: [SettingsBackupHotKeyGroup]
+    private(set) var hotKeyGroups: [SettingsBackupHotKeyGroup]
     let keyboardShortcuts: [String: KeyboardShortcuts.Shortcut]
 
     init(
@@ -66,6 +66,13 @@ struct SettingsBackup: Codable {
             [String: KeyboardShortcuts.Shortcut].self,
             forKey: .keyboardShortcuts
         )
+    }
+
+    mutating func normalizeSyncedGroups() {
+        var occurrences: [String: Int] = [:]
+        for index in hotKeyGroups.indices {
+            hotKeyGroups[index].normalizeForSync(occurrences: &occurrences)
+        }
     }
 
     func validate() throws {
@@ -798,8 +805,8 @@ struct SettingsBackupKeyboardConfig: Codable, Equatable {
 struct SettingsBackupHotKeyGroup: Codable, Equatable {
     let createdAt: Date?
     private let createdAtFraction: TimeInterval?
-    let id: String?
-    let inputSourceIds: String?
+    private(set) var id: String?
+    private(set) var inputSourceIds: String?
 
     fileprivate var sortKey: (Date, TimeInterval, String, String) {
         (createdAt ?? .distantPast, createdAtFraction ?? 0, id ?? "", inputSourceIds ?? "")
@@ -809,6 +816,15 @@ struct SettingsBackupHotKeyGroup: Codable, Equatable {
         (createdAt, createdAtFraction) = backupTimestamp(group.createdAt)
         id = group.id
         inputSourceIds = group.inputSourceIds
+    }
+
+    fileprivate mutating func normalizeForSync(occurrences: inout [String: Int]) {
+        guard let identifiers = normalizedInputSourceIds else { return }
+        inputSourceIds = identifiers
+        guard normalizedID == nil else { return }
+        let occurrence = occurrences[identifiers, default: 0]
+        occurrences[identifiers] = occurrence + 1
+        id = "synced-group-" + "\(occurrence):\(identifiers)".sha256()
     }
 
     func insert(in context: NSManagedObjectContext) {
