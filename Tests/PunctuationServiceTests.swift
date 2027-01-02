@@ -663,19 +663,24 @@ final class PunctuationServiceTests: XCTestCase {
         XCTAssertEqual(reads, 1)
     }
 
-    func testFollowUpCommandChecksFocusBeforePosting() {
-        var posts = 0
+    func testFinishShortcutEventsChecksFocusBeforeFinishing() {
         var completions = 0
         for focused in [false, true] {
+            let source = InputSource.getCurrentInputSource()
+            let selectionID = InputSourceSwitcher.temporarySelection.begin(target: source, temporary: source)
+            defer { InputSourceSwitcher.temporarySelection.finish(selectionID) }
+
             InputSourceSwitcher.finishShortcutEvents(
                 isStillFocused: { focused },
-                postCommand: { posts += 1 },
                 finish: { stillFocused in
                     XCTAssertEqual(stillFocused, focused)
+                    if !stillFocused {
+                        InputSourceSwitcher.temporarySelection.finish(selectionID)
+                    }
                     completions += 1
                 }
             )
-            XCTAssertEqual(posts, focused ? 1 : 0)
+            XCTAssertEqual(InputSourceSwitcher.temporarySelection.owns(selectionID), focused)
         }
         XCTAssertEqual(completions, 2)
     }

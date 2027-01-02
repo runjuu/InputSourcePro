@@ -2034,52 +2034,118 @@ private final class TemporaryInputWindow: NSWindow {
 }
 
 extension InputSourceSwitcher {
-    struct HotKeyInfo {
+    struct HotKeyInfo: Equatable {
         let keyCode: CGKeyCode
         let modifiers: CGEventFlags
+    }
+
+    struct SyntheticKeyEvent: Equatable {
+        let keyCode: CGKeyCode
+        let keyDown: Bool
+        let flags: CGEventFlags
+    }
+
+    private static let shortcutModifierKeys: [(flag: CGEventFlags, keyCode: CGKeyCode, matchingKeyCodes: [CGKeyCode])] = [
+        (.maskControl, CGKeyCode(kVK_Control), [CGKeyCode(kVK_Control), CGKeyCode(kVK_RightControl)]),
+        (.maskAlternate, CGKeyCode(kVK_Option), [CGKeyCode(kVK_Option), CGKeyCode(kVK_RightOption)]),
+        (.maskShift, CGKeyCode(kVK_Shift), [CGKeyCode(kVK_Shift), CGKeyCode(kVK_RightShift)]),
+        (.maskCommand, CGKeyCode(kVK_Command), [CGKeyCode(kVK_Command), CGKeyCode(kVK_RightCommand)]),
+    ]
+
+    private static func modifierFlag(for keyCode: CGKeyCode) -> CGEventFlags? {
+        if keyCode == CGKeyCode(kVK_Function) {
+            return .maskSecondaryFn
+        }
+        return shortcutModifierKeys.first { $0.matchingKeyCodes.contains(keyCode) }?.flag
     }
 
     /// Retrieves the "Select Previous Input Source" shortcut from system defaults.
     /// Target ID 60 is the system standard for "Select Previous Input Source".
     static func getPreviousInputSourceShortcut() -> HotKeyInfo? {
         guard let dict = UserDefaults.standard.persistentDomain(forName: "com.apple.symbolichotkeys"),
-              let hotKeys = dict["AppleSymbolicHotKeys"] as? [String: Any],
-              let inputSourceDict = hotKeys["60"] as? [String: Any] else {
-            
+              let hotKeys = dict["AppleSymbolicHotKeys"] as? [String: Any] else {
             logger.debug { "Could not find Input Source shortcut in global preferences." }
             return nil
         }
-        
+
+        return parsePreviousInputSourceShortcut(from: hotKeys)
+    }
+
+    static func parsePreviousInputSourceShortcut(from hotKeys: [String: Any]) -> HotKeyInfo? {
+        guard let inputSourceDict = hotKeys["60"] as? [String: Any] else {
+            logger.debug { "Could not find Input Source shortcut in global preferences." }
+            return nil
+        }
+
         if let enabled = inputSourceDict["enabled"] as? Bool, !enabled {
             logger.debug { "The 'Select Previous Input Source' shortcut is currently disabled in System Settings." }
             return nil
         }
-        
+
         guard let value = inputSourceDict["value"] as? [String: Any],
               let parameters = value["parameters"] as? [Int],
               parameters.count >= 3 else {
             logger.debug { "Invalid parameter format found in plist." }
             return nil
         }
-        
+
         let rawKeyCode = parameters[1]
+        guard rawKeyCode >= 0, rawKeyCode != 0xFFFF, rawKeyCode <= Int(CGKeyCode.max) else {
+            logger.debug { "Invalid key code \(rawKeyCode) found in plist." }
+            return nil
+        }
+
         let rawModifiers = parameters[2]
         let cgModifiers = convertCarbonModifiersToCGFlags(carbonFlags: rawModifiers)
-        
+
         return HotKeyInfo(keyCode: CGKeyCode(rawKeyCode), modifiers: cgModifiers)
     }
 
     /// Helper to convert legacy Carbon modifier integers to modern CGEventFlags
     static func convertCarbonModifiersToCGFlags(carbonFlags: Int) -> CGEventFlags {
         var flags = CGEventFlags()
-        
+
         // Carbon modifier bitmasks
         if (carbonFlags & 131072) != 0 { flags.insert(.maskShift) }
         if (carbonFlags & 262144) != 0 { flags.insert(.maskControl) }
         if (carbonFlags & 524288) != 0 { flags.insert(.maskAlternate) } // Option key
         if (carbonFlags & 1048576) != 0 { flags.insert(.maskCommand) }
-        
+        if (carbonFlags & 8388608) != 0 { flags.insert(.maskSecondaryFn) } // Fn / Globe key
+
         return flags
+    }
+
+    /// Builds the balanced modifier-down, key-down, key-up, modifier-up sequence for a symbolic hotkey.
+    /// Explicitly pressing and releasing the shortcut's own modifiers lets WindowServer and TextInputSwitcher
+    /// commit the switch cleanly without injecting a follow-up Command tap.
+    static func syntheticShortcutEvents(for hotKey: HotKeyInfo) -> [SyntheticKeyEvent] {
+        let activeModifiers = shortcutModifierKeys.filter {
+            hotKey.modifiers.contains($0.flag) && !$0.matchingKeyCodes.contains(hotKey.keyCode)
+        }
+        var events: [SyntheticKeyEvent] = []
+        var heldFlags = CGEventFlags()
+
+        for modifier in activeModifiers {
+            heldFlags.insert(modifier.flag)
+            events.append(SyntheticKeyEvent(keyCode: modifier.keyCode, keyDown: true, flags: heldFlags))
+        }
+
+        let keyUpFlags: CGEventFlags
+        if let selfModifierFlag = modifierFlag(for: hotKey.keyCode) {
+            keyUpFlags = hotKey.modifiers.subtracting(selfModifierFlag)
+        } else {
+            keyUpFlags = hotKey.modifiers
+        }
+
+        events.append(SyntheticKeyEvent(keyCode: hotKey.keyCode, keyDown: true, flags: hotKey.modifiers))
+        events.append(SyntheticKeyEvent(keyCode: hotKey.keyCode, keyDown: false, flags: keyUpFlags))
+
+        for modifier in activeModifiers.reversed() {
+            heldFlags.remove(modifier.flag)
+            events.append(SyntheticKeyEvent(keyCode: modifier.keyCode, keyDown: false, flags: heldFlags))
+        }
+
+        return events
     }
 
     // Reading punctuation's layout can block on TIS. Use the sample to
@@ -2090,61 +2156,47 @@ extension InputSourceSwitcher {
     }
 
     static func finishShortcutEvents(
-        isStillFocused: () -> Bool, postCommand: () -> Void, finish: (Bool) -> Void
+        isStillFocused: () -> Bool, finish: (Bool) -> Void
     ) {
-        let focused = isStillFocused()
-        if focused { postCommand() }
-        finish(focused)
-    }
-
-    private static func postCommand(using source: CGEventSource?) {
-        let kVK_Command: CGKeyCode = 55
-        if let cmdDown = CGEvent(keyboardEventSource: source, virtualKey: kVK_Command, keyDown: true),
-           let cmdUp = CGEvent(keyboardEventSource: source, virtualKey: kVK_Command, keyDown: false) {
-            markSyntheticEvent(cmdDown)
-            markSyntheticEvent(cmdUp)
-            cmdDown.flags = .maskCommand
-            cmdUp.flags = []
-            cmdDown.post(tap: .cghidEventTap)
-            cmdUp.post(tap: .cghidEventTap)
-        } else {
-            logger.debug {
-                "Failed to create Command event."
-            }
-        }
+        finish(isStillFocused())
     }
 
     /// Triggers the specified keyboard shortcut programmatically.
     private static func triggerShortcut(
         _ hotKey: HotKeyInfo, pid: pid_t?, selectionID: UUID, onFinish: @escaping (InputSource) -> Void
     ) {
-        let source = CGEventSource(stateID: .hidSystemState)
-        
-        guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: hotKey.keyCode, keyDown: true),
-              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: hotKey.keyCode, keyDown: false)
-        else {
-            logger.debug { "Failed to create key press event." }
-            finishSyntheticShortcut(InputSource.getCurrentInputSource(), onFinish: onFinish)
-            return
+        let source = CGEventSource(stateID: .privateState)
+        let specs = syntheticShortcutEvents(for: hotKey)
+        var events: [CGEvent] = []
+        events.reserveCapacity(specs.count)
+
+        for spec in specs {
+            guard let event = CGEvent(
+                keyboardEventSource: source,
+                virtualKey: spec.keyCode,
+                keyDown: spec.keyDown
+            ) else {
+                logger.debug { "Failed to create key press event." }
+                finishSyntheticShortcut(InputSource.getCurrentInputSource(), onFinish: onFinish)
+                return
+            }
+
+            markSyntheticEvent(event)
+            event.flags = spec.flags
+            events.append(event)
         }
-        
-        markSyntheticEvent(keyDown)
-        markSyntheticEvent(keyUp)
-        keyDown.flags = hotKey.modifiers
-        keyUp.flags = hotKey.modifiers
+
         invalidateLayout()
-        keyDown.post(tap: .cghidEventTap)
-        keyUp.post(tap: .cghidEventTap)
-        
-        scheduleWorkItem(after: 0.1, execute: {
+        for event in events {
+            event.post(tap: .cghidEventTap)
+        }
+
+        scheduleWorkItem(after: 0.2, execute: {
             finishShortcutEvents(
                 isStillFocused: { canUseFocusWorkarounds(for: pid) },
-                postCommand: { postCommand(using: source) },
                 finish: { focused in
                     if !focused { temporarySelection.finish(selectionID) }
-                    scheduleWorkItem(after: 0.1, execute: {
-                        finishSyntheticShortcut(InputSource.getCurrentInputSource(), onFinish: onFinish)
-                    })
+                    finishSyntheticShortcut(InputSource.getCurrentInputSource(), onFinish: onFinish)
                 }
             )
         })

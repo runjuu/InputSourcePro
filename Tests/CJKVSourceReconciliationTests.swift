@@ -4366,4 +4366,132 @@ final class CJKVSourceReconciliationTests: XCTestCase {
             }
         }
     }
+
+    func testSyntheticShortcutEventsWrapControlSpaceWithoutFollowUpCommand() {
+        let events = InputSourceSwitcher.syntheticShortcutEvents(
+            for: InputSourceSwitcher.HotKeyInfo(keyCode: CGKeyCode(kVK_Space), modifiers: .maskControl)
+        )
+        XCTAssertEqual(events, [
+            .init(keyCode: CGKeyCode(kVK_Control), keyDown: true, flags: .maskControl),
+            .init(keyCode: CGKeyCode(kVK_Space), keyDown: true, flags: .maskControl),
+            .init(keyCode: CGKeyCode(kVK_Space), keyDown: false, flags: .maskControl),
+            .init(keyCode: CGKeyCode(kVK_Control), keyDown: false, flags: []),
+        ])
+        XCTAssertFalse(events.contains { $0.keyCode == CGKeyCode(kVK_Command) })
+    }
+
+    func testSyntheticShortcutEventsBalanceMultipleModifiersInReverseOrder() {
+        let hotKey = InputSourceSwitcher.HotKeyInfo(
+            keyCode: CGKeyCode(kVK_Space),
+            modifiers: [.maskControl, .maskAlternate]
+        )
+        let events = InputSourceSwitcher.syntheticShortcutEvents(for: hotKey)
+        XCTAssertEqual(events, [
+            .init(keyCode: CGKeyCode(kVK_Control), keyDown: true, flags: [.maskControl]),
+            .init(keyCode: CGKeyCode(kVK_Option), keyDown: true, flags: [.maskControl, .maskAlternate]),
+            .init(keyCode: CGKeyCode(kVK_Space), keyDown: true, flags: [.maskControl, .maskAlternate]),
+            .init(keyCode: CGKeyCode(kVK_Space), keyDown: false, flags: [.maskControl, .maskAlternate]),
+            .init(keyCode: CGKeyCode(kVK_Option), keyDown: false, flags: [.maskControl]),
+            .init(keyCode: CGKeyCode(kVK_Control), keyDown: false, flags: []),
+        ])
+    }
+
+    func testSyntheticShortcutEventsHandleModifierlessAndModifierOnlyHotKeys() {
+        let f13 = InputSourceSwitcher.HotKeyInfo(keyCode: CGKeyCode(kVK_F13), modifiers: [])
+        XCTAssertEqual(InputSourceSwitcher.syntheticShortcutEvents(for: f13), [
+            .init(keyCode: CGKeyCode(kVK_F13), keyDown: true, flags: []),
+            .init(keyCode: CGKeyCode(kVK_F13), keyDown: false, flags: []),
+        ])
+
+        let fnOnly = InputSourceSwitcher.HotKeyInfo(keyCode: CGKeyCode(kVK_Function), modifiers: .maskSecondaryFn)
+        XCTAssertEqual(InputSourceSwitcher.syntheticShortcutEvents(for: fnOnly), [
+            .init(keyCode: CGKeyCode(kVK_Function), keyDown: true, flags: .maskSecondaryFn),
+            .init(keyCode: CGKeyCode(kVK_Function), keyDown: false, flags: []),
+        ])
+    }
+
+    func testSyntheticShortcutEventsPreserveSecondaryFnWithoutFunctionWrapper() {
+        let f13WithFn = InputSourceSwitcher.HotKeyInfo(keyCode: CGKeyCode(kVK_F13), modifiers: .maskSecondaryFn)
+        let f13Events = InputSourceSwitcher.syntheticShortcutEvents(for: f13WithFn)
+        XCTAssertEqual(f13Events, [
+            .init(keyCode: CGKeyCode(kVK_F13), keyDown: true, flags: .maskSecondaryFn),
+            .init(keyCode: CGKeyCode(kVK_F13), keyDown: false, flags: .maskSecondaryFn),
+        ])
+        XCTAssertFalse(f13Events.contains { $0.keyCode == CGKeyCode(kVK_Function) })
+
+        let ctrlF1 = InputSourceSwitcher.HotKeyInfo(
+            keyCode: CGKeyCode(kVK_F1),
+            modifiers: [.maskControl, .maskSecondaryFn]
+        )
+        let ctrlF1Events = InputSourceSwitcher.syntheticShortcutEvents(for: ctrlF1)
+        XCTAssertEqual(ctrlF1Events, [
+            .init(keyCode: CGKeyCode(kVK_Control), keyDown: true, flags: [.maskControl]),
+            .init(keyCode: CGKeyCode(kVK_F1), keyDown: true, flags: [.maskControl, .maskSecondaryFn]),
+            .init(keyCode: CGKeyCode(kVK_F1), keyDown: false, flags: [.maskControl, .maskSecondaryFn]),
+            .init(keyCode: CGKeyCode(kVK_Control), keyDown: false, flags: []),
+        ])
+        XCTAssertFalse(ctrlF1Events.contains { $0.keyCode == CGKeyCode(kVK_Function) })
+    }
+
+    func testSyntheticShortcutEventsHandleRightSideModifierHotKeys() {
+        let rightControl = InputSourceSwitcher.HotKeyInfo(
+            keyCode: CGKeyCode(kVK_RightControl),
+            modifiers: .maskControl
+        )
+        XCTAssertEqual(InputSourceSwitcher.syntheticShortcutEvents(for: rightControl), [
+            .init(keyCode: CGKeyCode(kVK_RightControl), keyDown: true, flags: .maskControl),
+            .init(keyCode: CGKeyCode(kVK_RightControl), keyDown: false, flags: []),
+        ])
+
+        let ctrlRightOption = InputSourceSwitcher.HotKeyInfo(
+            keyCode: CGKeyCode(kVK_RightOption),
+            modifiers: [.maskControl, .maskAlternate]
+        )
+        XCTAssertEqual(InputSourceSwitcher.syntheticShortcutEvents(for: ctrlRightOption), [
+            .init(keyCode: CGKeyCode(kVK_Control), keyDown: true, flags: [.maskControl]),
+            .init(keyCode: CGKeyCode(kVK_RightOption), keyDown: true, flags: [.maskControl, .maskAlternate]),
+            .init(keyCode: CGKeyCode(kVK_RightOption), keyDown: false, flags: [.maskControl]),
+            .init(keyCode: CGKeyCode(kVK_Control), keyDown: false, flags: []),
+        ])
+    }
+
+    func testParsePreviousInputSourceShortcutRejectsDisabledAndUnassignedKeyCodes() {
+        let valid: [String: Any] = [
+            "60": [
+                "enabled": true,
+                "value": ["parameters": [32, Int(kVK_Space), 262144]],
+            ],
+        ]
+        XCTAssertEqual(
+            InputSourceSwitcher.parsePreviousInputSourceShortcut(from: valid),
+            InputSourceSwitcher.HotKeyInfo(keyCode: CGKeyCode(kVK_Space), modifiers: .maskControl)
+        )
+
+        let disabled: [String: Any] = [
+            "60": [
+                "enabled": false,
+                "value": ["parameters": [32, Int(kVK_Space), 262144]],
+            ],
+        ]
+        XCTAssertNil(InputSourceSwitcher.parsePreviousInputSourceShortcut(from: disabled))
+
+        let unassigned: [String: Any] = [
+            "60": [
+                "enabled": true,
+                "value": ["parameters": [65535, 65535, 0]],
+            ],
+        ]
+        XCTAssertNil(InputSourceSwitcher.parsePreviousInputSourceShortcut(from: unassigned))
+
+        let withFn: [String: Any] = [
+            "60": [
+                "enabled": true,
+                "value": ["parameters": [32, Int(kVK_Space), 262144 | 8388608]],
+            ],
+        ]
+        XCTAssertEqual(
+            InputSourceSwitcher.parsePreviousInputSourceShortcut(from: withFn),
+            InputSourceSwitcher.HotKeyInfo(keyCode: CGKeyCode(kVK_Space), modifiers: [.maskControl, .maskSecondaryFn])
+        )
+    }
 }
