@@ -2353,6 +2353,14 @@ final class SettingsSyncTests: XCTestCase {
     }
 
     func testChangingAnImportedRuleBackSurvivesAFailedWrite() throws {
+        try checkRuleChangeAfterFailedWrite(remoteEdit: false)
+    }
+
+    func testSecondRemoteRuleChangeSurvivesAFailedWrite() throws {
+        try checkRuleChangeAfterFailedWrite(remoteEdit: true)
+    }
+
+    private func checkRuleChangeAfterFailedWrite(remoteEdit: Bool) throws {
         guard geteuid() != 0 else { throw XCTSkip("Root can write to a read-only directory") }
         let vm = try makePreferencesVM()
         let sync = makeSyncManager(for: vm, debounceInterval: 10)
@@ -2372,8 +2380,14 @@ final class SettingsSyncTests: XCTestCase {
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tempDirectory.path) }
         XCTAssertEqual(sync.syncNow(), .failed)
         XCTAssertTrue(vm.preferences.isEnableURLSwitchForSafari)
-        vm.update { $0.isEnableURLSwitchForSafari = false }
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tempDirectory.path)
+        if remoteEdit {
+            remote.preferences.isEnableURLSwitchForSafari = false
+            remote.preferences.indicatorOpacity = 0.6
+            try PreferencesVM.encodeSettingsBackup(remote).write(to: url, options: .atomic)
+        } else {
+            vm.update { $0.isEnableURLSwitchForSafari = false }
+        }
         XCTAssertEqual(sync.syncNow(), .synced)
 
         XCTAssertFalse(vm.preferences.isEnableURLSwitchForSafari)
@@ -2732,5 +2746,27 @@ final class SettingsSyncTests: XCTestCase {
         let saved = try vm.readSettingsBackup(from: url)
         XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
         XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
+    }
+
+    func testSyncRejectsAnEmptyGroupWithoutRemovingLocalGroups() throws {
+        let vm = try makePreferencesVM()
+        let group = HotKeyGroup(context: vm.container.viewContext)
+        group.id = "group-a"
+        group.inputSourceIds = "test-a∆test-b"
+        group.createdAt = Date(timeIntervalSince1970: 1_700_000_000)
+        try vm.container.viewContext.save()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        try sync.link(url: url, resolution: .createNew)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        for invalidGroup in [["id": "group-a"], ["id": "group-a", "inputSourceIds": "∆"]] {
+            json["hotKeyGroups"] = [invalidGroup]
+            let invalid = try JSONSerialization.data(withJSONObject: json)
+            try invalid.write(to: url, options: .atomic)
+            XCTAssertEqual(sync.performIncomingSync(), .failed)
+            XCTAssertEqual(try vm.makeSettingsBackup().hotKeyGroups.first?.inputSourceIds, "test-a∆test-b")
+            XCTAssertEqual(try Data(contentsOf: url), invalid)
+        }
     }
 }
