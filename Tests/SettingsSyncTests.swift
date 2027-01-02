@@ -2404,6 +2404,14 @@ final class SettingsSyncTests: XCTestCase {
     }
 
     func testComputedOwnersOfLegacyShortcutsDoNotMaskRemoteRuleChanges() throws {
+        try checkComputedOwners(originalOwners: nil)
+    }
+
+    func testEmptyShortcutOwnersDoNotMaskRemoteRuleChanges() throws {
+        try checkComputedOwners(originalOwners: [])
+    }
+
+    private func checkComputedOwners(originalOwners: Set<String>?) throws {
         let vm = try makePreferencesVM()
         let id = PreferencesVM.functionKeysToggleShortcutId
         let sync = makeSyncManager(for: vm, debounceInterval: 10, onAfterImport: {
@@ -2414,7 +2422,7 @@ final class SettingsSyncTests: XCTestCase {
         vm.update(undoable: false) {
             $0.indicatorOpacity = 0.8
             $0.isEnableURLSwitchForSafari = false
-            $0.shortcutOwnerIDs = nil
+            $0.shortcutOwnerIDs = originalOwners
         }
         var remote = SettingsBackup(
             app: .current, preferences: try vm.makeSettingsBackup().preferences,
@@ -2694,5 +2702,35 @@ final class SettingsSyncTests: XCTestCase {
         let saved = try vm.readSettingsBackup(from: url)
         XCTAssertEqual(saved.preferences.indicatorHideDelay, 2)
         XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
+    }
+
+    func testGeneratedGroupIdentifiersDoNotMaskRemoteRuleChanges() throws {
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) {
+            $0.indicatorOpacity = 0.8
+            $0.isEnableURLSwitchForSafari = false
+        }
+        let data = try vm.exportSettingsBackupData()
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        json["hotKeyGroups"] = [["inputSourceIds": "test-a∆test-b∆"]]
+        let original = try JSONSerialization.data(withJSONObject: json)
+        try original.write(to: url)
+        try sync.link(url: url, resolution: .loadFromFile)
+        let groupID = try XCTUnwrap(vm.makeSettingsBackup().hotKeyGroups.first?.id)
+
+        vm.update { $0.indicatorOpacity = 0.4 }
+        var remote = try vm.readSettingsBackup(from: url)
+        remote.preferences.isEnableURLSwitchForSafari = true
+        try PreferencesVM.encodeSettingsBackup(remote).write(to: url, options: .atomic)
+        sync.syncNow()
+
+        XCTAssertTrue(vm.preferences.isEnableURLSwitchForSafari)
+        XCTAssertEqual(try vm.makeSettingsBackup().hotKeyGroups.first?.id, groupID)
+        let saved = try vm.readSettingsBackup(from: url)
+        XCTAssertEqual(saved.preferences.isEnableURLSwitchForSafari, true)
+        XCTAssertEqual(saved.preferences.indicatorOpacity, 0.4)
     }
 }
