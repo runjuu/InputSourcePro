@@ -2769,4 +2769,89 @@ final class SettingsSyncTests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf: url), invalid)
         }
     }
+
+    func testSyncRejectsRulesWithoutMatchValuesBeforeReplacingLocalRules() throws {
+        let vm = try makePreferencesVM()
+        let context = vm.container.viewContext
+        let browser = BrowserRule(context: context)
+        browser.value = "example.com"
+        browser.createdAt = Date(timeIntervalSince1970: 1_700_000_000)
+        let app = AppRule(context: context)
+        app.bundleId = "com.example.test"
+        app.bundleName = "Test"
+        app.createdAt = browser.createdAt
+        app.url = URL(fileURLWithPath: "/Applications/Test.app")
+        let config = KeyboardConfig(context: context)
+        config.id = "keyboard-a"
+        try context.save()
+
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        try sync.link(url: url, resolution: .createNew)
+        let original = try Data(contentsOf: url)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: original) as? [String: Any])
+        for (key, field) in [("browserRules", "value"), ("appRules", "bundleId"), ("keyboardConfigs", "id")] {
+            var records = try XCTUnwrap(json[key] as? [[String: Any]])
+            for value in [nil, "", " "] as [String?] {
+                records[0][field] = value
+                var invalid = json
+                invalid[key] = records
+                let data = try JSONSerialization.data(withJSONObject: invalid)
+                try data.write(to: url, options: .atomic)
+                XCTAssertEqual(sync.performIncomingSync(), .failed, key)
+                let local = try vm.makeSettingsBackup()
+                XCTAssertEqual(local.browserRules.first?.value, "example.com")
+                XCTAssertEqual(local.appRules.first?.bundleId, "com.example.test")
+                XCTAssertEqual(local.keyboardConfigs.first?.id, "keyboard-a")
+                XCTAssertEqual(try Data(contentsOf: url), data)
+            }
+        }
+    }
+
+    func testRecreatingFileValidatesNewlyEnabledRulesBeforeImportingCachedGroups() throws {
+        let vm = try makePreferencesVM()
+        let group = HotKeyGroup(context: vm.container.viewContext)
+        group.id = "group-a"
+        group.inputSourceIds = "test-a∆test-b"
+        try vm.container.viewContext.save()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        sync.setScope(.rulesAndShortcuts, enabled: false)
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: vm.exportSettingsBackupData()) as? [String: Any])
+        json["hotKeyGroups"] = [[:]]
+        try JSONSerialization.data(withJSONObject: json).write(to: url)
+        try sync.link(url: url, resolution: .loadFromFile)
+        try FileManager.default.removeItem(at: url)
+        sync.setScope(.rulesAndShortcuts, enabled: true)
+
+        XCTAssertEqual(sync.syncNow(), .failed)
+        XCTAssertEqual(try vm.makeSettingsBackup().hotKeyGroups.first?.id, "group-a")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testRemoteSystemChangeSurvivesFailureToRecreateFileAfterCachedImport() throws {
+        guard geteuid() != 0 else { throw XCTSkip("Root can write to a read-only directory") }
+        let vm = try makePreferencesVM()
+        let sync = makeSyncManager(for: vm, debounceInterval: 10)
+        defer { sync.stopSyncing() }
+        let url = tempDirectory.appendingPathComponent("settings.json")
+        vm.update(undoable: false) { $0.isShowIconInMenuBar = true }
+        try sync.link(url: url, resolution: .createNew)
+        var remote = try vm.readSettingsBackup(from: url)
+        try FileManager.default.removeItem(at: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: tempDirectory.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tempDirectory.path) }
+        sync.setScope(.generalAndSystem, enabled: true)
+        XCTAssertEqual(sync.syncNow(), .failed)
+        XCTAssertTrue(vm.preferences.isShowIconInMenuBar)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tempDirectory.path)
+        remote.preferences.isShowIconInMenuBar = false
+        try PreferencesVM.encodeSettingsBackup(remote).write(to: url, options: .atomic)
+        XCTAssertEqual(sync.syncNow(), .synced)
+        XCTAssertFalse(vm.preferences.isShowIconInMenuBar)
+        XCTAssertEqual(try vm.readSettingsBackup(from: url).preferences.isShowIconInMenuBar, false)
+    }
 }
