@@ -909,6 +909,7 @@ final class SettingsSyncManager: ObservableObject {
                 guard var previous = lastSyncedBackup else {
                     throw SettingsSyncError.fileNotFound
                 }
+                try previous.prepareForSync(scopes: enabledScopes)
                 if syncedRequiresAccessibilityPermission {
                     previous.preferences.isEnhancedModeEnabled = true
                 }
@@ -942,13 +943,13 @@ final class SettingsSyncManager: ObservableObject {
                 return scopesToApply.isEmpty ? .noChanges : .synced
             }
 
-            if !scopesToApply.isEmpty, let existingData {
+            if !scopesToApply.isEmpty {
                 let importedScopes = try scopesToApply.filter { scope in
                     try merged.semanticHash(scopes: [scope]) == existing.semanticHash(scopes: [scope])
                 }
                 lastSyncedBackup = existing
                 lastSyncedSemanticHash = existingHash
-                lastProcessedDataHash = existingData.sha256()
+                lastProcessedDataHash = existingData?.sha256()
                 setRequiresAccessibilityPermission(requiresAccessibility)
                 persistSyncMetadata(importedBeforeWrite: importedScopes)
             }
@@ -1160,14 +1161,7 @@ final class SettingsSyncManager: ObservableObject {
 
     private func validatedBackupForSync(from data: Data) throws -> SettingsBackup {
         var backup = try PreferencesVM.decodeSettingsBackup(from: data)
-        if enabledScopes.contains(.rulesAndShortcuts) {
-            guard backup.appRules.allSatisfy({
-                $0.bundleId != nil && $0.bundleName != nil && $0.createdAt != nil && $0.url != nil
-            }), backup.keyboardConfigs.allSatisfy({ $0.id != nil }) else {
-                throw CocoaError(.fileReadCorruptFile)
-            }
-            try backup.normalizeSyncedGroups()
-        }
+        try backup.prepareForSync(scopes: enabledScopes)
         return backup
     }
 
